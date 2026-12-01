@@ -42,6 +42,7 @@ int a4_usb_send(const uint8_t *m, uint32_t n);          /* 1 gone; 0 not now, no
 void a4_wake(void);                                     /* the render: the task has work */
 void a4_service(void);                                  /* the task */
 void a4_remote_service(void);                           /* the task, after the trigs: a4_remote.c */
+int a4_link_ok(void);                                   /* the Sidecar answered the hello (4F, A4, kOk) since the port came up: a4_remote.c */
 
 /* Every interrupt masked, and back. */
 #define IRQ_OFF(sr) __asm__ volatile ("move.w %%sr,%0\n\tmove.w #0x2700,%%sr" : "=d"(sr) :: "memory")
@@ -57,6 +58,10 @@ void a4_remote_service(void);                           /* the task, after the t
 #define USB_EP1     (*(volatile uint32_t *)0xFC0B01C4u)     /* the controller's ENDPTCTRL1: the port is configured */
 typedef void (*a4_send_fn)(int32_t len, const uint8_t *data);
 #define USB_MIDI_SEND ((a4_send_fn)0x40003578u)
+
+/* The sequencer's play state [read: core-a4mk2's seq.c, core_transport, at OS 1.56's address]: 0 stopped, 1 playing, 2 paused.
+ * A plain read from the render; no site. */
+#define PLAY_STATE  (*(const volatile int32_t *)0x80006A88u)
 
 /* The RTOS. */
 typedef int (*a4_task_create_fn)(void *task, void (*entry)(void), uint32_t prio, void *stack, uint32_t bytes);

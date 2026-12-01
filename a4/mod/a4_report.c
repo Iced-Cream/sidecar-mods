@@ -14,7 +14,13 @@
  * The render only reads and posts. The OS's sender runs on the mod's task. A track with no machine costs one byte test a block
  * and sends nothing. The hello: when the USB port comes up and HELLOS more times, and on while a track has a machine, so a
  * computer with no Sidecar on it sees a few short SysEx at connect and nothing after; a Sidecar that boots later resets the port
- * and is greeted again. The reports do not read its answer: a4_rx does, for the pages' own hello (a4_remote.c). */
+ * and is greeted again. The reports do not read its answer: a4_rx does, for the pages' own hello (a4_remote.c).
+ * The transport (the Rytm's 2D 01 01, sidecar-firmware core/seq/seq.h; the A4 companion's clock.c sends the same):
+ *   2D 01 01 <0 stop 1 play 2 pause> <blk4>   on a change of the play state, and the state as it is once the Sidecar has
+ *                                             answered the hello (a4_link_ok), again after each port-up
+ * blk4: a4_now (the render's blocks since boot, 32 frames, 1500 a second), 4 x 7 bits, MSB first: the render reads the play
+ * state every block and stamps the block it changed in. Only after the hello's answer: a computer with no Sidecar sees
+ * no transport SysEx. No step ticks (2C) and no other 2D: the transport alone, so that the Sidecar hears STOP per box. */
 #include "a4.h"
 
 #define REPORT_GAP 16u          /* blocks of 32 frames: 10.7 ms */
@@ -76,7 +82,11 @@ static uint32_t hello_at, resend_at;
 static int16_t kit_said = -1;
 static uint8_t was_up, hellos, scan, resend_v, turn, rate_tick;
 static volatile int32_t credit = CREDIT_MAX;
+static volatile uint32_t play_seen, play_at;    /* the render's: the play state, and the block it was first seen in */
+static volatile uint8_t play_new;               /* the render's: play_seen changed, not yet sent */
+static uint8_t play_linked;                     /* the task's: the state as it is went out since the hello's answer */
 volatile uint32_t a4_trigs, a4_reports, a4_offs, a4_hellos, a4_deferred;    /* to look at in the emulator */
+volatile uint32_t a4_transports;                /* 2D 01 01 sent */
 
 #define TRIGS(x) ((uint8_t)((x)->qt - (x)->qh))
 #define POLY(v)  (POLY_MASK >> (v) & 1)
@@ -147,9 +157,16 @@ static void read_voice(uint32_t v, struct a4_voice *x, int trig)
 
 void a4_render(void)
 {
-    uint32_t v;
+    uint32_t v, pl = (uint32_t)PLAY_STATE;
     int wake = 0;
     ++now;
+    if (pl > 2)
+        pl = 0;
+    if (pl != play_seen) {
+        play_seen = pl, play_at = now, play_new = 1;
+        if (play_linked)
+            wake = 1;
+    }
     if (++rate_tick >= RATE) {
         rate_tick = 0;
         if (credit < CREDIT_MAX)
@@ -335,16 +352,36 @@ static int report_kit(void)
     return 1;
 }
 
+/* 2D 01 01 <state> <blk4>: the play state the render saw, stamped with the block it changed in (fresh: the block now) */
+static int report_transport(int fresh)
+{
+    uint8_t m[13] = {0xf0, 0x7d, 0x52, 0x54, 0x2d, 1, 1};
+    uint32_t pl, b;
+    uint16_t sr;
+    IRQ_OFF(sr);                                /* the pair whole; a change after this sets play_new again */
+    pl = play_seen, b = fresh ? now : play_at, play_new = 0;    /* the state as it is at the hello's answer: stamped now */
+    IRQ_ON(sr);
+    m[7] = (uint8_t)pl;
+    m[8] = (uint8_t)(b >> 21 & 0x7f), m[9] = (uint8_t)(b >> 14 & 0x7f), m[10] = (uint8_t)(b >> 7 & 0x7f), m[11] = (uint8_t)(b & 0x7f);
+    m[12] = 0xf7;
+    if (!send(m, sizeof m)) {
+        play_new = 1;
+        return 0;
+    }
+    ++a4_transports;
+    return 1;
+}
+
 void a4_service(void)
 {
     static const uint8_t hi[] = {0xf0, 0x7d, 0x52, 0x54, 0x4f, 1, DEVICE_ID >> 7, DEVICE_ID & 0x7f, 1, 'A', '4', 0xf7};
     uint32_t v, left = MAX_PASS, at = now;
     if (!a4_usb_up()) {
-        was_up = 0;
+        was_up = 0, play_linked = 0;
         return;
     }
     if (!was_up) {
-        was_up = 1, hellos = 0, hello_at = at - HELLO_GAP;
+        was_up = 1, hellos = 0, hello_at = at - HELLO_GAP, play_linked = 0;
     }
     if ((hellos <= HELLOS || any_machine()) && at - hello_at >= HELLO_GAP) {
         if (send(hi, sizeof hi)) {
@@ -357,6 +394,12 @@ void a4_service(void)
             kit_said = -1;
         }
         return;
+    }
+    if (a4_link_ok() && (!play_linked || play_new) && credit > 0) {    /* the transport ahead of the trigs: a STOP ends them */
+        if (!report_transport(!play_linked))
+            return;
+        play_linked = 1;
+        --left;
     }
     if (any_machine() && kit_said != (int16_t)KIT_INDEX && credit > CREDIT_FLOOR && report_kit())
         --left;

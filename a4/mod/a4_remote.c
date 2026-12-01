@@ -89,6 +89,9 @@ static void commit(void)
     ++committed;
 }
 
+/* The hello's answer since the port came up (a4_report.c's transport report waits for it: a computer with no Sidecar gets none). */
+int a4_link_ok(void) { return link_ok; }
+
 /* The router's entry (a4_rx.s), every SysEx in: 1 ours, stock never sees it. A stock message costs the first compare. */
 int32_t a4_rx(const uint8_t *d, int32_t len, int32_t iface)
 {

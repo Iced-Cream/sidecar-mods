@@ -69,6 +69,10 @@ Left as they are, for a site or a tick more than they are worth:
 - COPY and PASTE of a page write raw words by id: a machine's OSC1 page pasted on an OFF track puts wide TRK, WAV, SUB there, and its NOISE page PM1, FM1, which detune that analog voice with no knob to show it until a machine is picked and set OFF again.
 - The load gives PM1 and FM1 back by the stored machine bits alone, not the layout: a sound from a later layout, which reads OFF, still gets them.
 
+## The transport report
+
+Once the Sidecar has answered the A4's hello, the mod sends the sequencer's play state as the Rytm does, `2D 01 01 <0 stop 1 play 2 pause> <blk4>`: the state as it is at the answer, again after each port-up, and each change, stamped with the audio block the render first saw it in (blocks since boot, 4 x 7 bits). The render reads stock's play state word each block, no site. So the Sidecar hears this box's STOP, PLAY and pause on its own slot. A computer with no Sidecar never answers the hello and gets none of it. No step ticks (2C) and no other 2D.
+
 ## Not done
 
-Machine names in the LFO and envelope destination lists, knob labels on the Sidecar's pages, an LFO on TUN or FIN, sample machines (they need the Rytm's pool pages), the Rytm's pages that need its pools, sequencer, send FX or project reports, the project's name on the Sidecar, its transport report (use the A4's own CLOCK SEND and TRANSPORT SEND).
+Machine names in the LFO and envelope destination lists, knob labels on the Sidecar's pages, an LFO on TUN or FIN, sample machines (they need the Rytm's pool pages), the Rytm's pages that need its pools, sequencer, send FX or project reports, the project's name on the Sidecar, step ticks (use the A4's own CLOCK SEND for the clock).
