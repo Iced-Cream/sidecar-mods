@@ -13,6 +13,7 @@ the same lengths. A render matches when every sample is equal (bit exact), or, w
 within the stated bound; anything else fails with the first differing frame and the largest difference.
 """
 import argparse
+import math
 import struct
 import subprocess
 import sys
@@ -51,6 +52,51 @@ def report(frame, p, note=None, vel=100):
     return lines
 
 
+def fixtures():
+    """The two samples render_refs puts on its card (sec_samples): mono.wav, 48 kHz, and stereo.wav, 44.1 kHz, 16-bit,
+    1 s each, the same formulas (C's lround: half away from zero). Written once into a temporary folder; returns
+    their paths (pool slots 1 and 2, as the reference project's pool lists them)."""
+    global _FIX
+    if _FIX:
+        return _FIX
+    d = Path(tempfile.mkdtemp(prefix="refs-samples-"))
+    n = 48000
+
+    def lround(x):
+        return int(math.floor(x + 0.5)) if x >= 0 else -int(math.floor(-x + 0.5))
+
+    def wav(path, ch, rate, f):
+        data = b"".join(struct.pack("<" + "h" * ch, *[f(i, c) for c in range(ch)]) for i in range(n))
+        head = (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " +
+                struct.pack("<IHHIIHH", 16, 1, ch, rate, rate * ch * 2, ch * 2, 16) + b"data" + struct.pack("<I", len(data)))
+        path.write_bytes(head + data)
+
+    wav(d / "mono.wav", 1, 48000, lambda i, c: lround(24000.0 * math.exp(-3.0 * i / n) * math.sin(2 * math.pi * 220.0 * i / 48000.0) +
+                                                    (6000 if i < 64 else 0)))
+    wav(d / "stereo.wav", 2, 44100, lambda i, c: lround(20000.0 * math.exp(-2.0 * i / n) *
+                                                     math.sin(2 * math.pi * (330.0 if c else 440.0) * i / 44100.0)))
+    _FIX = (d / "mono.wav", d / "stereo.wav")
+    return _FIX
+
+
+_FIX = None
+# render_refs' DSP SAMPLE / SAMPLER cases (kS): name, SMP slot, note, PRE (a stereo pair), P1..P16
+SCASES = [
+    ("one_mix0", 60, False, [0, 64, 64, 64, 0, 64, 64, 100, 64, 64, 1, 0, 0, 120, 0, 100]),
+    ("one_mix64_modal", 60, False, [0, 64, 64, 64, 64, 64, 64, 100, 64, 64, 1, 0, 0, 120, 0, 100]),
+    ("one_mix100_string", 60, False, [64, 120, 30, 90, 100, 64, 70, 110, 64, 64, 1, 0, 0, 120, 0, 100]),
+    ("one_mix64_reson", 67, False, [127, 40, 100, 20, 64, 64, 64, 100, 64, 64, 1, 0, 0, 120, 0, 100]),
+    ("lop_mix30", 60, False, [0, 64, 64, 64, 30, 64, 64, 100, 64, 64, 1, 0, 0, 12, 1, 100]),
+    ("loop_mix64", 60, False, [0, 64, 64, 64, 64, 64, 64, 100, 64, 64, 1, 25, 10, 30, 0, 100]),
+    ("end_before_sta", 60, False, [0, 64, 64, 64, 0, 64, 64, 100, 64, 64, 1, 0, 90, 30, 0, 100]),
+    ("slice", 60, False, [0, 64, 64, 64, 0, 64, 64, 100, 64, 64, 1, 40, 0, 120, 3, 100]),
+    ("tun_fin", 60, False, [0, 64, 64, 64, 20, 64, 64, 100, 76, 80, 1, 0, 0, 120, 0, 100]),
+    ("st_trk_mix64", 60, False, [0, 64, 64, 64, 64, 64, 64, 100, 64, 64, 2, 0, 0, 120, 0, 100]),
+    ("st_pre_mix0", 60, True, [0, 64, 64, 64, 0, 64, 64, 100, 64, 64, 2, 0, 0, 120, 0, 100]),
+    ("mono_pre_mix80", 60, True, [64, 90, 70, 50, 80, 64, 64, 100, 64, 64, 1, 0, 0, 120, 0, 100]),
+]
+
+
 MID = [64, 64, 64, 64, 64, 64, 64, 100, 64, 64, 64, 64, 64, 64, 64, 100]
 PLAITS_MODELS = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20]
 
@@ -84,6 +130,11 @@ def cases(service):
             p[8], p[9], p[10] = zone_value(e, 3), zone_value(s - t0, nt), 100
             name = f"md_set{s:02d}_{['FM', 'PI', 'TRX'][e]}_{types[s]}"
             out.append((f"machines/{name}", 36000, ["param 0 17 16383"] + report(0, p, 60), 1))
+    if service in ("dsps", "sampler"):   # from the sample RAM (the port plays every sample so, decided 2026-12-17)
+        mono, stereo = fixtures()
+        for name, note, pre, p in SCASES:
+            lines = [f"pool 1 {mono}", f"pool 2 {stereo}"] + (["param 0 16 16383"] if pre else []) + report(0, p, note)
+            out.append((f"machines/{service}_ram_{name}", 24000, lines, 2 if pre else 1))
     if service == "wavetable":   # the built-ins A001..A006 at four POS, a held note, its note-off at 24000
         for tbl, name in enumerate(["basic", "pwm", "vocal", "organ", "fm", "sync"], 1):
             for pos in (0, 40, 84, 127):

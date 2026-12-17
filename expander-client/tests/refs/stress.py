@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_refs import report, zone_value  # noqa: E402
+from check_refs import fixtures, report, zone_value  # noqa: E402
 
 FRAMES = 48000
 HARD = 127
@@ -71,7 +71,22 @@ def candidates(service):
                     lines = report(0, p, 48, HARD)
                     lines += [f"trig {12 * i} {48 + 5 * i} {HARD}" for i in range(1, 8)]
                     out.append((f"warp {wz} ftype {fz} B {'on' if tb else 'off'}", lines))
+    if service in ("dsps", "sampler"):   # each MOD (PLAY) zone, each resonator model at full MIX, mono and stereo, hit every 0.25 s
+        mods, models = (9, [0]) if service == "sampler" else (7, [0, 1, 2])
+        for mz in range(mods):
+            for ez in models:
+                for smp in (1, 2):
+                    p = [zone_value(ez, 3), 127, 127, 0, 127, 64, 64, 127, 64, 64, smp, zone_value(mz, mods), 0, 120, 64, 100]
+                    out.append((f"mod {mz} model {ez} smp {smp}", hits(p, 60, 12000)))
     return out
+
+
+def pool_lines(service):
+    """The sample services' pool slots (check_refs' two samples), ahead of every case and of the stress line."""
+    if service not in ("dsps", "sampler"):
+        return []
+    mono, stereo = fixtures()
+    return [f"pool 1 {mono}", f"pool 2 {stereo}"]
 
 
 def run(runner, exb, lines, runs):
@@ -94,20 +109,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable"])
+    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler"])
     a = ap.parse_args()
     runner = Path(a.build) / "host" / "run_service"
     bad = []
     print("service\tcostliest candidate\tns/frame\tworst block ns\tstress() ns/frame\tworst block ns\tstress/costliest")
     for svc in a.services:
         exb = Path(a.build) / "host" / f"{svc}.exb"
-        cs = dict(candidates(svc))
+        pre = pool_lines(svc)
+        cs = {name: pre + lines for name, lines in candidates(svc)}
         rows = [(name,) + run(runner, exb, lines, a.runs) for name, lines in cs.items()]
         # the five dearest again, with more runs: a single slow run (the machine busy) does not make a candidate dear
         rows.sort(key=lambda r: -r[1])
         rows = [(r[0],) + run(runner, exb, cs[r[0]], 4 * a.runs) for r in rows[:5]]
         top = max(rows, key=lambda r: r[1])
-        st = run(runner, exb, ["stress"], 4 * a.runs)
+        st = run(runner, exb, pre + ["stress"], 4 * a.runs)
         ratio = st[0] / top[1]
         print(f"{svc}\t{top[0]}\t{top[1]:.1f}\t{top[2]}\t{st[0]:.1f}\t{st[1]}\t{ratio:.2f}")
         if ratio < 0.9:

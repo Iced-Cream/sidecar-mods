@@ -31,7 +31,7 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md wavetable
+SERVICES := plaits juno daisy fm md wavetable dsps sampler
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -39,29 +39,34 @@ daisy_SRC := daisy/daisy_svc.cpp $(DAISY_ENG)
 fm_SRC := fm/fm_svc.cpp $(PLAITS_ENG)
 md_SRC := md/md_svc.cpp
 wavetable_SRC := wavetable/wt_svc.cpp ../upstream/core/wavetable/tables.cpp
+# DSP SAMPLE and SAMPLER: one source; SampleModes' grain budget per render core (exb_core), as on upstream's Pi
+dsps_SRC := dsps/dsps_svc.cpp $(DAISY_ENG)
+dsps_FLAGS := -DRYTM_RENDER_CORES=16
+sampler_SRC := $(dsps_SRC)
+sampler_FLAGS := -DRYTM_RENDER_CORES=16 -DSVC_SAMPLER
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
 all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
 
-# The runtime's blob/ and tools/, with exb_core (decided 2026-12-17, expander-runtime WP1.4) added when the checkout
-# does not have it yet. This step goes once the runtime's main has the import.
-$(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py
+# The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
+# exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
+$(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py common/add_imports.py
 	mkdir -p $(OV)
 	cp -R $(RT)/blob $(RT)/tools $(OV)/
 	mkdir -p $(OV)/platform && cp $(RT)/platform/plat_math.h $(OV)/platform/
-	grep -q 'exb_core' $(OV)/blob/exb.h || python3 common/add_exb_core.py $(OV)/blob/exb.h
+	python3 common/add_imports.py $(OV)
 	touch $@
 
 define service
 $(1)_AOBJ := $$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))
 $(1)_HOBJ := $$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
 	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
 	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
+	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
 

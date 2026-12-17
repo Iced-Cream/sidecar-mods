@@ -15,6 +15,7 @@
 //   reset F              at F: EXB_EV_RESET
 //   msg F HEX            at F: EXB_EV_MSG with these bytes
 //   stress               call the service's stress() after make(), before the first block
+//   pool SLOT FILE       the sample pool's slot SLOT holds FILE (a 16-bit WAV), wholly resident (exb_pool_pcm)
 // OUT gets every frame as float32 L, R.
 #define _GNU_SOURCE
 #include <math.h>
@@ -60,13 +61,61 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
   fprintf(stderr, "\n");
   return 0;
 }
+// The sample pool as the SAMPLES package will hand it to a render instance (exb_pool_pcm, agreed 2026-12-17): each
+// slot a WAV the case names ("pool SLOT FILE"), wholly resident, interleaved int16 frames and a guard frame (a copy of
+// the last, as upstream's pool RAM writes it)
+#define POOL_SLOTS 16
+static struct { int16_t* pcm; struct exb_pool_info info; } pool[POOL_SLOTS];
+static uint32_t le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static int pool_load(int slot, const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (!f || slot < 0 || slot >= POOL_SLOTS) return -1;
+  fseek(f, 0, SEEK_END);
+  long len = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t* b = malloc((size_t)len);
+  if (fread(b, 1, (size_t)len, f) != (size_t)len) return fclose(f), -1;
+  fclose(f);
+  if (len < 12 || memcmp(b, "RIFF", 4) || memcmp(b + 8, "WAVE", 4)) return -1;
+  uint32_t ch = 0, rate = 0, bits = 0;
+  for (long at = 12; at + 8 <= len;) {
+    uint32_t n = le32(b + at + 4);
+    if (!memcmp(b + at, "fmt ", 4)) ch = b[at + 10] | b[at + 11] << 8, rate = le32(b + at + 12), bits = b[at + 22] | b[at + 23] << 8;
+    else if (!memcmp(b + at, "data", 4)) {
+      if (bits != 16 || (ch != 1 && ch != 2)) return -1;
+      uint32_t frames = n / (2 * ch);
+      int16_t* d = malloc(2 * ch * (frames + 1));
+      for (uint32_t i = 0; i < frames * ch; ++i) d[i] = (int16_t)(b[at + 8 + 2 * i] | b[at + 9 + 2 * i] << 8);
+      for (uint32_t c = 0; c < ch; ++c) d[frames * ch + c] = d[(frames - 1) * ch + c];   // the guard frame
+      pool[slot].pcm = d;
+      pool[slot].info = (struct exb_pool_info){.frames = frames, .channels = ch, .rate = (float)rate, .head_frames = frames};
+      free(b);
+      return 0;
+    }
+    at += 8 + n + (n & 1);
+  }
+  return -1;
+}
+static const int16_t* my_pool_pcm(int slot, struct exb_pool_info* info) {
+  if (!in_process || slot < 0 || slot >= POOL_SLOTS || !pool[slot].pcm) return 0;
+  if (info) *info = pool[slot].info;
+  return pool[slot].pcm;
+}
+static int my_pool_info(int slot, struct exb_pool_info* info) {
+  if (slot < 0 || slot >= POOL_SLOTS || !pool[slot].pcm) return 2;
+  if (info) *info = pool[slot].info;
+  return 0;
+}
+
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
-  if (hash == exb_hash("exb_alloc")) return (exb_fn)my_alloc;
+  if (hash == exb_hash("exb_alloc") || hash == exb_hash("_Znwm") || hash == exb_hash("_Znam")) return (exb_fn)my_alloc;
   if (hash == exb_hash("exb_core")) return (exb_fn)my_core;
   if (hash == exb_hash("exb_log")) return (exb_fn)my_log;
   if (hash == exb_hash("exb_part")) return (exb_fn)my_part;     // the service's control instance: handle 900
   if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
+  if (hash == exb_hash("exb_pool_pcm")) return (exb_fn)my_pool_pcm;
+  if (hash == exb_hash("exb_pool_info")) return (exb_fn)my_pool_info;
   exb_fn f = exb_plat_find(hash);
   if (!f) fprintf(stderr, "run_service: no import %s\n", name ? name->name : "?");
   return f;
@@ -125,6 +174,11 @@ int main(int argc, char** argv) {
     if (!strcmp(w, "frames")) sscanf(line, "%*s %u", &frames);
     else if (!strcmp(w, "block")) sscanf(line, "%*s %u", &block);
     else if (!strcmp(w, "stress")) stress = 1;
+    else if (!strcmp(w, "pool")) {   // pool SLOT FILE: a resident slot
+      int slot;
+      char path[600];
+      if (sscanf(line, "%*s %d %599s", &slot, path) != 2 || pool_load(slot, path)) return fprintf(stderr, "run_service: bad pool line: %s", line), 2;
+    }
     else if (!strcmp(w, "param") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_PARAM, e->a = (uint16_t)a, e->b = b, ++nev;
     else if (!strcmp(w, "trig") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_TRIG, e->a = (uint16_t)a, e->b = b, ++nev;
     else if (!strcmp(w, "release") && sscanf(line, "%*s %llu %u", &f, &a) == 2) e->frame = f, e->type = EXB_EV_RELEASE, e->a = (uint16_t)a, ++nev;
@@ -145,7 +199,9 @@ int main(int argc, char** argv) {
     void* smem = aligned_alloc(64, (sb + 63) & ~63u);
     if (!smem) return fprintf(stderr, "run_service: no memory for the shared part\n"), 1;
     memset(smem, 0, sb);
+    heap = smem, heap_left = sb, in_make = 1;   // exb_alloc in init: out of the shared part (blob/exb.h rule 2)
     shared = rd->init(smem);
+    in_make = 0;
     if (!shared) return fprintf(stderr, "run_service: init refused\n"), 1;
   }
 

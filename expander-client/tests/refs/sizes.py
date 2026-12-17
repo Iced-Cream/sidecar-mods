@@ -32,7 +32,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
     ap.add_argument("--arch", default="aarch64")
-    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable"])
+    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler"])
     a = ap.parse_args()
     print("| service | EXB file | image + bss | instance (least) | instance (wanted) | shared part |")
     print("|---|---|---|---|---|---|")

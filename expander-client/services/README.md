@@ -21,10 +21,13 @@ python3 ../tests/refs/sizes.py                           # the sizes table
 | 6-OP FM | `fm_select`, `fm_note_on`, poly.cpp's chord notes | 8 of 8 bit exact | a six-note chord on ROM 47 |
 | MD | core/md/md.cpp, voice_report's MD path | 30 of 30 bit exact | FM CY, every knob up |
 | WAVETABLE | core/wavetable/wavetable.cpp (built-in tables) | 24 of 24 bit exact | 8 notes, 7 unison lanes, QUANT, table B, LADDER |
+| DSP SAMPLE | `play_mono`'s DSP SAMPLE branch, `trigger_stream`'s RAM path, the dsps render | 12 of 12 bit exact (RAM) | STRCH on a stereo sample, RESON at full MIX |
+| SAMPLER | the same, SAMPLER's PLAY words, no resonator | 12 of 12 bit exact (RAM) | STRCH on a stereo sample |
 
 Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128). Parameter 16 is OUT ST. Each service
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
-Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17).
+Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
+DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
 
 ## Sizes (AArch64, from `sizes.py`)
 
@@ -36,9 +39,26 @@ Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's so
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
 | WAVETABLE | 65 KB | 64 KB | 3 KB | 3 KB | 10.6 MB |
+| DSP SAMPLE | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
+| SAMPLER | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
-only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy.
+only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
+the grain window; their instance holds the pluck's delay line. The samples themselves are the pool's, not counted.
+
+## The sample services
+
+- **One engine for every sample** (decided 2026-12-17): upstream plays a sample from the card (StreamVoice) until it
+  is in the sample RAM, then from the RAM (SampleModes); the two differ (9 of the 24 card / RAM reference pairs, by up
+  to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
+  checked against the RAM references.
+- **The samples come from the pool** through `exb_pool_pcm(slot, &info)` (agreed with the runtime 2026-12-17; it lands
+  with the SAMPLES work package, not in PR 62): interleaved int16 frames plus a guard frame, valid for the current
+  `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
+  with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
+- **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
+  case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
+  `wp1.1/README.md`).
 
 ## Coupling: where upstream's shared state went
 
@@ -65,6 +85,10 @@ only. WAVETABLE's shared part is the six built-in tables, built once per loaded 
   starts afresh", which is upstream's `!was_X || first`; the group must send it when a member is switched in.
 - **WAVETABLE card tables** need the sample pool reads (`exb_pool_read`, the SAMPLES work package) and a control
   service that builds their mip levels in steps, as upstream's `wt::step`. Until then such a TBL row is silent.
-- **Sample machines** (DSP SAMPLE, SAMPLER, GRANULAR, CHOP, MULTISAMPLE, LIVE IN) are not here yet.
+- **A playing sample must stay in place**: the engine reads the slot each block, and a trig with another pointer
+  starts over. The pool may not move or evict a slot that a voice is playing (between blocks too), or the note stops.
+- **GRANULAR, CHOP, MULTISAMPLE and LIVE IN** are not here yet (no references yet).
+- **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
+  A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's
   own timing of `stress()` on the render core (WP1.3).
