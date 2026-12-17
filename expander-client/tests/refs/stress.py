@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The stress table of the machine render services (port plan WP1.1, Q32): does each service's stress() put it in
+its costliest state?
+
+    stress.py [--build ../../services/build] [--runs 3] [SERVICE...]
+
+For each service, every candidate state below (each model, patch, TYPE ... struck hard, 1 s) is rendered by the host
+runner (build/host/run_service, the host EXBs), and so is the stress() state (the case's `stress` line, no events).
+The table gives each one's mean cost (ns of process() per frame, the best of --runs runs: the least disturbed; the five
+dearest are timed again with four times the runs) and its worst block. stress() is right when its mean is at least the costliest candidate's, within 10 % (timing noise); the
+script says which services fail that.
+
+These are host timings (x86-64 or whatever runs it): they rank the states, they are not the expander's budget. The
+budget comes from the AArch64 runtime's own measurements.
+"""
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from check_refs import fixtures, report, zone_value  # noqa: E402
+
+FRAMES = 48000
+HARD = 127
+
+
+def hits(p, note, every=0):
+    """A trig at frame 0 (and every `every` frames after, when given) with P1..P16 = p."""
+    lines = report(0, p, note, HARD)
+    if every:
+        for f in range(every, FRAMES, every):
+            lines.append(f"trig {f} {note} {HARD}")
+    return lines
+
+
+def candidates(service):
+    out = []
+    if service == "plaits":   # each model, DEC longest, the modulation amounts up
+        for z in range(17):
+            p = [64] * 16
+            p[0], p[4], p[11], p[12] = zone_value(z, 17), 127, 127, 127
+            out.append((f"model zone {z}", hits(p, 60)))
+    if service == "juno":     # each patch, a held note, the knobs up
+        for pat in range(128):
+            out.append((f"pat {pat}", hits([pat, 127, 100, 127, 0, 127, 127, 127], 60)))
+    if service == "daisy":    # each model, the longest ring, the brightest strike
+        for z in range(3):
+            p = [64] * 16
+            p[0], p[1], p[2], p[3], p[5], p[7] = zone_value(z, 3), 127, 127, 0, 127, 127
+            out.append((f"model zone {z}", hits(p, 36)))
+    if service == "fm":       # each ROM voice as a held six-note chord (MAJ, SPR 2, VOI 6), and alone
+        for pat in range(96):
+            out.append((f"pat {pat} chord 6", hits([pat, 127, 64, 100, 127, 64, 127, 127, 64, 64, 0, 0, 1, 0, 2, 6], 48)))
+        for pat in (0, 31, 63, 95):
+            out.append((f"pat {pat} mono", hits([pat, 127, 64, 100, 127, 64, 127, 127], 48)))
+    if service == "md":       # each set, every knob up, hit every 6000 frames
+        for s in range(30):
+            e = 0 if s < 8 else 1 if s < 17 else 2
+            t0, nt = (0, 8) if e == 0 else (8, 9) if e == 1 else (17, 13)
+            p = [127] * 8 + [zone_value(e, 3), zone_value(s - t0, nt), 127] + [64] * 5
+            out.append((f"set {s}", ["param 0 17 16383"] + hits(p, 60, 6000)))
+    if service == "wavetable":   # each warp x filter type, table B off and mixed in, UNI full, 8 notes ringing
+        for wz in range(9):
+            for fz in range(8):
+                for tb in (0, 5):
+                    p = [3, 64, zone_value(wz, 9), 100, 127, 100, 90, 100, 0, 127, 127, 100, tb, 64, 64, zone_value(fz, 8)]
+                    lines = report(0, p, 48, HARD)
+                    lines += [f"trig {12 * i} {48 + 5 * i} {HARD}" for i in range(1, 8)]
+                    out.append((f"warp {wz} ftype {fz} B {'on' if tb else 'off'}", lines))
+    if service in ("dsps", "sampler"):   # each MOD (PLAY) zone, each resonator model at full MIX, mono and stereo, hit every 0.25 s
+        mods, models = (9, [0]) if service == "sampler" else (7, [0, 1, 2])
+        for mz in range(mods):
+            for ez in models:
+                for smp in (1, 2):
+                    p = [zone_value(ez, 3), 127, 127, 0, 127, 64, 64, 127, 64, 64, smp, zone_value(mz, mods), 0, 120, 64, 100]
+                    out.append((f"mod {mz} model {ez} smp {smp}", hits(p, 60, 12000)))
+    return out
+
+
+def pool_lines(service):
+    """The sample services' pool slots (check_refs' two samples), ahead of every case and of the stress line."""
+    if service not in ("dsps", "sampler"):
+        return []
+    mono, stereo = fixtures()
+    return [f"pool 1 {mono}", f"pool 2 {stereo}"]
+
+
+def run(runner, exb, lines, runs):
+    best = None
+    with tempfile.TemporaryDirectory() as tmp:
+        case = Path(tmp) / "case.txt"
+        case.write_text("\n".join([f"frames {FRAMES}", "block 14"] + lines) + "\n")
+        for _ in range(runs):
+            r = subprocess.run([str(runner), str(exb), str(case), str(Path(tmp) / "o.raw")], capture_output=True, text=True)
+            if r.returncode != 0:
+                raise SystemExit(f"{exb}: {r.stderr.strip()}")
+            t = [ln for ln in r.stderr.splitlines() if ln.startswith("time ")][-1].split()
+            total, worst = int(t[1]), int(t[4])
+            if best is None or total < best[0]:
+                best = (total, worst)
+    return best[0] / FRAMES, best[1]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
+    ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler"])
+    a = ap.parse_args()
+    runner = Path(a.build) / "host" / "run_service"
+    bad = []
+    print("service\tcostliest candidate\tns/frame\tworst block ns\tstress() ns/frame\tworst block ns\tstress/costliest")
+    for svc in a.services:
+        exb = Path(a.build) / "host" / f"{svc}.exb"
+        pre = pool_lines(svc)
+        cs = {name: pre + lines for name, lines in candidates(svc)}
+        rows = [(name,) + run(runner, exb, lines, a.runs) for name, lines in cs.items()]
+        # the five dearest again, with more runs: a single slow run (the machine busy) does not make a candidate dear
+        rows.sort(key=lambda r: -r[1])
+        rows = [(r[0],) + run(runner, exb, cs[r[0]], 4 * a.runs) for r in rows[:5]]
+        top = max(rows, key=lambda r: r[1])
+        st = run(runner, exb, pre + ["stress"], 4 * a.runs)
+        ratio = st[0] / top[1]
+        print(f"{svc}\t{top[0]}\t{top[1]:.1f}\t{top[2]}\t{st[0]:.1f}\t{st[1]}\t{ratio:.2f}")
+        if ratio < 0.9:
+            bad.append(svc)
+    if bad:
+        print("stress() below the costliest candidate: " + " ".join(bad))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

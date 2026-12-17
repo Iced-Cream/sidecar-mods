@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/juno/juno_svc.cpp - JUNO as a render service (port plan WP1.1). Replaces, for this machine,
+// sidecar-firmware ace19d7 core/voices.cpp: voices_init's JUNO setup, juno_pick, juno_select (the knob sync and its
+// hold), voice_report's JUNO path, play_mono's JUNO branch, voice_note_off's and render_voices' JUNO parts. The engine
+// (juno::Voice, the 106's factory patches from shorepine/amy) is upstream's, unchanged, in upstream/engines/Juno.
+//
+// Parameters: P1 PAT P2 CUT P3 RES P4 ENV P5 ATK P6 DEC P7 REL P8 LEN (the Rytm's JUNO page; P9..P16 unused here).
+//
+// The project's JUNO list (upstream's junolib, kept by the library control service) reaches each instance as MSG:
+//   'J' 'N' n             the list holds n slots now (0: none, PAT picks a factory patch)
+//   'J' 'E' slot used b[18]   one slot's 18 bytes (the 106's sysex bytes); used 0: an empty slot (silent)
+// An instance holds the whole list, so a p-locked PAT plays at its trig with no round trip.
+//
+// The knob sync (upstream's 15 to the Rytm): when the sound's PAT picks another patch, the patch's own six sliders
+// (CUT RES ENV ATK DEC REL) play until the box's knobs carry them or move, and the box is told to set them: this
+// service sends 'J' 'K' k0..k5 to its control instance, which sends the box the PARAM writes. Upstream's rule for when
+// a report syncs: a 0x03 (knobs only, here PARAM events with no TRIG at that point) or the first report of the voice
+// as JUNO (here the first after make, or after a RESET).
+#include <new>
+
+#include "svc.h"
+#include "juno_voice.h"
+
+namespace {
+
+constexpr int kMaxList = 127;                       // presets/juno_lib.h
+constexpr int kJunoByte[6] = {5, 6, 7, 11, 12, 14};   // voices.cpp: the six the knobs carry
+const uint8_t kQuiet[18] = {0};
+
+struct Juno {
+  juno::Voice voice;
+  float in[16];               // the box's P1..P16 as last sent
+  float p[16];                // what plays: in, with the held six over P2..P7 while the sync holds
+  uint8_t list[kMaxList][18];
+  bool used[kMaxList];
+  int nlist;
+  int pat, key;               // juno_pat (-1 none yet), juno_key
+  uint8_t kb[18], hold[6], from[6], rytm[6];
+  bool holding, fresh, live, trig_seen;
+  int control;
+  uint8_t tell[8];            // a 'J' 'K' waiting for the next process() (make cannot send)
+  bool telling;
+
+  void init() {
+    voice.Init(48000.0f);
+    pat = key = -1;
+    holding = false;
+    fresh = true;
+    live = trig_seen = telling = false;
+    nlist = 0;
+    static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
+    for (int k = 0; k < 16; ++k) in[k] = p[k] = kInit[k];
+  }
+  // juno_pick: the patch PAT picks; its key (factory p, 128 + list slot)
+  int pick(int pt, const uint8_t** b) const {
+    if (!nlist) {
+      *b = juno::kPatches[pt & 127].b;
+      return pt & 127;
+    }
+    if (pt == 127 && nlist == kMaxList && used[126] && !memcmp(list[126], juno::kPatches[126].b, 18)) {
+      *b = juno::kPatches[127].b;   // a list seeded with the factory's rows: PAT 127 is still B88
+      return 127;
+    }
+    int slot = pt >= nlist ? nlist - 1 : pt;
+    *b = used[slot] ? list[slot] : kQuiet;
+    return 128 + slot;
+  }
+  void select(int pt, bool sync, bool force) {   // juno_select
+    pt = pt < 0 ? 0 : pt > 127 ? 127 : pt;
+    const uint8_t* b;
+    int k = pick(pt, &b);
+    voice.UsePatch(nlist && memcmp(b, juno::kPatches[pt & 127].b, 18) ? b : nullptr, "");
+    if (sync) {
+      pat = pt;
+      if (force || k != key || memcmp(b, kb, 18) != 0) {
+        key = k;
+        memcpy(kb, b, 18);
+        for (int i = 0; i < 6; ++i) hold[i] = b[kJunoByte[i]] & 0x7f, from[i] = rytm[i];
+        tell[0] = 'J', tell[1] = 'K';
+        for (int i = 0; i < 6; ++i) tell[2 + i] = hold[i];
+        telling = true;
+        holding = true;
+      }
+    }
+    if (holding) {
+      bool same = true, moved = false;
+      for (int i = 0; i < 6; ++i) {
+        same = same && rytm[i] == hold[i];
+        moved = moved || rytm[i] != from[i];
+      }
+      if (same || moved) holding = false;
+      else
+        for (int i = 0; i < 6; ++i) p[1 + i] = hold[i];
+    }
+    voice.SetKnobs(p);
+  }
+  void event(const svc::Ev& e) {
+    switch (e.type) {
+      case EXB_EV_PARAM:
+        if (e.a < 16) in[e.a] = (float)e.b / 128.0f;
+        break;
+      case EXB_EV_TRIG:
+        trig_seen = true;
+        report();
+        voice.NoteOn(e.a, (e.b < 1 ? 1 : e.b) / 127.0f);
+        live = true;
+        break;
+      case EXB_EV_RELEASE:
+        voice.NoteOff();
+        break;
+      case EXB_EV_RESET:   // the stream came back: the held note goes; the next report is the voice's first again
+        voice.NoteOff();
+        fresh = true;
+        break;
+      default:
+        break;
+    }
+  }
+  // voice_report's JUNO path, for the report the events since the last point make up
+  void report() {
+    for (int k = 0; k < 16; ++k) p[k] = in[k];
+    for (int i = 0; i < 6; ++i) {
+      int r = (int)in[1 + i];   // mod::base_of: the box's value (the LFOs are the control service's, on top)
+      rytm[i] = (uint8_t)(r < 0 ? 0 : r > 127 ? 127 : r);
+    }
+    const bool f = fresh;
+    fresh = false;
+    select((int)p[0], !trig_seen || f, f);
+  }
+  void settle() {
+    if (!trig_seen) report();   // a report with no trig (0x03); a trig's report ran before its note
+    trig_seen = false;
+  }
+  void msg(int, const uint8_t* d, int n) {
+    if (n >= 3 && d[0] == 'J' && d[1] == 'N') {
+      nlist = d[2] > kMaxList ? kMaxList : d[2];
+      if (pat >= 0) select(pat, true, false);   // juno_relist
+    } else if (n >= 22 && d[0] == 'J' && d[1] == 'E' && d[2] < kMaxList) {
+      used[d[2]] = d[3] != 0;
+      memcpy(list[d[2]], d + 4, 18);
+    }
+  }
+  bool sounding() const { return live; }
+  bool render(int16_t* l, int16_t* r, bool) {
+    if (telling) {
+      if (control >= 0) exb_send(control, EXB_EV_MSG, 0, 0, tell, 8, 0);
+      telling = false;
+    }
+    if (!live) {
+      for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
+      return false;
+    }
+    float o[svc::kBlock];
+    voice.Render(o, svc::kBlock);
+    svc::rows07(o, l, r, svc::kBlock);
+    return true;
+  }
+};
+
+using Inst = svc::Runner<Juno>;
+
+void* make(const exb_make* m) {
+  if (m->rate != 48000 || m->mem_bytes < sizeof(Inst)) return nullptr;
+  void* mem = exb_alloc(sizeof(Inst));
+  if (!mem) return nullptr;
+  Inst* x = new (mem) Inst();
+  x->ctx.seed();
+  x->m.init();
+  x->m.control = svc::control_of();
+  return x;
+}
+int process(void* inst, const exb_block* b) { return static_cast<Inst*>(inst)->process(b); }
+// The worst state (Q32): a held note on a patch with the LFO on and the chorus, the filter open and resonant; JUNO's
+// cost hardly depends on the patch (one oscillator, the ladder filter at full rate, the chorus line always run)
+void stress(void* inst) {
+  Inst* x = static_cast<Inst*>(inst);
+  svc::Ctx* saved = svc::cur();
+  svc::enter(&x->ctx);
+  Juno& j = x->m;
+  float k[16] = {4, 127, 100, 127, 0, 127, 127, 127};   // A15 Moving Strings: LFO and chorus; CUT RES ENV up, LEN held
+  for (int i = 0; i < 16; ++i) j.in[i] = k[i];
+  j.fresh = false;
+  j.report();
+  j.voice.NoteOn(60, 1.0f);
+  j.live = true;
+  svc::enter(saved);
+}
+
+const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
+
+}  // namespace
+
+EXB_DESC = {.name = "JUNO", .version = 1, .kind = EXB_KIND_RENDER, .out_count = 2, .queue = 64,
+            .inst_bytes = sizeof(Inst) + 64};
+EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
+#define P(n, d) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}
+EXB_PARAMS = {{.name = "PAT", .def = 0, .mod = EXB_MOD_STEP, .steps = 128, .lo = 0, .hi = 16383},
+              P("CUT", 64), P("RES", 64), P("ENV", 64), P("ATK", 64), P("DEC", 64), P("REL", 64), P("LEN", 64),
+              P("P9", 64), P("P10", 64), P("P11", 64), P("P12", 64), P("P13", 64), P("P14", 64), P("P15", 64),
+              P("P16", 64), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+EXB_ENTRY { return &kRender; }
