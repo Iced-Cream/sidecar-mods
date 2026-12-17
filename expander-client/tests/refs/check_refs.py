@@ -74,6 +74,16 @@ def cases(service):
     if service == "fm":   # PAT TIM MOR DEC LPG TUN LEV LEN, the rest 64 (CHD 64 reads as OFF: the mono note)
         for pat in (0, 1, 2, 3, 4, 8, 16, 31):
             out.append((f"machines/fm6_pat{pat:03d}", 36000, report(0, [pat, 64, 64, 64, 64, 64, 100, 127], 60) + ["release 24000 60"], 1))
+    if service == "md":   # every set: P9 ENGINE, P10 TYPE in its zones, P11 LEV 100, the rest 64; MD's layout (LAYOUT on)
+        types = ["BD", "SD", "XT", "CP", "RS", "CB", "HH", "CY", "BD", "SD", "MT", "ML", "MA", "RS", "RC", "CC", "HH",
+                 "BD", "SD", "XT", "CP", "RS", "CB", "CH", "OH", "CY", "MA", "CL", "XC", "B2"]
+        for s in range(30):
+            e = 0 if s < 8 else 1 if s < 17 else 2
+            t0, nt = (0, 8) if e == 0 else (8, 9) if e == 1 else (17, 13)
+            p = [64] * 16
+            p[8], p[9], p[10] = zone_value(e, 3), zone_value(s - t0, nt), 100
+            name = f"md_set{s:02d}_{['FM', 'PI', 'TRX'][e]}_{types[s]}"
+            out.append((f"machines/{name}", 36000, ["param 0 17 16383"] + report(0, p, 60), 1))
     return out
 
 
