@@ -4,8 +4,8 @@
 services use that the runtime checkout does not declare yet, so tools/exb.py lists them and exbpack takes them:
 
 - exb_core (decided 2026-12-17; expander-runtime PR 62), after exb_wake under CORE;
-- exb_pool_pcm (agreed with the runtime work 2026-12-17; lands with the SAMPLES package, WP5.1), after exb_pool_read
-  under SAMPLES: a render instance's read-only pointer to a wholly resident pool slot, interleaved int16 frames and a
+- exb_pool_pcm (agreed with the runtime work 2026-12-17; a guest read of expander-core's box pool, Q37; the runtime's
+  WP1.4), after exb_pool_read: a render instance's read-only pointer to a wholly resident pool slot, interleaved int16 frames and a
   guard frame (a copy of the last), valid for the current process() call only; null while the slot is not wholly in.
 
     add_imports.py OVERLAY      (OVERLAY/blob/exb.h and OVERLAY/tools/exb.py are edited in place)

@@ -52,8 +52,9 @@ the grain window; their instance holds the pluck's delay line. The samples thems
   is in the sample RAM, then from the RAM (SampleModes); the two differ (9 of the 24 card / RAM reference pairs, by up
   to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
   checked against the RAM references.
-- **The samples come from the pool** through `exb_pool_pcm(slot, &info)` (agreed with the runtime 2026-12-17; it lands
-  with the SAMPLES work package, not in PR 62): interleaved int16 frames plus a guard frame, valid for the current
+- **The samples come from expander-core's box sample pool**, read as a guest (Q37, decided 2026-12-17), through
+  `exb_pool_pcm(slot, &info)` (the call agreed with the runtime work 2026-12-17; guest access is the runtime's WP1.4,
+  not in PR 62): interleaved int16 frames plus a guard frame, valid for the current
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
@@ -83,11 +84,13 @@ the grain window; their instance holds the pluck's delay line. The samples thems
 
 - **Switching machines per trig with no gap** needs WP1.4's voice groups. A service treats RESET as "this voice
   starts afresh", which is upstream's `!was_X || first`; the group must send it when a member is switched in.
-- **WAVETABLE card tables** need the sample pool reads (`exb_pool_read`, the SAMPLES work package) and a control
+- **WAVETABLE card tables** need box-pool reads (`exb_pool_read`, as a guest of expander-core's pool) and a control
   service that builds their mip levels in steps, as upstream's `wt::step`. Until then such a TBL row is silent.
 - **A playing sample must stay in place**: the engine reads the slot each block, and a trig with another pointer
-  starts over. The pool may not move or evict a slot that a voice is playing (between blocks too), or the note stops.
-- **GRANULAR, CHOP, MULTISAMPLE and LIVE IN** are not here yet (no references yet).
+  starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
+  too), or the note stops.
+- **The sample services are parked** (decided 2026-12-17) until the box pool and guest access exist; GRANULAR,
+  CHOP, MULTISAMPLE and LIVE IN wait with them.
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's

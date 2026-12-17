@@ -7,9 +7,9 @@
 // and rytm::DaisyEngine (the resonator, upstream/engines/DaisySP).
 //
 // Every sample plays through upstream's sample RAM engine, SampleModes (decided 2026-12-17): upstream's card stream
-// (StreamVoice), which it used for a sample not yet in RAM, is not ported. The sample comes from the mod's sample pool:
-// exb_pool_pcm gives a wholly resident slot's int16 frames for the current block (agreed with the runtime work
-// 2026-12-17; the SAMPLES package, WP5.1). A trig whose sample is not in yet waits for it, up to a second, as
+// (StreamVoice), which it used for a sample not yet in RAM, is not ported. The sample comes from expander-core's box sample
+// pool, read as a guest (Q37): exb_pool_pcm gives a wholly resident slot's int16 frames for the current block (agreed
+// with the runtime work 2026-12-17; guest access is the runtime's WP1.4). A trig whose sample is not in yet waits for it, up to a second, as
 // upstream's RAM path does (ram_wait, kRamLateMs).
 //
 // Parameters, as the Rytm's page: P1..P8 ENG STR BRI DMP MIX FB TUN LEV (the resonator; SAMPLER reads none of them),
