@@ -66,6 +66,11 @@ def cases(service):
     if service == "juno":   # PAT, the knobs on their own (64), LEN 127 until the note-off
         for pat in range(0, 128, 8):
             out.append((f"machines/juno_pat{pat:03d}", 36000, report(0, [pat, 64, 64, 64, 64, 64, 64, 127], 60) + ["release 24000 60"], 1))
+    if service == "daisy":   # ENG in 3 zones, INP 0; no note-off
+        for z in range(3):
+            p = list(MID)
+            p[0], p[4] = zone_value(z, 3), 0
+            out.append((f"machines/daisy_m{z}", 36000, report(0, p, 57), 1))
     return out
 
 

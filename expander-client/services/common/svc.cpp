@@ -23,3 +23,7 @@ extern "C" char* strncpy(char* d, const char* s, size_t n) {   // juno::Voice::U
   for (; i < n; ++i) d[i] = 0;
   return d;
 }
+// fminf / fmaxf: one instruction on AArch64 (fminnm / fmaxnm, which the compiler emits there); a call on the host
+// build. As C99 says: a NaN argument gives the other.
+extern "C" float fminf(float a, float b) { return a != a ? b : b != b ? a : a < b ? a : b; }
+extern "C" float fmaxf(float a, float b) { return a != a ? b : b != b ? a : a > b ? a : b; }
