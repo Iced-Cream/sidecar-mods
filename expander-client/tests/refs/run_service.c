@@ -3,7 +3,8 @@
 // reference check (check_refs.py). The file is read, placed and started by the runtime's own loader (expander-runtime
 // runtime/exb_read.c, exb_load.c); its imports are this program's: the C memory and math functions of the C library
 // it is linked with (glibc, as the reference renders' build), exb_alloc out of the instance's memory, and exb_core
-// (the render core: 1, as the Pi's first render core).
+// (the render core: 1, as the Pi's first render core), exb_part (a control instance, handle 900) and exb_send (each
+// send written to stderr).
 //   run_service SERVICE.exb CASE OUT.f32
 // CASE, a text file, one item a line:
 //   frames N             how many frames to render (default 48000)
@@ -51,11 +52,20 @@ static void* my_alloc(size_t n) {
 static int in_process;
 static int my_core(void) { return in_process ? 1 : -1; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
+static int my_part(int req, int part, int* first, int* count) { (void)req, (void)part, *first = 900, *count = 1; return 0; }
+static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
+  fprintf(stderr, "send %d type %d a %d b %d delay %d:", inst, type, a, b, delay);
+  for (int k = 0; k < n; ++k) fprintf(stderr, " %02x", ((const uint8_t*)data)[k]);
+  fprintf(stderr, "\n");
+  return 0;
+}
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   if (hash == exb_hash("exb_alloc")) return (exb_fn)my_alloc;
   if (hash == exb_hash("exb_core")) return (exb_fn)my_core;
   if (hash == exb_hash("exb_log")) return (exb_fn)my_log;
+  if (hash == exb_hash("exb_part")) return (exb_fn)my_part;     // the service's control instance: handle 900
+  if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
   exb_fn f = exb_plat_find(hash);
   if (!f) fprintf(stderr, "run_service: no import %s\n", name ? name->name : "?");
   return f;

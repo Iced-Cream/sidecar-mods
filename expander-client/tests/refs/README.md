@@ -12,12 +12,13 @@ Upstream's render tool (`core/tests/demo/render_refs.cpp`, added by the WP0.1 pa
 drives the core's own voice path with one fixed stimulus per case and writes each render as a WAV. The renders are
 not in this repository (they stay in the project's files, with the patch that makes them).
 
-The check uses the renders made with one change: `REFS_RESEED=1` seeds stmlib's Random (`0x21`) and newlib's rand()
-(`1`) after each case's `voices_init`. The WP0.1 set runs every case in one process without seeding, so a case's
-noise continues the generators from wherever the case before left them; a service instance starts its own
-generators from their first state, so only a seeded case can be compared. Seeding changes three of the 74 machine
-renders (`plaits_m13_16`, `plaits_m14_18`, `plaits_m15_19`, the models that read the noise generator); the other 71
-are byte-identical to the WP0.1 set.
+The check uses the renders made with one change: under `REFS_RESEED=1` each case starts from a fresh voice, as a new
+service instance does: the engines' objects as at boot, then `voices_init`, stmlib's Random seeded `0x21`, newlib's
+rand() `1`, no report seen yet and no machine flag left from the case before. The WP0.1 set runs every case in one
+process from the state the case before left, which no instance ever sees. 18 of the machine renders differ from WP0.1
+because of it: three PLAITS models that read the noise generator, and every JUNO case after the first (the voice was
+still JUNO, so its trig did not sync the patch's sliders, and the engine carried the last case's output level). The
+others are byte-identical to the WP0.1 set. The tool and the renders are in the project's files (`wp1.1/`).
 
 The renders are `render_voices`' rows after `kVoiceGain` (0.35 in Q15). A service stops before the INSERT chain and
 the gain, as the port's split puts them in later stages, so the check applies the same gain to the service's rows.

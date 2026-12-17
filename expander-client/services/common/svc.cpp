@@ -15,3 +15,11 @@ extern "C" int rand(void) {
   return (int)((n >> 32) & 0x7fffffff);
 }
 extern "C" void srand(unsigned seed) { svc::cur()->rand_next = seed; }
+
+// C library functions upstream's engines call that blob/exb.h does not list: the blob's own (hidden) copies.
+extern "C" char* strncpy(char* d, const char* s, size_t n) {   // juno::Voice::UsePatch
+  size_t i = 0;
+  for (; i < n && s[i]; ++i) d[i] = s[i];
+  for (; i < n; ++i) d[i] = 0;
+  return d;
+}

@@ -57,6 +57,16 @@ inline void enter(Ctx* x) {
 }
 
 inline int16_t clip16(float y) { return (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y); }
+// simd::clip_rows: a machine's float output into its row, o * 0.7 * 32767, clipped (core/simd.h)
+inline void rows07(const float* o, int16_t* l, int16_t* r, int n) {
+  for (int s = 0; s < n; ++s) l[s] = r[s] = clip16(o[s] * 0.7f * 32767.0f);
+}
+// The service's control instance (exb_part in make), for what the box must hear (upstream's messages to the Rytm):
+// -1 none. A render instance may send only to it, from process(), at most 32 bytes (exb_send).
+inline int control_of() {
+  int first = -1, count = 0;
+  return exb_part(-1, -1, &first, &count) == 0 && count > 0 ? first : -1;
+}
 
 // Events kept for the chunk they belong to
 struct Ev {

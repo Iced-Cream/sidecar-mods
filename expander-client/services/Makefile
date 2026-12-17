@@ -30,8 +30,9 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits
+SERVICES := plaits juno
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
+juno_SRC := juno/juno_svc.cpp
 
 all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
 
