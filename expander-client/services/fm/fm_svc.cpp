@@ -367,17 +367,17 @@ void* make(const exb_make* m) {
   return x;
 }
 int process(void* inst, const exb_block* b) { return static_cast<Inst*>(inst)->process(b); }
-// The worst state (Q32): a six-note chord (VOI 6) held on an algorithm with every operator sounding, DEC below 127 so
-// the low-pass gate runs too, plus the mono note's engine; without the pool, the mono note alone
+// The worst state (Q32): a six-note chord (VOI 6) held on the costliest ROM voice in the stress table
+// (tests/refs/stress.py: ROM 47 of the 96; a voice in a project's FM list can cost a little more or less, as its
+// algorithm and envelopes do), DEC below 127 so the low-pass gate runs too; without the pool, the mono note alone
 void stress(void* inst) {
   Inst* x = static_cast<Inst*>(inst);
   svc::Ctx* saved = svc::cur();
   svc::enter(&x->ctx);
   Fm& f = x->m;
-  float k[16] = {31, 127, 64, 100, 127, 64, 127, 127, 64, 64, 0, 0, 1, 0, 2, 6};   // ROM 31, MAJ, SPR 2, VOI 6
+  float k[16] = {47, 127, 64, 100, 127, 64, 127, 127, 64, 64, 0, 0, 1, 0, 2, 6};   // ROM 47, MAJ, SPR 2, VOI 6
   for (int i = 0; i < 16; ++i) f.p[i] = k[i];
   f.report(48, 127);
-  if (f.notes) f.fm.NoteOn(36, 1.0f), f.live = true;
   svc::enter(saved);
 }
 

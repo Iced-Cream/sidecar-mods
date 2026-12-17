@@ -117,15 +117,16 @@ void* make(const exb_make* m) {
   return x;
 }
 int process(void* inst, const exb_block* b) { return static_cast<Inst*>(inst)->process(b); }
-// The worst state (Q32): the costliest of the 17 models measured by upstream's boot bench rows is set by the service
-// tests (WP1.1 stress table); here a trig on that model with every modulation amount up, so the timed blocks run
-// the engine with its LPG open.
+// The worst state (Q32): the costliest of the 17 models in the stress table (tests/refs/stress.py: model 12, the
+// additive HARMONIC, about 3.5x the next; upstream's spike3 found the same), struck with DEC longest and the
+// modulation amounts up, so the timed blocks run the engine with its LPG open.
 void stress(void* inst) {
   Inst* x = static_cast<Inst*>(inst);
   svc::Ctx* saved = svc::cur();
   svc::enter(&x->ctx);
   Plaits& m = x->m;
-  m.p[0] = 127;          // the last zone's model (SPEECH, engine 20 is the curated list's last; see the stress table)
+  for (int k = 0; k < 16; ++k) m.p[k] = 64;
+  m.p[0] = 69;           // zone 9 of 17: model 12 (HARMONIC)
   m.p[4] = 127;          // DEC: the longest decay, so the timed second stays loud
   m.p[11] = m.p[12] = 127;
   m.settle();

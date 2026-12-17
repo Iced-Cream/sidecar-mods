@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 
 #include "exb_load.h"
 #include "plat.h"
@@ -162,6 +163,7 @@ int main(int argc, char** argv) {
   float* o[2] = {malloc(sizeof(float) * block), malloc(sizeof(float) * block)};
   struct exb_event* be = calloc(MAXEV, sizeof *be);
   int next = 0;
+  uint64_t total_ns = 0, worst_ns = 0;
   for (uint64_t at = 0; at < frames; at += block) {
     uint32_t fr = block;
     int k = 0;
@@ -174,13 +176,22 @@ int main(int argc, char** argv) {
     }
     memset(o[0], 0, sizeof(float) * block), memset(o[1], 0, sizeof(float) * block);
     struct exb_block b = {.frames = fr, .n_events = (uint32_t)k, .out = o, .events = be, .frame = at, .param = param};
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     in_process = 1;
     rd->process(inst, &b);
     in_process = 0;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000u + (uint64_t)t1.tv_nsec - (uint64_t)t0.tv_nsec;
+    total_ns += ns;
+    if (ns > worst_ns) worst_ns = ns;
     for (uint32_t s = 0; s < fr; ++s) lr[2 * s] = o[0][s], lr[2 * s + 1] = o[1][s];
     uint32_t keep = at + fr > frames ? (uint32_t)(frames - at) : fr;
     fwrite(lr, sizeof(float), 2 * keep, out);
   }
   fclose(out);
+  // the time process() took (stderr): what the stress table reads, on the machine this runner ran on
+  fprintf(stderr, "time %llu ns total, %llu ns worst block, %llu frames\n", (unsigned long long)total_ns,
+          (unsigned long long)worst_ns, (unsigned long long)frames);
   return 0;
 }
