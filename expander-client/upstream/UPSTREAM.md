@@ -1,0 +1,17 @@
+# Upstream code copied into the expander client
+
+Port plan D2: upstream code reused as it is is copied here as ordinary files, not a submodule. Edits to copied code
+are kept small; this folder has none. `tools/sync_upstream.sh SIDECAR_FIRMWARE_DIR` copies it again from a
+sidecar-firmware checkout and shows the difference against what is committed.
+
+| Folder | From | Commit | Licence |
+|---|---|---|---|
+| `engines/` | sidecar-firmware `core/engines/setup_engines.sh`'s output: Plaits and stmlib (Mutable Instruments' eurorack, pinned by `teensy/setup_plaits_lib.sh`), DaisySP (Electrosmith, `teensy/setup_daisysp_lib.sh`), Juno (from shorepine/amy, `teensy/setup_juno_lib.sh`), Sampler (`teensy/setup_sampler_lib.sh`), MDKit (soejrd/mdkit, `third_party/mdkit`, with the MD plugin's glue) | trigcondition/sidecar-firmware `ace19d7` (Sidecar 0.5.3) | MIT (Plaits, stmlib, DaisySP, amy), CC0 1.0 (mdkit), GPL-2.0-or-later (sidecar-firmware's own files among them) |
+| `core/` | sidecar-firmware `core/`, the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
+
+`engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
+`ace19d7`, checked with `diff -r` on 2026-12-17).
+
+The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
+under `services/`) names in each file the upstream file and commit it replaces; later upstream changes to it are
+carried over by hand.

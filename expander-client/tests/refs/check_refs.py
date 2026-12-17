@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The reference check of the machine render services (port plan WP1.1): each service, run by run_service under
+qemu-user, against upstream 0.5.3's own renders of the same case.
+
+    check_refs.py --refs DIR [--qemu qemu-aarch64-static] [--build ../../services/build] [--block 14] SERVICE...
+
+The references are taken after upstream's kVoiceGain, so the service's rows get the same gain before the compare.
+DIR holds the renders as upstream's render tool writes them (core/tests/demo/render_refs.cpp of the WP0.1 patch,
+run with REFS_RESEED=1: each case starts the noise generators from their first state, as a fresh instance does;
+README.md says why). The cases below are that tool's, case for case: the same reports as events, the same note-offs,
+the same lengths. A render matches when every sample is equal (bit exact), or, where a case is listed in TOLERANCE,
+within the stated bound; anything else fails with the first differing frame and the largest difference.
+"""
+import argparse
+import struct
+import subprocess
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def zone_value(z, n):
+    """A value in eng_zone(., n) == z (render_refs.cpp's zone_value)."""
+    def eng_zone(p):
+        v = int(p)
+        v = 0 if v < 0 else 127 if v > 127 else v
+        zz = (v * n) >> 7
+        return n - 1 if zz >= n else zz
+    for v in range(128):
+        if eng_zone(v) == z and eng_zone(v + 0.99) == z and (v >= 127 or eng_zone(v - 0.5) == z or v == 0):
+            return v
+    return 0
+
+
+def value14(p):
+    """A report's P (0..127.99, two bytes) as the parameter value: the integer part * 128 + the 7-bit fraction."""
+    i = int(p)
+    return i * 128 + (int((p - i) * 128) & 0x7F)
+
+
+def report(frame, p, note=None, vel=100):
+    """A 0x04 (note given) or 0x03 report: P1..P16 as PARAM events, then the TRIG."""
+    p = list(p) + [64] * (16 - len(p))
+    lines = [f"param {frame} {k} {value14(x)}" for k, x in enumerate(p)]
+    if note is not None:
+        lines.append(f"trig {frame} {note} {vel}")
+    return lines
+
+
+MID = [64, 64, 64, 64, 64, 64, 64, 100, 64, 64, 64, 64, 64, 64, 64, 100]
+PLAITS_MODELS = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20]
+
+
+def cases(service):
+    """(reference name, frames, case lines, channels compared) for each of render_refs' cases of this machine."""
+    out = []
+    if service == "plaits":
+        for z in range(17):
+            p = list(MID)
+            p[0] = zone_value(z, 17)
+            out.append((f"machines/plaits_m{z:02d}_{PLAITS_MODELS[z]}", 36000, report(0, p, 48) + ["release 24000 48"], 1))
+    return out
+
+
+# The references are render_voices' rows after kVoiceGain (voices.h: 0.35 in Q15, rounded), which upstream applies
+# after the voice's INSERT chain. The services stop before the chain (svc.h), so the check applies the same gain.
+KVOICE_Q = int(0.35 * 32768.0 + 0.5)
+
+
+def voice_gain(row):
+    return (row * KVOICE_Q + 16384) >> 15
+
+
+TOLERANCE = {}   # reference name: (max absolute difference in int16 steps, why)
+
+
+def read_wav(path):
+    with wave.open(str(path), "rb") as w:
+        n, ch = w.getnframes(), w.getnchannels()
+        data = w.readframes(n)
+    return list(struct.unpack(f"<{n * ch}h", data)), ch
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--refs", required=True)
+    ap.add_argument("--qemu", default="qemu-aarch64-static")
+    ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
+    ap.add_argument("--block", type=int, default=14)
+    ap.add_argument("services", nargs="+")
+    a = ap.parse_args()
+    runner = Path(a.build) / "aarch64" / "run_service"
+    bad = total = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for svc in a.services:
+            exb = Path(a.build) / "aarch64" / f"{svc}.exb"
+            for name, frames, lines, chans in cases(svc):
+                total += 1
+                case = Path(tmp) / "case.txt"
+                case.write_text("\n".join([f"frames {frames}", f"block {a.block}"] + lines) + "\n")
+                raw = Path(tmp) / "out.f32"
+                r = subprocess.run([a.qemu, str(runner), str(exb), str(case), str(raw)], capture_output=True, text=True)
+                if r.returncode:
+                    print(f"FAIL {name}: run_service {r.returncode}: {r.stderr.strip()}")
+                    bad += 1
+                    continue
+                f = struct.unpack(f"<{frames * 2}f", raw.read_bytes())
+                ref, rch = read_wav(Path(a.refs) / f"{name}.wav")
+                got = []
+                for i in range(frames):
+                    for c in range(rch):
+                        got.append(voice_gain(int(round(f[2 * i + c] * 32768.0))))
+                if len(got) != len(ref):
+                    print(f"FAIL {name}: {len(got) // rch} frames, the reference has {len(ref) // rch}")
+                    bad += 1
+                    continue
+                diffs = [(i, g - e) for i, (g, e) in enumerate(zip(got, ref)) if g != e]
+                if not diffs:
+                    print(f"PASS {name} (bit exact, {frames} frames)")
+                    continue
+                worst = max(abs(d) for _, d in diffs)
+                tol = TOLERANCE.get(name)
+                if tol and worst <= tol[0]:
+                    print(f"PASS {name} (within {tol[0]}: {len(diffs)} samples differ, worst {worst}; {tol[1]})")
+                    continue
+                print(f"FAIL {name}: {len(diffs)} samples differ, first at frame {diffs[0][0] // rch}, worst {worst}")
+                bad += 1
+    print(f"{total - bad} of {total} match")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Sidecar machine render services (port plan WP1.1): one EXB per machine, built from upstream's engines
+# (../upstream/engines, unchanged) and the port's own glue here.
+#   make                      the services for AArch64 (the expander) into build/aarch64/, and for the host (x86-64)
+#                             into build/host/
+#   make test                 the reference check (../tests/refs): every service against the reference renders,
+#                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
+# Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
+# tools/exbpack.py; aarch64-linux-gnu-g++ (the reference renders were made with that compiler, g++ 13, and the same
+# float flags); qemu-aarch64(-static) for the test.
+EXPANDER_RUNTIME ?= ../../../expander-runtime
+RT := $(abspath $(EXPANDER_RUNTIME))
+ENG := ../upstream/engines
+OV := build/rt
+AARCH64_CXX ?= aarch64-linux-gnu-g++
+AARCH64_CC ?= aarch64-linux-gnu-gcc
+HOST_CXX ?= g++
+HOST_CC ?= gcc
+QEMU ?= qemu-aarch64-static
+
+# As upstream's core build (core/Makefile CXXFLAGS / CFLAGS: -O2 -ffp-contract=fast -fPIC, ENG_FLAGS -DTEST), so the
+# float code contracts the same way; then what a blob needs (blob/exb.h: no C++ library, no exceptions, no RTTI).
+COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-asynchronous-unwind-tables \
+  -fno-stack-protector -fno-builtin-rand -w
+CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
+CFLAGS := $(COMMON) -std=c99
+INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
+LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/blob/exb.ld
+
+PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
+COMMON_SRC := common/svc.cpp
+
+SERVICES := plaits
+plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
+
+all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
+
+# The runtime's blob/ and tools/, with exb_core (decided 2026-12-17, expander-runtime WP1.4) added when the checkout
+# does not have it yet. This step goes once the runtime's main has the import.
+$(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py
+	mkdir -p $(OV)
+	cp -R $(RT)/blob $(RT)/tools $(OV)/
+	mkdir -p $(OV)/platform && cp $(RT)/platform/plat_math.h $(OV)/platform/
+	grep -q 'exb_core' $(OV)/blob/exb.h || python3 common/add_exb_core.py $(OV)/blob/exb.h
+	touch $@
+
+define service
+build/aarch64/$(1).elf: $$($(1)_SRC) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+	@mkdir -p build/aarch64
+	$(AARCH64_CXX) $(CXXFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC)
+build/host/$(1).elf: $$($(1)_SRC) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC)
+endef
+$(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+
+build/%.exb: build/%.elf
+	python3 $(OV)/tools/exbpack.py $< $@
+
+sizes: all
+	@for f in build/aarch64/*.exb; do printf '%s\t%s\n' "$$(basename $$f .exb)" "$$(stat -c %s $$f)"; done
+
+# The reference check's runner (../tests/refs/run_service.c), static for AArch64: the runtime's loader, the services'
+# imports from glibc's libm as the reference renders had them
+LOADER := $(RT)/runtime/exb_read.c $(RT)/runtime/exb_load.c
+build/aarch64/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp
+	@mkdir -p build/aarch64 $(OV)/runtime
+	cd $(OV) && python3 tools/exb.py write
+	$(AARCH64_CC) -O2 -std=c11 -D_DEFAULT_SOURCE -static -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) \
+	  $(OV)/runtime/exb_names.c -lm
+
+REFS ?= /mnt/project-files/wp1.1/seeded-refs
+test: all build/aarch64/run_service
+	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(SERVICES)
+
+.PHONY: all sizes test

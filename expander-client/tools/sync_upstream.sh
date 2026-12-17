@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copies the upstream code the expander client reuses as it is (port plan D2) from a sidecar-firmware checkout into
+# expander-client/upstream/, then shows what changed against the copy in git, local edits included.
+#   expander-client/tools/sync_upstream.sh SIDECAR_FIRMWARE_DIR
+# The checkout must be at the commit UPSTREAM.md names (or a newer one you mean to take: update UPSTREAM.md with it).
+#   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
+#                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
+#   upstream/core/     the core files listed in CORE below, unchanged
+# Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
+# (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
+set -euo pipefail
+SF=$(cd "${1:?usage: sync_upstream.sh SIDECAR_FIRMWARE_DIR}" && pwd)
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+DEST=$HERE/upstream
+CORE=(
+  machines.h
+  platform.h
+  md/md.h md/md.cpp
+  engines/stream_voice.h
+)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if sed --version >/dev/null 2>&1; then   # GNU sed: take BSD's `-i ''`
+  cat > "$tmp/sed" <<'S'
+#!/bin/bash
+a=(); skip=0
+for x in "$@"; do if [ "$skip" = 1 ]; then skip=0; [ -z "$x" ] && continue; fi; [ "$x" = -i ] && skip=1; a+=("$x"); done
+exec /usr/bin/sed "${a[@]}"
+S
+  chmod +x "$tmp/sed"
+  export PATH=$tmp:$PATH
+fi
+"$SF/core/engines/setup_engines.sh" "$tmp/engines" >/dev/null
+rm -rf "$DEST/engines"
+mkdir -p "$DEST"
+cp -R "$tmp/engines" "$DEST/engines"
+for f in "${CORE[@]}"; do
+  [ -f "$SF/core/$f" ] || { echo "sync_upstream.sh: core/$f is not in $SF"; exit 1; }
+  mkdir -p "$DEST/core/$(dirname "$f")"
+  cp "$SF/core/$f" "$DEST/core/$f"
+done
+echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
+git -C "$HERE" status --short -- upstream | head -50
+git -C "$HERE" diff --stat -- upstream | tail -1
