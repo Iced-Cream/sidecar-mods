@@ -31,13 +31,14 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md
+SERVICES := plaits juno daisy fm md wavetable
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
 daisy_SRC := daisy/daisy_svc.cpp $(DAISY_ENG)
 fm_SRC := fm/fm_svc.cpp $(PLAITS_ENG)
 md_SRC := md/md_svc.cpp
+wavetable_SRC := wavetable/wt_svc.cpp ../upstream/core/wavetable/tables.cpp
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 

@@ -63,6 +63,14 @@ def candidates(service):
             t0, nt = (0, 8) if e == 0 else (8, 9) if e == 1 else (17, 13)
             p = [127] * 8 + [zone_value(e, 3), zone_value(s - t0, nt), 127] + [64] * 5
             out.append((f"set {s}", ["param 0 17 16383"] + hits(p, 60, 6000)))
+    if service == "wavetable":   # each warp x filter type, table B off and mixed in, UNI full, 8 notes ringing
+        for wz in range(9):
+            for fz in range(8):
+                for tb in (0, 5):
+                    p = [3, 64, zone_value(wz, 9), 100, 127, 100, 90, 100, 0, 127, 127, 100, tb, 64, 64, zone_value(fz, 8)]
+                    lines = report(0, p, 48, HARD)
+                    lines += [f"trig {12 * i} {48 + 5 * i} {HARD}" for i in range(1, 8)]
+                    out.append((f"warp {wz} ftype {fz} B {'on' if tb else 'off'}", lines))
     return out
 
 
@@ -86,7 +94,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md"])
+    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable"])
     a = ap.parse_args()
     runner = Path(a.build) / "host" / "run_service"
     bad = []

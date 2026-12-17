@@ -84,6 +84,11 @@ def cases(service):
             p[8], p[9], p[10] = zone_value(e, 3), zone_value(s - t0, nt), 100
             name = f"md_set{s:02d}_{['FM', 'PI', 'TRX'][e]}_{types[s]}"
             out.append((f"machines/{name}", 36000, ["param 0 17 16383"] + report(0, p, 60), 1))
+    if service == "wavetable":   # the built-ins A001..A006 at four POS, a held note, its note-off at 24000
+        for tbl, name in enumerate(["basic", "pwm", "vocal", "organ", "fm", "sync"], 1):
+            for pos in (0, 40, 84, 127):
+                p = [tbl, pos, 0, 0, 30, 0, 100, 0, 5, 100, 120, 64, 0, 0, 0, 0]
+                out.append((f"machines/wavetable_{name}_pos{pos:03d}", 36000, report(0, p, 48) + ["release 24000 48"], 1))
     return out
 
 

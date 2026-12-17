@@ -18,6 +18,8 @@ CORE=(
   platform.h
   md/md.h md/md.cpp
   engines/stream_voice.h
+  simd.h
+  wavetable/tables.h wavetable/tables.cpp
 )
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

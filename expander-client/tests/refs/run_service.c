@@ -138,12 +138,23 @@ int main(int argc, char** argv) {
   }
   fclose(cf);
 
+  // the shared part (init, once per loaded copy), as the runtime builds it: the wanted size, zeroed, read only after
+  uint32_t sb = x.h.shared_want ? x.h.shared_want : x.h.shared_bytes;
+  const void* shared = 0;
+  if (rd->init) {
+    void* smem = aligned_alloc(64, (sb + 63) & ~63u);
+    if (!smem) return fprintf(stderr, "run_service: no memory for the shared part\n"), 1;
+    memset(smem, 0, sb);
+    shared = rd->init(smem);
+    if (!shared) return fprintf(stderr, "run_service: init refused\n"), 1;
+  }
+
   // one instance
   uint32_t ib = x.h.inst_want ? x.h.inst_want : x.h.inst_bytes;
   void* imem = aligned_alloc(64, (ib + 63) & ~63u);
   memset(imem, 0, ib);
   heap = imem, heap_left = ib;
-  struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = 0, .count = 1, .mem = imem, .mem_bytes = ib};
+  struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = 0, .count = 1, .shared = shared, .mem = imem, .mem_bytes = ib, .shared_bytes = sb};
   in_make = 1;
   void* inst = rd->make(&m);
   in_make = 0;
