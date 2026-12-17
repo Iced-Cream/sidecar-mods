@@ -61,6 +61,29 @@ inline int16_t clip16(float y) { return (int16_t)(y > 32767 ? 32767 : y < -32768
 inline void rows07(const float* o, int16_t* l, int16_t* r, int n) {
   for (int s = 0; s < n; ++s) l[s] = r[s] = clip16(o[s] * 0.7f * 32767.0f);
 }
+// voices.cpp soft_out: o (-1..1 before the 0.7 headroom) into rows through the poly voices' soft limiter (linear up
+// to kSoftKnee of full scale, a tanh knee above it towards kSoftCeil); a block under the knee as rows07
+constexpr float kSoftKnee = 0.8f, kSoftCeil = 0.98f;
+inline bool soft_rows(const float* o, int16_t* l, int16_t* r, int n) {
+  float m = 0.0f;
+  for (int s = 0; s < n; ++s) {
+    float y = o[s] * 0.7f, a = y < 0 ? -y : y;
+    if (a > m) m = a;
+  }
+  if (!(m > kSoftKnee)) {
+    rows07(o, l, r, n);
+    return false;
+  }
+  for (int s = 0; s < n; ++s) {
+    float y = o[s] * 0.7f, a = y < 0 ? -y : y;
+    if (a > kSoftKnee) {
+      a = kSoftKnee + (kSoftCeil - kSoftKnee) * tanhf((a - kSoftKnee) / (kSoftCeil - kSoftKnee));
+      y = y < 0 ? -a : a;
+    }
+    l[s] = r[s] = clip16(y * 32767.0f);
+  }
+  return true;
+}
 // The service's control instance (exb_part in make), for what the box must hear (upstream's messages to the Rytm):
 // -1 none. A render instance may send only to it, from process(), at most 32 bytes (exb_send).
 inline int control_of() {

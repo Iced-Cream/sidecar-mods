@@ -71,6 +71,9 @@ def cases(service):
             p = list(MID)
             p[0], p[4] = zone_value(z, 3), 0
             out.append((f"machines/daisy_m{z}", 36000, report(0, p, 57), 1))
+    if service == "fm":   # PAT TIM MOR DEC LPG TUN LEV LEN, the rest 64 (CHD 64 reads as OFF: the mono note)
+        for pat in (0, 1, 2, 3, 4, 8, 16, 31):
+            out.append((f"machines/fm6_pat{pat:03d}", 36000, report(0, [pat, 64, 64, 64, 64, 64, 100, 127], 60) + ["release 24000 60"], 1))
     return out
 
 
