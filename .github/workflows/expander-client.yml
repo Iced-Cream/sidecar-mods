@@ -1,0 +1,27 @@
+# Checks for the expander-client branch (the Sidecar port onto the Expander runtime). Linux only, no stock firmware.
+# The upstream build itself needs the user's own stock .syx, so it is not run here; the existing "test" workflow runs
+# the build tools' tests on this branch too. This workflow adds the guards the port needs from the start:
+# no firmware or stock bytes tracked, and every file under expander-client/ carries an SPDX licence line.
+name: expander-client
+on:
+  push:
+    branches: [expander-client]
+  pull_request:
+    branches: [expander-client]
+permissions:
+  contents: read
+jobs:
+  guards:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: No firmware tracked
+        run: |
+          if git ls-files | grep -iE '\.(syx|bin|img|hex|snap|elemod|elf)$'; then exit 1; fi
+      - name: Registry holds no stock bytes
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python tools/hash_expect.py --check
+      - name: New files carry an SPDX licence line
+        run: python expander-client/tools/check_spdx.py
