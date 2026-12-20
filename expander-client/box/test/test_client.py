@@ -29,7 +29,7 @@ NONE14 = 0x3FFF
 RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
 PAYLOAD_ID = 0x5C1D0001
-SLOT0 = 35                                   # sidecar_host.c: machine i in slot 35 + i
+SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
@@ -102,7 +102,7 @@ def w(request, tmp_path):
 
 
 def on(w, track, machine):
-    w.lib.fc_machine(track, SLOT0 + machine)
+    w.lib.fc_machine(track, SLOTS[machine])
     w.sim.run(1000)
 
 
@@ -115,7 +115,7 @@ def test_the_tables_name_upstreams_machines_on_every_track(w):
     assert names == LABELS
     for m in range(6):
         assert (w.lib.sc_entry(m, 0), w.lib.sc_entry(m, 1), w.lib.sc_entry(m, 2), w.lib.sc_entry(m, 3)) == \
-            (SLOT0 + m, -1, 0xFF, 1)                     # its slot, no home, every voice, names the core's
+            (SLOTS[m], -1, 0xFF, 1)                     # its slot, no home, every voice, names the core's
     # A..H as upstream's pages: knobs[0] is H (sound index 9)
     assert [w.lib.sc_knob(0, k).decode() for k in range(8)] == ["LEV", "ENG", "HRM", "TIM", "MOR", "DEC", "LPG", "TUN"]
     assert w.lib.sc_place() == 0 and w.lib.sc_item_of(0) == 1   # the core moved the items past the profile

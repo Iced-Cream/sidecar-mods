@@ -4,7 +4,6 @@
  * collections the linker would make, and reads of the mod's tables. */
 #include <string.h>
 #define SC_PAYLOAD 0x5c1d0001u
-#define SC_SLOT(i) (35 + (i))
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];

@@ -11,7 +11,7 @@ elekloader build, emulator gate or unit run yet (they need the stock file, so th
 
 | Part | Where | What |
 | --- | --- | --- |
-| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, slots by count (`machine_knobs`, Q38), engine expander-core's `xr_engine` |
+| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7 |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) |
 | Routes | `sidecar.c` | One per track, the group into the voice's own input (TRK), aimed by the core at each grant; no hold |

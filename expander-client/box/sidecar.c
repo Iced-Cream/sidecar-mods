@@ -40,12 +40,11 @@
 #error "SC_PAYLOAD: the payload id of the mod id (FNV-1a 32), from expander-client/tools/build_client.py"
 #endif
 
-/* A machine's slot. On the box the linker gives each machine a slot by count (mod.src.json machine_knobs, Q38);
-   the host test names slots itself. */
-#ifndef SC_SLOT
-CORE_MACHINES;
-#define SC_SLOT(i) CORE_MACHINE(i)
-#endif
+/* A machine's slot: 0.5.3's own (0021's FM_MACHINE 40, JUNO_MACHINE 41, DD_MACHINE 42, EXT_MACHINE 44, WT_MACHINE
+   46, DSP_MACHINE 51), so a kit saved with upstream 0.5.3 loads with the same machines (decided 2026-12-20). Each has
+   all eight knob records. The linker names each as the resource machine:<slot> and refuses a second claim; other
+   mods' machines by count (machine_knobs) are given slots past these. */
+#define SC_SLOT(i) ((i) == 0 ? 44 : (i) == 1 ? 41 : (i) == 2 ? 51 : (i) == 3 ? 40 : (i) == 4 ? 42 : 46)
 
 /* The machines, in items.toml's order: machine i plays item i. */
 enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_NMACH };
