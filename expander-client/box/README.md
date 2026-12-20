@@ -53,5 +53,5 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
 Checked 2026-12-20 with expander-core main c8e1474, expander-runtime e32d1f5 and core-ar2 0.39 (elekloader fork
-branch core-ar2-hidden-knob-order, head beba869): 34 passed; the Rytm object is 1.5 KB of code, 0.8 KB data, 1.0 KB bss, and imports `__machines`,
+branch core-ar2-hidden-knob-order, head 79f06e0): 34 passed; the Rytm object is 1.5 KB of code, 0.8 KB data, 1.0 KB bss, and imports `__machines`,
 `sc_items`, `sc_conv`, `xr_engine`, `core_store_set`, `core_pattern_sound` and `core_pattern_locks_map`.
