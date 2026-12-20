@@ -4,7 +4,7 @@
 #   make test       test_client.py, flashed and +Drive
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
 # EXPANDER_CORE is an expander-core checkout (main with PRs 3, 5 and 6), RUNTIME expander-runtime at the commit its
-# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.39.
+# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.40.
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
 ELEK ?= ../../../../elekloader/elekloader/sdk/include

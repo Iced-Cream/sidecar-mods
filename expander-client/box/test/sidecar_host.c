@@ -64,3 +64,16 @@ int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
 }
 int sc_map_calls(int t) { return sc_mapped[t]; }
 int sc_map_to(int t, int c) { return sc_maps[t][c]; }
+
+/* core-ar2 0.15's looks and 0.40's texts, as core asks them: knob k (knobs[]' index), value 8.8 */
+int sc_look(int m, int k) {
+  const struct core_machine *e = sc_entries[m];
+  return (e->flags & CORE_MACHINE_LOOKS) && e->looks ? e->looks[k].look : -1;
+}
+static char sc_buf[16];
+const char *sc_text(int m, int k, int value) {
+  const struct core_machine *e = sc_entries[m];
+  if (!(e->flags & CORE_MACHINE_FNS) || !e->fns || !e->fns->text) return 0;
+  sc_buf[0] = 0;
+  return e->fns->text(k, value, sc_buf) == 1 ? sc_buf : 0;
+}

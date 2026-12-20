@@ -1,6 +1,6 @@
 # The Sidecar client mod on the expander (port plan WP2.2)
 
-The Rytm side of Sidecar on the expander: one elekloader mod, `sidecar`, built on core-ar2 0.39 and expander-core's
+The Rytm side of Sidecar on the expander: one elekloader mod, `sidecar`, built on core-ar2 0.40 and expander-core's
 `expander` mod. The same elemod runs flashed or loaded from +Drive `/mods` (every table is in the mod's RAM; the core
 reads the payload with `core_payload` or `dl_payload_read`).
 
@@ -13,6 +13,7 @@ elekloader build, emulator gate or unit run yet (they need the stock file, so th
 | --- | --- | --- |
 | Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.39's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G |
+| Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.40's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) |
 | Routes | `sidecar.c` | One per track, the group into the voice's own input (TRK), aimed by the core at each grant; no hold |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
@@ -36,12 +37,14 @@ mod runs per block.
   services' defaults until then.
 - **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine,
   poly tracks (WP1.4's group plays N).
-- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page.
+- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. JUNO's and 6-OP FM's
+  project patch names and WAVETABLE's table names (0.5.3: the host's lists) are the control service's; until then
+  PAT and TBL read as 0.5.3 does with no host.
 
 ## Build (PC)
 
     make -C expander-client/services                     # build/aarch64/*.exb
-    python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.39> \
+    python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.40> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
 The full payload is about 1.1 MB (the six services); the hash-only elemod carries none of it.
@@ -52,6 +55,6 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
-Checked 2026-12-20 with expander-core main c8e1474, expander-runtime e32d1f5 and core-ar2 0.39 (elekloader fork
-branch core-ar2-hidden-knob-order, head 79f06e0): 34 passed; the Rytm object is 1.5 KB of code, 0.8 KB data, 1.0 KB bss, and imports `__machines`,
+Checked 2026-12-20 with expander-core main c8e1474, expander-runtime e32d1f5 and core-ar2 0.40 (elekloader fork
+branch core-ar2-machine-texts): 88 passed; the Rytm object is 2.9 KB of code, 0.8 KB data, 1.0 KB bss, and imports
 `sc_items`, `sc_conv`, `xr_engine`, `core_store_set`, `core_pattern_sound` and `core_pattern_locks_map`.
