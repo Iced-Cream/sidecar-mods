@@ -107,7 +107,9 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
  * CORE_MACHINE_ORDER (core-ar2 0.39): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
  * it the hidden slots 40, 41 and 42 keep their stock machine's order on A..G (6-OP FM read P1 P4 P3 P2 P5 P7 P6,
  * JUNO P1 P4 P6 P2 P7 P5 P3, MD P1 P3 P4 P2 P7 P5 P6 in the skeleton's emulator gate, 2026-12-20); the TEST slots
- * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. */
+ * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. From core-ar2 0.42 the
+ * flag also gives each knob its position's CC and NRPN, CC 16..23 and NRPN 1:0..7 on A..H as on 0.5.3 (knobs[0] on H:
+ * CC 23); on 0.39..0.41 they followed the sound index, so CC 16 moved H. */
 #define K(n, l, d) { n, l, 0, 127, d, 0 }
 #define KC(n, l, d) { n, l, 0, 127, d, 1 }                 /* centred, as stock's Tune */
 
