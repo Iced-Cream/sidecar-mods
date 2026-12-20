@@ -25,12 +25,15 @@
  * SAMPLER, GRANULAR, CHOP, MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly
  * tracks (WP1.4's group plays N), the MIDI machine.
  *
+ * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
+ *
  * Per-kit and per-pattern Sidecar data (Q46): none on the box. Sidecar's services keep them as the Pi's item
  * records, keyed by expander-core on core_x_id + scope + core-ar2's handles and told to the services by LIVE; the
  * mod holds no record versions of its own.
  */
 #include <stdint.h>
 #include <analog-rytm-mk2/machines.h>
+#include <analog-rytm-mk2/store.h>
 #include "xb_decl.h"
 #include "ar2/xr.h"
 #include "wire/xw.h"
@@ -124,3 +127,40 @@ SC_ENTRY(sc_machine_md, SC_MD, K("Param 8", "P8", 100),
 SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, K("Resonance", "RES", 0),
          K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WRP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
+
+/* --- 0.5.3's sounds ----------------------------------------------------------------------------------------------
+ * Upstream 0.5.3 kept P1..P8 at sound indices 9..16 (ext_render's report: block word k is P(k+1)) and patched the SRC
+ * page to show index 9 on A. core-ar2 shows index 9 on H, so this mod keeps P8 at index 9 and P1..P7 at 10..16
+ * (above). A sound 0.5.3 saved is turned round once as it loads (core-ar2 0.20's ev_store_adopt, on every load path:
+ * project, library, pool, SysEx, copy): when its machine is one of these six, index 9 takes its P8 (index 16) and
+ * 10..16 its P1..P7 (9..15).
+ *   - Which sounds: only those handed over with no layout ID (id 0). 0.5.3 used no core storage, so its sounds carry
+ *     none; this mod declares a sound field (sc_conv, set on each sound turned round), so every sound a build of it
+ *     saves carries one, and a later build with another layout gets id != 0 and leaves the words alone. Stock loads
+ *     these machines as DISABLE, so a stock save cannot hand one back with id 0.
+ *   - Where: the live sound's word for index i at +0x14 + 2i (0004-lfo-rnd's design.md: index 0 at +0x14; the machine
+ *     byte at +104, as expander-core's xr.c reads it). Inferred, not traced: the emulator gate confirms it with a
+ *     kit saved by 0.5.3.
+ *   - Not covered: p-locks of P1..P8 in 0.5.3 patterns, keyed by sound index too; they need a pattern-scope adopt
+ *     event in core-ar2 (asked). Until then such a lock lands one knob over. */
+#define SC_LIVE_WORD(i) (0x14 + 2 * (i))
+#define SC_LIVE_MACHINE 104
+#ifndef SC_MARK                                         /* the host test counts the marks instead */
+STORE_FIELD(sc_conv);
+#define SC_MARK(live) core_store_set(STORE(sc_conv), (live), 0, 1)
+#endif
+void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id);
+void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id) {
+  uint8_t *snd = (uint8_t *)live;
+  uint16_t w[8];
+  int k, m, mine = 0;
+  (void)src;
+  if (scope != STORE_SOUND || id || !snd) return;
+  m = snd[SC_LIVE_MACHINE];
+  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) mine = 1;
+  if (!mine) return;
+  for (k = 0; k < 8; k++) w[k] = *(uint16_t *)(snd + SC_LIVE_WORD(9 + k));
+  *(uint16_t *)(snd + SC_LIVE_WORD(9)) = w[7];
+  for (k = 0; k < 7; k++) *(uint16_t *)(snd + SC_LIVE_WORD(10 + k)) = w[k];
+  SC_MARK(live);
+}

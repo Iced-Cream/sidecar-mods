@@ -193,3 +193,18 @@ def test_mute_ramps_the_tracks_route(w):
     w.sim.run(300)
     assert [m for m in w.box.of("GAIN", mark) if m.route == 0][-1].gain == GAIN_UNITY
 
+
+
+@pytest.mark.parametrize("machine,layout_id,turned", [(0, 0, True), (5, 0, True), (None, 0, False), (0, 77, False)])
+def test_a_sound_saved_by_053_is_turned_round_once_as_it_loads(w, machine, layout_id, turned):
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = SLOTS[machine] if machine is not None else 3        # one of the six, or a stock machine
+    word = lambda i: ctypes.c_uint16.from_buffer(snd, 0x14 + 2 * i)
+    for k in range(8):
+        word(9 + k).value = (k + 1) << 8                            # 0.5.3: P1..P8 at indices 9..16
+    w.lib.sc_adopt(1, snd, None, layout_id)                         # STORE_SOUND
+    got = [word(9 + k).value >> 8 for k in range(8)]
+    assert got == ([8, 1, 2, 3, 4, 5, 6, 7] if turned else [1, 2, 3, 4, 5, 6, 7, 8])
+    assert w.lib.sc_marked() == int(turned)
+    w.lib.sc_adopt(2, snd, None, 0)                                 # a kit: nothing
+    assert [word(9 + k).value >> 8 for k in range(8)] == got

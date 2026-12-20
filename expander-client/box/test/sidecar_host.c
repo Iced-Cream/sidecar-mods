@@ -4,6 +4,8 @@
  * collections the linker would make, and reads of the mod's tables. */
 #include <string.h>
 #define SC_PAYLOAD 0x5c1d0001u
+static int sc_marks;
+#define SC_MARK(live) ((void)(live), sc_marks++)
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -41,3 +43,4 @@ int sc_entry(int m, int what) {
   return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : e->name == sc_machines[m].name;
 }
 int sc_item_of(int m) { return sc_machines[m].item; }
+int sc_marked(void) { return sc_marks; }

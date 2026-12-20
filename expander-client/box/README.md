@@ -17,6 +17,7 @@ elekloader build, emulator gate or unit run yet (they need the stock file, so th
 | Routes | `sidecar.c` | One per track, the group into the voice's own input (TRK), aimed by the core at each grant; no hold |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Items | `items.toml` | The six render services (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | Records (Q46) | none here | Per-kit and per-pattern Sidecar data are the Pi's item records, keyed by expander-core on `core_x_id` + scope + core-ar2's handles and passed to the services by LIVE; the mod keeps no record versions |
 
 What 0021 did that is now expander-core's: the report and its USB MIDI sending, the voice byte (the voice route
@@ -34,6 +35,7 @@ mod runs per block.
   services' defaults until then.
 - **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine,
   poly tracks (WP1.4's group plays N).
+- **0.5.3's p-locks** of P1..P8 in patterns land one knob over: they need a pattern-scope adopt event in core-ar2.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page.
 
 ## Build (PC)

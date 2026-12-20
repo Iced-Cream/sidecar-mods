@@ -18,6 +18,19 @@
   "-fno-tree-loop-distribute-patterns",
   "-Wa,-mcpu=54455"
  ],
+ "subscribe": [
+  {
+   "event": "ev_store_adopt",
+   "fn": "sc_adopt"
+  }
+ ],
+ "storage": [
+  {
+   "sym": "sc_conv",
+   "scope": "sound",
+   "bits": 1
+  }
+ ],
  "contribute": [
   {
    "to": "xb_decls",
