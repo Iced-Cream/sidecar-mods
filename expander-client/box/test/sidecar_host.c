@@ -40,7 +40,8 @@ const char *sc_name(int m) { return sc_machines[m].name; }
 const char *sc_knob(int m, int k) { return sc_entries[m]->knobs[k].label; }
 int sc_entry(int m, int what) {
   const struct core_machine *e = sc_entries[m];
-  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : e->name == sc_machines[m].name;
+  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : what == 4 ? e->flags
+       : e->name == sc_machines[m].name;
 }
 int sc_item_of(int m) { return sc_machines[m].item; }
 int sc_marked(void) { return sc_marks; }

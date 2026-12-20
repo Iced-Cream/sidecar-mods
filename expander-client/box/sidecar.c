@@ -103,12 +103,16 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
   { 0 } };                                              /* the voice route carries the sound, at unity */
 
-/* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H. */
+/* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H.
+ * CORE_MACHINE_ORDER (core-ar2 0.39): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
+ * it the hidden slots 40, 41 and 42 keep their stock machine's order on A..G (6-OP FM read P1 P4 P3 P2 P5 P7 P6,
+ * JUNO P1 P4 P6 P2 P7 P5 P3, MD P1 P3 P4 P2 P7 P5 P6 in the skeleton's emulator gate, 2026-12-20); the TEST slots
+ * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. */
 #define K(n, l, d) { n, l, 0, 127, d, 0 }
 #define KC(n, l, d) { n, l, 0, 127, d, 1 }                 /* centred, as stock's Tune */
 #define SC_ENTRY(sym, i, ...) \
-  const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, 0, sc_machines[i].name, sc_machines[i].label, \
-                                    { __VA_ARGS__ }, 0 }
+  const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, CORE_MACHINE_ORDER, sc_machines[i].name, \
+                                    sc_machines[i].label, { __VA_ARGS__ }, 0 }
 SC_ENTRY(sc_machine_plaits, SC_PLAITS, K("Level", "LEV", 100),
          K("Engine", "ENG", 45), K("Harmonics", "HRM", 64), K("Timbre", "TIM", 64), K("Morph", "MOR", 64),
          K("Decay", "DEC", 64), K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64));

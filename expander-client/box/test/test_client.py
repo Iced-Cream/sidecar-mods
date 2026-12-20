@@ -121,6 +121,13 @@ def test_the_tables_name_upstreams_machines_on_every_track(w):
     assert w.lib.sc_place() == 0 and w.lib.sc_item_of(0) == 1   # the core moved the items past the profile
 
 
+def test_every_machine_asks_for_the_public_knob_order(w):
+    # core-ar2 0.39's CORE_MACHINE_ORDER (0x0004): A..G show knobs[1..7] and H knobs[0] in the hidden slots 40, 41
+    # and 42 too, as 0.5.3's pages show P1..P8 on A..H; without it those keep their stock machine's order
+    for m in range(6):
+        assert w.lib.sc_entry(m, 4) & 0x0004, LABELS[m]
+
+
 def test_nothing_is_asked_until_a_track_plays_a_sidecar_machine(w):
     assert not [m for m in w.box.of("REQUEST")]
     assert all(w.lib.sc_req(t, 0) & 1 == 0 for t in range(12))   # XL_REQ_ON cleared by the core at boot
