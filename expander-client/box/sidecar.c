@@ -141,8 +141,11 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, K("Resonance", "RES", 0),
  *   - Where: the live sound's word for index i at +0x14 + 2i (0004-lfo-rnd's design.md: index 0 at +0x14; the machine
  *     byte at +104, as expander-core's xr.c reads it). Inferred, not traced: the emulator gate confirms it with a
  *     kit saved by 0.5.3.
- *   - Not covered: p-locks of P1..P8 in 0.5.3 patterns, keyed by sound index too; they need a pattern-scope adopt
- *     event in core-ar2 (asked). Until then such a lock lands one knob over. */
+ *   - Patterns: 0.5.3's p-locks of P1..P8 are keyed by sound index too. core-ar2 0.38 hands each pattern of a project
+ *     with no layout ID to the same handler once the whole project has loaded (STORE_PATTERN); for each track whose
+ *     sound in the pattern's kit is one of these six machines, core_pattern_locks_map turns the track's locks round
+ *     the same way (code 16 to 9, 9..15 to 10..16) and core writes them into the stored project, so it happens once.
+ *     A trig's sound lock to a pool sound is not looked at: the kit's sound decides. */
 #define SC_LIVE_WORD(i) (0x14 + 2 * (i))
 #define SC_LIVE_MACHINE 104
 #ifndef SC_MARK                                         /* the host test counts the marks instead */
@@ -150,15 +153,32 @@ STORE_FIELD(sc_conv);
 #define SC_MARK(live) core_store_set(STORE(sc_conv), (live), 0, 1)
 #endif
 void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id);
+static int sc_mine(int m) {
+  int k;
+  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) return 1;
+  return 0;
+}
+/* a lock of code c moves to sc_turn[c]: P8 (16) to 9, P1..P7 (9..15) to 10..16, the rest stay */
+static const unsigned char sc_turn[42] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 9, 17, 18, 19, 20, 21,
+                                           22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 };
+static void sc_adopt_pattern(void *pat) {
+  const uint8_t *snd;
+  int t;
+  for (t = 0; t < 12; t++)
+    if ((snd = core_pattern_sound(pat, t)) != 0 && sc_mine(snd[SC_LIVE_MACHINE]))
+      core_pattern_locks_map(pat, t, sc_turn);
+}
 void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id) {
   uint8_t *snd = (uint8_t *)live;
   uint16_t w[8];
-  int k, m, mine = 0;
+  int k;
   (void)src;
-  if (scope != STORE_SOUND || id || !snd) return;
-  m = snd[SC_LIVE_MACHINE];
-  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) mine = 1;
-  if (!mine) return;
+  if (id || !live) return;
+  if (scope == STORE_PATTERN) {
+    sc_adopt_pattern(live);
+    return;
+  }
+  if (scope != STORE_SOUND || !sc_mine(snd[SC_LIVE_MACHINE])) return;
   for (k = 0; k < 8; k++) w[k] = *(uint16_t *)(snd + SC_LIVE_WORD(9 + k));
   *(uint16_t *)(snd + SC_LIVE_WORD(9)) = w[7];
   for (k = 0; k < 7; k++) *(uint16_t *)(snd + SC_LIVE_WORD(10 + k)) = w[k];

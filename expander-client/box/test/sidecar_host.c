@@ -44,3 +44,22 @@ int sc_entry(int m, int what) {
 }
 int sc_item_of(int m) { return sc_machines[m].item; }
 int sc_marked(void) { return sc_marks; }
+
+/* core-ar2 0.38's pattern calls, as stand-ins: the pattern's kit sounds the test sets, and the maps asked for */
+static uint8_t *sc_kit_sounds[12];
+static uint8_t sc_maps[13][42];
+static int sc_mapped[13];
+void sc_kit_sound(int t, uint8_t *snd) { sc_kit_sounds[t] = snd; }
+void *core_pattern_sound(void *pattern, int track) {
+  (void)pattern;
+  return (unsigned)track < 12 ? sc_kit_sounds[track] : 0;
+}
+int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
+  (void)pattern;
+  if ((unsigned)track >= 13) return -1;
+  memcpy(sc_maps[track], map, 42);
+  sc_mapped[track]++;
+  return 1;
+}
+int sc_map_calls(int t) { return sc_mapped[t]; }
+int sc_map_to(int t, int c) { return sc_maps[t][c]; }

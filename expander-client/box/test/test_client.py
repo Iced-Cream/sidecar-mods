@@ -208,3 +208,23 @@ def test_a_sound_saved_by_053_is_turned_round_once_as_it_loads(w, machine, layou
     assert w.lib.sc_marked() == int(turned)
     w.lib.sc_adopt(2, snd, None, 0)                                 # a kit: nothing
     assert [word(9 + k).value >> 8 for k in range(8)] == got
+
+
+@pytest.mark.parametrize("layout_id,turned", [(0, True), (77, False)])
+def test_a_pattern_saved_by_053_has_its_sidecar_tracks_locks_turned_round(w, layout_id, turned):
+    sounds = [(ctypes.c_uint8 * 152)() for _ in range(12)]
+    for t, s in enumerate(sounds):
+        s[104] = SLOTS[t % 6] if t in (0, 3, 11) else 3              # tracks 1, 4 and 12 play one of the six
+        w.lib.sc_kit_sound(t, s)
+    before = [w.lib.sc_map_calls(t) for t in range(13)]
+    pat = (ctypes.c_uint8 * 16)()
+    w.lib.sc_adopt(5, pat, None, layout_id)                         # STORE_PATTERN
+    calls = [w.lib.sc_map_calls(t) - before[t] for t in range(13)]
+    assert calls == [int(turned and t in (0, 3, 11)) for t in range(13)]
+    if turned:
+        got = [w.lib.sc_map_to(0, c) for c in range(42)]
+        want = list(range(42))
+        want[9:17] = [10, 11, 12, 13, 14, 15, 16, 9]                 # P1..P7 to 10..16, P8 to 9
+        assert got == want
+    for t in range(12):
+        w.lib.sc_kit_sound(t, None)
