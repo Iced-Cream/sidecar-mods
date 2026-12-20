@@ -37,7 +37,9 @@ mod runs per block.
   services' defaults until then.
 - **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine,
   poly tracks (WP1.4's group plays N).
-- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. JUNO's and 6-OP FM's
+- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
+  ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
+  (decided 2026-12-20). JUNO's and 6-OP FM's
   project patch names and WAVETABLE's table names (0.5.3: the host's lists) are the control service's; until then
   PAT and TBL read as 0.5.3 does with no host.
 
