@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Sidecar client mod on a PC: sidecar.c over expander-core's Rytm box layer and its stand-in core
+# (box/test/fakecore.c), against expander-runtime's model runtime.
+#   make test       test_client.py, flashed and +Drive
+#   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
+# EXPANDER_CORE is an expander-core checkout (main with PRs 3, 5 and 6), RUNTIME expander-runtime at the commit its
+# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.37.
+EXPANDER_CORE ?= ../../../../expander-core
+RUNTIME ?= ../../../../expander-runtime
+ELEK ?= ../../../../elekloader/elekloader/sdk/include
+PY ?= python3
+CC ?= cc
+EC := $(abspath $(EXPANDER_CORE))
+CFLAGS ?= -std=c11 -O1 -g -Wall -Wextra -Wshadow -Werror -fsanitize=undefined,address -fno-sanitize-recover=undefined
+SRC := $(EC)/box/ar2/xb_ar2.c $(EC)/box/ar2/xr.c $(EC)/box/ar2/menu.c $(EC)/box/ar2/screen.c $(EC)/box/test/fakecore.c \
+       sidecar_host.c $(EC)/link/xl.c $(EC)/link/wire/xw.c $(EC)/link/wire/xw_util.c
+INC := -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ihost
+RUN := XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
+CROSS ?= m68k-linux-gnu-
+MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-distribute-patterns -Wa,-mcpu=54455 \
+  -std=gnu17 -ffreestanding -fno-builtin -nostdlib -fno-pic -fno-pie -fomit-frame-pointer -Wall -Wextra -Werror
+
+.PHONY: all test cross
+all: build/libxbsc.so
+
+build/libxbsc.so: $(SRC) ../sidecar.c host/items.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -shared -fPIC $(INC) -o $@ $(SRC)
+
+test: all
+	$(RUN) $(PY) -m pytest -q -p no:cacheprovider .
+
+# items.h as pack.py writes it, from stand-in blobs with the services' names (the cross check needs only the names)
+cross:
+	mkdir -p build/cross
+	$(PY) make_stand_ins.py build/cross
+	$(PY) $(EC)/box/tools/pack.py build/cross/items.toml --out build/cross
+	$(CROSS)gcc $(MODFLAGS) -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ibuild/cross -DSC_PAYLOAD=0x5c1d0001u -c ../sidecar.c -o build/cross/sidecar.o
+	$(CROSS)gcc $(MODFLAGS) -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ibuild/cross -c build/cross/items.c -o build/cross/items.o
+	$(CROSS)size build/cross/sidecar.o build/cross/items.o
+	$(CROSS)nm -u build/cross/sidecar.o

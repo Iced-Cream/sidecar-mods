@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The Sidecar client mod (box/sidecar.c) over expander-core's Rytm layer and stand-in core, against
+expander-runtime's model runtime: its machines on the registry, a track's voice group from its own render service,
+the TRK route, the TRIG and PARAM reports with upstream's P1..P8, flashed and on the +Drive."""
+import ctypes
+import hashlib
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+RUNTIME = Path(os.environ["XL_RUNTIME"])
+CORE = Path(os.environ["EXPANDER_CORE"])
+sys.path.insert(0, str(RUNTIME))
+
+from sim.blob import make_blob, make_profile  # noqa: E402
+from sim.codec import Codec  # noqa: E402
+from sim.link import Link, Sim  # noqa: E402
+from sim.pi import Pi  # noqa: E402
+
+Pi._on_transport = Pi._on_clock = lambda self, port, s, m: None
+Pi._on_rec_get = Pi._on_rec_put = lambda self, port, s, m: None
+
+CODEC = Codec()
+NONE14 = 0x3FFF
+RS_UP, REQ_GRANTED = 8, 8
+GAIN_UNITY = 8192
+PAYLOAD_ID = 0x5C1D0001
+SLOT0 = 35                                   # sidecar_host.c: machine i in slot 35 + i
+LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
+BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
+SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
+PROFILE = make_profile(CODEC.spec, "RYTM TEST",
+                       ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R")),
+                       outs=((0, 0, 0, "MAIN L"), (0, 0, 0, "MAIN R"), (0, 0, 0, "FX L"), (0, 0, 0, "FX R"),
+                             *[(0, 0, 0, f"V{v} IN") for v in range(8)]))
+_n = [0]
+
+
+def sha(b):
+    return hashlib.sha256(b).digest()
+
+
+class Box:
+    def __init__(self, sim, link, tmp, drive):
+        _n[0] += 1
+        copy = tmp / f"libxbsc_{_n[0]}.so"            # the box keeps its state in statics: a library a test
+        shutil.copy(HERE / "build" / "libxbsc.so", copy)
+        self.lib = lib = ctypes.CDLL(str(copy))
+        lib.sc_name.restype = lib.sc_knob.restype = ctypes.c_char_p
+        self.sim, self.link, self.sent = sim, link, []
+        self._cb = SEND(lambda p, n: self._out(bytes(p[:n])))
+        lib.fc_on_send(self._cb)
+        lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
+        payload, at = b"", []
+        for b in BLOBS:
+            at.append(len(payload))
+            payload += b + bytes(-len(b) % 4)
+        self.payload = payload
+        lib.fc_payload(PAYLOAD_ID, payload, len(payload), int(drive))
+        for i, b in enumerate(BLOBS):
+            lib.sc_setup(i, sha(b), len(b), at[i], LABELS[i].encode())
+        self.n = 0
+        link.box = self
+        sim.add(self)
+
+    def _out(self, data):
+        self.sent.append(CODEC.decode(data))
+        self.link.send("box", data)
+
+    def receive(self, link, data):
+        assert self.lib.fc_sysex(data, len(data)) == 1
+
+    def tick(self):
+        self.lib.fc_blocks(15)
+        self.n += 1
+        if self.n % 5 == 0:
+            self.lib.fc_tick()
+
+    def of(self, name, since=0):
+        return [m for m in self.sent[since:] if m.name == name]
+
+
+@pytest.fixture(params=[False, True], ids=["flashed", "drive"])
+def w(request, tmp_path):
+    class W:
+        pass
+    w = W()
+    w.sim = Sim()
+    w.pi = Pi(w.sim, CODEC)
+    w.link = Link(w.sim, CODEC)
+    w.port = w.pi.attach(w.link)
+    w.box = Box(w.sim, w.link, tmp_path, request.param)
+    w.lib = w.box.lib
+    w.lib.fc_port(1)
+    assert w.sim.until(lambda: w.lib.sc_session_state() & 2, 30_000), [m.name for m in w.box.sent]   # XL_S_READY
+    w.sim.run(500)
+    return w
+
+
+def on(w, track, machine):
+    w.lib.fc_machine(track, SLOT0 + machine)
+    w.sim.run(1000)
+
+
+def blk(*words):
+    return (ctypes.c_uint16 * 8)(*(list(words) + [0] * (8 - len(words))))
+
+
+def test_the_tables_name_upstreams_machines_on_every_track(w):
+    names = [w.lib.sc_name(m).decode() for m in range(6)]
+    assert names == LABELS
+    for m in range(6):
+        assert (w.lib.sc_entry(m, 0), w.lib.sc_entry(m, 1), w.lib.sc_entry(m, 2), w.lib.sc_entry(m, 3)) == \
+            (SLOT0 + m, -1, 0xFF, 1)                     # its slot, no home, every voice, names the core's
+    # A..H as upstream's pages: knobs[0] is H (sound index 9)
+    assert [w.lib.sc_knob(0, k).decode() for k in range(8)] == ["LEV", "ENG", "HRM", "TIM", "MOR", "DEC", "LPG", "TUN"]
+    assert w.lib.sc_place() == 0 and w.lib.sc_item_of(0) == 1   # the core moved the items past the profile
+
+
+def test_nothing_is_asked_until_a_track_plays_a_sidecar_machine(w):
+    assert not [m for m in w.box.of("REQUEST")]
+    assert all(w.lib.sc_req(t, 0) & 1 == 0 for t in range(12))   # XL_REQ_ON cleared by the core at boot
+
+
+@pytest.mark.parametrize("track,machine", [(0, 0), (1, 1), (4, 3), (11, 5)])
+def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine):
+    on(w, track, machine)
+    req = [m for m in w.box.of("REQUEST") if m.req == track][-1]
+    assert (req.plays, req.parts, req.least) == (1, 1, [1])
+    assert req.rank == 16 + track                                 # Q33: the highest track shed first
+    s = w.port.sess
+    assert s.item_by_label(LABELS[machine]).loaded               # its render service, shipped from the payload
+    assert w.lib.sc_req(track, 0) & REQ_GRANTED
+    group = w.lib.sc_req(track, 1)
+    assert group != NONE14
+    unit = [0, 1, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7][track]           # the voice the track plays through
+    assert w.lib.sc_route(track, 0) & RS_UP
+    assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, 4 + unit)   # into the voice's input
+    assert w.lib.sc_route(track, 5) == 0                         # TRK: no hold
+    others = [m for m in w.box.of("REQUEST") if m.req != track]
+    assert not others                                            # no other track asked
+
+
+def test_a_trig_carries_upstreams_p1_to_p8_and_a_turn_sends_param(w):
+    on(w, 0, 0)
+    member = w.lib.sc_req(0, 5)
+    mark = len(w.box.sent)
+    # the block's words are sound indices 9..16: index 9 is H (P8, LEV), 10..16 are A..G (P1..P7)
+    words = blk(*[(k + 1) << 8 for k in range(8)])
+    w.lib.fc_voice(0, 0, 1, 100, 0, words, 60)
+    t = w.box.of("TRIG", mark)[-1]
+    assert (t.inst, t.note, t.velocity) == (member, 60, 100)
+    got = dict(zip(t.param, t.value))
+    assert got == {7: (1 << 8) >> 1, **{k: ((k + 2) << 8) >> 1 for k in range(7)}}   # P8 from index 9, P1.. from 10..
+    for _ in range(16):                                           # a turn of A (P1, index 10), after the report gap
+        w.lib.fc_voice(0, 0, 0, 0, 0, blk(1 << 8, 40 << 8, *[(k + 3) << 8 for k in range(6)]), 60)
+    p = w.box.of("PARAM", mark)
+    assert p and p[-1].inst == member and p[-1].first == 0 and p[-1].value[0] == (40 << 8) >> 1
+    w.lib.fc_voice(0, 0, 0, 0, 1, words, 60)
+    assert w.box.of("TRIG", mark)[-1].velocity == 0               # the release
+
+
+def test_a_machine_change_on_a_track_asks_for_the_new_service(w):
+    on(w, 2, 0)
+    on(w, 2, 4)
+    asks = [m for m in w.box.of("REQUEST") if m.req == 2]
+    assert any(m.parts == 2 and m.least == [0, 1] for m in asks)  # MD first, refusable, PLAITS kept beside it
+    assert asks[-1].parts == 1
+    assert w.port.sess.item_by_label("MD").loaded
+
+
+def test_a_track_leaving_sidecars_machines_lets_its_group_go(w):
+    on(w, 3, 2)
+    assert w.lib.sc_req(3, 0) & REQ_GRANTED
+    w.lib.fc_machine(3, 1)                                        # a stock machine
+    w.sim.run(1000)
+    assert w.box.of("RELEASE") and w.box.of("RELEASE")[-1].req == 3
+    assert not w.lib.sc_route(3, 0) & RS_UP                       # the route went with the group
+    assert not w.port.sess.routes
+
+
+def test_mute_ramps_the_tracks_route(w):
+    on(w, 0, 0)
+    mark = len(w.box.sent)
+    w.lib.fc_mutes(1)
+    w.sim.run(300)
+    assert [m for m in w.box.of("GAIN", mark) if m.route == 0][-1].gain == 0
+    w.lib.fc_mutes(0)
+    w.sim.run(300)
+    assert [m for m in w.box.of("GAIN", mark) if m.route == 0][-1].gain == GAIN_UNITY
+
