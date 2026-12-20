@@ -1,0 +1,166 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* box/sidecar.c - the Sidecar client mod on the expander, Analog Rytm MKII 1.74 (port plan WP2.2).
+ *
+ * Replaces, for the expander, sidecar-mods a24720d mods/0021-ext (ext.c): its machine data (names, home and voice
+ * masks, P1..P8 records), ext_render's trig and P1..P8 report and its USB MIDI sending, and the voice byte. Upstream
+ * did all of that in the mod; on the expander the shared parts are expander-core's Rytm layer (box/ar2/xr.h,
+ * docs/RYTM-LAYER.md: the track machine registry Q38, parameter write-back Q39, track mute Q42, the marks Q43), so
+ * this file is tables only:
+ *
+ *   - the machines Sidecar adds to the Rytm, each a core_machines entry whose engine is the core's xr_engine (stock's
+ *     DISABLE, then the TRIG and PARAM reports, 0021's report sites) and a struct xr_machine naming its render
+ *     service and the service parameter behind each of P1..P8;
+ *   - one voice-group request per Rytm track (Q30's members by use: the core writes the parts and asks), ranked for
+ *     Q33's shed order;
+ *   - one route per track, group to the voice's own input (TRK), which the core aims at each grant;
+ *   - the mod's link declaration (struct xb_decl) with its items, the render services, packed by
+ *     expander-core's box/tools/pack.py from items.toml.
+ *
+ * Nothing here is box-code that a flashed mod and a +Drive mod do differently: every table is in the mod's RAM, and
+ * the payload is read by the core (core_payload flashed, dl_payload_read from the +Drive).
+ *
+ * Not in this skeleton (port plan rows): PRE and POST outs to expander-core's BOX RETURN service (WP2.4, on the
+ * expander-core branch wp24-box-return), the per-track LEV, PAN and WID stage (R5), declared machine pages and the
+ * SIDECAR and SYSTEM pages (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE,
+ * SAMPLER, GRANULAR, CHOP, MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly
+ * tracks (WP1.4's group plays N), the MIDI machine.
+ *
+ * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
+ *
+ * Per-kit and per-pattern Sidecar data (Q46): none on the box. Sidecar's services keep them as the Pi's item
+ * records, keyed by expander-core on core_x_id + scope + core-ar2's handles and told to the services by LIVE; the
+ * mod holds no record versions of its own.
+ */
+#include <stdint.h>
+#include <analog-rytm-mk2/machines.h>
+#include <analog-rytm-mk2/store.h>
+#include "xb_decl.h"
+#include "ar2/xr.h"
+#include "wire/xw.h"
+#include "items.h"                                      /* pack.py from items.toml: sc_items, SC_ITEMS_* */
+
+#ifndef SC_PAYLOAD
+#error "SC_PAYLOAD: the payload id of the mod id (FNV-1a 32), from expander-client/tools/build_client.py"
+#endif
+
+/* A machine's slot: 0.5.3's own (0021's FM_MACHINE 40, JUNO_MACHINE 41, DD_MACHINE 42, EXT_MACHINE 44, WT_MACHINE
+   46, DSP_MACHINE 51), so a kit saved with upstream 0.5.3 loads with the same machines (decided 2026-12-20). Each has
+   all eight knob records. The linker names each as the resource machine:<slot> and refuses a second claim; other
+   mods' machines by count (machine_knobs) are given slots past these. */
+#define SC_SLOT(i) ((i) == 0 ? 44 : (i) == 1 ? 41 : (i) == 2 ? 51 : (i) == 3 ? 40 : (i) == 4 ? 42 : 46)
+
+/* The machines, in items.toml's order: machine i plays item i. */
+enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_NMACH };
+_Static_assert(SC_ITEMS_COUNT == SC_NMACH, "items.toml lists one render service a machine");
+_Static_assert(SC_ITEMS_PLAITS == SC_PLAITS && SC_ITEMS_JUNO == SC_JUNO && SC_ITEMS_DAISYSP == SC_DAISYSP &&
+               SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE,
+               "items.toml's order is the machines' order");
+
+/* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down,
+   then send FX, then the master. The voice groups take 16 + track; 0..15 are left for send FX and the master,
+   48 and up for the inserts. */
+#define SC_RANK_TRACK 16
+
+/* --- the link: one voice-group request and one voice route per track ------------------------------------------ */
+
+static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */
+static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
+#define SC_REQ(t) { .rank = SC_RANK_TRACK + (t), .control = XL_NONE, .parts = sc_parts[t], .g_count = sc_count[t], \
+                    .g_first = sc_first[t], .g_group = XW_NONE14 }
+static struct xl_req sc_reqs[XR_TRACKS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_REQ(3), SC_REQ(4), SC_REQ(5),
+                                            SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11) };
+static struct xl_route sc_routes[XR_TRACKS];            /* the core fills them: group to the voice's input (TRK) */
+
+static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */
+static void sc_session(struct xl *x, uint8_t mod, int state) { (void)x; (void)mod; sc_state = (uint8_t)state; }
+static const struct xl_cbs sc_cbs = { .session = sc_session };
+static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb = &sc_cbs, .reqs = sc_reqs,
+                                .routes = sc_routes, .nroutes = XR_TRACKS, .nreqs = XR_TRACKS };
+
+struct xb_decl sc_decl = { &sc_mod, sc_items, SC_ITEMS_COUNT, SC_PAYLOAD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+/* --- the machines ------------------------------------------------------------------------------------------------
+ * Upstream's P1..P8 are the services' parameters 0..7 (services/README.md). core-ar2 shows sound index 9 (its
+ * knobs[0]) on H and indices 10..16 on A..G, so P8 is index 9 and P1..P7 are 10..16: the knobs read A..H as
+ * upstream's pages do, and `param` maps the block's words (index 9 first) back to P8, P1..P7. */
+#define SC_PARAM { 7, 0, 1, 2, 3, 4, 5, 6 }
+#define SC_MACH(i, nm, lb) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
+                             .base = nm, .base_label = lb, .name = nm, .label = lb }
+static struct xr_machine sc_machines[SC_NMACH] = {
+  SC_MACH(SC_PLAITS, "PLAITS", "PLTS"),
+  SC_MACH(SC_JUNO, "JUNO", "JUNO"),
+  SC_MACH(SC_DAISYSP, "DAISYSP", "DSP"),
+  SC_MACH(SC_FM, "6-OP FM", "6OP"),
+  SC_MACH(SC_MD, "MD", "MD"),
+  SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL"),
+};
+
+/* Every track may play every machine, as 0021's (home -1, every voice). */
+#define SC_ALL XR_NONE
+struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
+  { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },             /* track t: request t */
+  { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },             /* track t: route t */
+  { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
+  { 0 } };                                              /* the voice route carries the sound, at unity */
+
+/* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H. */
+#define K(n, l, d) { n, l, 0, 127, d, 0 }
+#define KC(n, l, d) { n, l, 0, 127, d, 1 }                 /* centred, as stock's Tune */
+#define SC_ENTRY(sym, i, ...) \
+  const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, 0, sc_machines[i].name, sc_machines[i].label, \
+                                    { __VA_ARGS__ }, 0 }
+SC_ENTRY(sc_machine_plaits, SC_PLAITS, K("Level", "LEV", 100),
+         K("Engine", "ENG", 45), K("Harmonics", "HRM", 64), K("Timbre", "TIM", 64), K("Morph", "MOR", 64),
+         K("Decay", "DEC", 64), K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64));
+SC_ENTRY(sc_machine_juno, SC_JUNO, K("Gate", "LEN", 64),
+         K("Patch", "PAT", 0), K("Cutoff", "CUT", 64), K("Resonance", "RES", 64), K("Env Amount", "ENV", 64),
+         K("Attack", "ATK", 64), K("Decay", "DEC", 64), K("Release", "REL", 64));
+SC_ENTRY(sc_machine_daisysp, SC_DAISYSP, K("Level", "LEV", 100),
+         K("Engine", "ENG", 45), K("Structure", "STR", 64), K("Brightness", "BRI", 64), K("Damping", "DMP", 64),
+         K("Input", "INP", 64), K("Exciter", "EXC", 64), KC("Tune", "TUN", 64));
+SC_ENTRY(sc_machine_fm, SC_FM, K("Length", "LEN", 64),
+         K("Patch", "PAT", 45), K("Timbre", "TIM", 64), K("Morph", "MOR", 64), K("Decay", "DEC", 64),
+         K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64), K("Level", "LEV", 100));
+SC_ENTRY(sc_machine_md, SC_MD, K("Param 8", "P8", 100),
+         K("Param 1", "P1", 45), K("Param 2", "P2", 64), K("Param 3", "P3", 64), K("Param 4", "P4", 64),
+         K("Param 5", "P5", 64), K("Param 6", "P6", 64), K("Param 7", "P7", 64));
+SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, K("Resonance", "RES", 0),
+         K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WRP", 0), K("Amount", "AMT", 0),
+         K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
+
+/* --- 0.5.3's sounds ----------------------------------------------------------------------------------------------
+ * Upstream 0.5.3 kept P1..P8 at sound indices 9..16 (ext_render's report: block word k is P(k+1)) and patched the SRC
+ * page to show index 9 on A. core-ar2 shows index 9 on H, so this mod keeps P8 at index 9 and P1..P7 at 10..16
+ * (above). A sound 0.5.3 saved is turned round once as it loads (core-ar2 0.20's ev_store_adopt, on every load path:
+ * project, library, pool, SysEx, copy): when its machine is one of these six, index 9 takes its P8 (index 16) and
+ * 10..16 its P1..P7 (9..15).
+ *   - Which sounds: only those handed over with no layout ID (id 0). 0.5.3 used no core storage, so its sounds carry
+ *     none; this mod declares a sound field (sc_conv, set on each sound turned round), so every sound a build of it
+ *     saves carries one, and a later build with another layout gets id != 0 and leaves the words alone. Stock loads
+ *     these machines as DISABLE, so a stock save cannot hand one back with id 0.
+ *   - Where: the live sound's word for index i at +0x14 + 2i (0004-lfo-rnd's design.md: index 0 at +0x14; the machine
+ *     byte at +104, as expander-core's xr.c reads it). Inferred, not traced: the emulator gate confirms it with a
+ *     kit saved by 0.5.3.
+ *   - Not covered: p-locks of P1..P8 in 0.5.3 patterns, keyed by sound index too; they need a pattern-scope adopt
+ *     event in core-ar2 (asked). Until then such a lock lands one knob over. */
+#define SC_LIVE_WORD(i) (0x14 + 2 * (i))
+#define SC_LIVE_MACHINE 104
+#ifndef SC_MARK                                         /* the host test counts the marks instead */
+STORE_FIELD(sc_conv);
+#define SC_MARK(live) core_store_set(STORE(sc_conv), (live), 0, 1)
+#endif
+void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id);
+void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id) {
+  uint8_t *snd = (uint8_t *)live;
+  uint16_t w[8];
+  int k, m, mine = 0;
+  (void)src;
+  if (scope != STORE_SOUND || id || !snd) return;
+  m = snd[SC_LIVE_MACHINE];
+  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) mine = 1;
+  if (!mine) return;
+  for (k = 0; k < 8; k++) w[k] = *(uint16_t *)(snd + SC_LIVE_WORD(9 + k));
+  *(uint16_t *)(snd + SC_LIVE_WORD(9)) = w[7];
+  for (k = 0; k < 7; k++) *(uint16_t *)(snd + SC_LIVE_WORD(10 + k)) = w[k];
+  SC_MARK(live);
+}

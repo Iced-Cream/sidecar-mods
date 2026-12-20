@@ -1,0 +1,147 @@
+{
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "id": "sidecar",
+ "title": "Sidecar",
+ "category": "Expander",
+ "license": "GPL-3.0-or-later",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice.",
+ "device": "analog-rytm-mk2",
+ "os": "1.74",
+ "sources": [
+  "sidecar_all.c"
+ ],
+ "cflags": [
+  "-mcpu=5475",
+  "-msoft-float",
+  "-Os",
+  "-fno-strict-aliasing",
+  "-fno-tree-loop-distribute-patterns",
+  "-Wa,-mcpu=54455"
+ ],
+ "subscribe": [
+  {
+   "event": "ev_store_adopt",
+   "fn": "sc_adopt"
+  }
+ ],
+ "storage": [
+  {
+   "sym": "sc_conv",
+   "scope": "sound",
+   "bits": 1
+  }
+ ],
+ "contribute": [
+  {
+   "to": "xb_decls",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_decl",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "xr_mods",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_xr",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_plaits",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_juno",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_daisysp",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_fm",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_md",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_wavetable",
+     0
+    ]
+   ]
+  }
+ ],
+ "requires": [
+  "core",
+  "expander"
+ ],
+ "resources": {
+  "core": "0.37"
+ }
+}
