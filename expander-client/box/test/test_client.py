@@ -122,7 +122,7 @@ def test_the_tables_name_upstreams_machines_on_every_track(w):
 
 
 def test_every_machine_asks_for_the_public_knob_order(w):
-    # core-ar2 0.39's CORE_MACHINE_ORDER (0x0004): A..G show knobs[1..7] and H knobs[0] in the hidden slots 40, 41
+    # core-ar2 0.38's CORE_MACHINE_ORDER (0x0004): A..G show knobs[1..7] and H knobs[0] in the hidden slots 40, 41
     # and 42 too, as 0.5.3's pages show P1..P8 on A..H; without it those keep their stock machine's order
     for m in range(6):
         assert w.lib.sc_entry(m, 4) & 0x0004, LABELS[m]
@@ -136,7 +136,7 @@ PAGES = {0: "NDDDDDTL", 1: "NBBBBBBD", 2: "NDDDNDTL", 3: "NBBDDTLD", 4: "DDDDDDD
 
 
 def test_every_knob_looks_as_on_053s_page(w):
-    # core-ar2 0.15's CORE_MACHINE_LOOKS (0x0002) and 0.40's CORE_MACHINE_FNS (0x0008): without them a TEST slot's
+    # core-ar2 0.15's CORE_MACHINE_LOOKS (0x0002) and 0.38's CORE_MACHINE_FNS (0x0008): without them a TEST slot's
     # records draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number, PLAITS' LPG and TUN switches)
     for m in range(6):
         assert w.lib.sc_entry(m, 4) & 0x000e == 0x000e, LABELS[m]
