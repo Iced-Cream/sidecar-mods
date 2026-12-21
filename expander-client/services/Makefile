@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Sidecar machine render services (port plan WP1.1): one EXB per machine, built from upstream's engines
-# (../upstream/engines, unchanged) and the port's own glue here.
+# The Sidecar services: one render EXB per machine (port plan WP1.1), built from upstream's engines
+# (../upstream/engines, unchanged) and the port's own glue here, and the Play control service (WP3.2a, play/).
 #   make                      the services for AArch64 (the expander) into build/aarch64/, and for the host (x86-64)
 #                             into build/host/
 #   make test                 the reference check (../tests/refs): every service against the reference renders,
 #                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
+#   make test-play            the Play service against upstream's sequencer (../tests/play)
 # Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
 # tools/exbpack.py; aarch64-linux-gnu-g++ (the reference renders were made with that compiler, g++ 13, and the same
 # float flags); qemu-aarch64(-static) for the test.
@@ -31,7 +32,8 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md wavetable dsps sampler
+RENDER := plaits juno daisy fm md wavetable dsps sampler
+SERVICES := $(RENDER) play
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -44,6 +46,11 @@ dsps_SRC := dsps/dsps_svc.cpp $(DAISY_ENG)
 dsps_FLAGS := -DRYTM_RENDER_CORES=16
 sampler_SRC := $(dsps_SRC)
 sampler_FLAGS := -DRYTM_RENDER_CORES=16 -DSVC_SAMPLER
+# Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
+# before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
+play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
+  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp)
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
@@ -61,10 +68,10 @@ $(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py common/a
 define service
 $(1)_AOBJ := $$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))
 $(1)_HOBJ := $$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
 	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
@@ -98,8 +105,21 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	$(HOST_CC) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) \
 	  $(OV)/runtime/exb_names.c -lm
 
+# The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c $(LOADER) $(OV)/stamp
+	@mkdir -p $(dir $@) $(OV)/runtime
+	cd $(OV) && python3 tools/exb.py write
+	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
+	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 test: all build/aarch64/run_service
-	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(SERVICES)
+	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(RENDER)
 
-.PHONY: all sizes test
+# Play against upstream's sequencer (../tests/play/README.md)
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
+	python3 ../tests/play/check_play.py
+	python3 ../tests/play/check_play.py --target aarch64
+	python3 ../tests/play/check_service.py
+
+.PHONY: all sizes test test-play

@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tests/play/run_play.c - runs the Play control service over a case, the way the expander runtime does: the runtime's
+// own loader (expander-runtime runtime/exb_read.c, exb_load.c), a step a millisecond (48 frames), and this program's
+// imports: a box that plays, records in memory, render instances that only write down what they are sent.
+//   run_play PLAY.exb CASE > LOG
+//   options: --block N (the box's block, default 12), --late N:US (step N of each hundred comes US microseconds late),
+//   --slow US (each exb_now takes that long: a step runs out of time),
+//   --time F (the steps' times to stderr, times F: how much slower the Pi is; the service's own clock runs with it and
+//   sends are only counted), --over US (with --time: each step over that)
+// CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
+//   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
+//   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT
+#define _GNU_SOURCE
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+
+#include "exb_load.h"
+#include "plat.h"
+#include "plat_math.h"
+
+#define SYM(f) {#f, (void (*)(void))f},
+static const struct plat_sym syms[] = {SYM(memcpy) SYM(memmove) SYM(memset) SYM(memcmp) SYM(strlen) PLAT_MATH_INSN(SYM) PLAT_MATH_LIBM(SYM)};
+const struct plat_sym* plat_syms(uint32_t* n) { return *n = sizeof syms / sizeof *syms, syms; }
+int plat_protect(void* base, uint64_t bytes, uint32_t mode) {
+  int prot = (mode & PLAT_P_READ ? PROT_READ : 0) | (mode & PLAT_P_WRITE ? PROT_WRITE : 0) | (mode & PLAT_P_EXEC ? PROT_EXEC : 0);
+  return mprotect(base, bytes, prot) ? -1 : 0;
+}
+int plat_guard_call(void (*fn)(void*), void* arg, uint64_t* pc) { (void)pc, fn(arg); return 0; }
+
+// ---- the box and the runtime around the service
+#define TRACKS 12
+static int64_t frame, block = 12;
+static int64_t next_frame(void) { return frame + block; }
+static uint32_t slow;
+static uint64_t us, us_extra;
+static double pi;           // --time F: this machine is F times as fast as the Pi, and the service's clock runs so
+static uint64_t started, sends;
+static int vb[TRACKS], granted[TRACKS], box_param[TRACKS][16];
+static int64_t last_at[TRACKS][8];
+static struct exb_clock clk = {.lead = 386};
+static struct exb_live live = {.kit = 0x3FFF, .pattern = 0x3FFF};
+static int64_t wake_at = -1;
+static struct { int scope, item, key, n; uint8_t* b; } recs[512];
+static int nrecs, recs_ready = 1, recs_max = 512;
+static int stamp_lead = -1;
+
+static uint8_t *heap;
+static uint64_t heap_left;
+static void* my_alloc(size_t n) {
+  uint64_t take = ((uint64_t)n + 15u) & ~(uint64_t)15u;
+  if (take > heap_left) return 0;
+  void* p = heap;
+  return heap += take, heap_left -= take, p;
+}
+static int my_core(void) { return -1; }
+static void my_log(const char* s) { printf("%lld log %s\n", (long long)frame, s); }
+static int my_part(int req, int part, int* first, int* count) {
+  if (part || req < 16 || req >= 16 + TRACKS || !granted[req - 16]) return -1;
+  return *first = 100 * (req - 16), *count = granted[req - 16], 0;
+}
+static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
+  (void)data, (void)n;
+  int t = inst / 100, k = inst % 100;
+  if (inst < 0 || t >= TRACKS || k >= granted[t] || delay < 0 || delay > 4096) return printf("%lld bad send %d %d %d\n", (long long)frame, inst, type, delay), -1;
+  int64_t at = next_frame() + delay;
+  if (at < last_at[t][k]) at = last_at[t][k];   // an instance's queue is in order
+  last_at[t][k] = at;
+  if (pi > 0) return ++sends, 0;
+  int v = vb[t] & 7;
+  if (type == EXB_EV_TRIG) printf("%lld on %d %d %d @%d.%d\n", (long long)at, v, a, b, t + 1, k);
+  else if (type == EXB_EV_RELEASE) printf("%lld off %d %d @%d.%d\n", (long long)at, v, a, t + 1, k);
+  else if (type == EXB_EV_PARAM) printf("%lld param %d %d %.4f @%d.%d\n", (long long)at, v, a, b / 128.0, t + 1, k);
+  else return printf("%lld bad event %d\n", (long long)frame, type), -1;
+  return 0;
+}
+static int my_tell(const void* d, int n) {
+  printf("%lld tell", (long long)frame);
+  for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
+  return printf("\n"), 0;
+}
+static uint64_t ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+static uint64_t my_now(void) { return us + (pi > 0 ? (uint64_t)((double)(ns() - started) * pi / 1000) : (us_extra += slow)); }
+static int my_wake(uint32_t after) { return wake_at = (int64_t)(us + after), 0; }
+static void my_clock(struct exb_clock* c) { *c = clk; }
+static int my_live(struct exb_live* l) { return *l = live, 0; }
+static int my_value(int inst, int p) { return inst / 100 < TRACKS && p < 16 ? box_param[inst / 100][p] : -1; }
+static int my_profile(int tag, int index, void* buf, int cap) {
+  if (tag != 0x0A || index || stamp_lead < 0 || cap < 4) return -1;
+  uint8_t b[4] = {32, 0, (uint8_t)stamp_lead, (uint8_t)(stamp_lead >> 8)};
+  return memcpy(buf, b, 4), 4;
+}
+static int my_get(int scope, int item, int key, void* buf, int cap) {
+  if (!recs_ready) return -2;
+  for (int i = 0; i < nrecs; ++i)
+    if (recs[i].scope == scope && recs[i].item == item && recs[i].key == key && recs[i].b)
+      return memcpy(buf, recs[i].b, (size_t)(recs[i].n < cap ? recs[i].n : cap)), recs[i].n;
+  return -1;
+}
+static int my_put(int scope, int item, int key, const void* d, int n) {
+  if (!recs_ready || n > 16383) return -1;
+  int i = 0;
+  while (i < nrecs && !(recs[i].scope == scope && recs[i].item == item && recs[i].key == key)) ++i;
+  if (i >= recs_max) return -1;
+  if (i == nrecs) ++nrecs;
+  free(recs[i].b);
+  recs[i].scope = scope, recs[i].item = item, recs[i].key = key, recs[i].n = n;
+  recs[i].b = memcpy(malloc((size_t)n + 1), d, (size_t)n);
+  return printf("%lld put %d %d %x %d\n", (long long)frame, scope, item, key, n), 0;
+}
+static int my_get0(int scope, int key, void* buf, int cap) { return my_get(scope, 0, key, buf, cap); }
+static int my_put0(int scope, int key, const void* d, int n) { return my_put(scope, 0, key, d, n); }
+
+static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
+  (void)ctx;
+  static const struct { const char* n; exb_fn f; } own[] = {
+    {"exb_alloc", (exb_fn)my_alloc}, {"exb_core", (exb_fn)my_core}, {"exb_log", (exb_fn)my_log}, {"exb_part", (exb_fn)my_part},
+    {"exb_send", (exb_fn)my_send}, {"exb_tell", (exb_fn)my_tell}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
+    {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
+    {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
+    {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
+  for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
+    if (exb_hash(own[i].n) == hash) return own[i].f;
+  exb_fn f = exb_plat_find(hash);
+  if (!f) fprintf(stderr, "run_play: no import %s\n", name ? name->name : "?");
+  return f;
+}
+
+// ---- this step's events
+static struct exb_event ev[8192];
+static uint8_t ev_bytes[8192][256];
+static uint32_t nev;
+static struct exb_event* event(int type, uint32_t a, uint32_t b) {
+  if (nev >= 8192) fprintf(stderr, "run_play: too many events\n"), exit(1);
+  struct exb_event* e = &ev[nev++];
+  memset(e, 0, sizeof *e);
+  return e->type = (uint16_t)type, e->a = (uint16_t)a, e->b = b, e;
+}
+static void msg(const uint8_t* d, int n) {
+  uint8_t* b = ev_bytes[nev];
+  struct exb_event* e = event(EXB_EV_MSG, 0x3FFF, 0);
+  memcpy(b, d, (size_t)n), e->data = b, e->n = (uint32_t)n;
+}
+static int item_of(int pattern) { return pattern == 127 ? 0x3FFF : 1000 + pattern; }
+
+static int by_time(const void* a, const void* b) { return *(const uint32_t*)a < *(const uint32_t*)b ? -1 : 1; }
+
+int main(int argc, char** argv) {
+  const char *exb = 0, *path = 0;
+  int late_n = -1;
+  uint32_t over = 0;
+  unsigned late_us = 0;
+  for (int i = 1; i < argc; ++i) {
+    if (!strcmp(argv[i], "--block") && i + 1 < argc) block = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--slow") && i + 1 < argc) slow = (uint32_t)atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--late") && i + 1 < argc) sscanf(argv[++i], "%d:%u", &late_n, &late_us);
+    else if (!strcmp(argv[i], "--time") && i + 1 < argc) pi = atof(argv[++i]);
+    else if (!strcmp(argv[i], "--over") && i + 1 < argc) over = (uint32_t)(atof(argv[++i]) * 1000);
+    else if (!exb) exb = argv[i];
+    else path = argv[i];
+  }
+  FILE* f = exb ? fopen(exb, "rb") : 0;
+  FILE* cf = path ? fopen(path, "r") : 0;
+  if (!f || !cf) return fprintf(stderr, "run_play PLAY.exb CASE [--block N] [--late N:US] [--slow US] [--time F [--over US]]\n"), 2;
+  static uint8_t file[1 << 20];
+  uint32_t n = (uint32_t)fread(file, 1, sizeof file, f), detail = 0;
+  struct rt_exb x;
+  int r = rt_exb_read(file, n, EXB_IF, 0xFFFFFFFFu, &x, &detail);
+  if (r) return fprintf(stderr, "run_play: rt_exb_read %d detail %u\n", r, detail), 1;
+  uint32_t page = 65536;
+  uint64_t bytes = exb_load_bytes(&x, page), pc;
+  uint8_t* mem = mmap(0, bytes + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  mem = (uint8_t*)(((uintptr_t)mem + page - 1) & ~(uintptr_t)(page - 1));
+  struct exb_resolver res = {0, find};
+  struct exb_copy c;
+  if ((r = exb_place(&x, mem, page, &res, &c, &detail))) return fprintf(stderr, "run_play: exb_place %d detail %u\n", r, detail), 1;
+  if ((r = exb_start(&c, &pc)) || !c.control) return fprintf(stderr, "run_play: exb_start %d, or no control blob\n", r), 1;
+
+  // the case
+  static struct { int64_t at; char s[300]; } cmds[8192];
+  int ncmds = 0, len = 16, speed = 2;
+  int64_t frames = 480000;
+  double bpm = 125, period = 5760;
+  for (int t = 0; t < TRACKS; ++t) {
+    vb[t] = 0x7F;
+    for (int k = 0; k < 16; ++k) box_param[t][k] = 64 * 128;
+  }
+  char l[400];
+  while (fgets(l, sizeof l, cf)) {
+    l[strcspn(l, "#\r\n")] = 0;
+    long long at;
+    int k = 0, t, v;
+    if (sscanf(l, "frames %lld", &at) == 1) frames = at;
+    else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
+    else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8;
+    else if (sscanf(l, "voices %d %d", &t, &v) == 2) granted[t - 1] = v;
+    else if (sscanf(l, "scale %d %d", &t, &v) == 2) len = t, speed = v;
+    else if (sscanf(l, "stamplead %d", &t) == 1) stamp_lead = t;
+    else if (sscanf(l, "room %d", &t) == 1) recs_max = t;
+    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = at, snprintf(cmds[ncmds++].s, 300, "%s", l + k);
+  }
+  clk.tempo = (uint32_t)(bpm * 10 + 0.5);
+  static uint8_t imem[4096] __attribute__((aligned(64)));
+  heap = imem, heap_left = x.h.inst_bytes;
+  struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = (uint32_t)block, .step_us = 100, .count = 1, .mem = imem, .mem_bytes = x.h.inst_bytes};
+  void* inst = c.control->make(&m);
+  if (!inst) return fprintf(stderr, "run_play: make refused\n"), 1;
+  heap_left = 0;
+
+  uint8_t b[256] = {0x33, 1};
+  for (int t = 0; t < TRACKS; ++t) b[2 + t] = (uint8_t)vb[t];
+  msg(b, 14);
+  live.pattern = (uint16_t)item_of(0);
+  event(EXB_EV_PROJECT, 0, 0);
+  int playing = 0, at = 0, steps = 0;
+  int64_t k16 = 0, t0 = 0, base = 0;   // the sixteenth since the start, the start's frame, the pattern's first sixteenth
+  uint32_t* took = malloc(sizeof *took * (size_t)(frames / 48 + 2));
+  int64_t held_until = -1;
+  for (int pass = 0; frame < frames; ++pass, frame += 48) {
+    us = 1000000 + (uint64_t)frame * 125 / 6, us_extra = 0;
+    for (; at < ncmds && cmds[at].at <= frame; ++at) {
+      char* s = cmds[at].s;
+      int p = 0, q = 0, v = 0, w = 0;
+      if (!strncmp(s, "edit ", 5)) {
+        b[0] = 0x60, b[1] = 1;
+        int z = (int)strlen(s + 5);
+        memcpy(b + 2, s + 5, (size_t)z), msg(b, 2 + z);
+      } else if (!strncmp(s, "play", 4)) {
+        if (!playing && s[4] != ' ') k16 = base = 0, ++clk.starts;   // ("play 1": continue)
+        t0 = cmds[at].at - (int64_t)(k16 * period), playing = 1, clk.state = EXB_PLAY;
+        event(EXB_EV_CLOCK, 0, 0);
+      } else if (!strcmp(s, "stop") || !strcmp(s, "pause")) {
+        playing = 0, clk.state = s[0] == 's' ? EXB_STOP : EXB_PAUSE;
+        event(EXB_EV_CLOCK, 0, 0);
+      } else if (sscanf(s, "pattern %d %d", &p, &q) == 2) {
+        int i = item_of(p), j = item_of(q);
+        if (live.pattern != i) live.pattern = (uint16_t)i, event(EXB_EV_LIVE, 0, 0);
+        uint8_t d[] = {0x2D, 1, 2, (uint8_t)p, (uint8_t)q, (uint8_t)(i >> 7), i & 127, (uint8_t)(j >> 7), j & 127};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "switch %d", &p) == 1) {
+        int i = item_of(p);
+        uint8_t d[] = {0x2D, 1, 3, (uint8_t)p, (uint8_t)(i >> 7), i & 127, 0, 0};
+        live.pattern = (uint16_t)i, msg(d, sizeof d), event(EXB_EV_LIVE, 0, 0);
+        base = k16;
+      } else if (sscanf(s, "master %d", &p) == 1) {
+        uint8_t d[] = {0x2D, 1, 4, 127, len & 127, (uint8_t)(len >> 7), (uint8_t)speed, 0, p & 127, (uint8_t)(p >> 7)};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "trig %d %d %d %d", &p, &q, &v, &w) == 4) {
+        uint8_t d[] = {4, 1, (uint8_t)(p - 1), (uint8_t)q, (uint8_t)v, (uint8_t)w};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "trigoff %d", &p) == 1) {
+        uint8_t d[] = {0x11, 1, (uint8_t)(p - 1)};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "note %d %d %d", &p, &q, &v) == 3) {
+        uint8_t d[] = {0x10, 1, (uint8_t)(p - 1), (uint8_t)q, (uint8_t)v};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "knob %d %d %d", &p, &q, &v) == 3) {
+        box_param[p - 1][q - 1] = v * 128;
+      } else if (sscanf(s, "grant %d %d", &p, &q) == 2) {
+        granted[p - 1] = q, event(EXB_EV_GRANT, 0, (uint32_t)q);
+      } else if (!strcmp(s, "hello")) {
+        uint8_t d[] = {0x35, 1};
+        msg(d, 2);
+      } else if (!strcmp(s, "reset")) {
+        event(EXB_EV_RESET, 0, 0);
+      } else if (!strcmp(s, "project")) {
+        event(EXB_EV_PROJECT, 0, 0);
+      } else if (sscanf(s, "records %d", &p) == 1) {
+        if ((recs_ready = p)) event(EXB_EV_PROJECT, 0, 0);
+      } else if (sscanf(s, "lead %d", &p) == 1) {
+        clk.lead = (uint32_t)p, event(EXB_EV_CLOCK, 0, 0);
+      } else {
+        uint8_t d[64] = {0x2D, 1};
+        int z = 2, o = 0;
+        for (unsigned h; z < 64 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
+        msg(d, z);
+      }
+    }
+    // a clock mark each sixteenth
+    int64_t tf = t0 + (int64_t)((double)k16 * period + 0.5);
+    if (playing && tf <= frame) {
+      clk.step = (uint32_t)k16++, clk.step_frame = (uint64_t)(tf + (stamp_lead > 0 ? stamp_lead : 0));
+      event(EXB_EV_CLOCK, 0, 0);
+    }
+    if (late_n >= 0 && pass % 100 == late_n) held_until = frame + late_us * 6 / 125;
+    if (frame < held_until) continue;                                    // the control core is busy: no step yet
+    int woken = wake_at >= 0 && (uint64_t)wake_at <= us;
+    if (woken) wake_at = -1, event(EXB_EV_WAKE, 0, 0);
+    if (!nev) continue;
+    struct exb_step s = {.n_events = nev, .events = ev, .now_us = us, .frame = (uint64_t)frame};
+    started = ns();
+    c.control->step(inst, &s);
+    took[steps++] = (uint32_t)((double)(ns() - started) * (pi > 0 ? pi : 1));
+    if (over && took[steps - 1] > over) fprintf(stderr, "%lld: %u events, %.1f us\n", (long long)frame, s.n_events, took[steps - 1] / 1000.0);
+    nev = 0;
+  }
+  (void)base;
+  if (pi > 0) {
+    uint64_t sum = 0;
+    for (int i = 0; i < steps; ++i) sum += took[i];
+    qsort(took, (size_t)steps, sizeof *took, by_time);
+    fprintf(stderr, "%d steps, %llu events sent; mean %.1f, 99 %% under %.1f, 99.9 %% under %.1f, worst %.1f us\n", steps, (unsigned long long)sends, (double)sum / steps / 1000,
+            took[steps * 99 / 100] / 1000.0, took[(int)(steps * 0.999)] / 1000.0, took[steps - 1] / 1000.0);
+  }
+  return 0;
+}

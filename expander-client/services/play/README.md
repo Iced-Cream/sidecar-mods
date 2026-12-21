@@ -1,0 +1,101 @@
+# Play: the sequencer as a control service
+
+Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
+Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
+instances, the chords and the pads. It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
+
+```sh
+make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
+make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
+```
+
+## What is upstream's and what is not
+
+| file | what |
+|---|---|
+| `../../upstream/core/seq/`, `arp/`, `poly.h`, `inst_alloc.*` | upstream's model of a pattern and its file, the edit commands, the clock follower, conditions, chords, ratchets, the arpeggiator, the note allocator; unchanged but for the file's checksum (`../../upstream/UPSTREAM.md`) |
+| `seq.cpp` | upstream's `core/seq/seq.cpp`: planner, switches, locks, slides, live recording, edits, kept close to it |
+| `voice.cpp` | in place of `core/inst.cpp`: a track's notes and locks to its render instances |
+| `store.cpp` | in place of the pattern files on the card: a pattern as records of the mod |
+| `live.cpp` | pads and trigs: arpeggiator, live recording, held chords and their write-back to the Rytm |
+| `chords.cpp` | `core/poly.cpp`'s chord tables and names |
+| `play_svc.cpp` | the runtime's side: events, clock, how much a step does, wakes |
+| `shim/`, `libc.cpp` | what upstream's files include, and the few C library calls they make |
+
+Where it works differently from upstream, on purpose:
+
+- **Time.** The box's clock marks (`exb_clock`) say which stream frame a sixteenth falls on, so there is no offset between
+  two clocks to learn. The output latency is the clock's `lead` (the runtime owns it, decided 2026-12-21), and the
+  profile's stamp lead is taken off each mark.
+- **Ahead of the block.** Upstream plans inside the audio program. Play sends each event for its own frame, and has
+  everything up to 96 frames past the render instances' next block sent. A step up to 2 ms late moves no note. What starts
+  at once on a command (the first step after PLAY, an edit under the playhead) comes up to 168 frames (3.5 ms) later than
+  upstream's.
+- **Records, not files.** A track's steps are records of the track's item (scope 5, pattern item x 16 + track), a record
+  a page of 16 steps that has any; seed, key and scale are the pattern's (scope 4). Each is upstream's own pattern file. So the runtime's
+  own copy, paste, clear, save and reload carry them (port plan Q46), and an edit writes one page. A record this build
+  cannot read locks the pattern: it is not played and never written over.
+- **One pattern has up to four poly tracks**, as upstream. Records of a fifth are left as they are and logged.
+- **Instances.** Track t's notes go to the instances of part 0 of the mod's request 16 + t. With one instance granted, a
+  track is mono.
+
+## Messages
+
+All are `<op> 01 <bytes>`, seven bits a byte; an item or a 14-bit number is two, high then low.
+
+From the mod:
+
+| op | bytes | what |
+|---|---|---|
+| `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
+| `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern starts at that sixteenth of the old one |
+| `2D` | `04`, `05`, `06`, `0A`, `0C`, `0D` | scale, mutes, live REC, a trig edit, FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
+| `33` | a byte a track | what each track plays: upstream's voice byte, `7F` none |
+| `45` | `<track> <hi> <lo>` | upstream's arpeggiator code |
+| `3B` | | another kit |
+| `35` | | hello: Play sends its state again |
+| `04` | `<track> <note> <velocity> <0 the box's sequencer, 1 a pad>` | a trig the box did not send to the instances itself |
+| `11` | `<track>` | its end |
+| `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
+| `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>` |
+
+To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
+Rytm's trig), `45` (an arpeggiator edit), each as upstream's; `61 01 <pattern>` (the pattern has edits and no item: name
+it with a `2D 02`); `62 01 <track> <word> <on> <value> <frames>` (a lock of one of the Rytm's own sound words, due that
+many frames from now).
+
+The box side does not send these yet: today's client mod plays its tracks without Play.
+
+## Step locks: temporary
+
+The runtime will keep step locks itself, between the box's value and the modulation, and Play will only say lock and
+unlock (decided 2026-12-21). Until it has that call, Play sends a lock as a `PARAM`, sends the box's value when it ends,
+and sends it again when the box moves the knob under it (`voice.cpp`, `lock()` and `poll_locks()`, the one place to change).
+
+## Time a step takes
+
+`tests/play/step_times.py`, on the build machine times 3 for the Pi. An estimate: nothing here has run on a Pi.
+
+| | mean | 99 % | 99.9 % | worst |
+|---|---|---|---|---|
+| the three test cases' patterns | 2 us | 5 us | 17 us | 57 us (starting up) |
+| one full track | 3 us | 11 us | 47 us | 67 us |
+| four full tracks | 9 us | 30 us | 53 us | 102 us |
+
+A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
+is 100 us a step. The worst ones are PLAY and reading a full page's record. A step begins no new block of
+notes after 55 us and no record after 15. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
+cases do.
+
+## Not here
+
+- **A second part of WP3.2a**: the MIDI machine, FILL's and SONG's writes to the Rytm. They need messages of the box side
+  for the Rytm's pattern and kit dumps that do not exist yet.
+- **Locks of the send FX and of the INSERT chain** are kept in the pattern and not applied: those services come with WP4.
+- **UNISON** plays one instance a note: the machine services take no detune or pan yet.
+- **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
+  takes the quietest.
+- **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
+- **The SEQ page, NOTE EDIT and the LEDs** are WP6.1's, and MIDI keyboards on the Pi are not read.
+- **Arpeggiator UPDN on a step with more than 17 notes** plays as UP: upstream writes past a buffer there
+  (`core/seq/music.cpp` `rt_expand`).

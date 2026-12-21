@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
+// side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
+// patterns as records), live.cpp (pads and trigs). README.md has the messages.
+#pragma once
+#include <stdint.h>
+
+#include "arp/arp.h"
+#include "machines.h"
+#include "platform.h"
+#include "seq/seq.h"
+
+namespace core {
+
+// ---- play_svc.cpp
+int64_t stream_next();                       // the first frame of the render instances' next block, as this step began
+int64_t stream_now();                        // the box's stream frame now
+void tell(const uint8_t* m, int n);          // bytes to the mod
+constexpr int kRequest0 = 16;                // track r's render instances: part 0 of the mod's request 16 + r
+constexpr int kAhead = 96;                   // frames the sequencer works ahead of that block: 2 ms, two late steps
+constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
+
+// What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
+enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62 };
+
+// ---- voice.cpp
+namespace voice {
+void reset();
+void machines(const uint8_t* b, int n);      // the 33: a byte a track
+void grants();                               // an instance count may have changed
+void at(int64_t frame);                      // what follows is sent for this stream frame
+void track(int vi, int r);                   // voice vi's next notes are track r's
+int part(int r, int* first);                 // track r's instances now
+int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
+int playing(int r, int k);                   // the same, a lock over it
+void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
+void poll_locks();                           // the box moved a locked parameter: the lock again
+void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
+void trig_off(int r);
+bool busy(int vi, uint32_t ms);              // a note, or its tail, may sound
+void release_all();
+bool watch();                                // poll_locks has something to look at
+}  // namespace voice
+
+// ---- store.cpp
+namespace store {
+struct Meta {
+  int item;                                  // the pattern's item, -1 none known
+  bool locked;                               // a record of it this build cannot read: never written over
+  bool ready;                                // loaded (or empty) as the records have it
+  uint32_t head;                             // the records' checksums as last read or written, 0 none
+  uint32_t page[seq::kRytmTracks][seq::kMaxPages];
+};
+struct Pos {
+  int track, page;                           // -1: the pattern's own record is next
+};
+// One record a call. true: the last one is done.
+bool load(seq::Pattern& p, Meta& m, Pos& at);
+bool save(const seq::Pattern& p, Meta& m, Pos& at, int but = -1);   // but: that track left alone
+void begin(seq::Pattern& p, Meta& m, Pos& at, int index, int item);
+struct Stats {
+  uint32_t loads, saves, fails, locked, dropped;
+};
+extern Stats st;
+}  // namespace store
+
+// ---- live.cpp
+namespace live {
+void reset();
+void note(int r, bool on, int note, int vel);   // a pad or key on track r
+void trig(int r, int note, int vel);            // the box's 04 for a track whose notes go through Play
+void trig_off(int r);
+void tick(uint32_t ms);
+bool open();                                    // a chord window waits for its end
+}  // namespace live
+
+namespace seq {
+void set_latency_now(int frames);
+void set_bpm(double b);
+void transport_to(int state, bool fresh);    // the CLOCK's: fresh a new start
+void mark(int64_t s16, int64_t f);           // sixteenth s16 since the start falls on box frame f
+void state(const uint8_t* a, int n);         // a 2D's body from the kind on (README.md)
+void live_item(int item);                    // the box's pattern item (exb_live)
+void project();                              // the project changed: every record again
+void rewind();                               // the clock back to the stream's next block, when nothing sounds
+bool behind();                               // frames() is short of the horizon
+bool waiting();                              // the pattern to play is still being read
+bool jobs();                                 // one piece of loading or saving; true: more to do
+bool watch();                                // a pinned track's silence is not told yet
+bool work();                                 // something plays, waits or is to be saved: wake again soon
+
+bool edit(const char* line, char* out, int cap);   // an edit line (upstream's console: seq=...)
+}  // namespace seq
+}  // namespace core
