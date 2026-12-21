@@ -22,6 +22,10 @@ because of it: three PLAITS models that read the noise generator, and every JUNO
 still JUNO, so its trig did not sync the patch's sliders, and the engine carried the last case's output level). The
 others are byte-identical to the WP0.1 set. The tool and the renders are in the project's files (`wp1.1/`).
 
+GRANULAR, CHOP, MULTISAMPLE and LIVE IN have cases of their own (`sampled_cases.py`), each rendered in a process of its
+own. Their inputs (samples, live audio, slice maps and instruments as numbers) are beside the renders in `inputs/`.
+`check_messages.py` checks what has no reference: the messages to and from the control service and the least memory.
+
 The renders are `render_voices`' rows after `kVoiceGain` (0.35 in Q15). A service stops before the INSERT chain and
 the gain, as the port's split puts them in later stages, so the check applies the same gain to the service's rows.
 
