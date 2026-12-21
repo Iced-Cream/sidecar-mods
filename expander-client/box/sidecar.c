@@ -104,17 +104,19 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { 0 } };                                              /* the voice route carries the sound, at unity */
 
 /* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H.
- * CORE_MACHINE_ORDER (core-ar2 0.39): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
+ * CORE_MACHINE_ORDER (core-ar2 0.38): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
  * it the hidden slots 40, 41 and 42 keep their stock machine's order on A..G (6-OP FM read P1 P4 P3 P2 P5 P7 P6,
  * JUNO P1 P4 P6 P2 P7 P5 P3, MD P1 P3 P4 P2 P7 P5 P6 in the skeleton's emulator gate, 2026-12-20); the TEST slots
- * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. */
+ * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. From core-ar2 0.38 the
+ * flag also gives each knob its position's CC and NRPN, CC 16..23 and NRPN 1:0..7 on A..H as on 0.5.3 (knobs[0] on H:
+ * CC 23). */
 #define K(n, l, d) { n, l, 0, 127, d, 0 }
 #define KC(n, l, d) { n, l, 0, 127, d, 1 }                 /* centred, as stock's Tune */
 
 /* --- how the knobs look and read ---------------------------------------------------------------------------------
  * 0.5.3 gave each record the look of a stock knob (0021's copy_desc, 0026's cu_knob looks) and its own value text,
  * by the slot's record ids. Here the same through core-ar2: CORE_MACHINE_LOOKS (a stock id's look per knob) and
- * CORE_MACHINE_FNS (core-ar2 0.40: the value text by knob, so no record id is named). Without them a TEST slot's
+ * CORE_MACHINE_FNS (core-ar2 0.38: the value text by knob, so no record id is named). Without them a TEST slot's
  * records draw as the test machine's (PLAITS' LPG and TUN and DAISYSP's ENG as switches, WAVETABLE's CUT as ERR and
  * SUB as a number) and no knob shows a name (the skeleton's emulator gate, 2026-12-20). The looks, 0.5.3's:
  *   SC_DIAL   103 BD HARD DEC, a 0..127 dial (0021's REC_DIAL)
