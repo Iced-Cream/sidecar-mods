@@ -21,6 +21,8 @@ CORE=(
   engines/stream_voice.h
   simd.h
   wavetable/tables.h wavetable/tables.cpp
+  chop/slicemap.h chop/slicemap.cpp
+  seq/rng.h
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
   fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt
 )
