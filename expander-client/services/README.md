@@ -173,8 +173,10 @@ starts on its modulated value, a step lock stays the base, and the service hears
 offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
 
 - **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
-  tracks and every machine of theirs), and MORPH on the sequencer's and arpeggiator's settings, which the Play service is
-  to have as parameters of its control instance (track x 16 + 0..7 and + 8..12, value x 128; request 12). The send FX,
+  tracks and every machine of theirs). The sequencer's and arpeggiator's settings are kept in a kit and move nothing, as
+  in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
+  2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
+  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
   sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
   services exist. A send that is a route's gain is not a parameter, so it needs another way.
 - **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
