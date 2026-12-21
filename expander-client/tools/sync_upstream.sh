@@ -6,7 +6,7 @@
 # The checkout must be at the commit UPSTREAM.md names (or a newer one you mean to take: update UPSTREAM.md with it).
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
-#   upstream/core/     the core files listed in CORE below, unchanged
+#   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -20,6 +20,8 @@ CORE=(
   engines/stream_voice.h
   simd.h
   wavetable/tables.h wavetable/tables.cpp
+  seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
+  arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
 )
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -42,6 +44,7 @@ for f in "${CORE[@]}"; do
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
 done
+for p in "$DEST"/patches/*.patch; do patch -s -d "$DEST" -p1 < "$p"; done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
 git -C "$HERE" diff --stat -- upstream | tail -1
