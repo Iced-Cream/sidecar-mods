@@ -82,7 +82,7 @@ class Box:
     def tick(self):
         self.lib.fc_blocks(15)
         for _ in range(15):
-            self.lib.sfx_block()                      # ev_render_in
+            self.lib.sfx_block()                      # ev_render_out
         self.n += 1
         if self.n % 5 == 0:
             self.lib.fc_tick()

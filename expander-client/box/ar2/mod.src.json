@@ -28,7 +28,7 @@
    "fn": "sfx_tick"
   },
   {
-   "event": "ev_render_in",
+   "event": "ev_render_out",
    "fn": "sfx_block"
   },
   {

@@ -271,8 +271,8 @@ void sfx_tick(void *ctrl) {
   fxin_answer();
 }
 
-/* ev_render_in (audio interrupt, 1500 a second): the values that play, as the service's eight parameters, whenever one
-   changes, a slot at most every 8 blocks. P2..P5 come from core with the trig's lock, the scene, the performances and
+/* ev_render_out (audio interrupt, 1500 a second; after the block took its trigs): the values that play, as the service's
+   eight parameters, whenever one changes, a slot at most every 8 blocks. P2..P5 come from core with the trig's lock, the scene, the performances and
    the FX LFO in them. */
 #define SFX_LOOK 4                                      /* blocks between looks */
 #define SFX_GAP 8
