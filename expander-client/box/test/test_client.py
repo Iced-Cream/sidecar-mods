@@ -21,7 +21,7 @@ from sim.codec import Codec  # noqa: E402
 from sim.link import Link, Sim  # noqa: E402
 from sim.pi import Pi  # noqa: E402
 
-Pi._on_transport = Pi._on_clock = lambda self, port, s, m: None
+Pi._on_transport = Pi._on_clock = Pi._on_param = Pi._on_msg = lambda self, port, s, m: None
 Pi._on_rec_get = Pi._on_rec_put = lambda self, port, s, m: None
 
 CODEC = Codec()
@@ -31,10 +31,14 @@ GAIN_UNITY = 8192
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
+ITEMS = LABELS + ["SEND FX", "BOX RETURN"]   # the machines' services, the send FX's, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
+BLOBS += [make_blob("render", ins=3, outs=4, cost=2, size=2700, salt=6),
+          make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)]
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
-                       ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R")),
+                       ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R"),
+                            *[(0, 0, 0, 0xFF, n) for n in ("BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB")]),
                        outs=((0, 0, 0, "MAIN L"), (0, 0, 0, "MAIN R"), (0, 0, 0, "FX L"), (0, 0, 0, "FX R"),
                              *[(0, 0, 0, f"V{v} IN") for v in range(8)]))
 _n = [0]
@@ -51,6 +55,7 @@ class Box:
         shutil.copy(HERE / "build" / "libxbsc.so", copy)
         self.lib = lib = ctypes.CDLL(str(copy))
         lib.sc_name.restype = lib.sc_knob.restype = lib.sc_text.restype = ctypes.c_char_p
+        lib.sc_page_name.restype = lib.sc_knob_text.restype = lib.sc_face_label.restype = ctypes.c_char_p
         self.sim, self.link, self.sent = sim, link, []
         self._cb = SEND(lambda p, n: self._out(bytes(p[:n])))
         lib.fc_on_send(self._cb)
@@ -62,7 +67,7 @@ class Box:
         self.payload = payload
         lib.fc_payload(PAYLOAD_ID, payload, len(payload), int(drive))
         for i, b in enumerate(BLOBS):
-            lib.sc_setup(i, sha(b), len(b), at[i], LABELS[i].encode())
+            lib.sc_setup(i, sha(b), len(b), at[i], ITEMS[i].encode())
         self.n = 0
         link.box = self
         sim.add(self)
@@ -76,12 +81,16 @@ class Box:
 
     def tick(self):
         self.lib.fc_blocks(15)
+        for _ in range(15):
+            self.lib.sfx_block()                      # ev_render_in
         self.n += 1
         if self.n % 5 == 0:
             self.lib.fc_tick()
+            self.lib.sfx_tick(None)                   # ev_tick
 
     def of(self, name, since=0):
-        return [m for m in self.sent[since:] if m.name == name]
+        """the messages of that name, without the core's own requests and routes (owner 1)"""
+        return [m for m in self.sent[since:] if m.name == name and getattr(m, "owner", 0) == 0]
 
 
 @pytest.fixture(params=[False, True], ids=["flashed", "drive"])
@@ -221,7 +230,7 @@ def test_a_track_leaving_sidecars_machines_lets_its_group_go(w):
     w.sim.run(1000)
     assert w.box.of("RELEASE") and w.box.of("RELEASE")[-1].req == 3
     assert not w.lib.sc_route(3, 0) & RS_UP                       # the route went with the group
-    assert not w.port.sess.routes
+    assert not [r for r in w.port.sess.routes if r[0] == 0]
 
 
 def test_mute_ramps_the_tracks_route(w):

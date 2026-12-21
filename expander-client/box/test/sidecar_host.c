@@ -6,16 +6,60 @@
 #define SC_PAYLOAD 0x5c1d0001u
 static int sc_marks;
 #define SC_MARK(live) ((void)(live), sc_marks++)
+
+/* sendfx.c's side of core-ar2 and stock: ids by hand (the linker's, 555 up and 12 up, don't fit a 64-bit pointer's
+ * constants), the kit's fields as an array, the current track's sound and one track's locks of the sound's index 0. */
+#define SC_HOST
+#include <analog-rytm-mk2/pages.h>
+#include <analog-rytm-mk2/obsend.h>
+#undef CORE_KNOBS
+#undef CORE_KNOB
+#undef CORE_PAGES
+#undef CORE_PAGE
+#define CORE_KNOBS struct sc_unused
+#define CORE_KNOB(k) (555 + (k))
+#define CORE_PAGES struct sc_unused
+#define CORE_PAGE(k) (12 + (k))
+enum { sfx1_type, sfx1_rout, sfx1_base, sfx1_wid, sfx1_p2, sfx1_p3, sfx1_p4, sfx1_p5,
+       sfx2_type, sfx2_rout, sfx2_base, sfx2_wid, sfx2_p2, sfx2_p3, sfx2_p4, sfx2_p5, SFX_HOST_FIELDS };
+#define SFX_FIELD(sym) (0x20000000u | (sym))
+static uint8_t sc_fields[SFX_HOST_FIELDS] = { [sfx1_wid] = 127, [sfx2_wid] = 127 };
+#define SFX_GET(field, kit) ((void)(kit), (unsigned)sc_fields[(field) & 0xff])
+#define SFX_SET(field, kit, v) ((void)(kit), (void)(sc_fields[(field) & 0xff] = (uint8_t)(v)))
+#define SFX_AUDIO_KIT() core_current_kit_item()
+int32_t core_face_dst;
+static int sc_lock[12][64];                             /* the step's word + 1, 0 none */
+static int sfx_lock_word(int track, int step) { return sc_lock[track][step] - 1; }
+static int sfx_lock_put(int track, int step, int word) { sc_lock[track][step] = word + 1; return 1; }
+static int sfx_lock_drop(int track, int step) { sc_lock[track][step] = 0; return 1; }
+static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
+#define FX_GAIN_PRE sc_gain
+#define FX_GAIN_POST (sc_gain + 2)
+#define FX_DELAY sc_delay
+#define FX_REVERB sc_reverb
+/* the box's EMAC loop in C: signed fractional products, saturated at the end */
+static int32_t sc_sat(int64_t v) { return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v; }
+static void fxin_mix(int32_t *to, const int32_t *delay, const int32_t *reverb, int32_t gd, int32_t gr, int32_t n) {
+  int32_t k;
+  for (k = 0; k < 2 * n; k++) {
+    int64_t d = ((int64_t)delay[k] * gd) >> 31, r = ((int64_t)reverb[k] * gr) >> 31;
+    to[CORE_OB_WORDS * (k >> 1) + (k & 1)] = sc_sat(d + 2 * r);
+  }
+}
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
+/* the core's own item, BOX RETURN, in the same test payload */
+extern struct xl_mod xr_core;
+static struct xb_item sc_core_items[1];
+struct xb_decl xr_core_decl = { .mod = &xr_core, .items = sc_core_items, .nitems = 1, .payload = SC_PAYLOAD };
 struct xb_decl *const xb_decls[] = { &sc_decl, 0 };
 struct xr_mod *const xr_mods[] = { &sc_xr, 0 };
 const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &sc_machine_juno,
   &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable };
 
 void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {
-  struct xb_item *it = &sc_items[i];
+  struct xb_item *it = i < SC_ITEMS_COUNT ? &sc_items[i] : &sc_core_items[0];
   it->kind = XW_KIND_BLOB;
   memcpy(it->hash, hash, 32);
   it->size = size;
@@ -76,4 +120,77 @@ const char *sc_text(int m, int k, int value) {
   if (!(e->flags & CORE_MACHINE_FNS) || !e->fns || !e->fns->text) return 0;
   sc_buf[0] = 0;
   return e->fns->text(k, value, sc_buf) == 1 ? sc_buf : 0;
+}
+
+/* --- sendfx.c ------------------------------------------------------------------------------------------------------- */
+static uint8_t sc_sound[152];
+void *core_current_sound_item(void) {
+  int t = core_current_track();
+  if (t < 0 || t > 11) return 0;
+  *(uint16_t *)(sc_sound + SC_LIVE_WORD(0)) = (uint16_t)core_param_value(t, 0);
+  return sc_sound;
+}
+int core_param_handle(unsigned field) { return (int)(field & 0xff) + 1; }
+static int sc_locks_now[SFX_HOST_FIELDS];               /* the playing trig's lock + 1, 0 none */
+void core_param_values(int track, const int *handles, int n, unsigned flags, int *out) {
+  int k;
+  (void)flags;
+  for (k = 0; k < n; k++) {
+    int f = handles[k] - 1;
+    out[k] = track != 12 ? CORE_PARAM_NONE : (sc_locks_now[f] ? sc_locks_now[f] - 1 : sc_fields[f]) << 8;
+  }
+}
+void sc_field_lock(int f, int v) { sc_locks_now[f] = v + 1; }
+int sc_field(int f) { return sc_fields[f]; }
+void sc_field_set(int f, int v) { sc_fields[f] = (uint8_t)v; }
+static const int16_t *sc_old;                           /* [8][64]: the old rows of codes 42..49 */
+static int16_t sc_put_rows[SFX_HOST_FIELDS][64];
+static int sc_puts;
+void sc_old_rows(const int16_t *rows) { sc_old = rows; sc_puts = 0; }
+int core_pattern_old_locks(void *pattern, int track, int code, short *out) {
+  int k, n = 0;
+  (void)pattern;
+  if (track != 12 || code < 42 || code > 49 || !sc_old) return 0;
+  for (k = 0; k < 64; k++) n += (out[k] = sc_old[64 * (code - 42) + k]) >= 0;
+  return n;
+}
+int core_pattern_locks_put(void *pattern, int track, unsigned field, const short *v) {
+  (void)pattern;
+  if (track != 12) return -1;
+  memcpy(sc_put_rows[field & 0xff], v, sizeof sc_put_rows[0]);
+  sc_puts++;
+  return 1;
+}
+int sc_put_count(void) { return sc_puts; }
+int sc_put_at(int f, int step) { return sc_put_rows[f][step]; }
+
+int sc_page_id(int p, int knob) {
+  const struct core_page *const pages[3] = { &sfx_page_amp, &sfx_page_1, &sfx_page_2 };
+  return pages[p]->ids[knob];
+}
+const char *sc_page_name(int p) { return p == 0 ? sfx_page_amp.name : p == 1 ? sfx_page_1.name : sfx_page_2.name; }
+int sc_page_view(int p) { return p == 0 ? sfx_view_amp.view : p == 1 ? sfx_view_1.view : sfx_view_2.view; }
+int sc_knob_value(int id) { int32_t v = -1; return sfx_params.get(id, &v) ? v : -1; }
+int sc_turn_knob(int id, int delta) { return sfx_params.delta(0, id, delta, 0); }
+const char *sc_knob_text(int id, int value) {
+  struct core_text t = { 0, id, value, sc_buf };
+  sc_buf[0] = 0;
+  return sfx_params.text(&t) == CORE_TEXT_DONE ? sc_buf : 0;
+}
+const char *sc_face_label(int id) { return sfx_faces.face(id, 0)->label; }
+int sc_face_look(int id) { return sfx_faces.face(id, 0)->look; }
+int sc_face_max(int id) { return sfx_faces.face(id, 0)->max; }
+int sc_scale(int id, int v, int back) { return back ? sfx_scale.unshow(id, v) : sfx_scale.show(id, v); }
+int sc_send_lock(int what, int id, int track, int step, int v) {
+  return what == 0 ? sfx_locks_own.get(id, track, step) : what == 1 ? sfx_locks_own.set(id, track, step, v)
+       : what == 2 ? sfx_locks_own.turn(id, track, step, v) : sfx_locks_own.clear(id, track, step);
+}
+int sc_sfx(int s, int what) { return what == 0 ? sfx[s].inst : sc_reqs[SFX_REQ + s].st; }
+int sc_ret_inst(void) { return xr_return(); }
+void sc_fxin(int32_t gd_pre, int32_t gr_pre, int32_t gd_post, int32_t gr_post, const int32_t *d, const int32_t *r,
+             int32_t *frames) {
+  sc_gain[0] = gd_pre; sc_gain[1] = gr_pre; sc_gain[2] = gd_post; sc_gain[3] = gr_post;
+  memcpy(sc_delay, d, sizeof sc_delay);
+  memcpy(sc_reverb, r, sizeof sc_reverb);
+  sfx_ob_send(frames, 32);
 }

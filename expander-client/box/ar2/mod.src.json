@@ -1,10 +1,10 @@
 {
- "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c and box/sendfx.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
  "id": "sidecar",
  "title": "Sidecar",
  "category": "Expander",
  "license": "GPL-3.0-or-later",
- "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice.",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
  "device": "analog-rytm-mk2",
  "os": "1.74",
  "sources": [
@@ -22,6 +22,18 @@
   {
    "event": "ev_store_adopt",
    "fn": "sc_adopt"
+  },
+  {
+   "event": "ev_tick",
+   "fn": "sfx_tick"
+  },
+  {
+   "event": "ev_render_in",
+   "fn": "sfx_block"
+  },
+  {
+   "event": "ev_ob_send",
+   "fn": "sfx_ob_send"
   }
  ],
  "storage": [
@@ -29,8 +41,114 @@
    "sym": "sc_conv",
    "scope": "sound",
    "bits": 1
+  },
+  {
+   "sym": "sfx1_type",
+   "scope": "kit",
+   "bits": 5
+  },
+  {
+   "sym": "sfx1_rout",
+   "scope": "kit",
+   "bits": 1
+  },
+  {
+   "sym": "sfx1_p2",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx1_p3",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx1_p4",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx2_type",
+   "scope": "kit",
+   "bits": 5
+  },
+  {
+   "sym": "sfx2_rout",
+   "scope": "kit",
+   "bits": 1
+  },
+  {
+   "sym": "sfx2_p2",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx2_p3",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx2_p4",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false
+  },
+  {
+   "sym": "sfx1_p5",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false,
+   "inline": false
+  },
+  {
+   "sym": "sfx1_base",
+   "scope": "kit",
+   "bits": 7,
+   "inline": false
+  },
+  {
+   "sym": "sfx1_wid",
+   "scope": "kit",
+   "bits": 7,
+   "init": 127,
+   "inline": false
+  },
+  {
+   "sym": "sfx2_p5",
+   "scope": "kit",
+   "bits": 7,
+   "lock": true,
+   "smooth": false,
+   "inline": false
+  },
+  {
+   "sym": "sfx2_base",
+   "scope": "kit",
+   "bits": 7,
+   "inline": false
+  },
+  {
+   "sym": "sfx2_wid",
+   "scope": "kit",
+   "bits": 7,
+   "init": 127,
+   "inline": false
   }
  ],
+ "knobs": 18,
+ "pages": 3,
  "contribute": [
   {
    "to": "xb_decls",
@@ -132,6 +250,240 @@
      0,
      "abs32",
      "sym:sc_machine_wavetable",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_page_amp",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_page_1",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_page_2",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_view_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_view_amp",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_view_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_view_1",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_view_pages",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_view_2",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_params",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_knob_faces",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_faces",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_param_scales",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_scale",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_param_locks",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_locks_own",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_12",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_13",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_14",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_15",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_22",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_23",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_24",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_lock_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sfx_lock_25",
      0
     ]
    ]

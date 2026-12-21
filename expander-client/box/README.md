@@ -4,10 +4,11 @@ The Rytm side of Sidecar on the expander: one elekloader mod, `sidecar`, built o
 `expander` mod. The same elemod runs flashed or loaded from +Drive `/mods` (every table is in the mod's RAM; the core
 reads the payload with `core_payload` or `dl_payload_read`).
 
-## State (2026-12-20)
+## State (2026-12-21)
 
-Skeleton: host-tested against expander-runtime's model runtime, flashed and +Drive, and compiled for the Rytm. No
-elekloader build, emulator gate or unit run yet (they need the stock file, so they run on the PC).
+The skeleton (machines, P1..P8, looks, 0.5.3's sounds and patterns) passed its emulator gates. The send FX (WP4.2) are
+host-tested against expander-runtime's model runtime, flashed and +Drive, and compiled for the Rytm; their elemod build
+and emulator gate have not run yet, and no unit run has.
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -17,15 +18,74 @@ elekloader build, emulator gate or unit run yet (they need the stock file, so th
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) |
 | Routes | `sidecar.c` | One per track, the group into the voice's own input (TRK), aimed by the core at each grant; no hold |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
-| Items | `items.toml` | The six render services (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The six machines' render services and SEND FX (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
+| Send FX (WP4.2) | `sendfx.c` | The pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
 | Records (Q46) | none here | Per-kit and per-pattern Sidecar data are the Pi's item records, keyed by expander-core on `core_x_id` + scope + core-ar2's handles and passed to the services by LIVE; the mod keeps no record versions |
 
 What 0021 did that is now expander-core's: the report and its USB MIDI sending, the voice byte (the voice route
 says which voice), `!NAME` marks, parameter write-back, track mute, quiet until hello (the core's bypass). The lag fix
 of 0.5.3 is kept by construction: `xr_engine` returns at once for a track with no granted member, and nothing of this
 mod runs per block.
+
+## The send FX (`sendfx.c`)
+
+For the expander it replaces upstream's 0025-sendfx-report, 0029-sendfx-ui and 0030-fx-in. It needs core-ar2 0.38 with
+`ev_ob_send` and `core_pattern_old_locks`, and expander-core 0.6.0 (`xr_return_want`).
+
+**Pages**, on the keys 0.5.3 used:
+
+| Key | Second press | Knobs |
+| --- | --- | --- |
+| AMP, drum tracks | AMPLITUDE 2 | SFX1, SFX2 |
+| DELAY, FX track | SEND FX 1 | TYPE, ROUT, P2..P5, BASE, WID |
+| REVERB, FX track | SEND FX 2 | the same |
+
+P2..P5 take 0.5.3's labels, names and steps for each TYPE, from tables in the mod instead of messages from the host.
+A TYPE the Pi can't play reads `!NAME`. BASE and WID are new on the box: 0.5.3 kept them on the host.
+
+**Where the values live.** The sends stay in the sound's index 0 (SFX1 in bits 8..14, SFX2 in bits 1..7), where 0.5.3 and
+expander-core have them; expander-core alone sends them to BOX RETURN. The rest are core-ar2 kit fields. TYPE, ROUT and
+P2..P4 travel with the kit everywhere. P5, BASE and WID did not fit a kit's 55 spare bits: they stay with the kit in its
+project, and read as their defaults (0, 0, 127) after a SysEx dump or a move to another project.
+
+**P-locks**, as 0.5.3: SFX1 and SFX2 (one stock lock for the pair, so clearing one clears both) and P2..P5. TYPE, ROUT,
+BASE and WID take none.
+
+**Kits and patterns saved by 0.5.3** keep their settings and p-locks: turned into the fields once, as a project with no
+layout ID loads. A kit that carries core's layout ID is left alone.
+
+**The service.** One instance of SEND FX (`sendfx.exb`) for each slot that is not OFF, ranked 8 and 9 (shed after every
+track). An OFF slot keeps its instance for one second, for the fade. The contract:
+
+| | |
+| --- | --- |
+| Parameters, 0..127 | 0 TYPE (upstream's ids), 1 ROUTE (64 up is POST), 2..5 P2..P5, 6 BASE, 7 WIDTH: one PARAM of eight when one changes |
+| Input 0 | the slot's bus of BOX RETURN |
+| Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
+| Input 2 | the sidechain key: not routed |
+| Outputs 0..3 | PRE L R to MAIN FX, POST L R to MAIN |
+| Tempo | the runtime's CLOCK |
+
+STUTTER plays in one slot at a time, FX 1 first; the other reads `!STUTTER`, as in 0.5.3.
+
+**The FX return on AUDIO IN.** On, AUDIO IN's two channels of the stream to the Pi carry the Rytm's delay and reverb
+return. The Rytm's own input, sampler and outputs do not change. A service of this mod switches it with a MSG:
+
+| Bytes | Way | Meaning |
+| --- | --- | --- |
+| `26 00`, `26 01`, `26 02` | to the Rytm | off, on, ask |
+| `27 00`, `27 01` | the answer to each | off, on |
+
+It is off at boot and whenever the session closes, so a service asks again after each start.
+
+**Not there yet**
+- The user effects and pages 2 and 3 (WP8): their TYPEs keep their place in the kit and read `!UFX1`..`!UFX4`.
+- The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
+- All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
+- 0030's mix report (host-link 50), and any service that asks for the FX return.
+- Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
 ## Not in the skeleton
 
@@ -57,6 +117,7 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
-Checked 2026-12-20 with expander-core main 446bd77, expander-runtime e32d1f5 and core-ar2 0.38 (elekloader fork
-branch core-ar2-order-knob-ccs at b39f157): 88 passed; the Rytm object is 2.9 KB of code, 0.8 KB data, 1.0 KB bss, and imports
-`sc_items`, `sc_conv`, `xr_engine`, `core_store_set`, `core_pattern_sound` and `core_pattern_locks_map`.
+Checked 2026-12-21 with expander-core branch box-return-want, expander-runtime 231a0f8 and core-ar2 0.38 (elekloader fork
+branch core-ar2-ob-send-event): 170 passed; the Rytm object is 10.2 KB of code, 0.9 KB data, 2.0 KB bss. The FX return's MAC
+loop was also run in unicorn's ColdFire V4e: it gives the C reference's result within 2 LSB on positive samples, at half
+scale, because unicorn leaves out the fractional shift and the signs. Its scale and signs are for the emulator gate.
