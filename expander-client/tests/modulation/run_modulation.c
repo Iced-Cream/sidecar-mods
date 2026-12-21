@@ -76,6 +76,8 @@ static int my_mod(int inst, int index, int offset) { return my_mod_scale(inst, i
 static int my_wake(uint32_t us) { return wake = (int)us, 0; }
 static void my_clock(struct exb_clock* c) { *c = clk; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
+static int asked;
+static int my_trigs(int on) { return asked = on, 0; }
 static uint64_t my_now(void) { return now_us; }
 static int my_tell(const void* d, int n) {
   printf("tell");
@@ -126,7 +128,7 @@ static void* my_alloc(size_t n) {
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_part", (exb_fn)my_part}, {"exb_param_info", (exb_fn)my_param_info},
-    {"exb_mod", (exb_fn)my_mod}, {"exb_mod_scale", (exb_fn)my_mod_scale}, {"exb_wake", (exb_fn)my_wake},
+    {"exb_mod", (exb_fn)my_mod}, {"exb_mod_scale", (exb_fn)my_mod_scale}, {"exb_wake", (exb_fn)my_wake}, {"exb_trigs", (exb_fn)my_trigs},
     {"exb_clock", (exb_fn)my_clock}, {"exb_log", (exb_fn)my_log}, {"exb_now", (exb_fn)my_now}, {"exb_tell", (exb_fn)my_tell},
     {"exb_send", (exb_fn)my_send}, {"exb_rec_get", (exb_fn)my_get}, {"exb_rec_put", (exb_fn)my_put},
     {"exb_rec_item_get", (exb_fn)my_item_get}, {"exb_rec_item_put", (exb_fn)my_item_put}, {"exb_live", (exb_fn)my_live}};
@@ -233,6 +235,11 @@ int main(int argc, char** argv) {
       for (int t = 0; t < 12; ++t)
         if (track_voice[t] == a) memcpy(target[VOICE + t].base, p, sizeof p);
       if (a == 0) memcpy(target[150].base, p, sizeof p);
+      if (b && asked) {                                      // as the runtime tells it: one of the voice's instances
+        int t = 0;
+        while (track_voice[t] != a || gone[t]) ++t;
+        event(EXB_EV_TRIGGED), evs[nev - 1].a = (uint16_t)(a == 0 ? 150 : VOICE + t), evs[nev - 1].b = 1;
+      }
       say(now);
     } else if (!strcmp(w, "list") && sscanf(q, "%d %d", &a, &b) == 2) lists[a] = (uint32_t)b;
     else if (!strcmp(w, "tgt") && sscanf(q, "%d %d", &a, &b) == 2) MSG('L', 'T', (uint8_t)a, LE(b));

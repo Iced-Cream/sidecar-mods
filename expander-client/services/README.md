@@ -105,10 +105,13 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
   its first frame.
-- **Not here yet**: how a voice's trig reaches an LFO set to TRIG; MIDI learn, the XY pad and the Rytm's own parameters;
+- **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
+  (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
+  LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
+- **Not here yet**: MIDI learn, the XY pad and the Rytm's own parameters;
   reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
 
-`make test-modulation` runs 13 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 15 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
 the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 

@@ -90,6 +90,7 @@ struct Mod {
   uint32_t play_steps[kTracks];
   int look, cursor;                             // the request looked up next; the entry applied next
 
+  bool asked;                                   // to be told of the mod's trigs
   bool ticked, idle, playing, seen_clock;       // idle: the last step had nothing left to do
   uint64_t last_us;
   uint32_t rate, starts;
@@ -432,13 +433,28 @@ struct Mod {
     if (did) scene_dirty = true;
   }
 
+  // One of the mod's instances was trigged: a voice's, when it is in a Rytm track's request. A machine granted since its
+  // request was last looked up is found by asking.
+  void trigged(int inst) {
+    for (int t = 0; t < kTracks; ++t)
+      for (const Group& x : g[t])
+        if (x.first >= 0 && inst >= x.first && inst < x.first + x.count) return lfo.trigged(kTrackVoice[t]);
+    for (int t = 0; t < kTracks; ++t)
+      for (int p = 0; p < kParts; ++p) {
+        int first, n;
+        if (exb_part(t, p, &first, &n) == 0 && inst >= first && inst < first + n) return lfo.trigged(kTrackVoice[t]);
+      }
+  }
+
   void step(const exb_step* st) {
+    if (!asked) asked = exb_trigs(1) == 0;
     if (!loaded && !ticked) live(st, true);     // the first step: the records may be in already
     catch_up(st);
     for (uint32_t i = 0; i < st->n_events; ++i) {
       const exb_event& v = st->events[i];
       const uint8_t* d = (const uint8_t*)v.data;
-      if (v.type == EXB_EV_PROJECT) live(st, true);
+      if (v.type == EXB_EV_TRIGGED) trigged(v.a);
+      else if (v.type == EXB_EV_PROJECT) live(st, true);
       else if (v.type == EXB_EV_LIVE) save(), live(st, false);
       else if (v.type != EXB_EV_MSG || v.n < 3) {
         if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'M') scene_msg(v.a, d, 2, st);

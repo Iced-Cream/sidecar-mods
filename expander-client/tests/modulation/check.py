@@ -152,6 +152,22 @@ def scenarios():
         s.lfo(0, tid(V, 0, 2), SAWUP, 8, 60, 1, retrig).lfo(1, tid(V, 1, 2), TRI, 14, 60, 1, retrig)
         s.lfo(2, tid(V, 2, 2), SINE, 3, 60, 1, retrig)
         s.at(200).start().at(3000).stop().at(3400).start().at(5000)
+
+    for name, sync in (("trig", 0), ("sync_trig", 1)):    # LFOs that start again with their own voice's trig, and only it
+        s = out[name] = S(13)
+        s.at(1)
+        for v in range(4):
+            s.rep(v)
+        s.bpm(120).at(5)
+        rate = (8, 14, 3, 14) if sync else (70, 80, 60, 75)
+        s.lfo(0, tid(V, 0, 2), SAWUP, rate[0], 60, sync, TRIG).lfo(1, tid(V, 0, 3), SQR, rate[1], -40, sync, TRIG)
+        s.lfo(2, tid(V, 1, 2), TRI, rate[2], 60, sync, TRIG).lfo(3, tid(V, 2, 2), SH, rate[3], 60, sync, TRIG)
+        s.lfo(4, tid(V, 0, 5), SAWDN, rate[0], 50, sync, FREE).lfo(5, tid(V, 1, 5), SINE, rate[1], 50, sync, PLAY)
+        s.at(100).start()
+        for k in range(24):                               # trigs off the beat, and reports that are none
+            s.at(211 + 131 * k).rep(k % 4, trig=1)
+            s.at(211 + 131 * k + 47).rep((k + 1) % 4)
+        s.at(3400).rep(0, trig=1).at(3401).rep(0, trig=1).at(3403).rep(1, trig=1).stop().at(3600).rep(1, trig=1).at(4200)
     return out
 
 

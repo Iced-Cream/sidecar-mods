@@ -11,7 +11,7 @@ from world import CODEC, UNITY, Mod, ModReq
 
 ONE = 16384
 BLOB = Path(os.environ["MODULATION_EXB"])
-SQR, SLOW = 4, 0                                  # 0.02 Hz: the first half of its cycle, 25 s, is up
+SQR, SLOW, TRIG = 4, 0, 1                                  # 0.02 Hz: the first half of its cycle, 25 s, is up
 SD = 1                                            # the Rytm track the voice is; upstream's voice 3 (index 2)
 
 
@@ -70,6 +70,23 @@ def test_a_note_starts_on_the_lfo_s_value():
     s.lfo(32)
     trig(s.w, s.v)
     assert s.heard() == [[0, 6400 + 4096], [0, 6400], [0, 6400 + 4096]]    # from its first frame, never the bare value
+
+
+def test_an_lfo_set_to_trig_starts_again_with_the_note():
+    for retrig in (TRIG, 0):
+        s = World()
+        param(s.w, s.v, 0, 6400)
+        s.lfo(32)
+        s.say(ord("L"), ord("S"), 0, 1, 48)                                # a cycle of a second or so
+        s.say(ord("L"), ord("S"), 0, 3, retrig)
+        trig(s.w, s.v)
+        for _ in range(200):                                               # to where it has just gone down
+            now = s.heard(10)[2]
+            if now == [6400 + 4096, 6400 - 4096]:
+                break
+        assert now == [6400 + 4096, 6400 - 4096]
+        trig(s.w, s.v)
+        assert s.heard()[2] == ([6400 - 4096, 6400 + 4096] if retrig else [6400 - 4096])
 
 
 def test_a_step_lock_is_kept_under_the_lfo():
