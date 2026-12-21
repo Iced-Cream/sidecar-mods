@@ -34,12 +34,10 @@ int part(int r, int* first);                 // track r's instances now
 int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
 int playing(int r, int k);                   // the same, a lock over it
 void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
-void poll_locks();                           // the box moved a locked parameter: the lock again
 void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
 void trig_off(int r);
 bool busy(int vi, uint32_t ms);              // a note, or its tail, may sound
 void release_all();
-bool watch();                                // poll_locks has something to look at
 }  // namespace voice
 
 // ---- store.cpp

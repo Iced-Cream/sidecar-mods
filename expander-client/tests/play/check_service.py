@@ -145,7 +145,7 @@ def messages():
     log = run(head + "bpm 125\n480 edit seq=track:1:on\n480 edit seq=step:1:1:48:100\n480 edit seq=lock:1:1:3:9\n"
               "4800 play\n10800 knob 1 3 33\n90000 stop\n")
     p = [(float(w[4])) for w in log if w[1] == "param" and w[5] == "@1.0"]
-    check("the box's own turn of a locked knob does not undo the lock, and is what comes back after it", p[:2] == [9, 9] and p[-1] == 33, p)
+    check("the box's own turn of a locked knob does not undo the lock, and is what comes back after it", p[0] == 9 and p[1] == 33, p)
     log = run(head + "480 edit seq=track:1:on\n480 edit seq=step:1:1:48:100\n4800 play\n5400 reset\n6000 stop\n")
     check("a RESET ends what sounds", len(offs(log)) == 1 and offs(log)[0][0] <= 5400 + 60, log)
 

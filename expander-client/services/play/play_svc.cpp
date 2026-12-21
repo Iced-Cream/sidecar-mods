@@ -17,7 +17,7 @@ namespace {
 constexpr uint32_t kStepUs = 55;         // of a step's 100: no new piece of work is begun after this
 constexpr uint32_t kJobUs = 15;          // ... and no record after this: packing a full page is the longest piece there is
 constexpr uint32_t kPlayUs = 1000;       // the next step while something plays: each pass of the control core
-constexpr uint32_t kWatchUs = 10000;     // ... while a tail or the box's hand on a locked knob is watched
+constexpr uint32_t kWatchUs = 10000;     // ... while a tail is watched
 constexpr int64_t kLost = 4800;          // 100 ms behind: the time in between is not made up for
 constexpr int kStampTag = 0x0A;          // the profile's STAMP entry: u16 frames, u16 lead (docs/WIRE.md)
 
@@ -145,15 +145,13 @@ void step(void* inst, const struct exb_step* s) {
   // none to make, and a record goes first
   if (seq::work())
     for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
-  voice::at(next_frame);
-  voice::poll_locks();
   bool jobs = true;
   if (!seq::behind() || seq::waiting())
     while (time_left(kJobUs) && (jobs = seq::jobs())) {}
   i->idle = !seq::work() && !live::open();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
-  else if (seq::watch() || voice::watch()) exb_wake(kWatchUs);
+  else if (seq::watch()) exb_wake(kWatchUs);
 }
 
 const struct exb_control control = {EXB_IF, nullptr, make, step, nullptr, nullptr};

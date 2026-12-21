@@ -78,6 +78,17 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
   else return printf("%lld bad event %d\n", (long long)frame, type), -1;
   return 0;
 }
+// The runtime's locks: the value that plays, written down where it changes; a knob moved under one waits for its end
+static int locked[TRACKS][8][16];   // the lock + 1, 0 none
+static int my_lock(int inst, int index, int value, int delay) {
+  int t = inst / 100, k = inst % 100;
+  if (inst < 0 || t >= TRACKS || k >= granted[t] || index < 0 || index > 15 || value < EXB_UNLOCK || value > 16383)
+    return printf("%lld bad lock %d %d %d\n", (long long)frame, inst, index, value), -1;
+  int was = locked[t][k][index];
+  locked[t][k][index] = value + 1;
+  if (value == EXB_UNLOCK && !was) return 0;
+  return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? box_param[t][index] : value, 0, 0, delay);
+}
 static int my_tell(const void* d, int n) {
   printf("%lld tell", (long long)frame);
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
@@ -123,7 +134,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_core", (exb_fn)my_core}, {"exb_log", (exb_fn)my_log}, {"exb_part", (exb_fn)my_part},
-    {"exb_send", (exb_fn)my_send}, {"exb_tell", (exb_fn)my_tell}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
+    {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
@@ -265,7 +276,7 @@ int main(int argc, char** argv) {
       } else if (sscanf(s, "knob %d %d %d", &p, &q, &v) == 3) {
         box_param[p - 1][q - 1] = v * 128;
       } else if (sscanf(s, "grant %d %d", &p, &q) == 2) {
-        granted[p - 1] = q, event(EXB_EV_GRANT, 0, (uint32_t)q);
+        memset(locked[p - 1], 0, sizeof locked[0]), granted[p - 1] = q, event(EXB_EV_GRANT, 0, (uint32_t)q);
       } else if (!strcmp(s, "hello")) {
         uint8_t d[] = {0x35, 1};
         msg(d, 2);

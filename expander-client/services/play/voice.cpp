@@ -32,20 +32,23 @@ struct Tk {
   uint32_t last_ms;                      // the last note on or off, 0 none yet
   uint16_t locked;
   uint16_t val[16];                      // the locked values
-  int16_t base[16];                      // the box's value when the lock was last sent
-  bool chd_off;                          // CHD held at OFF in its instances: the notes come one by one
-  int16_t chd_base;
+  bool chd_off;                          // CHD locked at OFF in its instances: the notes come one by one
 };
 Tk tk[kTracks];
 int8_t on_voice[kVoices];                // the track whose notes voice vi plays, -1 none
 int64_t frame = 0;
 
-void send(int inst, int type, int a, int b) {
+int delay() {
   int64_t d = frame - stream_next();
-  exb_send(inst, type, a, b, nullptr, 0, d > 0 ? (int)d : 0);
+  return d > 0 ? (int)d : 0;
 }
-void param(int r, int k, int value) {    // to every instance of the track: a sounding note follows a lock, as upstream
-  for (int i = 0; i < tk[r].count; ++i) send(tk[r].first + i, EXB_EV_PARAM, k, value);
+void send(int inst, int type, int a, int b) { exb_send(inst, type, a, b, nullptr, 0, delay()); }
+// Parameter k's lock as it is now, to every instance of the track: a sounding note follows a lock, as upstream. The
+// runtime keeps it in force (decided 2026-12-21): a knob turned under it is heard when it ends.
+void lock_now(int r, int k) {
+  const Tk& t = tk[r];
+  int value = k == kChd && t.chd_off ? 0 : t.locked >> k & 1 ? t.val[k] : EXB_UNLOCK;
+  for (int i = 0; i < t.count; ++i) exb_lock(t.first + i, k, value, delay());
 }
 void release_track(int r) {
   Tk& t = tk[r];
@@ -61,18 +64,16 @@ void look(int r) {                       // the instances granted now
   int first = -1, count = 0;
   if (exb_part(kRequest0 + r, 0, &first, &count) || count < 0) first = -1, count = 0;
   if (first == t.first && count == t.count) return;
-  t.first = first, t.count = count;      // (instances that went took their notes along)
+  t.first = first, t.count = count;      // (instances that went took their notes and locks along)
   t.mono = -1, t.lanes = 0, inst::reset(t.a, 1);
-  if (t.locked)
-    for (int k = 0; k < 16; ++k)
-      if (t.locked >> k & 1) param(r, k, t.val[k]);
-  t.chd_off = false;
+  for (int k = 0; k < 16; ++k)
+    if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
 }
 void chord_words_off(int r, bool off) {  // notes the sequencer, the arpeggiator or the pads chose: FM's CHD adds none
   Tk& t = tk[r];
   if (t.vb < 0 || machine_of((uint8_t)t.vb) != kFm || off == t.chd_off) return;
-  t.chd_off = off, t.chd_base = (int16_t)voice::held(r, kChd);
-  param(r, kChd, off ? 0 : t.locked >> kChd & 1 ? t.val[kChd] : t.chd_base < 0 ? 0 : t.chd_base);
+  t.chd_off = off;
+  lock_now(r, kChd);
 }
 }  // namespace
 
@@ -107,7 +108,8 @@ void machines(const uint8_t* b, int n) {
   for (int r = 0; r < kTracks && r < n; ++r) {
     if (tk[r].vb == b[r]) continue;
     release_track(r);
-    tk[r].vb = b[r], tk[r].chd_off = false;
+    if (tk[r].chd_off) tk[r].chd_off = false, lock_now(r, kChd);
+    tk[r].vb = b[r];
   }
   for (V& x : v) x = V{};
   for (int r = 0; r < kTracks; ++r)
@@ -123,38 +125,16 @@ void track(int vi, int r) {
 int part(int r, int* first) { return *first = tk[r].first, tk[r].count; }
 int held(int r, int k) { return r >= 0 && r < kTracks && tk[r].count > 0 ? exb_param_value(tk[r].first, k) : -1; }
 int playing(int r, int k) { return r >= 0 && r < kTracks && tk[r].locked >> k & 1 ? tk[r].val[k] : held(r, k); }
-// TEMPORARY (decided 2026-12-21): the runtime will keep step locks itself, between the base and the modulation, and Play
-// will only say lock and unlock. Until it has that call, a lock is a PARAM and its end the box's value again, and
-// poll_locks sends the lock again when a knob moved under it. lock(), poll_locks(), playing() and Tk's base, val and
-// chd_base are all there is of it.
 void lock(int r, uint16_t mask, const uint16_t* val) {
   Tk& t = tk[r];
-  uint16_t any = (uint16_t)(mask | t.locked);
+  uint16_t was = t.locked, any = (uint16_t)(mask | was);
+  t.locked = mask;
   for (int k = 0; any && k < 16; ++k) {
     if (!(any >> k & 1)) continue;
-    bool was = t.locked >> k & 1, now = mask >> k & 1;
-    if (now && was && t.val[k] == val[k]) continue;
-    int h = held(r, k);
-    if (now) t.val[k] = val[k], t.base[k] = (int16_t)h;
-    if (k == kChd && t.chd_off) continue;
-    if (now) param(r, k, val[k]);
-    else if (h >= 0) param(r, k, h);
-  }
-  t.locked = mask;
-}
-void poll_locks() {
-  for (int r = 0; r < kTracks; ++r) {
-    Tk& t = tk[r];
-    if (!t.locked && !t.chd_off) continue;
-    for (int k = 0; k < 16; ++k) {
-      bool chd = k == kChd && t.chd_off;
-      if (!chd && !(t.locked >> k & 1)) continue;
-      int h = held(r, k);
-      int16_t& was = chd ? t.chd_base : t.base[k];
-      if (h == was) continue;
-      was = (int16_t)h;
-      param(r, k, chd ? 0 : t.val[k]);
-    }
+    bool now = mask >> k & 1;
+    if (now && was >> k & 1 && t.val[k] == val[k]) continue;
+    if (now) t.val[k] = val[k];
+    if (k != kChd || !t.chd_off) lock_now(r, k);
   }
 }
 void trig(int r, int note, int vel) {
@@ -176,11 +156,6 @@ bool busy(int vi, uint32_t ms) {
 }
 void release_all() {
   for (int r = 0; r < kTracks; ++r) release_track(r);
-}
-bool watch() {
-  for (const Tk& t : tk)
-    if (t.locked || t.chd_off) return true;
-  return false;
 }
 }  // namespace voice
 

@@ -66,11 +66,11 @@ many frames from now).
 
 The box side does not send these yet: today's client mod plays its tracks without Play.
 
-## Step locks: temporary
+## Step locks
 
-The runtime will keep step locks itself, between the box's value and the modulation, and Play will only say lock and
-unlock (decided 2026-12-21). Until it has that call, Play sends a lock as a `PARAM`, sends the box's value when it ends,
-and sends it again when the box moves the knob under it (`voice.cpp`, `lock()` and `poll_locks()`, the one place to change).
+Play says lock and unlock (`exb_lock`), and the runtime keeps the lock in force, between the box's value and the
+modulation (decided 2026-12-21). A knob turned under a lock is heard when the lock ends. This needs an expander-runtime
+with `exb_lock` (main from 2026-12-21).
 
 ## Time a step takes
 
@@ -78,12 +78,12 @@ and sends it again when the box moves the knob under it (`voice.cpp`, `lock()` a
 
 | | mean | 99 % | 99.9 % | worst |
 |---|---|---|---|---|
-| the three test cases' patterns | 2 us | 5 us | 17 us | 57 us (starting up) |
-| one full track | 3 us | 11 us | 47 us | 67 us |
-| four full tracks | 9 us | 30 us | 53 us | 102 us |
+| the three test cases' patterns | 2 us | 5 us | 17 us | 63 us |
+| one full track | 3 us | 13 us | 47 us | 67 us |
+| four full tracks | 10 us | 30 us | 55 us | 96 to 122 us (PLAY) |
 
 A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
-is 100 us a step. The worst ones are PLAY and reading a full page's record. A step begins no new block of
+is 100 us a step. The worst ones are PLAY, which can go over it with four such tracks, and reading a full page's record. A step begins no new block of
 notes after 55 us and no record after 15. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
 cases do.
 
