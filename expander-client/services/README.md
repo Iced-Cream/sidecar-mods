@@ -7,6 +7,7 @@ adds is the glue that upstream's `core/voices.cpp` and the machine's own module 
 ```sh
 make EXPANDER_RUNTIME=<expander-runtime checkout>        # build/aarch64/*.exb and build/host/*.exb
 make test EXPANDER_RUNTIME=...                           # the reference check (../tests/refs/README.md)
+make pooltest EXPANDER_RUNTIME=... EXPANDER_CORE=...      # the sample machines on the box pool (below)
 python3 ../tests/refs/stress.py                          # the stress table (after make build/host/run_service)
 python3 ../tests/refs/sizes.py                           # the sizes table
 ```
@@ -39,8 +40,8 @@ DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
 | WAVETABLE | 65 KB | 64 KB | 3 KB | 3 KB | 10.6 MB |
-| DSP SAMPLE | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
-| SAMPLER | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
+| DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
@@ -53,13 +54,45 @@ the grain window; their instance holds the pluck's delay line. The samples thems
   to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
   checked against the RAM references.
 - **The samples come from expander-core's box sample pool**, read as a guest (Q37, decided 2026-12-17), through
-  `exb_pool_pcm(slot, &info)` (the call agreed with the runtime work 2026-12-17; guest access is the runtime's WP1.4,
-  not in PR 62): interleaved int16 frames plus a guard frame, valid for the current
+  `exb_pool_pcm(slot, &info)` (expander-runtime PR 71): interleaved int16 frames plus a guard frame, valid for the current
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
+- **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
+  the box pool, the request's control instance says (SAMPLES, below). A voice keeps every answer, so a row it had
+  before plays at once, and asks again when the slot no longer holds that sample.
+- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, with MULTISAMPLE). Until then two things differ from
+  0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
+  the whole file; and a first trig of a sample not loaded yet waits for the whole load (dropped after 1 s), where
+  upstream's ONE and LOOP stream at once. `exb_sample` is not used: the pool does its job.
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).
+
+## SAMPLES, the control part
+
+`samples/samples_svc.cpp` (WP5.1) is the control blob of a request with sample machines in it. It asks BOX POOL
+(expander-core `services/boxpool`) to load, pin and unpin, and tells the voices their slots; its head has the messages.
+
+- **Loads** when a voice first has a row (its knob, or a trig's own value), as upstream; nothing up front.
+- **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
+- **Rows** come from the mod for now (`'S' 'R' row path`). The library, the pool lists, pages and presets are WP5.2's.
+- **One instance a request.** A voice can only write to its own request's control instance, and the client has a
+  request a track, so as it stands every track would carry one. A control instance counts 100 us of the runtime's
+  750 us of steps until it is timed: how the client places it is settled with D13's split (WP5.2). JUNO's knob sync
+  wants the same place.
+- The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
+
+`make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, SAMPLES and BOX POOL
+under the runtime's C build (`../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
+before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
+"no underrun" says the order of things is right, not that a Pi keeps up.
+
+## Blocks a service is not called for
+
+A silent instance is skipped and a voice group's resting member is not called, while the stream's frames go on.
+`common/svc.h` starts its 12-frame grid again after such a gap (found 2026-12-21; before, every event came late by the
+time missed, in every machine here). A note still sounding when its machine is put to rest goes on from there when the
+machine is chosen again; upstream ends it as the voice leaves the machine. Open.
 
 ## Coupling: where upstream's shared state went
 

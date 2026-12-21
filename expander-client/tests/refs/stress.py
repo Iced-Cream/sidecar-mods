@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_refs import fixtures, report, zone_value  # noqa: E402
+from check_refs import sample_rows, report, zone_value  # noqa: E402
 
 FRAMES = 48000
 HARD = 127
@@ -82,11 +82,10 @@ def candidates(service):
 
 
 def pool_lines(service):
-    """The sample services' pool slots (check_refs' two samples), ahead of every case and of the stress line."""
+    """The sample services' two samples and where their rows are (check_refs), ahead of every case and of the stress line."""
     if service not in ("dsps", "sampler"):
         return []
-    mono, stereo = fixtures()
-    return [f"pool 1 {mono}", f"pool 2 {stereo}"]
+    return sample_rows()
 
 
 def run(runner, exb, lines, runs):
