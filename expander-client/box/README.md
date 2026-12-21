@@ -54,7 +54,7 @@ project, and read as their defaults (0, 0, 127) after a SysEx dump or a move to 
 BASE and WID take none.
 
 **Kits and patterns saved by 0.5.3** keep their settings and p-locks: turned into the fields once, as a project with no
-layout ID loads. A kit that carries core's layout ID is left alone.
+layout ID loads. A kit this build or a later one saved is left alone.
 
 **The service.** One instance of SEND FX (`sendfx.exb`) for each slot that is not OFF, ranked 8 and 9 (shed after every
 track). An OFF slot keeps its instance for one second, for the fade. The contract:
@@ -120,6 +120,6 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
 Checked 2026-12-21 with expander-core branch box-return-want, expander-runtime 231a0f8 and core-ar2 0.38 (elekloader fork
-branch core-ar2-ob-send-event): 170 passed; the Rytm object is 10.2 KB of code, 0.9 KB data, 2.0 KB bss. The FX return's MAC
+branch core-ar2-ob-send-event): 168 passed; the Rytm object is 10.2 KB of code, 0.9 KB data, 2.0 KB bss. The FX return's MAC
 loop was also run in unicorn's ColdFire V4e: it gives the C reference's result within 2 LSB on positive samples, at half
 scale, because unicorn leaves out the fractional shift and the signs. Its scale and signs are for the emulator gate.

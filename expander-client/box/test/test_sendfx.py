@@ -302,13 +302,14 @@ def test_a_053_kit_keeps_its_send_fx(w):
         [RINGS, 1, 0, 127, 10, 21, 32, 43, COMB, 0, 0, 127, 54, 65, 76, 87]
 
 
-@pytest.mark.parametrize("layout_id,mark", [(77, 0), (0, 1)])
-def test_a_kit_with_a_layout_id_is_left_alone(w, layout_id, mark):
+def test_a_kit_053_saved_over_an_earlier_builds_is_taken_and_this_layouts_is_not(w):
     src = kit_053()
-    src[0x81E + 3] = mark
+    src[0x81E + 3] = 1                                            # an ID 0.5.3 left there; core hands it over as 0
     before = [w.lib.sc_field(f) for f in range(16)]
-    w.lib.sc_adopt(STORE_KIT, (ctypes.c_uint8 * 16)(), src, layout_id)
+    w.lib.sc_adopt(STORE_KIT, (ctypes.c_uint8 * 16)(), src, 77)
     assert [w.lib.sc_field(f) for f in range(16)] == before
+    w.lib.sc_adopt(STORE_KIT, (ctypes.c_uint8 * 16)(), src, 0)
+    assert [w.lib.sc_field(f) for f in (TYPE, P2, 8 + TYPE, 8 + P5)] == [RINGS, 10, COMB, 87]
 
 
 def test_a_053_patterns_locks_move_to_the_fields_rows(w):

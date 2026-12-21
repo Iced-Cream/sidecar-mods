@@ -29,6 +29,8 @@ static uint8_t sc_fields[SFX_HOST_FIELDS] = { [sfx1_wid] = 127, [sfx2_wid] = 127
 #define SFX_AUDIO_KIT() core_current_kit_item()
 int32_t core_face_dst;
 static int sc_lock[12][64];                             /* the step's word + 1, 0 none */
+int core_param_value(int track, unsigned field);
+static int sfx_knob_word(int track) { return core_param_value(track, 0); }
 static int sfx_lock_word(int track, int step) { return sc_lock[track][step] - 1; }
 static int sfx_lock_put(int track, int step, int word) { sc_lock[track][step] = word + 1; return 1; }
 static int sfx_lock_drop(int track, int step) { sc_lock[track][step] = 0; return 1; }
@@ -123,13 +125,6 @@ const char *sc_text(int m, int k, int value) {
 }
 
 /* --- sendfx.c ------------------------------------------------------------------------------------------------------- */
-static uint8_t sc_sound[152];
-void *core_current_sound_item(void) {
-  int t = core_current_track();
-  if (t < 0 || t > 11) return 0;
-  *(uint16_t *)(sc_sound + SC_LIVE_WORD(0)) = (uint16_t)core_param_value(t, 0);
-  return sc_sound;
-}
 int core_param_handle(unsigned field) { return (int)(field & 0xff) + 1; }
 static int sc_locks_now[SFX_HOST_FIELDS];               /* the playing trig's lock + 1, 0 none */
 void core_param_values(int track, const int *handles, int n, unsigned flags, int *out) {

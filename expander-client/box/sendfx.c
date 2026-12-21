@@ -321,10 +321,6 @@ static int sfx_merge(int word, int k, int v) {
   v = v < 0 ? 0 : v > 127 ? 127 : v;
   return k ? (word & 0x7f00) | v << 1 : v << 8 | (word & 0xfe);
 }
-static int sfx_send_word(void) {                        /* the current track's, -1 for none */
-  const uint8_t *snd = core_current_sound_item();
-  return snd ? *(const uint16_t *)(snd + SC_LIVE_WORD(0)) & 0x7ffe : -1;
-}
 #ifndef SC_HOST
 /* stock's locks of the current pattern, found as core-ar2 finds them (lockroom.c, trackedit.c, rows.c; OS 1.74) */
 #define APP ((unsigned (*)(void))0x4017fa0au)
@@ -344,6 +340,13 @@ static const volatile uint8_t *sfx_locks(int track, unsigned *rec) {    /* the t
 static int sfx_record(int track) {                      /* the parameter id behind the sound's index 0 */
   void *set = SOUND_SET(track);
   return (*(int (**)(void *, int))(*(uint8_t **)set + 0x4c))(set, 0);
+}
+/* the sends' word as the track's knobs have it now. Not the live kit's copy: stock writes a turn there up to half a second
+   later, so a fast turn would start again from the old value at each step. */
+static int sfx_knob_word(int track) {
+  void *set = SOUND_SET(track);
+  int id = sfx_record(track);
+  return id > 0 ? (*(int (**)(void *, int))(*(uint8_t **)set + 0x28))(set, id) : -1;
 }
 static int sfx_lock_word(int track, int step) {         /* the step's lock, -1 for none */
   unsigned rec;
@@ -367,6 +370,10 @@ static int sfx_lock_drop(int track, int step) {
   return id > 0 ? (*(int (**)(void *, int, int))(*(uint8_t **)set + 0x44))(set, id, step) : 0;
 }
 #endif
+static int sfx_send_word(void) {                        /* the current track's sends, -1 for none */
+  int t = core_current_track(), w = t >= 0 && t < 12 ? sfx_knob_word(t) : -1;
+  return w < 0 ? -1 : w & 0x7ffe;
+}
 
 /* --- the knobs ---------------------------------------------------------------------------------------------------- */
 CORE_KNOBS;
@@ -580,15 +587,16 @@ const struct core_param_lock sfx_locks_own = { CORE_KNOB(0), CORE_KNOB(K_LOCK - 
 
 /* --- 0.5.3's kits and patterns ------------------------------------------------------------------------------------
  * 0.5.3 kept TYPE and P1 (ROUT) in two of stock's unused FX words and P2..P5 in the stored kit's spare bytes, a value in
- * bits 8..14 and one in bits 1..7 of each word. The spare bytes are where core-ar2 keeps a kit's fields too, so they are
- * read only from a kit without core's layout ID beside them. BASE and WID were never in 0.5.3's kit: they start open. */
+ * bits 8..14 and one in bits 1..7 of each word. The spare bytes are where core-ar2 keeps a kit's fields too, and an ID
+ * beside them doesn't say who wrote them last: 0.5.3 leaves the ID of an earlier build of this mod where it was. Core
+ * looks at the kit's sounds for that and hands such a kit over with id 0, which is what counts (sc_adopt). BASE and WID
+ * were never in 0.5.3's kit: they start open. */
 #define OLD_FX_WORD(slot) (0x7ca + 2 * (slot))
 #define OLD_P 0x816
-#define OLD_LAYOUT_ID 0x81e
 static void sfx_adopt_kit(void *kit, const unsigned char *src) {
   static const uint16_t head[SFX_SLOTS] = { OLD_FX_WORD(20), OLD_FX_WORD(37) };
   int s, p, t;
-  if (!src || src[OLD_LAYOUT_ID] | src[OLD_LAYOUT_ID + 1] | src[OLD_LAYOUT_ID + 2] | src[OLD_LAYOUT_ID + 3]) return;
+  if (!src) return;
   for (s = 0; s < SFX_SLOTS; s++) {
     t = sfx_code(src[head[s]] & 0x7f);
     if (t) SFX_SET(sfx_field[s][F_TYPE], kit, t);
