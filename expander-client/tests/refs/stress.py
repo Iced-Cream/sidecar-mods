@@ -22,7 +22,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_refs import fixtures, report, zone_value  # noqa: E402
+import sampled_cases as sc  # noqa: E402
+from check_refs import sample_rows, report, zone_value  # noqa: E402
 
 FRAMES = 48000
 HARD = 127
@@ -78,15 +79,50 @@ def candidates(service):
                 for smp in (1, 2):
                     p = [zone_value(ez, 3), 127, 127, 0, 127, 64, 64, 127, 64, 64, smp, zone_value(mz, mods), 0, 120, 64, 100]
                     out.append((f"mod {mz} model {ez} smp {smp}", hits(p, 60, 12000)))
+    st = {"mono": [], "pair": sc.PRE}
+    if service == "granular":   # six held notes at the grain cap: each kind of source, window, ANIM, the pair
+        for src, name in ((sc.row_h(11), "PAD"), (1, "mono file"), (2, "stereo file"), (sc.row_h(2), "live"), (sc.row_h(2), "live fed back")):
+            for win in (0, 127):
+                for anim in (0, 127):
+                    for out_st, pre in st.items():
+                        p = [src, 64, 127, 127, 127, 127, 64, win, 0, 127, 60 if name != "live" else 0, anim, 7, 0, 2, 6]
+                        out.append((f"{name} win {win} anim {anim} {out_st}", pre + sc.report(0, p) + sc.report(0, p, 48, HARD)))
+    if service == "chop":   # eight POLY hits: each LOOP, MORPH, STUTTER, both directions, the pair
+        for src in (1, 2):
+            for loop in (1, 2):
+                for morph in (0, 64):
+                    for rev in (0, 1):
+                        for out_st, pre in st.items():
+                            slices = [[6000 * k, 6000 * (k + 1), 0, 0, 0, rev, 0, 0, loop, 0, 0, 1, 25, 20, 0, 300, 0, -1, 1, 0]
+                                      for k in range(8)]
+                            p = [src, 0, 64, morph, 0, 0, 0, 100] + [0] * 8
+                            lines = sc.chop_map(slices, src, 48000) + pre + sc.report(0, p)
+                            for k in range(8):
+                                lines += [f"trig {12 * k} {60 + k} {HARD}"]
+                            out.append((f"smp {src} loop {loop} morph {morph} rev {rev} {out_st}", lines))
+    if service == "msamp":   # sixteen notes of one instrument (four layers, a chord), looped or not, the pair
+        for src in (1, 2):
+            for mode in (1, 3):
+                for dec in (0, 100):
+                    for out_st, pre in st.items():
+                        rs = [sc.region(0, loop_mode=mode, loop_start=1000, loop_end=40000, decay=dec, sustain=60, pan=20) for _ in range(4)]
+                        p = [1, 127, 100, 0, 64, 64, 64, 64, 64, 64, 0, 0, 1, 0, 2, 6]
+                        lines = sc.instrument(1, [(src + 2, 48000, sc.UNSET, sc.UNSET)], rs) + pre
+                        out.append((f"smp {src} mode {mode} decay {dec} {out_st}", lines + sc.report(0, p) + sc.report(0, p, 36, HARD)))
+    if service == "livein":   # MON, the gate, the pair
+        for mon in (0, 127):
+            for gate in (0, 40):
+                for out_st, pre in st.items():
+                    p = [127, 80, gate, 64, mon, 64, 64, 100, 64]
+                    out.append((f"mon {mon} gate {gate} {out_st}", pre + sc.report(0, p) + sc.report(0, p, 60, HARD)))
     return out
 
 
 def pool_lines(service):
-    """The sample services' pool slots (check_refs' two samples), ahead of every case and of the stress line."""
-    if service not in ("dsps", "sampler"):
+    """The sample services' two samples and where their rows are (check_refs), ahead of every case and of the stress line."""
+    if service not in ("dsps", "sampler", "granular", "chop", "msamp"):
         return []
-    mono, stereo = fixtures()
-    return [f"pool 1 {mono}", f"pool 2 {stereo}"]
+    return sample_rows()
 
 
 def run(runner, exb, lines, runs):
@@ -109,7 +145,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler"])
+    ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler",
+                                                             "livein", "granular", "chop", "msamp"])
     a = ap.parse_args()
     runner = Path(a.build) / "host" / "run_service"
     bad = []
@@ -123,7 +160,7 @@ def main():
         rows.sort(key=lambda r: -r[1])
         rows = [(r[0],) + run(runner, exb, cs[r[0]], 4 * a.runs) for r in rows[:5]]
         top = max(rows, key=lambda r: r[1])
-        st = run(runner, exb, pre + ["stress"], 4 * a.runs)
+        st = run(runner, exb, pre + (sc.PRE if svc in sc.SERVICES else []) + ["stress"], 4 * a.runs)
         ratio = st[0] / top[1]
         print(f"{svc}\t{top[0]}\t{top[1]:.1f}\t{top[2]}\t{st[0]:.1f}\t{st[1]}\t{ratio:.2f}")
         if ratio < 0.9:

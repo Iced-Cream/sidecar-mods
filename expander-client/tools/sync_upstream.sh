@@ -7,6 +7,7 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
+#   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -22,7 +23,9 @@ CORE=(
   wavetable/tables.h wavetable/tables.cpp
   seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
+  chop/slicemap.h chop/slicemap.cpp
 )
+PLUGINS=(sc_acid mist v2_test api3_test ufx_bbd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if sed --version >/dev/null 2>&1; then   # GNU sed: take BSD's `-i ''`
@@ -44,6 +47,8 @@ for f in "${CORE[@]}"; do
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
 done
+rm -rf "$DEST/sdk" "$DEST/plugins"
+git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
 for p in "$DEST"/patches/*.patch; do patch -s -d "$DEST" -p1 < "$p"; done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
