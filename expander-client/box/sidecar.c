@@ -103,29 +103,135 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
   { 0 } };                                              /* the voice route carries the sound, at unity */
 
-/* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H. */
+/* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H.
+ * CORE_MACHINE_ORDER (core-ar2 0.38): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
+ * it the hidden slots 40, 41 and 42 keep their stock machine's order on A..G (6-OP FM read P1 P4 P3 P2 P5 P7 P6,
+ * JUNO P1 P4 P6 P2 P7 P5 P3, MD P1 P3 P4 P2 P7 P5 P6 in the skeleton's emulator gate, 2026-12-20); the TEST slots
+ * 44, 46 and 51 get the public order from core-ar2 0.15 either way. The sound's words do not move. From core-ar2 0.38 the
+ * flag also gives each knob its position's CC and NRPN, CC 16..23 and NRPN 1:0..7 on A..H as on 0.5.3 (knobs[0] on H:
+ * CC 23). */
 #define K(n, l, d) { n, l, 0, 127, d, 0 }
 #define KC(n, l, d) { n, l, 0, 127, d, 1 }                 /* centred, as stock's Tune */
-#define SC_ENTRY(sym, i, ...) \
-  const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, 0, sc_machines[i].name, sc_machines[i].label, \
-                                    { __VA_ARGS__ }, 0 }
-SC_ENTRY(sc_machine_plaits, SC_PLAITS, K("Level", "LEV", 100),
+
+/* --- how the knobs look and read ---------------------------------------------------------------------------------
+ * 0.5.3 gave each record the look of a stock knob (0021's copy_desc, 0026's cu_knob looks) and its own value text,
+ * by the slot's record ids. Here the same through core-ar2: CORE_MACHINE_LOOKS (a stock id's look per knob) and
+ * CORE_MACHINE_FNS (core-ar2 0.38: the value text by knob, so no record id is named). Without them a TEST slot's
+ * records draw as the test machine's (PLAITS' LPG and TUN and DAISYSP's ENG as switches, WAVETABLE's CUT as ERR and
+ * SUB as a number) and no knob shows a name (the skeleton's emulator gate, 2026-12-20). The looks, 0.5.3's:
+ *   SC_DIAL   103 BD HARD DEC, a 0..127 dial (0021's REC_DIAL)
+ *   SC_TUNE   100 BD HARD TUN, a centred dial (REC_TUNE)
+ *   SC_LEVEL  101 BD HARD LEV, a level bar (REC_LEVEL)
+ *   SC_BIPOL   40 SMPL FIN, a centred dial (REC_BIPOLAR)
+ *   SC_NAME    41 SMP's number look, which draws the value's text in place of the graphic: ENG, PAT, TBL, WARP and
+ *              INP read as names where 0.5.3 drew its text there */
+#define SC_DIAL { 103, 0 }
+#define SC_TUNE { 100, 0 }
+#define SC_LEVEL { 101, 0 }
+#define SC_BIPOL { 40, 0 }
+#define SC_NAME { 41, 0 }
+
+/* value texts, from the sound's word (8.8): the zones are the services' (upstream's), value x n / 128 */
+static int sc_zone(int32_t value, int n) {
+  int32_t i = (value * n) >> 15;
+  return i < 0 ? 0 : i > n - 1 ? n - 1 : (int)i;
+}
+static int sc_put(char *buf, const char *s) {
+  int n = 0;
+  while (s[n] && n < 11) { buf[n] = s[n]; n++; }
+  buf[n] = 0;
+  return 1;
+}
+static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least digits wide */
+  char d[4];
+  int k = 0;
+  do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 4);
+  while (k < digits) d[k++] = '0';
+  while (k) buf[n++] = d[--k];
+  buf[n] = 0;
+  return 1;
+}
+/* PLAITS' 17 models (0021's ext_engine_names, curated 2026-10-09) */
+static const char sc_plaits_eng[17][8] = { "VA VCF", "PHASDST", "WAVTERR", "STRMACH", "CHIPTUN", "VA", "WAVSHAP",
+  "2OP FM", "GRANULR", "HARMONC", "WAVETBL", "CHORDS", "SPEECH", "SWARM", "PARTICL", "STRING", "MODAL" };
+/* DAISYSP's models and what strikes the resonator (0021's dsp_engine_names, dsp_input_names) */
+static const char sc_dsp_eng[3][7] = { "MODAL", "STRING", "RESON" };
+static const char sc_dsp_inp[11][6] = { "INT", "NAT", "NOISE", "BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH",
+                                        "CY/CB" };
+/* WAVETABLE's warp modes (0026's cu_warp, nine zones since 0.5.2) */
+static const char sc_warp[9][5] = { "OFF", "SYNC", "PWM", "FM", "FRMT", "QNT", "BEND", "SQZE", "RM" };
+
+static int sc_text_plaits(int32_t k, int32_t v, char *buf) {
+  return k == 1 ? sc_put(buf, sc_plaits_eng[sc_zone(v, 17)]) : 0;
+}
+static int sc_text_daisysp(int32_t k, int32_t v, char *buf) {
+  return k == 1 ? sc_put(buf, sc_dsp_eng[sc_zone(v, 3)]) : k == 5 ? sc_put(buf, sc_dsp_inp[sc_zone(v, 11)]) : 0;
+}
+/* JUNO's PAT: the factory patch as the 106's buttons, bank A/B, group 1..8, number 1..8 (0021's jn_patch_text).
+   6-OP FM's PAT: the voice's number (0021's fm_pat_text). The project's own patch names (0.5.3: the host's lists 16
+   and 17) are the control service's, not here yet. */
+static int sc_text_juno(int32_t k, int32_t v, char *buf) {
+  int p = sc_zone(v, 128);
+  if (k != 1) return 0;
+  buf[0] = p < 64 ? 'A' : 'B';
+  buf[1] = (char)('1' + (p & 63) / 8);
+  buf[2] = (char)('1' + p % 8);
+  buf[3] = 0;
+  return 1;
+}
+static int sc_text_fm(int32_t k, int32_t v, char *buf) {
+  return k == 1 ? sc_num(buf, 0, sc_zone(v, 128), 1) : 0;
+}
+/* WAVETABLE's TBL: bank A..H (the fraction's top 3 bits) and index 0..127, as 0026's banked text ("A001"; the
+   host's table names are the control service's); WARP: the mode */
+static int sc_text_wavetable(int32_t k, int32_t v, char *buf) {
+  if (k == 1) {
+    buf[0] = (char)('A' + ((v >> 5) & 7));
+    return sc_num(buf, 1, sc_zone(v, 128), 3);
+  }
+  return k == 3 ? sc_put(buf, sc_warp[sc_zone(v & ~0xff, 9)]) : 0;   /* 0026 zones the whole value: v >> 8 x 9 / 128 */
+}
+static const struct core_machine_fns sc_fns_plaits = { sc_text_plaits, 0 };
+static const struct core_machine_fns sc_fns_juno = { sc_text_juno, 0 };
+static const struct core_machine_fns sc_fns_daisysp = { sc_text_daisysp, 0 };
+static const struct core_machine_fns sc_fns_fm = { sc_text_fm, 0 };
+static const struct core_machine_fns sc_fns_wavetable = { sc_text_wavetable, 0 };
+
+/* knobs[]' order: [0] is H */
+static const struct core_machine_look sc_looks_plaits[8] = { SC_LEVEL, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL,
+                                                             SC_DIAL, SC_TUNE };
+static const struct core_machine_look sc_looks_juno[8] = { SC_DIAL, SC_NAME, SC_BIPOL, SC_BIPOL, SC_BIPOL, SC_BIPOL,
+                                                           SC_BIPOL, SC_BIPOL };
+static const struct core_machine_look sc_looks_daisysp[8] = { SC_LEVEL, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_NAME,
+                                                              SC_DIAL, SC_TUNE };
+static const struct core_machine_look sc_looks_fm[8] = { SC_DIAL, SC_NAME, SC_BIPOL, SC_BIPOL, SC_DIAL, SC_DIAL,
+                                                         SC_TUNE, SC_LEVEL };
+static const struct core_machine_look sc_looks_md[8] = { SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL,
+                                                         SC_DIAL };
+static const struct core_machine_look sc_looks_wavetable[8] = { SC_DIAL, SC_NAME, SC_DIAL, SC_NAME, SC_DIAL, SC_DIAL,
+                                                                SC_LEVEL, SC_BIPOL };
+
+#define SC_FLAGS (CORE_MACHINE_ORDER | CORE_MACHINE_LOOKS | CORE_MACHINE_FNS)
+#define SC_ENTRY(sym, i, looks, fns, ...) \
+  const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, SC_FLAGS, sc_machines[i].name, \
+                                    sc_machines[i].label, { __VA_ARGS__ }, looks, fns }
+SC_ENTRY(sc_machine_plaits, SC_PLAITS, sc_looks_plaits, &sc_fns_plaits, K("Level", "LEV", 100),
          K("Engine", "ENG", 45), K("Harmonics", "HRM", 64), K("Timbre", "TIM", 64), K("Morph", "MOR", 64),
          K("Decay", "DEC", 64), K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64));
-SC_ENTRY(sc_machine_juno, SC_JUNO, K("Gate", "LEN", 64),
+SC_ENTRY(sc_machine_juno, SC_JUNO, sc_looks_juno, &sc_fns_juno, K("Gate", "LEN", 64),
          K("Patch", "PAT", 0), K("Cutoff", "CUT", 64), K("Resonance", "RES", 64), K("Env Amount", "ENV", 64),
          K("Attack", "ATK", 64), K("Decay", "DEC", 64), K("Release", "REL", 64));
-SC_ENTRY(sc_machine_daisysp, SC_DAISYSP, K("Level", "LEV", 100),
+SC_ENTRY(sc_machine_daisysp, SC_DAISYSP, sc_looks_daisysp, &sc_fns_daisysp, K("Level", "LEV", 100),
          K("Engine", "ENG", 45), K("Structure", "STR", 64), K("Brightness", "BRI", 64), K("Damping", "DMP", 64),
          K("Input", "INP", 64), K("Exciter", "EXC", 64), KC("Tune", "TUN", 64));
-SC_ENTRY(sc_machine_fm, SC_FM, K("Length", "LEN", 64),
+SC_ENTRY(sc_machine_fm, SC_FM, sc_looks_fm, &sc_fns_fm, K("Length", "LEN", 64),
          K("Patch", "PAT", 45), K("Timbre", "TIM", 64), K("Morph", "MOR", 64), K("Decay", "DEC", 64),
          K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64), K("Level", "LEV", 100));
-SC_ENTRY(sc_machine_md, SC_MD, K("Param 8", "P8", 100),
+SC_ENTRY(sc_machine_md, SC_MD, sc_looks_md, 0, K("Param 8", "P8", 100),
          K("Param 1", "P1", 45), K("Param 2", "P2", 64), K("Param 3", "P3", 64), K("Param 4", "P4", 64),
          K("Param 5", "P5", 64), K("Param 6", "P6", 64), K("Param 7", "P7", 64));
-SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, K("Resonance", "RES", 0),
-         K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WRP", 0), K("Amount", "AMT", 0),
+SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetable, K("Resonance", "RES", 0),
+         K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WARP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
 
 /* --- 0.5.3's sounds ----------------------------------------------------------------------------------------------
@@ -141,8 +247,11 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, K("Resonance", "RES", 0),
  *   - Where: the live sound's word for index i at +0x14 + 2i (0004-lfo-rnd's design.md: index 0 at +0x14; the machine
  *     byte at +104, as expander-core's xr.c reads it). Inferred, not traced: the emulator gate confirms it with a
  *     kit saved by 0.5.3.
- *   - Not covered: p-locks of P1..P8 in 0.5.3 patterns, keyed by sound index too; they need a pattern-scope adopt
- *     event in core-ar2 (asked). Until then such a lock lands one knob over. */
+ *   - Patterns: 0.5.3's p-locks of P1..P8 are keyed by sound index too. core-ar2 0.38 hands each pattern of a project
+ *     with no layout ID to the same handler once the whole project has loaded (STORE_PATTERN); for each track whose
+ *     sound in the pattern's kit is one of these six machines, core_pattern_locks_map turns the track's locks round
+ *     the same way (code 16 to 9, 9..15 to 10..16) and core writes them into the stored project, so it happens once.
+ *     A trig's sound lock to a pool sound is not looked at: the kit's sound decides. */
 #define SC_LIVE_WORD(i) (0x14 + 2 * (i))
 #define SC_LIVE_MACHINE 104
 #ifndef SC_MARK                                         /* the host test counts the marks instead */
@@ -150,15 +259,32 @@ STORE_FIELD(sc_conv);
 #define SC_MARK(live) core_store_set(STORE(sc_conv), (live), 0, 1)
 #endif
 void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id);
+static int sc_mine(int m) {
+  int k;
+  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) return 1;
+  return 0;
+}
+/* a lock of code c moves to sc_turn[c]: P8 (16) to 9, P1..P7 (9..15) to 10..16, the rest stay */
+static const unsigned char sc_turn[42] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 9, 17, 18, 19, 20, 21,
+                                           22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 };
+static void sc_adopt_pattern(void *pat) {
+  const uint8_t *snd;
+  int t;
+  for (t = 0; t < 12; t++)
+    if ((snd = core_pattern_sound(pat, t)) != 0 && sc_mine(snd[SC_LIVE_MACHINE]))
+      core_pattern_locks_map(pat, t, sc_turn);
+}
 void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id) {
   uint8_t *snd = (uint8_t *)live;
   uint16_t w[8];
-  int k, m, mine = 0;
+  int k;
   (void)src;
-  if (scope != STORE_SOUND || id || !snd) return;
-  m = snd[SC_LIVE_MACHINE];
-  for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) mine = 1;
-  if (!mine) return;
+  if (id || !live) return;
+  if (scope == STORE_PATTERN) {
+    sc_adopt_pattern(live);
+    return;
+  }
+  if (scope != STORE_SOUND || !sc_mine(snd[SC_LIVE_MACHINE])) return;
   for (k = 0; k < 8; k++) w[k] = *(uint16_t *)(snd + SC_LIVE_WORD(9 + k));
   *(uint16_t *)(snd + SC_LIVE_WORD(9)) = w[7];
   for (k = 0; k < 7; k++) *(uint16_t *)(snd + SC_LIVE_WORD(10 + k)) = w[k];

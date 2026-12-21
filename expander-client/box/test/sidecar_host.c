@@ -40,7 +40,40 @@ const char *sc_name(int m) { return sc_machines[m].name; }
 const char *sc_knob(int m, int k) { return sc_entries[m]->knobs[k].label; }
 int sc_entry(int m, int what) {
   const struct core_machine *e = sc_entries[m];
-  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : e->name == sc_machines[m].name;
+  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : what == 4 ? e->flags
+       : e->name == sc_machines[m].name;
 }
 int sc_item_of(int m) { return sc_machines[m].item; }
 int sc_marked(void) { return sc_marks; }
+
+/* core-ar2 0.38's pattern calls, as stand-ins: the pattern's kit sounds the test sets, and the maps asked for */
+static uint8_t *sc_kit_sounds[12];
+static uint8_t sc_maps[13][42];
+static int sc_mapped[13];
+void sc_kit_sound(int t, uint8_t *snd) { sc_kit_sounds[t] = snd; }
+void *core_pattern_sound(void *pattern, int track) {
+  (void)pattern;
+  return (unsigned)track < 12 ? sc_kit_sounds[track] : 0;
+}
+int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
+  (void)pattern;
+  if ((unsigned)track >= 13) return -1;
+  memcpy(sc_maps[track], map, 42);
+  sc_mapped[track]++;
+  return 1;
+}
+int sc_map_calls(int t) { return sc_mapped[t]; }
+int sc_map_to(int t, int c) { return sc_maps[t][c]; }
+
+/* core-ar2 0.15's looks and 0.38's texts, as core asks them: knob k (knobs[]' index), value 8.8 */
+int sc_look(int m, int k) {
+  const struct core_machine *e = sc_entries[m];
+  return (e->flags & CORE_MACHINE_LOOKS) && e->looks ? e->looks[k].look : -1;
+}
+static char sc_buf[16];
+const char *sc_text(int m, int k, int value) {
+  const struct core_machine *e = sc_entries[m];
+  if (!(e->flags & CORE_MACHINE_FNS) || !e->fns || !e->fns->text) return 0;
+  sc_buf[0] = 0;
+  return e->fns->text(k, value, sc_buf) == 1 ? sc_buf : 0;
+}
