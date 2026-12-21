@@ -20,7 +20,7 @@ Rules for this branch:
 
 1. **SPDX line.** Each new source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`; a file copied from
    upstream keeps `GPL-2.0-or-later`. CI (`expander-client/tools/check_spdx.py`) checks this.
-2. **Plugins.** Each plugin's licence is checked when it is wrapped. One not compatible with GPL-3.0-or-later stays out
+2. **Plugins.** Each plugin's licence is checked when it is wrapped (`plugins/describe.py` refuses one it does not know). One not compatible with GPL-3.0-or-later stays out
    of the release.
 3. **No firmware.** No Elektron firmware, stock code bytes, extracted tables or disassembly in any file or commit
    (CI guards the file types; review covers the rest).

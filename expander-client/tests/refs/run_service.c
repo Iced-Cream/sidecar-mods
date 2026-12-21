@@ -20,9 +20,13 @@
 //   in PORT FILE CH      input port PORT is channel CH of FILE (a float32 WAV at the stream's rate, from stream frame 0;
 //                        silence after its end and on the ports no line names)
 //   in PORT FILE         the same, FILE raw float32, one channel (the effects' cases)
+//   in FILE              every input port at once: raw float32 frames, one value a port
 //   clock STATE TEMPO    exb_clock(): STATE (0 stop, 1 play, 2 pause) from frame 0 at TEMPO tenths of a BPM, a mark
 //                        each sixteenth; without this line the box has sent nothing (all zero)
-//   clock F TEMPO STATE STEP   from F on: TEMPO, STATE and, playing, F is step STEP's (the effects' cases)
+//   clock F STATE STARTS TEMPO STEP   the same call by hand, from frame F on: the starts so far, and the sixteenth that
+//                        falls on F
+//   clock F TEMPO STATE STEP   the same with each line a start (the effects' cases)
+//   view ID              print view ID's text lines after the run (stdout)
 // OUT gets every frame of every output, interleaved, float32 (a machine: L, R).
 #define _GNU_SOURCE
 #include <math.h>
@@ -71,7 +75,7 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
 // The sample pool as the SAMPLES package will hand it to a render instance (exb_pool_pcm, agreed 2026-12-17): each
 // slot a WAV the case names ("pool SLOT FILE"), wholly resident, interleaved int16 frames and a guard frame (a copy of
 // the last, as upstream's pool RAM writes it)
-#define POOL_SLOTS 16
+#define POOL_SLOTS 1024
 static struct { int16_t* pcm; struct exb_pool_info info; } pool[POOL_SLOTS];
 static uint8_t* read_file(const char* p, uint32_t* n) {
   FILE* f = fopen(p, "rb");
@@ -154,25 +158,29 @@ static int input_load(int port, const char* path, uint32_t c) {
   input[port].x = had[k].x + c, input[port].ch = had[k].ch, input[port].frames = had[k].frames;
   return 0;
 }
-static int input_raw(int port, const char* path) {
+static int input_raw(int first, uint32_t ports, const char* path) {
   uint32_t len;
-  if (port < 0 || port >= IN_PORTS || !(input[port].x = (const float*)read_file(path, &len))) return -1;
-  input[port].ch = 1, input[port].frames = len / 4;
+  uint8_t* b = first >= 0 && first + ports <= IN_PORTS ? read_file(path, &len) : 0;
+  if (!b) return -1;
+  for (uint32_t c = 0; c < ports; ++c) input[first + c].x = (const float*)(const void*)b + c, input[first + c].ch = ports, input[first + c].frames = len / (4 * ports);
   return 0;
 }
-// The box's transport ("clock STATE TEMPO"): a start at frame 0, a mark every sixteenth; or the marks as given
-// ("clock F TEMPO STATE STEP")
-#define MARKS 64
-static struct { uint64_t frame; struct exb_clock c; } mark[MARKS];
-static int marks;
+// The box's transport ("clock STATE TEMPO"): a start at frame 0, a mark every sixteenth
 static uint32_t clk_state, clk_tempo;
-static uint64_t clk_now;   // the current block's first frame
+static uint64_t clk_now, clk_end;   // the current block's first frame, and the one after it
+// ... or as the case's "clock F ..." lines give it
+#define MAXCK 64
+static struct { unsigned long long frame; unsigned state, starts, tempo, step; } cks[MAXCK];
+static int nck;
 static void my_clock(struct exb_clock* c) {
-  memset(c, 0, sizeof *c);
-  if (marks) {
-    for (int k = 0; k < marks && mark[k].frame <= clk_now; ++k) *c = mark[k].c;
+  if (nck) {
+    memset(c, 0, sizeof *c);
+    int k = 0;
+    while (k < nck && cks[k].frame < clk_end) ++k;
+    if (k--) *c = (struct exb_clock){.state = cks[k].state, .starts = cks[k].starts, .tempo = cks[k].tempo, .step = cks[k].step, .step_frame = cks[k].frame, .lead = 386};
     return;
   }
+  memset(c, 0, sizeof *c);
   c->state = clk_state, c->tempo = clk_tempo, c->lead = 386;
   if (clk_state != EXB_PLAY || !clk_tempo) return;
   c->starts = 1;
@@ -185,6 +193,14 @@ static int my_pool_info(int slot, struct exb_pool_info* info) {
   return 0;
 }
 
+static int my_pool_read(int slot, uint32_t pos, float* buf, int n) {
+  if (!in_process || slot < 0 || slot >= POOL_SLOTS || !pool[slot].pcm || pos >= pool[slot].info.frames) return 0;
+  const uint32_t ch = pool[slot].info.channels, left = pool[slot].info.frames - pos;
+  if ((uint32_t)n > left) n = (int)left;
+  for (uint32_t k = 0; k < (uint32_t)n * ch; ++k) buf[k] = pool[slot].pcm[pos * ch + k] / 32768.0f;
+  return n;
+}
+
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   if (hash == exb_hash("exb_alloc") || hash == exb_hash("_Znwm") || hash == exb_hash("_Znam")) return (exb_fn)my_alloc;
@@ -194,13 +210,15 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
   if (hash == exb_hash("exb_pool_pcm")) return (exb_fn)my_pool_pcm;
   if (hash == exb_hash("exb_pool_info")) return (exb_fn)my_pool_info;
+  if (hash == exb_hash("exb_pool_read")) return (exb_fn)my_pool_read;
   if (hash == exb_hash("exb_clock")) return (exb_fn)my_clock;
   exb_fn f = exb_plat_find(hash);
   if (!f) fprintf(stderr, "run_service: no import %s\n", name ? name->name : "?");
   return f;
 }
 
-#define MAXEV 4096
+#define MAXEV 16384
+#define MAXVIEW 32
 struct ev { uint64_t frame; uint16_t type, a; uint32_t b; uint8_t* data; uint32_t n; };
 
 int main(int argc, char** argv) {
@@ -229,7 +247,7 @@ int main(int argc, char** argv) {
   FILE* cf = fopen(argv[2], "r");
   if (!cf) return fprintf(stderr, "run_service: cannot read %s\n", argv[2]), 2;
   static struct ev evs[MAXEV];
-  int nev = 0, stress = 0, least = 0;
+  int nev = 0, stress = 0, least = 0, nview = 0, views[MAXVIEW];
   uint32_t frames = 48000, block = 14;
   static char line[9000], hex[8200];   // a message's 4096 bytes at most (the wire's MSG)
   char w[32];
@@ -248,18 +266,21 @@ int main(int argc, char** argv) {
       char path[600];
       if (sscanf(line, "%*s %d %599s", &slot, path) != 2 || pool_load(slot, path)) return fprintf(stderr, "run_service: bad pool line: %s", line), 2;
     }
-    else if (!strcmp(w, "in")) {   // in PORT FILE [CH]
-      int port = -1;
-      char path[600] = "";
-      if (sscanf(line, "%*s %d %599s %u", &port, path, &a) != 3 ? input_raw(port, path) : input_load(port, path, a)) return fprintf(stderr, "run_service: bad in line: %s", line), 2;
+    else if (!strcmp(w, "in")) {   // in PORT FILE CH, in PORT FILE, or in FILE
+      int port;
+      const char* bad = "run_service: bad in line: %s";
+      char path[600];
+      if (sscanf(line, "%*s %d %599s %u", &port, path, &a) == 3) {
+        if (input_load(port, path, a)) return fprintf(stderr, bad, line), 2;
+      } else if (sscanf(line, "%*s %d %599s", &port, path) == 2) {
+        if (input_raw(port, 1, path)) return fprintf(stderr, bad, line), 2;
+      } else if (sscanf(line, "%*s %599s", path) != 1 || input_raw(0, x.h.in_count, path)) return fprintf(stderr, bad, line), 2;
     }
+    else if (!strcmp(w, "clock") && nck < MAXCK && sscanf(line, "%*s %llu %u %u %u %u", &cks[nck].frame, &cks[nck].state, &cks[nck].starts, &cks[nck].tempo, &cks[nck].step) == 5) ++nck;
+    else if (!strcmp(w, "view") && nview < MAXVIEW && sscanf(line, "%*s %i", &views[nview]) == 1) ++nview;
     else if (!strcmp(w, "clock")) {
-      unsigned tempo, state, step;
-      if (sscanf(line, "%*s %llu %u %u %u", &f, &tempo, &state, &step) == 4 && marks < MARKS) {
-        mark[marks].frame = f;
-        mark[marks].c = (struct exb_clock){.tempo = tempo, .state = state, .step = step, .step_frame = f, .starts = (uint32_t)marks + 1};
-        ++marks;
-      } else if (marks || sscanf(line, "%*s %u %u", &clk_state, &clk_tempo) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
+      if (nck < MAXCK && sscanf(line, "%*s %llu %u %u %u", &cks[nck].frame, &cks[nck].tempo, &cks[nck].state, &cks[nck].step) == 4) cks[nck].starts = (unsigned)nck + 1, ++nck;
+      else if (sscanf(line, "%*s %u %u", &clk_state, &clk_tempo) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
     }
     else if (!strcmp(w, "param") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_PARAM, e->a = (uint16_t)a, e->b = b, ++nev;
     else if (!strcmp(w, "trig") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_TRIG, e->a = (uint16_t)a, e->b = b, ++nev;
@@ -331,7 +352,7 @@ int main(int argc, char** argv) {
     for (uint32_t c = 0; c < nout; ++c) memset(o[c], 0, sizeof(float) * block);
     for (int c = 0; c < x.h.in_count; ++c)
       for (uint32_t s = 0; s < fr; ++s) in[c][s] = at + s < input[c].frames ? input[c].x[(at + s) * input[c].ch] : 0.0f;
-    clk_now = at;
+    clk_now = at, clk_end = at + fr;
     struct exb_block b = {.frames = fr, .n_events = (uint32_t)k, .in = (const float* const*)in, .out = o, .events = be, .frame = at, .param = param};
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -348,6 +369,15 @@ int main(int argc, char** argv) {
     fwrite(il, sizeof(float), (size_t)nout * keep, out);
   }
   fclose(out);
+  for (int k = 0; k < nview; ++k) {
+    static struct exb_view v;
+    memset(&v, 0, sizeof v);
+    v.lines = EXB_VIEW_LINES, v.columns = EXB_VIEW_COLUMNS;
+    int got = rd->view ? rd->view(inst, views[k], &v) : -1;
+    printf("view 0x%x %d", views[k], got);
+    for (int l = 0; !got && v.kind == EXB_VIEW_TEXT && l < v.lines; ++l) printf("\t%s", v.text[l]);
+    printf("\n");
+  }
   // the time process() took (stderr): what the stress table reads, on the machine this runner ran on
   fprintf(stderr, "time %llu ns total, %llu ns worst block, %llu frames\n", (unsigned long long)total_ns,
           (unsigned long long)worst_ns, (unsigned long long)frames);
