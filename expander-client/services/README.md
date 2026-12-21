@@ -77,9 +77,9 @@ the grain window; their instance holds the pluck's delay line. The samples thems
 - **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
 - **Rows** come from the mod for now (`'S' 'R' row path`). The library, the pool lists, pages and presets are WP5.2's.
 - **One instance a request.** A voice can only write to its own request's control instance, and the client has a
-  request a track, so as it stands every track would carry one. A control instance counts 100 us of the runtime's
-  750 us of steps until it is timed: how the client places it is settled with D13's split (WP5.2). JUNO's knob sync
-  wants the same place.
+  request a track. One a track is more than the runtime admits (100 us each until it charges a measured step), and
+  D13's split (decided 2026-12-21) has one Library service for the whole mod: its voices must be able to write to it,
+  which is a runtime change. JUNO's knob sync needs the same. Not wired into the client yet.
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, SAMPLES and BOX POOL
