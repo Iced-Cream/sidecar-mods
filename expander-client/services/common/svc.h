@@ -117,7 +117,8 @@ inline int control_of() {
 struct Ev {
   uint64_t frame;
   uint16_t type, a;
-  uint32_t b;
+  uint32_t b;                         // a PARAM's: what plays, the LFOs and MORPH on it (exb_mod_scale)
+  uint32_t n;                         // a PARAM's: the value that arrived, before them (upstream's mod::base_of)
 };
 constexpr int kQueue = 64;
 
@@ -148,7 +149,7 @@ struct Runner {
     if (nq == kQueue) {               // full: the oldest goes now (cannot happen with the header's queue)
       apply_upto(q[0].frame);
     }
-    q[nq++] = Ev{at, e.type, e.a, e.b};
+    q[nq++] = Ev{at, e.type, e.a, e.b, e.n};
   }
   void apply_upto(uint64_t frame) {   // the events before `frame` (inclusive of it)
     int k = 0;

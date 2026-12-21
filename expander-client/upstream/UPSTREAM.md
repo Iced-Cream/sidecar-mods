@@ -15,5 +15,5 @@ sidecar-firmware checkout and shows the difference against what is committed.
 `ace19d7`, checked with `diff -r` on 2026-12-17).
 
 The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
-under `services/`) names in each file the upstream file and commit it replaces; later upstream changes to it are
-carried over by hand.
+under `services/`, and the modulation layer, `services/modulation/`) names in each file the upstream file and commit it
+replaces; later upstream changes to it are carried over by hand.
