@@ -21,6 +21,8 @@ import tempfile
 import wave
 from pathlib import Path
 
+import sampled_cases
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -55,7 +57,7 @@ def report(frame, p, note=None, vel=100):
 def fixtures():
     """The two samples render_refs puts on its card (sec_samples): mono.wav, 48 kHz, and stereo.wav, 44.1 kHz, 16-bit,
     1 s each, the same formulas (C's lround: half away from zero). Written once into a temporary folder; returns
-    their paths (pool slots 1 and 2, as the reference project's pool lists them)."""
+    their paths (SMP rows 1 and 2, as the reference project's pool lists them)."""
     global _FIX
     if _FIX:
         return _FIX
@@ -80,6 +82,21 @@ def fixtures():
 
 
 _FIX = None
+
+
+def sample_rows():
+    """The two samples in the pool stand-in, and what SAMPLES (services/samples) tells a voice of them: SMP row 1 (mono)
+    is pool slot 3, row 2 (stereo) slot 4."""
+    out = []
+    for row, slot, path in zip((1, 2), (3, 4), fixtures()):
+        with wave.open(str(path), "rb") as w:
+            frames = w.getnframes()
+        u14 = lambda v: [v & 127, v >> 7 & 127]
+        told = bytes([*b"SS", *u14(row), *u14(slot), *(frames >> (7 * i) & 127 for i in range(5))])
+        out += [f"pool {slot} {path}", f"msg 0 {told.hex()}"]
+    return out
+
+
 # render_refs' DSP SAMPLE / SAMPLER cases (kS): name, SMP slot, note, PRE (a stereo pair), P1..P16
 SCASES = [
     ("one_mix0", 60, False, [0, 64, 64, 64, 0, 64, 64, 100, 64, 64, 1, 0, 0, 120, 0, 100]),
@@ -101,9 +118,11 @@ MID = [64, 64, 64, 64, 64, 64, 64, 100, 64, 64, 64, 64, 64, 64, 64, 100]
 PLAITS_MODELS = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20]
 
 
-def cases(service):
+def cases(service, refs):
     """(reference name, frames, case lines, channels compared) for each of render_refs' cases of this machine."""
     out = []
+    if service in sampled_cases.SERVICES:   # GRANULAR, CHOP, MULTISAMPLE, LIVE IN
+        return sampled_cases.cases(service, refs)
     if service == "plaits":
         for z in range(17):
             p = list(MID)
@@ -131,9 +150,8 @@ def cases(service):
             name = f"md_set{s:02d}_{['FM', 'PI', 'TRX'][e]}_{types[s]}"
             out.append((f"machines/{name}", 36000, ["param 0 17 16383"] + report(0, p, 60), 1))
     if service in ("dsps", "sampler"):   # from the sample RAM (the port plays every sample so, decided 2026-12-17)
-        mono, stereo = fixtures()
         for name, note, pre, p in SCASES:
-            lines = [f"pool 1 {mono}", f"pool 2 {stereo}"] + (["param 0 16 16383"] if pre else []) + report(0, p, note)
+            lines = sample_rows() + (["param 0 16 16383"] if pre else []) + report(0, p, note)
             out.append((f"machines/{service}_ram_{name}", 24000, lines, 2 if pre else 1))
     if service == "wavetable":   # the built-ins A001..A006 at four POS, a held note, its note-off at 24000
         for tbl, name in enumerate(["basic", "pwm", "vocal", "organ", "fm", "sync"], 1):
@@ -175,7 +193,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for svc in a.services:
             exb = Path(a.build) / "aarch64" / f"{svc}.exb"
-            for name, frames, lines, chans in cases(svc):
+            for name, frames, lines, chans in cases(svc, a.refs):
                 total += 1
                 case = Path(tmp) / "case.txt"
                 case.write_text("\n".join([f"frames {frames}", f"block {a.block}"] + lines) + "\n")

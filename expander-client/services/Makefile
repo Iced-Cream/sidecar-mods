@@ -31,7 +31,10 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md wavetable dsps sampler
+MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
+# the control parts: no reference renders (samples: ../tests/pool)
+CONTROLS := samples
+SERVICES := $(MACHINES) $(CONTROLS)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -44,6 +47,15 @@ dsps_SRC := dsps/dsps_svc.cpp $(DAISY_ENG)
 dsps_FLAGS := -DRYTM_RENDER_CORES=16
 sampler_SRC := $(dsps_SRC)
 sampler_FLAGS := -DRYTM_RENDER_CORES=16 -DSVC_SAMPLER
+livein_SRC := livein/livein_svc.cpp
+granular_SRC := granular/granular_svc.cpp
+chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
+# (the slice map's file and edit code is the control service's: what no call reaches is left out)
+chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
+msamp_SRC := msamp/msamp_svc.cpp
+samples_SRC := samples/samples_svc.cpp
+# (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
+samples_FLAGS := -U_FORTIFY_SOURCE
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
@@ -100,6 +112,18 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 test: all build/aarch64/run_service
-	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(SERVICES)
+	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
+	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 
 .PHONY: all sizes test
+
+# The sample machines and SAMPLES on expander-core's BOX POOL, end to end under the runtime's C build
+# (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
+EXPANDER_CORE ?= ../../../expander-core
+pooltest: $(foreach s,dsps sampler granular chop msamp livein samples,build/host/$(s).exb)
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
+	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
+	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
+	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
+
+.PHONY: pooltest
