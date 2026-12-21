@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GRANULAR, CHOP, MULTISAMPLE and LIVE IN under expander-runtime's C runtime and its simulated wire (`make pooltest`):
-they load, are granted, and play from expander-core's BOX POOL with SAMPLES as the request's control instance. The
+they load, are granted, and play from expander-core's BOX POOL with SAMPLES in a request of its own. The
 reference check (../refs) proves the sound with a stand-in for the pool; here the pool and the messages are the real
 ones. What the machine's own control service will send (a slice map, an instrument) the mod sends to the voice itself.
 
@@ -16,7 +16,7 @@ import crt
 import test_blobs_run as t
 import world
 from sim.box import Mod, ModReq
-from test_samples_pool import BYTES, CORE, K, NONE, READ, REFS, SERVICES, UNITY, check_refs, matches, u14
+from test_samples_pool import BYTES, CORE, K, LIBRARY, NONE, READ, REFS, SERVICES, UNITY, check_refs, matches, u14
 
 import sampled_cases  # noqa: E402  (tests/refs, on the path by test_samples_pool)
 
@@ -44,8 +44,8 @@ class One:
         # ~T PUSER is expander-core's test user: it passes the mod's bytes to the pool, and the answers back
         controls = {"SAMPLES": SERVICES / "samples.exb", "~T PUSER": CORE / "t_puser.exb"}
         voice = Mod(4, items=[blob(LABEL[service], SERVICES / f"{service}.exb"), blob(control, controls[control])],
-                    requests=[ModReq(0, [[LABEL[service], 1, 1]], control=control, plays=1)],
-                    routes=routes, invites=lambda g: {0: [(0, NONE), (BYTES, NONE)]} if 0 in g else {})
+                    requests=[ModReq(0, [[LABEL[service], 1, 1]], plays=1), ModReq(LIBRARY, [], control=control)],
+                    routes=routes, invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         folder = tmp_path / "Expander" / "shared" / "Samples"
         folder.mkdir(parents=True)
         for name in sampled_cases.SAMPLES:
@@ -53,11 +53,12 @@ class One:
         self.w = t.running(core, voice, card_dir=tmp_path, services=(1, 2, 3, 4, 5))
         self.mod = self.w.box.mods[1]
         g = self.mod.grants[0]
-        self.voice, self.control = g.handles(0)[0], g.control
+        self.voice, self.control = g.handles(0)[0], self.mod.grants[LIBRARY].control
         assert self.control != NONE
         for k, name in enumerate(sampled_cases.SAMPLES if control == "SAMPLES" else ()):
             self.tell(self.control, bytes([*b"SR", *u14(k + 1), *f"/shared/Samples/{name}.wav".encode()]))
         self.w.run(20)
+        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of SAMPLES' grant
 
     def tell(self, inst, data):
         self.w.box.send("MSG", inst=inst, stamp=NONE, data=data)
@@ -92,7 +93,7 @@ class One:
 
     def sound(self):
         n = self.w.pi.inst()
-        assert t.clean(self.w.pi.stat(self.w.port)) and n["dropped"] == 0, (self.w.pi.stat(self.w.port), n)
+        assert t.clean(self.w.pi.stat(self.w.port)) and n["dropped"] == self.dropped, (self.w.pi.stat(self.w.port), n)
 
 
 def case(service, name):

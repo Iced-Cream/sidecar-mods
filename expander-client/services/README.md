@@ -70,7 +70,7 @@ holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `str
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
-  the box pool, the request's control instance says (SAMPLES, below). A voice keeps every answer, so a row it had
+  the box pool, SAMPLES says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
 - **Not streamed** (decided 2026-12-21: streaming is WP5.2's, with MULTISAMPLE). Until then two things differ from
   0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
@@ -114,20 +114,29 @@ instruments, the least memory. `make pooltest` runs the four under the runtime's
 
 ## SAMPLES, the control part
 
-`samples/samples_svc.cpp` (WP5.1) is the control blob of a request with sample machines in it. It asks BOX POOL
+`samples/samples_svc.cpp` (WP5.1) is one control service for the sample machines of every track. It asks BOX POOL
 (expander-core `services/boxpool`) to load, pin and unpin, and tells the voices their slots; its head has the messages.
 
 - **Loads** when a voice first has a row (its knob, or a trig's own value), as upstream; nothing up front.
 - **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
 - **Rows** come from the mod for now (`'S' 'R' row path`). The library, the pool lists, pages and presets are WP5.2's.
-- **One instance a request.** A voice can only write to its own request's control instance, and the client has a
-  request a track. One a track is more than the runtime admits (100 us each until it charges a measured step), and
-  D13's split (decided 2026-12-21) has one Library service for the whole mod: its voices must be able to write to it,
-  which is a runtime change. JUNO's knob sync needs the same. Not wired into the client yet.
+- **One instance for the mod**, in a request of its own that the library control service takes over (D13's split, decided
+  2026-12-21). A voice names it by its request number (`common/requests.h`, `EXB_CONTROL_OF`), which needs
+  expander-runtime with PR 98. It has room for 64 voices: four sample machines on each of the twelve tracks, and 16 more.
+- **Asked until answered.** SAMPLES may be granted after a voice, and what is sent to it before is lost without a word. So a
+  voice says its row and slot again every 50 ms until SAMPLES has answered for the row (`common/row_slots.h`).
+- **Made again**, it says so to the voices of all tracks (`'S' 'N'`), and each that has a row or plays a slot tells it
+  both, so its samples are loaded and pinned anew. The mod has to send the rows' files again.
+- **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
+  control service of another request's grant.
+- **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
+  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
+- **Not wired into the client yet**: its request, the INVITE below, the rows' files and the six knobs.
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, SAMPLES and BOX POOL
-under the runtime's C build (`../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
+under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
+made again, a track that goes, JUNO's knobs; `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.
 
@@ -150,7 +159,7 @@ machine is chosen again; upstream ends it as the voice leaves the machine. Open.
   service: a poly track's notes become instances of the voice group (WP1.4). 6-OP FM's chord notes stay inside the
   FM instance (its wanted memory), as poly.cpp plays them on the voice.
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
-  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes back to the control instance with `exb_send`.
+  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through SAMPLES to the mod (above).
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
 - **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's: they reach a service as PARAM events.
   A PARAM move without a trig in the same block is upstream's 0x03 report (`settle()`).

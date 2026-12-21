@@ -124,7 +124,6 @@ struct Multi {
   int slots;
   float p[16];
   bool trig_seen;
-  int control;
   int row;                                // the row INST has
   int cur;                                // its instrument, -1 not here
   int next;                               // the one being sent, -1 none
@@ -140,7 +139,6 @@ struct Multi {
   void init(const void* s, Instrument* in, int n) {
     memset((void*)this, 0, sizeof *this);
     sh = s, inst = in, slots = n;
-    control = svc::control_of();
     cur = next = -1, rnd = 22222;
     p[1] = 127, p[2] = 100;
     for (int k = 4; k < 10; ++k) p[k] = 64;
@@ -377,12 +375,12 @@ struct Multi {
     trig_seen = false;
   }
   void tell() {   // what the runtime has no room for waits for the next chunk
-    if (!ask || control < 0) return;
+    if (!ask) return;
     const uint8_t m[5] = {'M', 'W', (uint8_t)row, (uint8_t)(row >> 8), cur >= 0};
-    if (exb_send(control, EXB_EV_MSG, 0, 0, m, 5, 0) == 0) ask = false;
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 5, 0) == 0) ask = false;
   }
   bool sounding() const {
-    if (pend || (ask && control >= 0) || head.g != 1.0f) return true;
+    if (pend || ask || head.g != 1.0f) return true;
     for (const Note& n : note)
       if (!n.free()) return true;
     return false;

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/common/row_slots.h - a voice's side of the SAMPLES messages (samples/samples_svc.cpp's head has them), for the
-// machines whose SRC is a row of Sidecar's SAMPLES pool (GRANULAR, CHOP): which pool slot a row is in, as SAMPLES
-// answered, what the voice tells it (the row it has, the slot it plays), and the row's frames. The rules are dsps/'s.
+// machines whose SRC or SMP is a row of Sidecar's SAMPLES pool (DSP SAMPLE, SAMPLER, GRANULAR, CHOP): which pool slot a
+// row is in, as SAMPLES answered, what the voice tells it (the row it has, the slot it plays), and the row's frames.
+// The voice says both when either changes and at each trig, and again until SAMPLES has answered for the row it has.
 #pragma once
 #include "sample_rows.h"
 #include "svc.h"
 
 namespace rows {
+
+constexpr uint16_t kUntold = 0x3FFE;   // held_told: SAMPLES may not know
 
 // SRC / SMP, a 14-bit word: its bank and row (upstream srclib::code_of): the row 1..kRows, 0 OFF
 inline int row_of(float p) {
@@ -26,15 +29,15 @@ struct Pcm {
 };
 
 struct RowSlots {
-  int control;                      // SAMPLES, -1 none
   int sel;                          // the row the voice has
   bool ask;                         // SAMPLES is to be told it (again)
-  uint16_t held, held_told;         // the slot the voice plays, and the one SAMPLES knows of
+  int wait;                         // chunks until it is told again, 0: it has answered
+  uint16_t held, held_told;         // the slot the voice plays, and the one SAMPLES was told
   uint16_t slot_of[kRows + 1];
   uint32_t frames_of[kRows + 1];
 
   void init() {
-    control = svc::control_of(), sel = 0, ask = false, held = held_told = kNoSlot;
+    sel = 0, ask = true, wait = 0, held = kNoSlot, held_told = kUntold;   // (an earlier voice may have had the handle)
     for (int k = 0; k <= kRows; ++k) slot_of[k] = kNoSlot, frames_of[k] = 0;
   }
   void select(int row) {
@@ -54,19 +57,28 @@ struct RowSlots {
     *o = Pcm{p, in.frames, in.rate, in.channels == 2 ? 2 : 1};
     return true;
   }
-  bool to_tell() const { return control >= 0 && (ask || held != held_told); }
+  bool to_tell() const { return ask || wait || held != held_told; }   // (the instance has to be called until then)
   void tell() {   // once a chunk; what the runtime has no room for waits for the next
-    if (!to_tell()) return;
+    if (wait && !--wait) ask = true, held_told = kUntold;
+    if (!ask && held == held_told) return;
+    ask = true;   // its answer says that the slot arrived too
     uint8_t m[4] = {'S', 'P'};
     put14(m + 2, held);
-    if (held != held_told && exb_send(control, EXB_EV_MSG, 0, 0, m, 4, 0) == 0) held_told = held;
+    if (held != held_told && exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 4, 0) != 0) return;
+    held_told = held;
     m[1] = 'W', put14(m + 2, (uint32_t)sel);
-    if (ask && exb_send(control, EXB_EV_MSG, 0, 0, m, 4, 0) == 0) ask = false;
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 4, 0) == 0) ask = false, wait = svc::kAskAgain;
   }
-  // 'S' 'S' row slot frames: the row it is about, 0 another message
+  // 'S' 'S' row slot frames: the row it is about, 0 none or another message
   int msg(const uint8_t* d, int n) {
+    if (n == 2 && d[0] == 'S' && d[1] == 'N') {   // a new SAMPLES: it knows nothing of this voice, nor will it say
+      for (int k = 0; k <= kRows; ++k) slot_of[k] = kNoSlot;   // when a row it did not tell of moves
+      if (sel || held != kNoSlot) ask = true, held_told = kUntold;
+      return 0;
+    }
     if (n < 11 || d[0] != 'S' || d[1] != 'S') return 0;
     const uint32_t row = get14(d + 2);
+    if (row == (uint32_t)sel) wait = 0;
     if (row < 1 || row > (uint32_t)kRows) return 0;
     slot_of[row] = (uint16_t)get14(d + 4), frames_of[row] = get5(d + 6);
     return (int)row;
