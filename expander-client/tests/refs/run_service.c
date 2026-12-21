@@ -15,7 +15,11 @@
 //   reset F              at F: EXB_EV_RESET
 //   msg F HEX            at F: EXB_EV_MSG with these bytes
 //   stress               call the service's stress() after make(), before the first block
+//   ftz                  for timings on x86-64: denormal numbers count as 0. They cost that processor over ten times a normal
+//                        sum, which the expander's cores do not know, and would pass for a service's dearest state
 //   least                the instance gets the memory the header needs, not what it wants
+//   alloc N ADDR         make()'s exb_alloc number N (from 0) gives memory at ADDR: for a plugin that seeds its noise by
+//                        where its state lies
 //   pool SLOT FILE       the sample pool's slot SLOT holds FILE (a 16-bit WAV), wholly resident (exb_pool_pcm)
 //   in PORT FILE CH      input port PORT is channel CH of FILE (a float32 WAV at the stream's rate, from stream frame 0;
 //                        silence after its end and on the ports no line names)
@@ -34,6 +38,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#ifdef __SSE__
+#include <xmmintrin.h>
+#endif
 
 #include "exb_load.h"
 #include "plat.h"
@@ -53,15 +60,23 @@ int plat_guard_call(void (*fn)(void*), void* arg, uint64_t* pc) { (void)pc, fn(a
 static uint8_t* heap;
 static uint64_t heap_left;
 static int in_make;
+static int alloc_n, fixed_n = -1;       // (the "alloc" line)
+static unsigned long long fixed_at;
 static void* my_alloc(size_t n) {
   uint64_t take = ((uint64_t)n + 15u) & ~(uint64_t)15u;
   if (!in_make || take > heap_left) return 0;
+  if (alloc_n++ == fixed_n) {
+    void* at = mmap((void*)fixed_at, take, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (at != (void*)fixed_at) return fprintf(stderr, "run_service: no memory at %llx\n", fixed_at), (void*)0;
+    heap_left -= take;
+    return at;
+  }
   void* p = heap;
   heap += take, heap_left -= take;
   return p;
 }
-static int in_process;
-static int my_core(void) { return in_process ? 1 : -1; }
+static _Thread_local int in_process;    // the render core a process() call runs on, 0 outside one
+static int my_core(void) { return in_process ? in_process : -1; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
 static int my_part(int req, int part, int* first, int* count) { (void)req, (void)part, *first = 900, *count = 1; return 0; }
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
@@ -202,6 +217,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   if (hash == exb_hash("exb_alloc") || hash == exb_hash("_Znwm") || hash == exb_hash("_Znam")) return (exb_fn)my_alloc;
   if (hash == exb_hash("exb_core")) return (exb_fn)my_core;
+  if (hash == exb_hash("__cxa_pure_virtual")) return (exb_fn)abort;
   if (hash == exb_hash("exb_log")) return (exb_fn)my_log;
   if (hash == exb_hash("exb_part")) return (exb_fn)my_part;     // the service's control instance: handle 900
   if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
@@ -256,6 +272,14 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "block")) sscanf(line, "%*s %u", &block);
     else if (!strcmp(w, "stress")) stress = 1;
     else if (!strcmp(w, "least")) least = 1;
+    else if (!strcmp(w, "ftz")) {
+#ifdef __SSE__
+      _mm_setcsr(_mm_getcsr() | 0x8040u);   // flush to zero, denormals are zero
+#endif
+    }
+    else if (!strcmp(w, "alloc")) {
+      if (sscanf(line, "%*s %d %llx", &fixed_n, &fixed_at) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
+    }
     else if (!strcmp(w, "pool")) {   // pool SLOT FILE: a resident slot
       int slot;
       char path[600];
@@ -306,7 +330,7 @@ int main(int argc, char** argv) {
   memset(imem, 0, ib);
   heap = imem, heap_left = ib;
   struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = 0, .count = 1, .shared = shared, .mem = imem, .mem_bytes = ib, .shared_bytes = sb};
-  in_make = 1;
+  in_make = 1, alloc_n = 0;
   void* inst = rd->make(&m);
   in_make = 0;
   if (!inst) return fprintf(stderr, "run_service: make refused\n"), 1;

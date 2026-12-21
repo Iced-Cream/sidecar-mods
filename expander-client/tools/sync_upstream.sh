@@ -8,6 +8,7 @@
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, unchanged
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
+#   upstream/third_party/mdkit/            mdkit's voices, for the mdkit plugin
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -24,7 +25,10 @@ CORE=(
   chop/slicemap.h chop/slicemap.cpp
   seq/rng.h
 )
-PLUGINS=(sc_acid mist v2_test api3_test ufx_bbd)
+PLUGINS=(sc_acid sc_grain sc_metal sc_pluck sc_snare sc_wavepad nusaw vox hush1 raffo bp303 mdkit sophie modele mist
+         ufx_bbd ufx_galactic ufx_nimbus ufx_phaser ufx_pingpong noiseplethora
+         sine_test state_test fault_test v2_test api3_test)   # (these five are upstream's own tests)
+MDKIT=(LICENSE NOTICE README.md VENDORED.md include src)   # what the mdkit plugin builds from (its Makefile: ../../third_party/mdkit)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if sed --version >/dev/null 2>&1; then   # GNU sed: take BSD's `-i ''`
@@ -46,8 +50,8 @@ for f in "${CORE[@]}"; do
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
 done
-rm -rf "$DEST/sdk" "$DEST/plugins"
-git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
+rm -rf "$DEST/sdk" "$DEST/plugins" "$DEST/third_party"
+git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" "${MDKIT[@]/#/third_party/mdkit/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
 git -C "$HERE" diff --stat -- upstream | tail -1

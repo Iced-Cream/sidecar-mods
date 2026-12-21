@@ -134,6 +134,13 @@ x, _, views = run("t_side", f"frames 4800\nin {TMP}/side.f32\n" + st + "param 0 
 check("the side input, from the trig's own frame to the release's", near(x[1201:3000], row(side[1201:3000] * 0.5)) and not x[:1201].any() and not x[3000:].any())
 check("view(): the plugin's own", views[0] == ["view 0x3 0", "OK"] and views[1] == ["view 0x4 -1"], views)
 check("view 0x1000: the plugin's names", views[2][1:5] == ["~T SIDE", "SIDE", "t.side", "1.2.3"], views[2])
+_, _, views = run("mdk_md", "frames 12\nview 0x1001\nview 0x1200\nview 0x1300\nview 0x1311\nview 0x3101\nview 0x3200\nview 0x131E\nview 0x3300\n")
+check("views: labels that follow a list, whose names follow another", views[0][1:3] == ["1", "none"]
+      and views[1][1:] == ["10", "9", "1 2 3 4 5 6 7 8", "8 9 13"] and views[2][1:3] == ["PTCH Pitch", "DEC  Decay"] and len(views[2]) == 9
+      and views[3][3:5] == ["RAMP Ramp", "RDEC Ramp Decay"] and views[4][1:] == ["HH"]
+      and views[5][1:] == ["BD", "SD", "XT", "CP", "RS", "CB", "CH", "OH"] and views[6] == ["view 0x131e -1"] and views[7] == ["view 0x3300 -1"], views)
+_, _, views = run("mdk_pi", "frames 12\nview 0x1200\nview 0x3000\n")
+check("views: labels that follow a list", views[0][1:3] == ["9", "0"] and views[1][1:3] == ["BD", "SD"], views)
 _, _, views = run("mist", "frames 12\nview 0x1000\nview 0x110B\nview 0x2B00\nview 0x2B01\nview 0x2000\n")
 check("views: a page's title, a knob's label, a list's names", views[0][7] == "MIST MORE" and views[1][1:] == ["BANK", "3", "2", "12"]
       and views[2][1:] == ["SINE", "TRISTK", "ORGAN", "TRISAW", "BURST", "FORMANT", "DIGI", "WAVES"]

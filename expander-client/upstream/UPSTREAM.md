@@ -9,7 +9,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `engines/` | sidecar-firmware `core/engines/setup_engines.sh`'s output: Plaits and stmlib (Mutable Instruments' eurorack, pinned by `teensy/setup_plaits_lib.sh`), DaisySP (Electrosmith, `teensy/setup_daisysp_lib.sh`), Juno (from shorepine/amy, `teensy/setup_juno_lib.sh`), Sampler (`teensy/setup_sampler_lib.sh`), MDKit (soejrd/mdkit, `third_party/mdkit`, with the MD plugin's glue) | trigcondition/sidecar-firmware `ace19d7` (Sidecar 0.5.3) | MIT (Plaits, stmlib, DaisySP, amy), CC0 1.0 (mdkit), GPL-2.0-or-later (sidecar-firmware's own files among them) |
 | `core/` | sidecar-firmware `core/`, the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
-| `plugins/` | sidecar-firmware `plugins/`: `sc_acid`, `mist`, `ufx_bbd`, and its test plugins `v2_test` and `api3_test` | `ace19d7` | MIT; `mist` with Beads and stmlib, MIT (`LICENSE.beads`, `NOTICE`) |
+| `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
+| `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).
