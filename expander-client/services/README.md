@@ -24,11 +24,16 @@ python3 ../tests/refs/sizes.py                           # the sizes table
 | WAVETABLE | core/wavetable/wavetable.cpp (built-in tables) | 24 of 24 bit exact | 8 notes, 7 unison lanes, QUANT, table B, LADDER |
 | DSP SAMPLE | `play_mono`'s DSP SAMPLE branch, `trigger_stream`'s RAM path, the dsps render | 12 of 12 bit exact (RAM) | STRCH on a stereo sample, RESON at full MIX |
 | SAMPLER | the same, SAMPLER's PLAY words, no resonator | 12 of 12 bit exact (RAM) | STRCH on a stereo sample |
+| LIVE IN | core/livein/livein.cpp `render`, `post` | 9 of 9 bit exact | MON TRIG, the gate and the limiter working |
+| GRANULAR | core/granular/granular.cpp | 16 of 16 bit exact | 64 grains (the cap) on a stereo file, ANIM, the OUT pair |
+| CHOP | core/chop/chop.cpp's hits and render, slicemap.cpp | 14 of 14 bit exact | 8 looped POLY slices, MRPH, stereo, the OUT pair |
+| MULTISAMPLE | core/msamp/msamp.cpp's notes and render | 9 of 9 bit exact | 16 looping stereo notes, the OUT pair |
 
 Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128). Parameter 16 is OUT ST. Each service
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
-DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
+DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
+the trig is the sequencer lane's, its note a slice's number).
 
 ## Sizes (AArch64, from `sizes.py`)
 
@@ -42,10 +47,17 @@ DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
 | WAVETABLE | 65 KB | 64 KB | 3 KB | 3 KB | 10.6 MB |
 | DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
 | SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
+| GRANULAR | 21 KB | 64 KB | 13 KB | 1.0 MB | 1.1 MB |
+| CHOP | 20 KB | 64 KB | 47 KB | 47 KB | 64 KB |
+| MULTISAMPLE | 15 KB | 64 KB | 209 KB | 821 KB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
 the grain window; their instance holds the pluck's delay line. The samples themselves are the pool's, not counted.
+GRANULAR's wanted memory is its live ring (5.46 s): with the least its live sources are silent and the rest plays. Its
+shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments, as upstream; the least
+holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
 
 ## The sample services
 
@@ -67,6 +79,38 @@ the grain window; their instance holds the pluck's delay line. The samples thems
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).
+
+## GRANULAR, CHOP, MULTISAMPLE and LIVE IN
+
+Each service's head lists its messages byte for byte. What upstream's machine did beside its sound (files, lists, editors)
+is the control service's (WP5.2), which these messages are the seam to:
+
+| service | from the control service | to it |
+|---|---|---|
+| GRANULAR | `'G' 'K'` what a SRC row is (a file, a live source, PAD, BELLS) | - |
+| CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'A'` an audition; `'C' 'L'` LAZY on or off | `'C' 'R'` a row without a map; `'C' 'T'` a LAZY tap |
+| MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back | `'M' 'W'` the row it has, and whether its instrument is here |
+| LIVE IN | - | `'L' 'S'` input level, gate, guard |
+
+GRANULAR and CHOP also speak SAMPLES' messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
+gets pool slots with its instrument, so its sender must load and pin those samples and let the voice read the pool
+(`exb_pool_from`).
+
+Where they differ from 0.5.3:
+
+- **GRANULAR's grain cap** is upstream's default, 64 a voice. Its console line `gr=grains:N` and its limit of 24 notes over
+  all voices are not here.
+- **GRANULAR's files** play their first 2^22 frames, as upstream's.
+- **CHOP without a map** plays GRID 16 at once, as upstream, and asks for the row's map meanwhile.
+- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'`.
+- **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
+  With an empty chain the two are the same to the bit; with one, the limiter does not see what the chain adds.
+- **LIVE IN's input** is a route from the box's AUDIO IN, 12 frames late (`latency`). Upstream's round trip measure
+  (`livein=measure`) is not here: the box's lead is CLOCK's to measure.
+
+`make test` checks the messages too (`../tests/refs/check_messages.py`): what each service answers, late maps and
+instruments, the least memory. `make pooltest` runs the four under the runtime's C build on the real BOX POOL
+(`../tests/pool/test_sampled_machines.py`).
 
 ## SAMPLES, the control part
 
@@ -122,8 +166,9 @@ machine is chosen again; upstream ends it as the voice leaves the machine. Open.
 - **A playing sample must stay in place**: the engine reads the slot each block, and a trig with another pointer
   starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
   too), or the note stops.
-- **The sample services are parked** (decided 2026-12-17) until the box pool and guest access exist; GRANULAR,
-  CHOP, MULTISAMPLE and LIVE IN wait with them.
+- **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's. Until it sends
+  them, GRANULAR plays files, PAD, BELLS and live sources at upstream's template rows, CHOP plays GRID 16, and MULTISAMPLE
+  is silent. None of the four is wired into the client yet.
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's

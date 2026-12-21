@@ -21,6 +21,8 @@ import tempfile
 import wave
 from pathlib import Path
 
+import sampled_cases
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -116,9 +118,11 @@ MID = [64, 64, 64, 64, 64, 64, 64, 100, 64, 64, 64, 64, 64, 64, 64, 100]
 PLAITS_MODELS = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20]
 
 
-def cases(service):
+def cases(service, refs):
     """(reference name, frames, case lines, channels compared) for each of render_refs' cases of this machine."""
     out = []
+    if service in sampled_cases.SERVICES:   # GRANULAR, CHOP, MULTISAMPLE, LIVE IN
+        return sampled_cases.cases(service, refs)
     if service == "plaits":
         for z in range(17):
             p = list(MID)
@@ -189,7 +193,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for svc in a.services:
             exb = Path(a.build) / "aarch64" / f"{svc}.exb"
-            for name, frames, lines, chans in cases(svc):
+            for name, frames, lines, chans in cases(svc, a.refs):
                 total += 1
                 case = Path(tmp) / "case.txt"
                 case.write_text("\n".join([f"frames {frames}", f"block {a.block}"] + lines) + "\n")
