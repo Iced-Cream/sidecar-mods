@@ -86,7 +86,7 @@ def candidates(service):
     return out
 
 
-EFFECTS = {"insert": 3, "insertamp": 3, "insertbus": 3, "sendfx": 3, "sendfxins": 3, "master": 14, "masteramp": 14, "masterfx": 14}
+EFFECTS = {"insert": 3, "insertamp": 3, "insertbus": 3, "sendfx": 3, "sendfxins": 3, "master": 14, "masteramp": 14, "masterfx": 14, "trackout": 2}
 _NOISE = None
 
 
@@ -103,6 +103,9 @@ def noise():
 def fx_candidates(service):
     """Each TYPE on every slot (two captures at most: AMP on the first two), each sidechain mode, the EQ in, knobs at 100. The
     send FX also over each of its own TYPEs. TYPEs and modes are searched one after the other: they are stages in a row."""
+    if service == "trackout":   # at rest, and an LFO on each value a millisecond, on a stereo track and at PAN's far side
+        return [("at rest", fx.track(127, 90, 100)),
+                ("three LFOs", [ln for i in range(330) for ln in fx.track(100 + i % 28, 64 + i % 64, 64 + i % 64, 144 * i)])]
     master, send = service.startswith("master"), service.startswith("sendfx")
     slots = [0, 7, 14, 21] if master else [10, 16] if send else [0, 6]
     eq, scs = (28, [32, 41]) if master else (6, [22]) if send else (12, [16])

@@ -60,3 +60,17 @@ A case passes bit exact, with the machines' compiler and flags, at upstream's 12
 At the Rytm's 14-frame block the same cases differ, since upstream steps its smoothing once a block and an event lands on the
 next block's edge. WP0.1's insert cases, with nothing moving, stay within 15 steps of 32768. Upstream's own Pi build, at 7
 frames, differs from its host renders the same way.
+
+# TRACK OUT (WP4.3)
+
+    check_fx.py --refs <WP0.1 renders> --more <WP4.1 renders> trackout
+
+- **WP0.1's `out/` renders** are sums of eight PLAITS voices through upstream's output stage. The check plays each voice
+  (`inputs/eight_*.f32`, before kVoiceGain, from upstream's key bus) through the service, adds them up and applies the box return's
+  trim and limit. The pairs are compared from frame 384, since upstream crossfades off TRK at the start; the `trksum` files
+  of the PRE and POST cases hold only that crossfade and are not used.
+- **Nine more** (`out/` in `wp4.1/`) play one track through upstream's `out::Mixer` twice, on TRK and on POST: a stereo pair, a mono track,
+  one that changes between them, knobs and LFOs moving, LEV 0, full scale into the limit.
+
+None is bit exact: upstream rounds a voice to int16 after the gain and the service does not, so a case passes within that
+rounding. At 14 frames a block the cases that move differ, as above.

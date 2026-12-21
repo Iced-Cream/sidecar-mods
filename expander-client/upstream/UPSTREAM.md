@@ -15,6 +15,6 @@ sidecar-firmware checkout and shows the difference against what is committed.
 `ace19d7`, checked with `diff -r` on 2026-12-17).
 
 The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
-under `services/`, and around the effects `core/fx/amp.cpp`, `sidechain.h`, `master.cpp`, `insert.cpp`'s audio side and
-`pi/engine/masterfx_pi.cpp`) names in each file the upstream file and commit it replaces; later upstream changes to it are
+under `services/`, around the effects `core/fx/amp.cpp`, `sidechain.h`, `master.cpp`, `insert.cpp`'s audio side and
+`pi/engine/masterfx_pi.cpp`, and after them `core/fx/out_mix.h` with `pi/engine/output.cpp`'s limit) names in each file the upstream file and commit it replaces; later upstream changes to it are
 carried over by hand.

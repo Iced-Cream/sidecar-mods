@@ -34,9 +34,9 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-# The machine services, then the effect services (WP4.1)
+# The machine services, then the effect services (WP4.1) and the track's last stage (WP4.3)
 MACHINES := plaits juno daisy fm md wavetable dsps sampler
-EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx
+EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
 SERVICES := $(MACHINES) $(EFFECTS)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
@@ -75,6 +75,7 @@ masteramp_CSRC := $(NAM)/nam_a2lite.c
 masterfx_SRC := $(master_SRC)
 masterfx_FLAGS := $(FXINC) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
 masterfx_CSRC := $(NAM)/nam_a2lite.c
+trackout_SRC := trackout/trackout_svc.cpp
 
 all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
 
