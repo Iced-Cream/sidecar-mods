@@ -1,0 +1,10 @@
+{
+  "id": "t.side",
+  "version": "1.2.3",
+  "name": "~T SIDE",
+  "short": "SIDE",
+  "licence": "MIT",
+  "knobs": [
+    {"p": 1, "long": "Gain", "short": "GAIN", "default": 127}
+  ]
+}
