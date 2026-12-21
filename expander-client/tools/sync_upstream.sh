@@ -21,6 +21,8 @@ CORE=(
   simd.h
   wavetable/tables.h wavetable/tables.cpp
   mod/target.h
+  chop/slicemap.h chop/slicemap.cpp
+  seq/rng.h
 )
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

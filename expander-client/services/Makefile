@@ -31,9 +31,12 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md wavetable dsps sampler
-# The control services: no render glue (common/), checked by their own tests
-CONTROL := modulation
+MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
+# the control parts: no reference renders (samples: ../tests/pool)
+CONTROLS := samples
+SERVICES := $(MACHINES) $(CONTROLS)
+# control services with no glue from common/ (modulation: ../tests/modulation)
+PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
 modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
@@ -48,10 +51,19 @@ dsps_SRC := dsps/dsps_svc.cpp $(DAISY_ENG)
 dsps_FLAGS := -DRYTM_RENDER_CORES=16
 sampler_SRC := $(dsps_SRC)
 sampler_FLAGS := -DRYTM_RENDER_CORES=16 -DSVC_SAMPLER
+livein_SRC := livein/livein_svc.cpp
+granular_SRC := granular/granular_svc.cpp
+chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
+# (the slice map's file and edit code is the control service's: what no call reaches is left out)
+chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
+msamp_SRC := msamp/msamp_svc.cpp
+samples_SRC := samples/samples_svc.cpp
+# (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
+samples_FLAGS := -U_FORTIFY_SOURCE
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
-all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb) $(CONTROL:%=build/aarch64/%.exb) $(CONTROL:%=build/host/%.exb)
+all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb) $(PLAIN:%=build/aarch64/%.exb) $(PLAIN:%=build/host/%.exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -74,7 +86,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
 
-define control
+define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
 	@mkdir -p build/aarch64
 	$(AARCH64_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
@@ -82,7 +94,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
 endef
-$(foreach s,$(CONTROL),$(eval $(call control,$(s))))
+$(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
@@ -127,7 +139,19 @@ test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build
 
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 test: all build/aarch64/run_service
-	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(SERVICES)
+	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
+	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
 
 .PHONY: all sizes test test-modulation
+
+# The sample machines and SAMPLES on expander-core's BOX POOL, end to end under the runtime's C build
+# (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
+EXPANDER_CORE ?= ../../../expander-core
+pooltest: $(foreach s,dsps sampler granular chop msamp livein samples,build/host/$(s).exb)
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
+	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
+	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
+	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
+
+.PHONY: pooltest
