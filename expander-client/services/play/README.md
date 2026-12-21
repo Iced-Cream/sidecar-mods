@@ -97,5 +97,7 @@ cases do.
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
 - **The SEQ page, NOTE EDIT and the LEDs** are WP6.1's, and MIDI keyboards on the Pi are not read.
+- **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
+  and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).
 - **Arpeggiator UPDN on a step with more than 17 notes** plays as UP: upstream writes past a buffer there
   (`core/seq/music.cpp` `rt_expand`).
