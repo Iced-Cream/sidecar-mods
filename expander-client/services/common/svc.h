@@ -16,7 +16,8 @@
 // runtime's block is another length (14 frames for the Rytm), so a service renders 12-frame chunks into a small queue
 // and hands out what the block asks; up to 11 frames rendered ahead wait for the next block. An event at stream
 // frame F applies before the first chunk that starts at F or later, so a trig lands at most 11 frames late, as an
-// upstream report lands at the next block. Nothing is delayed beyond that: the header's latency is 0.
+// upstream report lands at the next block. The grid starts at the first block and again after blocks the instance was not
+// called for. Nothing is delayed beyond that: the header's latency is 0.
 //
 // Per-instance state the engines find through a global (decided 2026-12-17: per instance, through exb_core):
 // stmlib's Random, newlib's rand() state, Plaits' DX7 hand-over bank and slot. Upstream keeps them per render core;
@@ -112,6 +113,7 @@ struct Runner {
   int have = 0, pos = 0;              // rendered rows not yet handed out: [pos, have)
   bool started = false;
   uint64_t next = 0;                  // the stream frame of the next chunk
+  uint64_t after = 0;                 // the stream frame after the last block
   Ev q[kQueue];
   int nq = 0;
 
@@ -138,7 +140,10 @@ struct Runner {
   }
   int process(const exb_block* b) {
     enter(&ctx);
-    if (!started) started = true, next = b->frame;
+    // The stream went on without this instance (silent, so skipped, or resting in its voice group): the grid starts
+    // again here. Kept on the old frames, it would play every event late by the time it was not called.
+    if (!started || b->frame != after) started = true, next = b->frame, pos = have = 0;
+    after = b->frame + b->frames;
     for (uint32_t i = 0; i < b->n_events; ++i) take(b->events[i], b->frame + b->events[i].frame);
     float* ol = b->out[0];
     float* orr = b->out[1];
