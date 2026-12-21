@@ -20,6 +20,7 @@ CORE=(
   engines/stream_voice.h
   simd.h
   wavetable/tables.h wavetable/tables.cpp
+  mod/target.h
 )
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

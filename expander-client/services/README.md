@@ -75,10 +75,42 @@ the grain window; their instance holds the pluck's delay line. The samples thems
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
   ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes back to the control instance with `exb_send`.
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
-- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's: they reach a service as PARAM events.
-  A PARAM move without a trig in the same block is upstream's 0x03 report (`settle()`).
+- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's (MODULATION, below): the runtime puts them
+  on each value, and a PARAM event carries what plays in `b` and the box's own value in `n`. JUNO's knob sync goes by
+  `n`, so an LFO on a knob is not taken for a turn of it. A PARAM move without a trig in the same block is upstream's 0x03
+  report (`settle()`).
 - **Timing**: upstream renders 12-frame blocks and a report lands between two. `svc::Runner` keeps that grid inside
   the runtime's block, so an event lands at most 11 frames late, as upstream.
+
+## MODULATION, a control service (port plan WP3.2b)
+
+`modulation/` is upstream's modulation layer as one control blob: the 26 LFOs (`lfo.h`, two a Rytm track and two for FX)
+and the kit's twelve scenes with the MORPH fader between two of them (`scene.h`). It replaces sidecar-firmware ace19d7
+`core/lfo.cpp`, `core/mod/mod.cpp`, `core/mod/scene.cpp` and the readers and writers of `core/mod/kinds.cpp`; the
+arithmetic is carried over, the way it reaches a voice is not.
+
+Upstream passes every report through the layer, which keeps each target's base and writes base + offset into the voice.
+Here the runtime does that (`exb_mod_scale`, decided 2026-12-21, expander-runtime PR 85): once a millisecond the service
+says by which scale and offset a parameter is moved, and the runtime puts them on each value as it arrives. A note
+starts on its modulated value, a step lock stays the base, and the service hears of neither. The table of scales and
+offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
+
+- **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
+  tracks and every machine of theirs), and MORPH on the sequencer's and arpeggiator's settings, which the Play service is
+  to have as parameters of its control instance (track x 16 + 0..7 and + 8..12, value x 128; request 12). The send FX,
+  sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
+  services exist. A send that is a route's gain is not a parameter, so it needs another way.
+- **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
+- **Idle**, with no LFO aimed and no scene on the fader, it asks for no wake.
+- **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
+  its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
+  its first frame.
+- **Not here yet**: how a voice's trig reaches an LFO set to TRIG; MIDI learn, the XY pad and the Rytm's own parameters;
+  reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
+
+`make test-modulation` runs 13 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
+the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 
 ## Open points
 

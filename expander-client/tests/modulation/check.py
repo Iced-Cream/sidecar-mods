@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The MODULATION service against upstream Sidecar 0.5.3: the same scenarios through 0.5.3's own core (trace_053.cpp) and
+through the service's EXB (run_modulation.c), every voice's P1..P16 compared after every millisecond and right after every
+report, a trig's among them. Then what the service does its own way (records, instances made anew, the Play service's
+parameters, the load of full scenes).
+
+    check.py --refs DIR [--build ../../services/build] [--qemu qemu-aarch64-static]
+    check.py --refs DIR --record TRACE        TRACE: trace_053 built from a sidecar-firmware ace19d7 checkout:
+        cp trace_053.cpp <checkout>/core/tests/test_modtrace.cpp && make -C <checkout>/core engines build/test_modtrace
+        (on Linux with the host patch of the reference renders, sidecar-0.5.3-refs/README.md)
+
+A value may be 1/64 of a parameter step off (2 of 16384): 0.5.3 writes a value once it has moved by 1/256 of a step, the
+runtime's values are whole 1/128 steps, and its scale has 14 bits. In the synced scenarios the phase comes from a clock
+mark a sixteenth where 0.5.3 counts MIDI clock ticks, so there the bound is 1/100 of a cycle."""
+import argparse
+import random
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
+FREE, TRIG, PLAY = range(3)
+V, FX, SND, INS = 1, 2, 3, 4
+SEQ, ARP = 8, 9
+KIT_EMPTY = 7
+
+
+def tid(kind, index, param):
+    return kind << 11 | index << 5 | param
+
+
+class S:
+    """A scenario: lines in time order."""
+
+    def __init__(self, seed=1):
+        self.lines, self.t, self.r = [], 0, random.Random(seed)
+
+    def at(self, ms):
+        assert ms >= self.t
+        self.t = ms
+        return self
+
+    def __getattr__(self, name):
+        def add(*a):
+            self.lines.append(" ".join(str(x) for x in (self.t, name) + a))
+            return self
+        return add
+
+    def lfo(self, i, target, wave, rate, depth, sync=0, retrig=FREE):
+        self.set(i, 2, sync).set(i, 0, wave).set(i, 1, rate).set(i, 3, retrig).set(i, 4, depth)
+        return self.tgt(i, target)
+
+    def rep(self, v, trig=0, **fixed):
+        p = [self.r.randrange(0, 16384) for _ in range(16)]
+        for k, x in fixed.items():
+            p[int(k[1:]) - 1] = x
+        return self.report(v, int(trig), *p)
+
+    def text(self, lists=()):
+        return "\n".join([*(f"0 list {v} {m}" for v, m in lists), *self.lines, f"{self.t} end", ""])
+
+
+def scenarios():
+    out = {}
+    # (LFOs are set from 5 ms on: 0.5.3's first tick only starts its clock)
+    s = out["waves"] = S(1)                       # every wave, free, each on its own voice's parameter
+    s.at(1)
+    for v in range(8):
+        s.rep(v)
+    s.at(5)
+    for w in range(8):
+        s.lfo(w, tid(V, w, 2 + w), w, 127 - 6 * w, 63 - 9 * w)
+    for k in range(16):
+        s.design(7, k, s.r.randrange(-64, 64), s.r.randrange(3))
+    for t in range(200, 4000, 200):
+        s.at(t).rep(t // 200 % 8, t // 200 % 3 == 0)
+    s.at(4000)
+
+    s = out["locks"] = S(2)                       # trigs with their own values (p-locks) under LFOs, and back
+    s.at(1).rep(0, p3=6400).at(5)
+    s.lfo(0, tid(V, 0, 2), SINE, 100, 40).lfo(1, tid(V, 0, 4), TRI, 90, -50)
+    for t in range(100, 4000, 125):
+        lock = t // 125 % 4 == 0
+        s.at(t).rep(0, 1, p3=100 << 7 if lock else 6400, p5=12 << 7 if lock else 8000)
+    s.at(4000)
+
+    s = out["two_on_one"] = S(3)                  # two LFOs on one target, off one by one, back
+    s.at(1).rep(0).at(5).lfo(0, tid(V, 0, 2), SINE, 100, 40).lfo(1, tid(V, 0, 2), SAWDN, 90, 35)
+    s.at(1000).tgt(1, 0).at(2000).tgt(0, 0).at(2500).rep(0).at(3000).lfo(1, tid(V, 0, 2), SQR, 110, -60).at(4000)
+
+    s = out["retarget"] = S(4)                    # an LFO moved from voice to voice while it runs, its rate and depth turned
+    s.at(1).rep(0).rep(1).rep(5).at(5).lfo(0, tid(V, 0, 2), SINE, 100, 40)
+    s.at(700).tgt(0, tid(V, 1, 2)).at(1200).tgt(0, tid(V, 1, 5)).at(1500).set(0, 1, 60).at(1900).set(0, 4, -64)
+    s.at(2300).tgt(0, tid(V, 5, 5)).at(2600).set(0, 0, SAWUP).at(3000)
+
+    s = out["list_lfo"] = S(5)                    # an LFO on a list knob moves it freely: the machine quantises
+    s.at(1).rep(0).at(5).lfo(0, tid(V, 0, 0), SAWUP, 70, 63)
+    for t in range(300, 3000, 300):
+        s.at(t).rep(0, 1)
+    s.at(3000)
+
+    s = out["morph"] = S(6)                       # both sides, A only, B only; reports under it; the fader's glides
+    s.at(1)
+    for v in range(3):
+        s.rep(v)
+    for p in range(1, 8):
+        s.lock(0, tid(V, 0, p), s.r.randrange(16384)).lock(1, tid(V, 0, p), s.r.randrange(16384))
+        s.lock(0, tid(V, 1, p), s.r.randrange(16384)).lock(1, tid(V, 2, p), s.r.randrange(16384))
+    s.ab(0, 1)
+    for n, t in enumerate(range(100, 4000, 90)):
+        s.at(t).fader(s.r.choice([0, 16383, s.r.randrange(16384)]), s.r.choice([1, 1, 1, 2]))
+        if n % 3 == 0:
+            s.rep(n // 3 % 3, n % 2)
+    s.at(4000)
+
+    s = out["morph_list"] = S(7)                  # list knobs switch whole at half way, with the hysteresis
+    s.at(1).rep(0, p1=45 << 7).lock(0, tid(V, 0, 0), 3 << 7).lock(1, tid(V, 0, 0), 7 << 7).ab(0, 1)
+    for t in range(50, 3000, 30):
+        s.at(t).fader(8192 + s.r.randrange(-700, 700), 1)
+    s.at(3000)
+
+    s = out["morph_lfo"] = S(8)                   # an LFO on top of a morphed target, scenes swapped, locks edited
+    s.at(1).rep(0).rep(1).lock(0, tid(V, 0, 2), 2000).lock(1, tid(V, 0, 2), 12000).lock(2, tid(V, 1, 3), 9000)
+    s.at(5).lfo(0, tid(V, 0, 2), SINE, 100, 30).lfo(1, tid(V, 1, 3), RND, 110, 50).ab(0, 1)
+    s.at(300).fader(9000, 1).at(700).ab(0, 2).at(1100).ab(2, 1).at(1500).unlock(1, tid(V, 0, 2)).at(1900)
+    s.lock(2, tid(V, 0, 2), 100).at(2200).rep(0, 1).rep(1, 1).at(2500).ab(-1, -1).at(3000)
+
+    s = out["hold"] = S(9)                        # a page's edit wins until the fader moves
+    s.at(1).rep(0).lock(0, tid(V, 0, 2), 2000).lock(1, tid(V, 0, 2), 12000).ab(0, 1).at(100).fader(5000, 1)
+    s.at(300).hold(tid(V, 0, 2), 15000).at(400).rep(0).at(500).hold(tid(V, 0, 2), 300).at(700).fader(5100, 1).at(1000)
+
+    s = out["qperf"] = S(10)                      # the QUICK PERF knob: baseline, take, flicker, another source
+    s.at(1).rep(0).lock(0, tid(V, 0, 2), 0).lock(1, tid(V, 0, 2), 16383).ab(0, 1).qmode(2)
+    s.at(50).qperf(100, 0).at(60).qperf(100, 2)
+    for t in range(80, 1000, 37):
+        s.at(t).qperf(s.r.randrange(256), 2)
+    s.at(1010).fader(3000, 1).at(1300).qperf(40, 2).at(1500).qperf(41, 2).at(1700).qperf(42, 2).at(1900).qperf(90, 3)
+    s.at(2500)
+
+    s = out["kits"] = S(11)                       # a kit's settings go with it and come back
+    s.at(1).rep(0).rep(1).kit(2)
+    s.at(10).lfo(0, tid(V, 0, 2), SINE, 100, 40).lock(0, tid(V, 1, 2), 1000).lock(1, tid(V, 1, 2), 16000).ab(0, 1)
+    s.at(100).fader(6000, 1).at(1500).lock(3, tid(V, 1, 4), 5)
+    s.at(1700).kit(KIT_EMPTY).at(2000).lfo(1, tid(V, 1, 6), SAWUP, 90, 20).at(3300).kit(2).at(3700).kit(KIT_EMPTY).at(4200)
+
+    for name, retrig in (("sync_free", FREE), ("sync_play", PLAY)):
+        s = out[name] = S(12)                     # synced to the box's clock: running, stopped, another tempo, again
+        s.at(1).rep(0).rep(1).rep(2).bpm(120).at(5)
+        s.lfo(0, tid(V, 0, 2), SAWUP, 8, 60, 1, retrig).lfo(1, tid(V, 1, 2), TRI, 14, 60, 1, retrig)
+        s.lfo(2, tid(V, 2, 2), SINE, 3, 60, 1, retrig)
+        s.at(200).start().at(3000).stop().at(3400).start().at(5000)
+    return out
+
+
+# ---- reading a trace: {voice: {(ms, n): [p x 16]}}, the last line of a voice standing until the next
+def read(text):
+    lists, rows, others = [], [], []
+    for line in text.splitlines():
+        w = line.split()
+        if not w:
+            continue
+        if w[0] == "list":
+            lists.append((int(w[1]), int(w[2])))
+        elif w[0].isdigit():
+            rows.append((int(w[0]), int(w[1]), [float(x) for x in w[2:]]))
+        else:
+            others.append(line)
+    return lists, rows, others
+
+
+def series(rows, until):
+    """What each voice plays: after each report (the first of two lines in a millisecond) and after each tick."""
+    out = {}
+    for v in range(8):
+        mine, last, at = [r for r in rows if r[1] == v], None, {}
+        for ms, _, p in mine:
+            at.setdefault(ms, []).append(p)
+        got = []
+        for ms in range(until):
+            for p in at.get(ms, []):
+                last = p
+            got.append(last)
+        out[v] = got
+    return out
+
+
+def compare(name, scenario, ref, got):
+    until, sync = scenario.t, name.startswith("sync")
+    a, b = series(ref, until), series(got, until)
+    worst, bad, n = 0.0, [], 0
+    for v in range(8):
+        for ms in range(3, until):
+            for p in range(16):
+                x, y = a[v][ms][p], b[v][ms][p]
+                n += 1
+                d = abs(x - y)
+                if sync and d > 2:                # as a phase: the same value within 1/100 of the longest cycle's way
+                    near = [a[v][m][p] for m in range(max(3, ms - 2), min(until, ms + 3))]
+                    d = 0 if min(near) - 2 <= y <= max(near) + 2 else d
+                worst = max(worst, d)
+                if d > 2:
+                    bad.append((ms, v, p + 1, x, y))
+    return n, worst, bad
+
+
+def report_moments(scenario, ref, got):
+    """The value right after each report (a trig's first), in both traces. MORPH with one side locked goes by the base:
+    there 0.5.3 plays the mix with the old base until its next tick, up to 1 ms into the note, and the service the one
+    with the new base at once, which is what 0.5.3 comes to; those are counted apart and held to that."""
+    def lines(rows):
+        first, final = {}, {}
+        for ms, v, p in rows:
+            first.setdefault((ms, v), p)
+            final[ms, v] = p
+        return first, final
+    (first, final), (mine, _) = lines(ref), lines(got)
+    n = sooner = 0
+    bad = []
+    for key in dict.fromkeys((int(w[0]), int(w[2])) for w in map(str.split, scenario.lines) if w[1] == "report"):
+        if key[0] < 3 or key not in first or key not in mine:
+            continue
+        n += 1
+        off = [k for k in range(16) if abs(first[key][k] - mine[key][k]) > 2]
+        if off and any(abs(final[key][k] - mine[key][k]) > 260 for k in off):    # (an LFO and the fader go on meanwhile)
+            bad.append((key, [(k + 1, first[key][k], mine[key][k], final[key][k]) for k in off]))
+        sooner += bool(off)
+    return n, sooner, bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--refs", type=Path, required=True)
+    ap.add_argument("--build", type=Path, default=HERE / "../../services/build")
+    ap.add_argument("--qemu", default="qemu-aarch64-static")
+    ap.add_argument("--host", action="store_true", help="the host build of the service, not the expander's")
+    ap.add_argument("--record", type=Path, metavar="TRACE")
+    a = ap.parse_args()
+    all_ = scenarios()
+    if a.record:
+        a.refs.mkdir(parents=True, exist_ok=True)
+
+        def rec(name):
+            (a.refs / f"{name}.txt").write_text(all_[name].text())
+            r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
+            (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
+                                                           if x[:1].isdigit() or x.startswith("list ")))
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(rec, all_))
+        return print(f"recorded {len(all_)} scenarios in {a.refs}")
+    where = a.build / ("host" if a.host else "aarch64")
+    run = ([] if a.host else [a.qemu]) + [str(where / "run_modulation"), str(where / "modulation.exb")]
+    tmp = a.build / "modulation"
+    tmp.mkdir(exist_ok=True)
+
+    def play(name, text):
+        (tmp / f"{name}.txt").write_text(text)
+        r = subprocess.run([*run, str(tmp / f"{name}.txt")], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"{name}: {r.stderr}")
+        return r
+
+    failed = 0
+
+    def one(name):
+        s = all_[name]
+        if (a.refs / f"{name}.txt").read_text() != s.text():
+            return name, None
+        lists, ref, _ = read((a.refs / f"{name}.trace").read_text())
+        r = play(name, s.text(lists))
+        _, got, _ = read(r.stdout)
+        return name, (compare(name, s, ref, got), report_moments(s, ref, got), r.stderr.strip().splitlines()[-1])
+    with ThreadPoolExecutor(4) as ex:
+        for name, x in ex.map(one, all_):
+            if x is None:
+                failed += 1
+                print(f"FAIL {name}: the reference is of another scenario, record it again")
+                continue
+            (n, worst, bad), (moments, sooner, late), stats = x
+            ok = not bad and not late
+            failed += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} values, worst {worst / 128:.4f} steps off, "
+                  f"{moments} reports ({sooner} on the new base sooner); {stats}")
+            for b in bad[:6]:
+                print("     ms %d V%d:P%d 0.5.3 %.1f service %.1f" % b)
+            for b in late[:3]:
+                print("     at the report", b)
+    failed += own_ways(play)
+    print("ALL PASS" if not failed else f"{failed} FAILED")
+    return failed != 0
+
+
+# ---- what upstream has no trace for
+def own_ways(play):
+    failed = 0
+
+    def check(name, ok, say=""):
+        nonlocal failed
+        failed += not ok
+        print(("ok   " if ok else "FAIL ") + name + (f": {say}" if say else ""))
+
+    def values(r):
+        out = {}
+        for ms, v, p in read(r.stdout)[1]:
+            out[ms, v] = p
+        return out
+
+    def last(r, v, ms=1 << 30):
+        return [p for t, w, p in read(r.stdout)[1] if w == v and t <= ms][-1]
+
+    held = lambda s: s.at(1).report(2, 0, *[6400] * 16).lock(0, tid(V, 2, 2), 1280).ab(0, -1)
+    # an instance made anew on the same handle: modulated again within 13 ms, with nothing moving
+    r = play("regrant", held(S()).at(100).regrant(1).at(120).text())
+    check("an instance made anew is modulated again", last(r, 2)[2] == 1280 and last(r, 2, 100)[2] != 1280)
+    r = play("shed", held(S()).at(100).shed(1, 1).at(200).shed(1, 0).at(220).text())
+    check("a track's request granted late too", last(r, 2)[2] == 1280)
+
+    # the Play service's parameters: a cont one glides, a step one switches, one-sided on its own base
+    s = S().at(1).play(3, 5, 40 << 7).play(3, 0, 2 << 7).play(3, 8, 1 << 7)
+    s.lock(0, tid(SEQ, 3, 5), 0).lock(1, tid(SEQ, 3, 5), 100 << 7).lock(1, tid(SEQ, 3, 0), 7 << 7).lock(1, tid(ARP, 3, 0), 4 << 7)
+    s.ab(0, 1).at(100).fader(4096, 1).at(200).fader(12288, 1).at(300).ab(-1, -1).at(330)
+    r = play("play", s.text())
+    seen = {}
+    for w in (x.split() for x in r.stdout.splitlines() if x.startswith("play ")):
+        ms, t, p, v = map(int, w[1:])
+        seen.setdefault((t, p), []).append((ms, v))
+    at = lambda key, ms: [v for t, v in seen[key] if t <= ms][-1]
+    check("a sequencer's setting glides", abs(at((3, 5), 199) - 3200) <= 1 and abs(at((3, 5), 299) - 9600) <= 1)
+    check("a stepped one switches whole", at((3, 0), 199) == 256 and at((3, 0), 299) == 896 and
+          {v for _, v in seen[3, 0]} <= {0, 256, 896})
+    check("an arpeggiator's too", at((3, 8), 199) == 128 and at((3, 8), 299) == 512)
+    check("and all go back", [at((3, p), 330) for p in (5, 0, 8)] == [40 << 7, 256, 128])
+
+    # an LFO may not move a sequencer or the Rytm; the answers
+    s = S().at(1).tgt(4, tid(SEQ, 0, 0)).tgt(5, tid(V, 7, 15)).at(5).say(b"LG\x04".hex()).say(b"LG\x05".hex())
+    s.lock(2, tid(V, 0, 1), 77).at(9).say(b"MG".hex()).say(b"Mg\x02\x00".hex()).at(12)
+    r = play("answers", s.text())
+    told = [bytes(int(x, 16) for x in w.split()[1:]) for w in r.stdout.splitlines() if w.startswith("tell")]
+    check("an LFO on a sequencer is refused", told[0][3:5] == b"\0\0" and told[1][3:5] == tid(V, 7, 15).to_bytes(2, "little"))
+    check("the answers", len(told) == 4 and told[2][:4] == b"MG\xff\xff" and told[2][13] == 1 and
+          told[3] == b"Mg\x02\x00\x01" + tid(V, 0, 1).to_bytes(2, "little") + b"\x4d\x00", told)
+
+    # another project: its own settings, and the first one's when it comes back
+    s = held(S()).at(50).project().at(100).back().at(150)
+    r = play("project", s.text())
+    check("a project's own settings", last(r, 2, 49)[2] == 1280 and last(r, 2, 99)[2] == 6400 and last(r, 2)[2] == 1280)
+    # a kit with none of its own starts from the project's
+    s = held(S()).at(50).kit(4).at(100).text()
+    check("a kit without its own takes the project's", last(play("inherit", s), 2)[2] == 1280)
+
+    # nothing to do: not called
+    r = play("idle", S().at(1).rep(0).at(2000).text())
+    steps = int(r.stderr.split("steps ")[1].split()[0])
+    check("idle, it is not called", steps <= 2, f"{steps} steps in 2 s")
+
+    # the worst: 26 LFOs and two full scenes of other targets, the fader never at rest
+    s = S(20).at(1)
+    targets = [tid(V, v, p) for v in range(8) for p in range(16)]
+    for n in range(0, 128, 16):                   # (the header's queue is 64: as many edits a step)
+        s.at(2 + n)
+        for k in range(n, n + 16):
+            s.lock(k // 64, targets[k], s.r.randrange(16384))
+    s.at(200).ab(0, 1)
+    for i in range(26):
+        s.at(201 + i).lfo(i, targets[i * 4 + 1], i % 8, 100 + i, 40)
+    for t in range(250, 3000, 20):
+        s.at(t).fader(s.r.randrange(16384), 1)
+    r = play("full", s.at(3000).text())
+    check("full scenes and every LFO", int(r.stderr.split("calls ")[1].split()[0]) <= 175, r.stderr.strip())
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main())
