@@ -7,6 +7,7 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, unchanged
+#   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -20,7 +21,11 @@ CORE=(
   engines/stream_voice.h
   simd.h
   wavetable/tables.h wavetable/tables.cpp
+  fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
+  fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt
 )
+NAM=third_party/nam/embedded   # TONE3000's NAM A2-Lite engine (AMP): its Cortex-A76 build and its licence
+NAM_FILES=(LICENSE NOTICE engines/cortex-a76/a2lite/nam_a2lite.c engines/cortex-a76/a2lite/nam_a2lite.h)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if sed --version >/dev/null 2>&1; then   # GNU sed: take BSD's `-i ''`
@@ -41,6 +46,11 @@ for f in "${CORE[@]}"; do
   [ -f "$SF/core/$f" ] || { echo "sync_upstream.sh: core/$f is not in $SF"; exit 1; }
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
+done
+for f in "${NAM_FILES[@]}"; do
+  [ -f "$SF/$NAM/$f" ] || { echo "sync_upstream.sh: $NAM/$f is not in $SF"; exit 1; }
+  mkdir -p "$DEST/$NAM/$(dirname "$f")"
+  cp "$SF/$NAM/$f" "$DEST/$NAM/$f"
 done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
