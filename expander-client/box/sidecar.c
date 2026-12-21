@@ -298,14 +298,15 @@ void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id)
   uint8_t *snd = (uint8_t *)live;
   uint16_t w[8];
   int k;
-  if (id || !live) return;
+  if (!live) return;
+  if (scope == STORE_KIT) {
+    sfx_adopt_kit(live, src, id);
+    return;
+  }
+  if (id) return;
   if (scope == STORE_PATTERN) {
     sc_adopt_pattern(live);
     sfx_adopt_pattern(live);
-    return;
-  }
-  if (scope == STORE_KIT) {
-    sfx_adopt_kit(live, src);
     return;
   }
   if (scope != STORE_SOUND || !sc_mine(snd[SC_LIVE_MACHINE])) return;

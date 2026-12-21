@@ -588,15 +588,21 @@ const struct core_param_lock sfx_locks_own = { CORE_KNOB(0), CORE_KNOB(K_LOCK - 
 /* --- 0.5.3's kits and patterns ------------------------------------------------------------------------------------
  * 0.5.3 kept TYPE and P1 (ROUT) in two of stock's unused FX words and P2..P5 in the stored kit's spare bytes, a value in
  * bits 8..14 and one in bits 1..7 of each word. The spare bytes are where core-ar2 keeps a kit's fields too, and an ID
- * beside them doesn't say who wrote them last: 0.5.3 leaves the ID of an earlier build of this mod where it was. Core
- * looks at the kit's sounds for that and hands such a kit over with id 0, which is what counts (sc_adopt). BASE and WID
- * were never in 0.5.3's kit: they start open. */
+ * beside them doesn't say who wrote them last: 0.5.3 leaves the ID of an earlier build of this mod where it was. Its
+ * kit save writes the 12 sounds without one, though, so those decide. Core does the same for an ID this build knows (it
+ * hands the kit over with id 0) but not for another layout's. BASE and WID were never in 0.5.3's kit: they start open. */
 #define OLD_FX_WORD(slot) (0x7ca + 2 * (slot))
 #define OLD_P 0x816
-static void sfx_adopt_kit(void *kit, const unsigned char *src) {
+#define OLD_SOUND_ID(t) (46 + 162 * (t) + 0x73)         /* a stored kit's sound t: its layout ID, 4 bytes */
+static int sfx_sounds_bare(const unsigned char *src) {  /* none of the kit's sounds carries an ID */
+  int t, k, any = 0;
+  for (t = 0; t < 12; t++) for (k = 0; k < 4; k++) any |= src[OLD_SOUND_ID(t) + k];
+  return !any;
+}
+static void sfx_adopt_kit(void *kit, const unsigned char *src, unsigned id) {
   static const uint16_t head[SFX_SLOTS] = { OLD_FX_WORD(20), OLD_FX_WORD(37) };
   int s, p, t;
-  if (!src) return;
+  if (!src || (id && !sfx_sounds_bare(src))) return;
   for (s = 0; s < SFX_SLOTS; s++) {
     t = sfx_code(src[head[s]] & 0x7f);
     if (t) SFX_SET(sfx_field[s][F_TYPE], kit, t);
