@@ -30,7 +30,8 @@ const uint8_t kQuiet[18] = {0};
 
 struct Juno {
   juno::Voice voice;
-  float in[16];               // the box's P1..P16 as last sent
+  float in[16];               // P1..P16 as they play, the LFOs and MORPH on them
+  float own[16];              // the box's P1..P16 as last sent: what the knob sync goes by
   float p[16];                // what plays: in, with the held six over P2..P7 while the sync holds
   uint8_t list[kMaxList][18];
   bool used[kMaxList];
@@ -50,7 +51,7 @@ struct Juno {
     live = trig_seen = telling = false;
     nlist = wait = 0;
     static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
-    for (int k = 0; k < 16; ++k) in[k] = p[k] = kInit[k];
+    for (int k = 0; k < 16; ++k) in[k] = own[k] = p[k] = kInit[k];
   }
   // juno_pick: the patch PAT picks; its key (factory p, 128 + list slot)
   int pick(int pt, const uint8_t** b) const {
@@ -98,7 +99,7 @@ struct Juno {
   void event(const svc::Ev& e) {
     switch (e.type) {
       case EXB_EV_PARAM:
-        if (e.a < 16) in[e.a] = (float)e.b / 128.0f;
+        if (e.a < 16) in[e.a] = (float)e.b / 128.0f, own[e.a] = (float)e.n / 128.0f;
         break;
       case EXB_EV_TRIG:
         trig_seen = true;
@@ -121,7 +122,7 @@ struct Juno {
   void report() {
     for (int k = 0; k < 16; ++k) p[k] = in[k];
     for (int i = 0; i < 6; ++i) {
-      int r = (int)in[1 + i];   // mod::base_of: the box's value (the LFOs are the control service's, on top)
+      int r = (int)own[1 + i];  // mod::base_of: an LFO on a knob is no turn of it
       rytm[i] = (uint8_t)(r < 0 ? 0 : r > 127 ? 127 : r);
     }
     const bool f = fresh;
@@ -178,7 +179,7 @@ void stress(void* inst) {
   svc::enter(&x->ctx);
   Juno& j = x->m;
   float k[16] = {4, 127, 100, 127, 0, 127, 127, 127};   // A15 Moving Strings: LFO and chorus; CUT RES ENV up, LEN held
-  for (int i = 0; i < 16; ++i) j.in[i] = k[i];
+  for (int i = 0; i < 16; ++i) j.in[i] = j.own[i] = k[i];
   j.fresh = false;
   j.report();
   j.voice.NoteOn(60, 1.0f);
