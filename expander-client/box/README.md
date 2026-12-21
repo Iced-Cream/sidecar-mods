@@ -84,6 +84,8 @@ It is off at boot and whenever the session closes, so a service asks again after
 - The user effects and pages 2 and 3 (WP8): their TYPEs keep their place in the kit and read `!UFX1`..`!UFX4`.
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
+- The insert slots of the send FX's return: when they come, a kit with a send TYPE on one of them needs the file
+  `sendfxins` (SEND FX INS, the same ports and parameters, twice the memory) in place of `sendfx`.
 - 0030's mix report (host-link 50), and any service that asks for the FX return.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
