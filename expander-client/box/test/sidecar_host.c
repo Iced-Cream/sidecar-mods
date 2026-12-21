@@ -40,7 +40,8 @@ const char *sc_name(int m) { return sc_machines[m].name; }
 const char *sc_knob(int m, int k) { return sc_entries[m]->knobs[k].label; }
 int sc_entry(int m, int what) {
   const struct core_machine *e = sc_entries[m];
-  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : e->name == sc_machines[m].name;
+  return what == 0 ? e->slot : what == 1 ? e->home : what == 2 ? e->voices : what == 4 ? e->flags
+       : e->name == sc_machines[m].name;
 }
 int sc_item_of(int m) { return sc_machines[m].item; }
 int sc_marked(void) { return sc_marks; }
@@ -63,3 +64,16 @@ int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
 }
 int sc_map_calls(int t) { return sc_mapped[t]; }
 int sc_map_to(int t, int c) { return sc_maps[t][c]; }
+
+/* core-ar2 0.15's looks and 0.38's texts, as core asks them: knob k (knobs[]' index), value 8.8 */
+int sc_look(int m, int k) {
+  const struct core_machine *e = sc_entries[m];
+  return (e->flags & CORE_MACHINE_LOOKS) && e->looks ? e->looks[k].look : -1;
+}
+static char sc_buf[16];
+const char *sc_text(int m, int k, int value) {
+  const struct core_machine *e = sc_entries[m];
+  if (!(e->flags & CORE_MACHINE_FNS) || !e->fns || !e->fns->text) return 0;
+  sc_buf[0] = 0;
+  return e->fns->text(k, value, sc_buf) == 1 ? sc_buf : 0;
+}
