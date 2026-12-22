@@ -182,6 +182,8 @@ answered with upstream's codes and words. Upload and download go past this servi
 - **Only what Sidecar wrote, or may change, is renamed or deleted** (D10): a file a computer put there is refused in words.
   Upstream changes any.
 - **A folder is deleted only when it is empty**, as upstream; hidden files count.
+- **Filling a bank** from a folder of 16384 files takes 4100 steps of 20 us at most on a host (60 us estimated for a Pi 4), after
+  the files' contents are known.
 - **A new folder** is made by writing a file into it that goes again: the runtime has no call for an empty one.
 - **After a rename** a file's row keeps its content at once; a folder's files are found by reading the card again, a second
   later.
