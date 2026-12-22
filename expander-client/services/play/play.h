@@ -16,7 +16,7 @@ namespace core {
 int64_t stream_next();                       // the first frame of the render instances' next block, as this step began
 int64_t stream_now();                        // the box's stream frame now
 void tell(const uint8_t* m, int n);          // bytes to the mod
-constexpr int kRequest0 = 16;                // track r's render instances: part 0 of the mod's request 16 + r
+constexpr int kRequest0 = 0;                 // track r's render instances: part 0 of the mod's request r (Play's own is 12)
 constexpr int kAhead = 96;                   // frames the sequencer works ahead of that block: 2 ms, two late steps
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 

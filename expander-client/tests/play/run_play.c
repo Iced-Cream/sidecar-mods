@@ -60,8 +60,8 @@ static void* my_alloc(size_t n) {
 static int my_core(void) { return -1; }
 static void my_log(const char* s) { printf("%lld log %s\n", (long long)frame, s); }
 static int my_part(int req, int part, int* first, int* count) {
-  if (part || req < 16 || req >= 16 + TRACKS || !granted[req - 16]) return -1;
-  return *first = 100 * (req - 16), *count = granted[req - 16], 0;
+  if (part || req < 0 || req >= TRACKS || !granted[req]) return -1;
+  return *first = 100 * req, *count = granted[req], 0;
 }
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
   (void)data, (void)n;

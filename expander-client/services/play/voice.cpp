@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/voice.cpp - the tracks' render instances, for the sequencer, the arpeggiator and the pads: what upstream
 // core/inst.cpp (sidecar-firmware ace19d7) does with a pool of engines inside the audio program. Here a track's
-// instances are part 0 of the mod's request 16 + track, one voice each, and a note is a TRIG sent for its own frame.
+// instances are part 0 of the mod's request 0..11, the track's number, one voice each, and a note is a TRIG sent for its own frame.
 //
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
