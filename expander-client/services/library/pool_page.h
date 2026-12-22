@@ -22,7 +22,7 @@ constexpr int kRowsBite = 16, kCodesBite = 128;   // a step's work
 // The longest answer: 127 rows of 380 characters (a name and a path of quotes only), 1016 unused rows of 5, and the head
 constexpr int kText = 56 * 1024;
 
-inline const char kHello[] = R"({"name":"Library","topics":[],"commands":["pool","lib"],"paths":["/pool"],"sections":["/library/pool"]})";
+inline const char kHello[] = R"({"name":"Library","topics":[],"commands":["pool","lib"],"paths":["/pool","/fs/ls","/fs/del","/fs/mkdir","/fs/mv"],"sections":["/library/pool","/library/files"]})";
 
 // The page names a card's file as 0.5.3 does, "/Samples/kick.wav" (pools.cpp on_card), and puts "/Samples/" before what
 // a row shows when it is to be replaced: a row's path goes there without it, other folders' as they are

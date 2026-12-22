@@ -175,7 +175,7 @@ void Pools::init() {
     for (int c = 0; c < kCodes; ++c) clear(e[i][c], c);
 }
 void Pools::reload() {   // what was not written is the other project's, or older than what the records say
-  load = 0, wait = false, used_dirty = false;
+  ++loads, load = 0, wait = false, used_dirty = false;
   for (auto& x : l) x.dirty = 0, x.soft = 0, x.fails = 0, x.undo = false, x.locked = false, x.why = "";
 }
 void Pools::put(int i, int c, const Entry& n) {
@@ -530,7 +530,7 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   }
   int i = -1;
   const char* r = find_after(a, &i);
-  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|accept|input|builtin|unused|shown|undo"), true;
+  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|fill|accept|input|builtin|unused|shown|undo"), true;
   const char* k = kTags[i];
   auto res = [&](int c, int rr, const char* what) {
     char row[5] = "-";
@@ -604,9 +604,15 @@ bool Pools::command(const char* p, bool playing, Out* o) {
     return true;
   }
   if (same(r, "undo")) return o->raw(k).raw(undo(i) ? ": undone" : ": nothing to undo"), true;
-  if (starts(r, "fill") || starts(r, "assign") || starts(r, "ram") || starts(r, "list"))
+  if (starts(r, "fill:")) {
+    const int b = bank_at(r + 5);
+    if (b < 0 || r[6] != ':') return o->raw("a bank A..H"), true;
+    const bool on = fill(ctx, i, b, OnCard(r + 7).p);
+    return o->raw(k).raw(" bank ").ch((char)('A' + b)).raw(on ? ": filling from " : ": cannot fill from ").raw(r + 7), true;
+  }
+  if (starts(r, "assign") || starts(r, "ram") || starts(r, "list"))
     return o->raw(k).raw(": not in this version"), true;
-  o->raw(k).raw(": set|replace|add|take|clear|unload|accept|input|builtin|unused|shown|undo");
+  o->raw(k).raw(": set|replace|add|take|clear|unload|fill|accept|input|builtin|unused|shown|undo");
   return true;
 }
 const char* Pools::find_after(const char* a, int* list) {   // past "smp:", null when it is none of them

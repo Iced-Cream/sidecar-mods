@@ -1,11 +1,11 @@
 project ONE
 = 
-pool=inst:shown:H
-= pool: inst: bank H shown
-pool=smp:replace:A011:/shared/Samples/s4.wav
-= pool: smp A011 /shared/Samples/s4.wav: SET
-pool=wt:unused
-= pool: wt: 0 unused (NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT):
+pool=inst:fill:Z:/shared/None
+= pool: a bank A..H
+pool=smp:replace:A001:/shared/Samples/long name long name long name long name long name x.wav:force
+= pool: smp A001 /shared/Samples/long name long name long name long name long name x.wav: SET
+pool=smp:undo
+= pool: smp: nothing to undo
 sel H001
 = 
 pool=smp:unload:A127,B011,A012:yes
@@ -29,7 +29,7 @@ pool=wt:replace:A063:/shared/Samples/s1.wav:force
 pool=inst:builtin:B063:BASIC
 = pool: inst B063 BASIC: NOT FOR THIS POOL
 bank smp A
-= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
+= [[1, "sample", "long name long name long name long name", "EXACT", "/shared/Samples/long name long name long name long name long name x.wav", 0, 0, 1028]]
 bank smp B
 = []
 bank smp H
@@ -59,7 +59,7 @@ pool=wt:add:H:/shared/Samples/s6.wav
 pool=wt:input:A127:NOPE
 = pool: wt A127 NOPE: NOT FOR THIS POOL
 bank smp A
-= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
+= [[1, "sample", "long name long name long name long name", "EXACT", "/shared/Samples/long name long name long name long name long name x.wav", 0, 0, 1028]]
 bank smp B
 = []
 bank smp H
@@ -389,7 +389,7 @@ project TWO
 project ONE
 = 
 bank smp A
-= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
+= [[1, "sample", "long name long name long name long name", "EXACT", "/shared/Samples/long name long name long name long name long name x.wav", 0, 0, 1028]]
 bank smp B
 = []
 bank smp C

@@ -73,6 +73,7 @@ struct Index {
   void start();                        // the first load; before it nothing is known
   void rescan(uint64_t now);           // a walk, a little later: files come in groups
   void touched(const char* path, bool there, uint64_t now);   // a file came or went
+  void renamed(const char* from, const char* to, uint64_t now);   // a file or a folder, by this service
   bool done(const struct exb_event& e);    // EXB_EV_DONE: false: not one of its jobs
   void step(uint64_t now, bool playing);
   uint32_t due(uint64_t now, bool playing) const;   // microseconds until step() has work, ~0u: with its next event
@@ -82,6 +83,7 @@ struct Index {
   bool sure() const { return whole && !skipped; }   // a file that is not here is not on the card
   bool hashed(int i) const { return f[i].flags & kHashed; }
   void hash_soon(int i);
+  bool hash_wanted(int i) const;       // asked for, or under way
   // Where a reference is now: a sha256 (null not known), its size, and the path it had. *at: the file, -1 none
   State resolve(const uint8_t* sha, uint64_t size, const char* path, int* at) const;
   void status(txt::Out* o) const;
@@ -107,5 +109,6 @@ struct Index {
 
 uint32_t key_of(const char* path);     // without case, never 0
 const char* state_text(int s);
+int cmp_nocase(const char* a, const char* b);
 
 }  // namespace card

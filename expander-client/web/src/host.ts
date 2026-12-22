@@ -6,6 +6,7 @@
 // No Vue, and the browser's parts are passed in, so host.test.ts runs it in Node.
 import type { WebSocketLike } from "../lib/client";
 import { MAX, Reader, SERVICES, pack, type Hello, type Kind } from "./channel";
+import { CardFiles } from "./files";
 import { pageStatus, type RuntimeStatus } from "./runtime";
 import type { Boxes, FromBox, Xrt, XrtPage } from "./xrt";
 
@@ -71,6 +72,7 @@ export class Host {
   private parts = new Map<number, Record<string, unknown>>();       // each service's part of the status
   private reader = new Reader();
   private waiting = new Map<number, Waiting>();
+  private files = new CardFiles();
   private nextId = 1;
   private seq = 1;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -248,6 +250,8 @@ export class Host {
       }
       yes({ topics: got, later: [], unknown, ms: p.ms });
       if (got.includes("status")) this.pushStatus();
+      // what the log has already goes at once: with the next poll it would pass for the answer to a command given meanwhile
+      if (got.includes("log")) void (this.looking ?? Promise.resolve()).catch(() => undefined).then(() => this.look()).catch(() => undefined);
       return;
     }
     if (type === "unsub") {
@@ -412,6 +416,10 @@ export class Host {
   http: typeof fetch = async (input, init) => {
     const target = String(input), path = target.split("?")[0], method = init?.method ?? "GET";
     if (path === "/pair/status") return Response.json({ gate: "on" });       // what useSidecar.ts asks before it tries again
+    if (path.startsWith("/fs/") && this.page && this.serving((h) => h.sections.includes("/library/files")).length) {
+      const r = await this.files.answer(this.page, method, target, init?.body);
+      if (r) return r;
+    }
     const to = this.serving((h) => h.paths.includes(path))[0];
     if (to === undefined) return new Response("404 not on the expander", { status: 404 });
     const body = typeof init?.body === "string" ? `\n${init.body}` : "";

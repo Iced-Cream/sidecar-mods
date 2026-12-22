@@ -4,6 +4,7 @@ its messages with the mod, the voices and the page, and a 0.5.3 card."""
 import hashlib
 import json
 import os
+import urllib.parse
 import wave
 import zlib
 
@@ -207,7 +208,8 @@ def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
 
 # ---- the page (../../web/README.md, "The channel")
 def test_the_page_hears_what_the_library_serves(x):
-    want = {"name": "Library", "topics": [], "commands": ["pool", "lib"], "paths": ["/pool"], "sections": ["/library/pool"]}
+    want = {"name": "Library", "topics": [], "commands": ["pool", "lib"], "paths": ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv"],
+            "sections": ["/library/pool", "/library/files"]}
     mine = [m for m in x.hello if m[0] == LIBRARY]
     assert [(m[3:4], json.loads(m[4:])) for m in mine] == [(b"h", want)]
     assert [json.loads(m[4:]) for m in x.to("q", "")] == [want]
@@ -440,6 +442,98 @@ def test_a_file_the_page_puts_is_there_at_once_and_gone_when_removed(x):
     assert waited(x, "DELETE", "/_x/rm?folder=/shared&path=Samples/new.wav") == 200
     x.w.run(100)
     assert x.row("smp", "A001")[1] == MISSING
+
+
+# ---- the page's Files section
+def fs(x, op, path, **more):
+    """What upstream's page asks (web-next src/lib/fs.ts): "<code> <words>"."""
+    got = x.to("q", f"POST /fs/{op}?" + urllib.parse.urlencode({"path": path, **more}))
+    assert got and all(m[3:4] == b"d" for m in got), got
+    return b"".join(m[12:] for m in got).decode()
+
+
+def ls(x, path):
+    code, got = x.get("/fs/ls?" + urllib.parse.urlencode({"path": path}))
+    assert code == 200 and got["path"] == path and got["more"] == 0
+    return {e["n"]: e for e in got["entries"]}
+
+
+def test_a_folder_as_upstreams_page_reads_it(x):
+    os.utime(on_card(x, "kick"), (1.7e9, 1.7e9))
+    root = x.dir / "Expander" / "shared"
+    (root / "mods" / "0badcafe").mkdir(parents=True)
+    (root / "Samples" / "Drums & 100%").mkdir()
+    assert ls(x, "/") == {"Samples": {"n": "Samples", "d": 1, "s": 0, "t": ls(x, "/")["Samples"]["t"], "ro": 2}}
+    got = ls(x, "/Samples")
+    assert set(got) == {"kick.wav", "snare.wav", "Drums & 100%"}
+    kick = got["kick.wav"]
+    assert kick["s"] == 9644 and kick["t"].startswith("2023-11-14 ") and kick["d"] == kick["ro"] == 0
+    assert ls(x, "/Samples/Drums & 100%") == {}
+    for bad in ("/None", "/mods", "/mods/0badcafe", "/Samples/kick.wav"):
+        assert b"".join(m[12:] for m in x.to("q", f"GET /fs/ls?path={bad}")).startswith(b"404 "), bad
+    for bad in ("/Samples/../mods", "Samples", "/Samples//a", "/a%zz", "/" + "x" * 130):
+        assert b"".join(m[12:] for m in x.to("q", f"GET /fs/ls?path={bad}")) == b"400 bad path", bad
+
+
+def test_a_long_folder(x):
+    names = [f"a file with quite a long name of its own {k:04}.wav" for k in range(1100)]
+    for n in names:
+        (x.dir / "Expander" / "shared" / "Samples" / n).touch()
+    code, got = x.get("/fs/ls?path=/Samples", 3000)   # (138 steps, which the simulator takes 10 ms each for)
+    assert code == 200 and got["more"] == 1 and len({e["n"] for e in got["entries"]}) == 1024
+
+
+def upload(x, path, data):
+    sha = hashlib.sha256(data).hexdigest()
+    return waited(x, "PUT", f"/_x/put?folder=/shared&path={urllib.parse.quote(path)}&sha={sha}", body=data)
+
+
+def test_files_are_renamed_deleted_and_folders_made(x):
+    data = on_card(x, "kick").read_bytes() + b"other"
+    root = x.dir / "Expander" / "shared"
+    assert upload(x, "Samples/New Folder/one.wav", data) == 201
+    x.indexed()
+    put(x, "A001", "/shared/Samples/New Folder/one.wav")
+    assert fs(x, "mv", "/Samples/New Folder/one.wav", to="/Samples/New Folder/two.wav") == "200 renamed"
+    x.w.run(100)
+    assert files(x) == {1: "/shared/Samples/New Folder/two.wav"} and x.row("smp", "A001")[1] in (EXACT, MOVED)
+    assert fs(x, "mv", "/Samples/New Folder", to="/Samples/B") == "200 renamed"           # a folder: found by reading the card
+    x.w.run(1100)
+    x.indexed()
+    assert files(x) == {1: "/shared/Samples/B/two.wav"} and x.row("smp", "A001")[1] in (EXACT, MOVED)
+    assert (root / "Samples" / "B" / "two.wav").read_bytes() == data
+    assert fs(x, "del", "/Samples/B") == "409 the folder is not empty" and (root / "Samples" / "B" / "two.wav").exists()
+    assert fs(x, "mkdir", "/Samples/B/C") == "200 made" and list((root / "Samples" / "B" / "C").iterdir()) == []
+    assert fs(x, "mkdir", "/Samples/B/C") == "409 exists" and fs(x, "mkdir", "/Samples/B/C", p=1) == "200 exists"
+    assert fs(x, "mv", "/Samples/B/two.wav", to="/Samples/kick.wav") == "409 the new name exists"
+    assert fs(x, "del", "/Samples/B/C") == "200 deleted" and fs(x, "del", "/Samples/B/two.wav") == "200 deleted"
+    x.w.run(100)
+    assert x.row("smp", "A001")[1] == MISSING
+    assert fs(x, "del", "/Samples/B") == "200 deleted" and not (root / "Samples" / "B").exists()
+    assert fs(x, "del", "/Samples/B") == "404 no such file"
+
+
+def test_what_the_files_section_may_not_do(x):
+    root = x.dir / "Expander" / "shared"
+    assert fs(x, "del", "/Samples").startswith("403 kept") and fs(x, "mv", "/Samples", to="/S").startswith("403 kept")
+    assert fs(x, "del", "/").startswith("403 kept") and fs(x, "del", "/mods/0badcafe").startswith("404 ")
+    assert fs(x, "del", "/Samples/kick.wav").startswith("403 not Sidecar's") and on_card(x, "kick").exists()   # from a computer
+    assert fs(x, "mv", "/Samples/kick.wav", to="/Samples/a.wav").startswith("403 not Sidecar's")
+    assert fs(x, "mkdir", "/Samples/kick.wav")[:3] in ("409", "400", "403", "500") and on_card(x, "kick").is_file()
+    assert (root / "Samples").exists()
+
+
+def test_two_questions_at_once_and_a_page_that_closes(x):
+    data = [bytes([LIBRARY, k, 9, ord("q")]) + b"GET /fs/ls?path=/Samples" for k in range(4)]
+    for d in data:
+        assert test_pages.send(x, x.token, x.secret, d, client=x.client).status == 200
+    x.w.run(1000)
+    got = {m[1]: json.loads(m[12:]) for m in x.heard()}
+    assert set(got) == {0, 1, 2, 3} and all(v == got[0] for v in got.values())
+    assert test_pages.send(x, x.token, x.secret, data[0], client=x.client).status == 200
+    x.pi.http_end(6)
+    x.w.run(500)
+    assert x.pool("pool").startswith("pool: samples ")
 
 
 def test_a_list_an_older_library_wrote_is_read(x, tmp_path):

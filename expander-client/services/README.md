@@ -129,6 +129,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 |---|---|
 | `set:A010:/Samples/kick.wav`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
 | `add:B:<path>`, `take:<path>` | in the bank's first free row; in the bank last shown |
+| `fill:B:/Samples/Drums` | the folder's files into the bank's empty rows, by name (SAMPLES and WAVETABLES) |
 | `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
 | `accept:A010` | a CHANGED row takes its file's new content |
 | `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
@@ -146,7 +147,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
 - **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's and CHOP's voices. WAVETABLE and MULTISAMPLE do not say their row
   to this service yet, so their lists' rows are never "in use". A machine that rests in its track's group still counts.
-- **Not here yet**: `fill`, `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
   files, instruments' samples, slice maps, table levels, presets, bundles, the recorder and the sampler.
 
 **The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
@@ -163,7 +164,7 @@ expander-runtime PR 112), a step only takes in a few entries.
   path of more than 120, is left out. While anything is left out, a path the index does not know is taken, UNVERIFIED.
 - **Step times**, 16384 files, the least of eight host runs: 5.5 us at worst while it reads the card, 3.5 us while it
   hashes, 6 us for the rows. Times three is an estimate for a Pi 4 (18 us); not measured on one.
-- **The page may write to the shared folder** (`exb_web_folder`), what its mod may change there. No section does yet.
+- **The page may write to the shared folder** (`exb_web_folder`), what its mod may change there.
 
 **The page's Pool section** (`pool_page.h`, over `common/web.h`): `GET /pool` as upstream's `poolweb.cpp` answers it, and
 the command `pool=`, whose answer goes to the runtime's log, where upstream's page waits for it.
@@ -172,6 +173,22 @@ the command `pool=`, whose answer goes to the runtime's log, where upstream's pa
 - **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
 - **Not told**: the project's name, an instrument's members.
 - **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
+
+**The page's Files section** (`files_page.h`; upstream's `fsweb.cpp`): `GET /fs/ls`, `POST /fs/del`, `/fs/mv` and `/fs/mkdir`,
+answered with upstream's codes and words. Upload and download go past this service, to the runtime (`../web/src/files.ts`).
+
+- **The page's "/" is the shared folder**; the mods' private folders in it are not there. A folder shows 1024 entries at
+  most (upstream: 256), in up to 160 KB.
+- **Only what Sidecar wrote, or may change, is renamed or deleted** (D10): a file a computer put there is refused in words.
+  Upstream changes any.
+- **A folder is deleted only when it is empty**, as upstream; hidden files count.
+- **Filling a bank** from a folder of 16384 files takes 4100 steps of 20 us at most on a host (60 us estimated for a Pi 4), after
+  the files' contents are known.
+- **A new folder** is made by writing a file into it that goes again: the runtime has no call for an empty one.
+- **After a rename** a file's row keeps its content at once; a folder's files are found by reading the card again, a second
+  later.
+- **An upload's content is known once it is hashed**, so the same content under a second name can get a second row when it
+  is added within that moment. Upstream hashes while it receives.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

@@ -131,9 +131,9 @@ class Lib(test_pages.Pages):
                 break
         return got
 
-    def get(self, target):
+    def get(self, target, wait=600):
         """A GET's answer: (200, its JSON), or the code and the words it is refused with."""
-        got = self.to("q", f"GET {target}")
+        got = self.to("q", f"GET {target}", wait)
         if [m[3:4] for m in got] == [b"r"]:
             return int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()
         text = b""

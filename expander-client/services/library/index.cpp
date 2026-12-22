@@ -31,10 +31,6 @@ void shard_name(int k, char out[12]) {
   memcpy(out, "library/000", 12);
   out[8] = (char)('0' + k / 100), out[9] = (char)('0' + k / 10 % 10), out[10] = (char)('0' + k % 10);
 }
-int cmp_nocase(const char* a, const char* b) {
-  while (*a && txt::lower((uint8_t)*a) == txt::lower((uint8_t)*b)) ++a, ++b;
-  return txt::lower((uint8_t)*a) - txt::lower((uint8_t)*b);
-}
 int shared(const char* a, const char* b) {   // the leading folders two paths share (upstream's)
   int n = 0;
   for (; *a && *b && (*a | 32) == (*b | 32); ++a, ++b) n += *a == '/';
@@ -53,6 +49,10 @@ uint32_t key_of(const char* p) {   // FNV-1a
   uint32_t h = 2166136261u;
   for (; *p; ++p) h = (h ^ (uint32_t)txt::lower((uint8_t)*p)) * 16777619u;
   return h ? h : 1;
+}
+int cmp_nocase(const char* a, const char* b) {
+  while (*a && txt::lower((uint8_t)*a) == txt::lower((uint8_t)*b)) ++a, ++b;
+  return txt::lower((uint8_t)*a) - txt::lower((uint8_t)*b);
 }
 const char* state_text(int s) {
   static const char* const kText[] = {"PENDING", "EXACT", "MOVED", "UNVERIFIED", "CHANGED", "MISSING"};
@@ -158,6 +158,16 @@ void Index::touched(const char* path, bool there, uint64_t now) {
   }
   if (there) seen_file(path, ~0ull, 0), rescan(now);   // (the walk brings its size)
 }
+void Index::renamed(const char* from, const char* to, uint64_t now) {
+  const int i = find(from);
+  if (i < 0 || !hashed(i) || !wanted_type(to) || strlen(to) >= (size_t)kPath) return rescan(now);   // (a folder too: the walk finds its files)
+  const File was = f[i];
+  touched(from, false, now), touched(to, false, now);
+  seen_file(to, was.size, was.time);
+  const int k = find(to);
+  if (k < 0 || hashed(k)) return;
+  set_sha(k, was.sha), --unhashed, mark(k, now);
+}
 void Index::rescan(uint64_t now) { again = true, again_at = now + kSettle; }
 
 // ---- the walk
@@ -202,10 +212,13 @@ void Index::walk_step() {
 }
 
 // ---- the hashes
+bool Index::hash_wanted(int i) const {
+  bool is = i == hashing;
+  for (int k = 0; k < asked_n && !is; ++k) is = asked[k] == i;
+  return is;
+}
 void Index::hash_soon(int i) {
-  if (hashed(i) || f[i].flags & kUnreadable || i == hashing || asked_n == kAsked) return;
-  for (int k = 0; k < asked_n; ++k)
-    if (asked[k] == i) return;
+  if (hashed(i) || f[i].flags & kUnreadable || asked_n == kAsked || hash_wanted(i)) return;
   asked[asked_n++] = (uint16_t)i;
 }
 void Index::hash_next(uint64_t now, bool playing) {

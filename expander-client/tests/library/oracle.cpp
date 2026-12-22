@@ -73,7 +73,7 @@ int main(int, char** argv) {
       for (int i = 0; i < 2000 && (!pools::ready() || strcmp(pools::project(), a)); ++i) run(1);
     } else {
       pools::command(line.c_str(), out, 1000);
-      for (int i = 0; i < 400 && pools::pending(); ++i) run(1);
+      for (int i = 0; i < 400 && (pools::pending() || pools::filling()); ++i) run(1);
     }
     report();
     run(3);

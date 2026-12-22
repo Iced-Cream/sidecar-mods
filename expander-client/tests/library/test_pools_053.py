@@ -34,3 +34,5 @@ def test_edits_answer_as_053(tmp_path, seed):
             assert x.pool(line).split(": ")[-1] in ("SET", "IN POOL"), (n, line, lines[max(0, n - 12):n])
         else:
             assert x.pool(line) == want, (n, line, lines[max(0, n - 12):n])
+            if ": filling from" in want:
+                x.w.run(500)

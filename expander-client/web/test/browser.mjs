@@ -4,6 +4,7 @@
 // keeps pictures of the pages. Needs Playwright with its Chromium.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +25,14 @@ const see = (text, o = {}) => page.getByText(text, { exact: false, ...o }).first
 const tabs = (name) => page.getByRole("navigation", { name }).getByRole("link").allTextContents();
 const go = async (hash) => { await page.goto(`${URL_}#${hash}`); };
 const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
+// a WAV of n bytes of sound, one channel of 16 bits at 48 kHz
+function tone(n) {
+  const b = Buffer.alloc(44 + n);
+  b.write("RIFF", 0), b.writeUInt32LE(36 + n, 4), b.write("WAVEfmt ", 8), b.writeUInt32LE(16, 16), b.writeUInt16LE(1, 20), b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(48000, 24), b.writeUInt32LE(96000, 28), b.writeUInt16LE(2, 32), b.writeUInt16LE(16, 34), b.write("data", 36), b.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) b[44 + i] = i % 251;
+  return b;
+}
 const yes = (name) => page.getByRole("dialog").getByRole("button", { name }).click();
 
 try {
@@ -79,7 +88,7 @@ try {
     await go("/library/pool");
     const row = page.getByRole("row", { name: /A001/ });
     await row.getByText("kick", { exact: true }).waitFor();
-    assert.deepEqual(await tabs("Library sections"), ["Pool"]);
+    assert.deepEqual(await tabs("Library sections"), ["Pool", "Files"]);
     await row.getByRole("button", { name: "Replace" }).click();
     assert.equal(await row.getByRole("textbox").inputValue(), "/Samples/kick.wav");
     await row.getByRole("textbox").fill("/Samples/snare.wav");
@@ -97,6 +106,39 @@ try {
     await see("1 unused in bank A");
     await page.getByRole("radio", { name: "H", exact: true }).click();
     await see("BUILT-IN");
+  });
+  await check("the Library's files: upload into the pool, new folder, rename, download, delete", async () => {
+    await go("/library/files");
+    const list = page.getByRole("list", { name: "Files in /Samples" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
+    await item("kick.wav").getByText("9 KB").waitFor();
+    const wav = tone(60000);
+    await page.getByLabel("Upload files").setInputFiles({ name: "new one.wav", mimeType: "audio/wav", buffer: wav });
+    await see(`done, ${wav.length} bytes`);
+    await item("new one.wav").getByRole("button", { name: "+SMP" }).click();
+    await see("A002 = new one.wav");
+    await page.getByRole("textbox", { name: "New folder name" }).fill("Mine");
+    await page.getByRole("button", { name: "New folder" }).click();
+    await item("Mine/").waitFor();
+    await item("new one.wav").getByRole("button", { name: "Rename" }).click();
+    await list.getByRole("textbox").fill("newer.wav");
+    await list.getByRole("button", { name: "Save" }).click();
+    await item("newer.wav").waitFor();
+    const [got] = await Promise.all([page.waitForEvent("download"), item("newer.wav").getByRole("button", { name: "Download" }).click()]);
+    assert.deepEqual(readFileSync(await got.path()), wav);
+    await shot("4c-files");
+    await go("/library/pool");
+    await page.getByRole("radio", { name: "A", exact: true }).click();
+    await page.getByRole("row", { name: /A002/ }).getByText(/EXACT|MOVED/).waitFor();
+    await go("/library/files");
+    await item("kick.wav").getByRole("button", { name: "Delete" }).click();   // put there by hand, not by Sidecar
+    await yes("Delete");
+    await see("not Sidecar's");
+    await item("newer.wav").getByRole("button", { name: "Delete" }).click();
+    await yes("Delete");
+    await item("newer.wav").waitFor({ state: "detached" });
+    await item("Mine/").getByRole("button", { name: "Delete" }).click();
+    await yes("Delete");
+    await item("Mine/").waitFor({ state: "detached" });
   });
   await check("a refused command says why", async () => {
     await go("/log");
