@@ -94,6 +94,21 @@ def instances():
     check("no instances: nothing is sent", not ons(log) and not [w for w in log if w[1] == "bad"], log)
 
 
+def counts():
+    head = "machine 1 0x00\nmachine 2 0x4a\nmachine 3 0x4a\nframes 96000\n"
+    said = lambda log: [b for _, b in tells(log, "66")]
+    one = [1] * 12
+    check("every track plays one instance until Play has its notes, and nothing is said of that", not said(run(head)), said(run(head)))
+    log = run(head + "480 edit seq=track:1:on\n9600 edit seq=poly:1:voices=4\n48000 hello\n72000 edit seq=track:1:off\n")
+    four = [1, 4] + one[1:]
+    check("a sequenced track asks for its poly config's voices, again at a hello, and for one when Play leaves it",
+          said(log)[-3:] == [four, four, [1] + one], said(log))
+    log = run(head + raw(480, 0x49, 1, 2, 1) + raw(48000, 0x49, 1, 2, 2) + raw(72000, 0x49, 1, 2, 0))
+    n = said(log)
+    check("the FM track selected last has a hand's voices, the one before it gives them back, a mono machine takes none",
+          len(n) == 2 and n[0][2] > 1 and n[0][3] == 1 and n[1][2] == 1 and n[1][3] == n[0][2], n)
+
+
 def recording():
     head = "machine 1 0x00\nbpm 125\nframes 400000\n480 edit seq=track:1:on\n480 edit seq=seed:1\n"
     # step 4 starts at 6144 + 4 x 5760 = 29184 on the box; what the player hears then was sent 386 frames before
@@ -431,7 +446,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
+    for part in (pads, trigs, counts, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
         part()
     sys.exit(failed > 0)
 

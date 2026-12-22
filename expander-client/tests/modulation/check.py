@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
 FREE, TRIG, PLAY = range(3)
-V, FX, SND, INS = 1, 2, 3, 4
+V, FX, SND, INS, OUT = 1, 2, 3, 4, 7
 SEQ, ARP = 8, 9
 KIT_EMPTY = 7
 
@@ -168,6 +168,19 @@ def scenarios():
             s.at(211 + 131 * k).rep(k % 4, trig=1)
             s.at(211 + 131 * k + 47).rep((k + 1) % 4)
         s.at(3400).rep(0, trig=1).at(3401).rep(0, trig=1).at(3403).rep(1, trig=1).stop().at(3600).rep(1, trig=1).at(4200)
+
+    s = out["out"] = S(14)                        # LEV, PAN and WID: 0.5.3 plays whole steps, the service what is between
+    s.at(1)
+    for v in range(8):
+        s.rep(v).knob(v, 0, 100).knob(v, 1, 64).knob(v, 2, 64)
+    s.at(5).lfo(0, tid(OUT, 0, 0), SINE, 70, -40).lfo(1, tid(OUT, 3, 1), TRI, 80, 63).lfo(2, tid(OUT, 3, 1), SAWUP, 60, 30)
+    s.lfo(3, tid(OUT, 7, 2), SQR, 75, 50, 0, TRIG).lfo(4, tid(OUT, 2, 0), SAWDN, 64, 60)      # (past the top: held there)
+    s.at(300).knob(0, 0, 50).at(400).rep(7, trig=1).at(507).rep(7, trig=1).at(600).knob(3, 1, 10)
+    s.lock(0, tid(OUT, 4, 0), 20 << 7).lock(1, tid(OUT, 4, 0), 110 << 7)                       # both sides
+    s.lock(0, tid(OUT, 5, 1), 5 << 7).lock(1, tid(OUT, 6, 2), 120 << 7).lock(1, tid(OUT, 0, 0), 90 << 7)   # one, and an LFO's
+    s.ab(0, 1).at(800).fader(16383, 1).at(1100).fader(5000, 1).at(1300).knob(5, 1, 100).at(1400).knob(6, 2, 0)
+    s.at(1500).knob(4, 0, 33).hold(tid(OUT, 4, 0), 33 << 7).knob(0, 0, 70).hold(tid(OUT, 0, 0), 70 << 7)   # edits by hand
+    s.at(1700).fader(9000, 1).at(1900).ab(-1, -1).at(2100).tgt(0, 0).tgt(1, 0).at(2400)
     return out
 
 
@@ -222,6 +235,21 @@ def compare(name, scenario, ref, got):
     return n, worst, bad
 
 
+def compare_out(scenario, ref, got):
+    """LEV, PAN and WID after each millisecond's tick: within half a step, which is what 0.5.3 rounds away."""
+    def by_ms(lines):
+        now, at, out = {v: (100 << 7, 64 << 7, 64 << 7) for v in range(8)}, {}, []
+        for w in (list(map(int, x.split()[1:])) for x in lines if x.startswith("out ")):
+            at.setdefault(w[0], {})[w[1]] = tuple(w[2:])
+        for ms in range(scenario.t):
+            now.update(at.get(ms, {}))
+            out.append(dict(now))
+        return out, len(at)
+    (a, n), (b, _) = by_ms(ref), by_ms(got)
+    return n, [(ms, v, k, a[ms][v][k], b[ms][v][k]) for ms in range(3, scenario.t) for v in range(8) for k in range(3)
+               if abs(a[ms][v][k] - b[ms][v][k]) > 64 + 2]
+
+
 def report_moments(scenario, ref, got):
     """The value right after each report (a trig's first), in both traces. MORPH with one side locked goes by the base:
     there 0.5.3 plays the mix with the old base until its next tick, up to 1 ms into the note, and the service the one
@@ -262,7 +290,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith("list ")))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -284,23 +312,25 @@ def main():
         s = all_[name]
         if (a.refs / f"{name}.txt").read_text() != s.text():
             return name, None
-        lists, ref, _ = read((a.refs / f"{name}.trace").read_text())
+        lists, ref, ref_out = read((a.refs / f"{name}.trace").read_text())
         r = play(name, s.text(lists))
-        _, got, _ = read(r.stdout)
-        return name, (compare(name, s, ref, got), report_moments(s, ref, got), r.stderr.strip().splitlines()[-1])
+        _, got, got_out = read(r.stdout)
+        return name, (compare(name, s, ref, got), report_moments(s, ref, got), compare_out(s, ref_out, got_out), r.stderr.strip().splitlines()[-1])
     with ThreadPoolExecutor(4) as ex:
         for name, x in ex.map(one, all_):
             if x is None:
                 failed += 1
                 print(f"FAIL {name}: the reference is of another scenario, record it again")
                 continue
-            (n, worst, bad), (moments, sooner, late), stats = x
-            ok = not bad and not late
+            (n, worst, bad), (moments, sooner, late), (outs, far), stats = x
+            ok = not bad and not late and not far and (name != "out" or outs > 500)
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} values, worst {worst / 128:.4f} steps off, "
                   f"{moments} reports ({sooner} on the new base sooner); {stats}")
             for b in bad[:6]:
                 print("     ms %d V%d:P%d 0.5.3 %.1f service %.1f" % b)
+            for b in far[:12]:
+                print("     ms %d V%d out %d 0.5.3 %d service %d" % b)
             for b in late[:3]:
                 print("     at the report", b)
     failed += own_ways(play)
@@ -332,6 +362,11 @@ def own_ways(play):
     check("an instance made anew is modulated again", last(r, 2)[2] == 1280 and last(r, 2, 100)[2] != 1280)
     r = play("shed", held(S()).at(100).shed(1, 1).at(200).shed(1, 0).at(220).text())
     check("a track's request granted late too", last(r, 2)[2] == 1280)
+    # TRACK OUT is there only while its track is on a Sidecar machine: V8's two tracks (2 and 3) come and go
+    s = S().at(1).knob(7, 0, 100).lock(0, tid(OUT, 7, 0), 20 << 7).ab(0, -1).at(50).shed(2, 1).at(100).shed(2, 0).at(120)
+    r = play("outs", s.shed(3, 1).at(200).text())
+    lev = [(int(w[1]), int(w[3])) for w in (x.split() for x in r.stdout.splitlines() if x.startswith("out ")) if w[2] == "7"]
+    check("a TRACK OUT made anew is modulated again", lev[-1][1] == 20 << 7 and (50, 100 << 7) in lev, lev)
 
     # the Play service's parameters: a cont one glides, a step one switches, one-sided on its own base
     s = S().at(1).play(3, 5, 40 << 7).play(3, 0, 2 << 7).play(3, 8, 1 << 7)

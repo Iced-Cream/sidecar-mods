@@ -5,7 +5,7 @@
  * masks, P1..P8 records), ext_render's trig and P1..P8 report and its USB MIDI sending, and the voice byte. Upstream
  * did all of that in the mod; on the expander the shared parts are expander-core's Rytm layer (box/ar2/xr.h,
  * docs/RYTM-LAYER.md: the track machine registry Q38, parameter write-back Q39, track mute Q42, the marks Q43), so
- * this file is tables only (the send FX's own code is sendfx.c and Track OUT's trackout.c, included below):
+ * this file is tables only (the send FX's own code is sendfx.c, Track OUT's trackout.c, Play's play.c, included below):
  *
  *   - the machines Sidecar adds to the Rytm, each a core_machines entry whose engine is the core's xr_engine (stock's
  *     DISABLE, then the TRIG and PARAM reports, 0021's report sites) and a struct xr_machine naming its render
@@ -50,8 +50,9 @@
 
 /* The machines, in items.toml's order: machine i plays item i. */
 enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_NMACH };
-_Static_assert(SC_ITEMS_COUNT == SC_NMACH + 2 && SC_ITEMS_SEND_FX == SC_NMACH && SC_ITEMS_TRACK_OUT == SC_NMACH + 1,
-               "items.toml lists one render service a machine, then SEND FX and TRACK OUT");
+_Static_assert(SC_ITEMS_COUNT == SC_NMACH + 3 && SC_ITEMS_SEND_FX == SC_NMACH && SC_ITEMS_TRACK_OUT == SC_NMACH + 1 &&
+               SC_ITEMS_PLAY == SC_NMACH + 2,
+               "items.toml lists one render service a machine, then SEND FX, TRACK OUT and Play");
 _Static_assert(SC_ITEMS_PLAITS == SC_PLAITS && SC_ITEMS_JUNO == SC_JUNO && SC_ITEMS_DAISYSP == SC_DAISYSP &&
                SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE,
                "items.toml's order is the machines' order");
@@ -76,9 +77,9 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
   return 1;
 }
 
-/* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play, 13 Modulation, 14 Library, 15 Display (the control
-   services, not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT. services/common/requests.h has
-   the same numbers for the services. */
+/* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
+   (control services, these three not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT.
+   services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SC_NREQS (TRK_REQ + XR_TRACKS)
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then three a track out of its
@@ -95,10 +96,12 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 
 #include "sendfx.c"
 #include "trackout.c"
+#include "play.c"
+#include "play_pages.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
 
-/* 12..15, not asked for yet */
+/* 13..15, not asked for yet */
 #define SC_REQ_LATER { .control = XL_NONE, .g_group = XW_NONE14 }
 
 static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */
@@ -107,7 +110,7 @@ static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
                     .g_first = sc_first[t], .g_group = XW_NONE14 }
 static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_REQ(3), SC_REQ(4), SC_REQ(5),
                                             SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11),
-                                            SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER,
+                                            PL_REQ_INIT, SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER,
                                             SFX_REQ_INIT(0), SFX_REQ_INIT(1),
                                             TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
                                             TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
@@ -118,31 +121,42 @@ static uint8_t sc_state;                                /* the session's last st
 static void sc_session(struct xl *x, uint8_t mod, int state) {
   (void)x; (void)mod;
   sc_state = (uint8_t)state;
-  if (!(state & XL_S_OPEN) || (state & XL_S_FRESH)) fxin_closed();   /* a runtime back within a tick opens without a close */
+  if (!(state & XL_S_OPEN) || (state & XL_S_FRESH)) {   /* a runtime back within a tick opens without a close */
+    fxin_closed();
+    pl_closed((state & XL_S_FRESH) != 0);
+  }
 }
 static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   (void)x; (void)mod;
   if (req < XR_TRACKS) trk_grant(req, 0);               /* a voice: the core reads it too */
   else if (req >= SFX_REQ && req < SFX_REQ + SFX_SLOTS) sfx_grant(req - SFX_REQ);
   else if (req >= TRK_REQ && req < TRK_REQ + XR_TRACKS) trk_grant(req - TRK_REQ, 1);
+  else if (req == PL_REQ) pl_grant();
 }
 static int sc_live(struct xl *x, uint8_t mod, int turn) {
   (void)x; (void)mod; (void)turn;
   sfx_again();
   trk_again();
+  pl_live();
   return 0;
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len)) fxin_msg(inst, packed, len);
 }
-static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, .live = sc_live, .msg = sc_msg };
+static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
+  (void)x; (void)mod;
+  return pl_msg_now(inst, packed, len);
+}
+static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, .live = sc_live, .msg = sc_msg,
+                                      .msg_now = sc_msg_now };
 static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb = &sc_cbs, .reqs = sc_reqs,
                                 .routes = sc_routes, .nroutes = SC_NROUTES, .nreqs = SC_NREQS };
 
 static const struct xn_page sc_pages[] = { TRK_PAGE };
-static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0) };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
+                           .page_want = pl_page_want,
                            .pages = sc_pages, .npages = sizeof sc_pages / sizeof sc_pages[0],
                            .keys = sc_keys, .nkeys = sizeof sc_keys / sizeof sc_keys[0] };
 
@@ -169,7 +183,16 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
                                                         /* trackout.c routes the groups and names the outs (xr_outs) */
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
-  { 0 } };
+  { 0 },
+  pl_trig, 0, { 0 } };                                  /* the trigs of Play's tracks */
+
+/* What Play is told of a track (33): upstream's voice byte, the voice's number and the machine's flag */
+static int sc_voice_byte(int track) {
+  static const uint8_t voice[12] = { 0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6 };
+  static const uint8_t flag[SC_NMACH] = { 0x00, 0x08, 0x10, 0x48, 0x40, 0x28 };
+  const struct xr_machine *m = xr_track(track, 0, 0);
+  return m >= sc_machines && m < sc_machines + SC_NMACH ? voice[track] | flag[m - sc_machines] : PL_NONE;
+}
 
 /* The knobs, A..H as upstream 0.5.3's machine pages, defaults the services' (0..127). knobs[0] is H.
  * CORE_MACHINE_ORDER (core-ar2 0.38): the SRC page shows knobs[1..7] on A..G and knobs[0] on H in every slot. Without
@@ -297,6 +320,8 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetab
  *     none; this mod declares a sound field (sc_conv, set on each sound turned round), so every sound a build of it
  *     saves carries one, and a later build with another layout gets id != 0 and leaves the words alone. Stock loads
  *     these machines as DISABLE, so a stock save cannot hand one back with id 0.
+ *   - The arpeggiator's code (0..1023, 45 of play.c) is read from the stored sound's + 0x78 on every track and kept in
+ *     the sound field sc_arp.
  *   - Where: the live sound's word for index i at +0x14 + 2i (0004-lfo-rnd's design.md: index 0 at +0x14; the machine
  *     byte at +104, as expander-core's xr.c reads it). Inferred, not traced: the emulator gate confirms it with a
  *     kit saved by 0.5.3.
@@ -340,6 +365,10 @@ void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id)
     sc_adopt_pattern(live);
     sfx_adopt_pattern(live);
     return;
+  }
+  if (scope == STORE_SOUND && src) {                    /* its arpeggiator, two bytes stock leaves alone (0021) */
+    unsigned arp = (unsigned)src[0x78] << 8 | src[0x79];
+    if (arp && arp <= 0x3ff) PL_ARP_SET(live, arp);
   }
   if (scope != STORE_SOUND || !sc_mine(snd[SC_LIVE_MACHINE])) return;
   for (k = 0; k < 8; k++) w[k] = *(uint16_t *)(snd + SC_LIVE_WORD(9 + k));

@@ -51,7 +51,8 @@ Where it works differently from upstream, on purpose:
 - **One pattern has up to four poly tracks**, as upstream. Records of a fifth are left as they are and logged.
 - **Instances.** Track t's notes go to the instances of part 0 of the mod's request t. The mod's requests
   (decided 2026-12-22): tracks 0 to 11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17. With one
-  instance granted, a track is mono.
+  instance granted, a track is mono. How many it asks for is Play's `66`: the poly config's voices on a track whose notes
+  are Play's, the machine's own on the one a hand plays, else one.
 
 - **The MIDI machine** renders nothing: its notes and values are messages (upstream's `docs/MIDI-MACHINE.md`). Those for
   the computer and for USB-A go through the runtime's NOTES (`exb_midi_out`), which also drops a note that comes straight
@@ -78,10 +79,10 @@ From the mod:
 | op | bytes | what |
 |---|---|---|
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
-| `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern starts at that sixteenth of the old one |
+| `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern sounds from here on, starting at that sixteenth of its own |
 | `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
 | `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
-| `45` | `<track> <hi> <lo>` | upstream's arpeggiator code |
+| `45` | `<track> <lo> <hi>` | upstream's arpeggiator code |
 | `3B` | | another kit |
 | `35` | | hello: Play sends its state again |
 | `04` | `<track> <note> <velocity> <0 the box's sequencer, 1 a pad>` | a trig the box did not send to the instances itself |
@@ -96,7 +97,8 @@ From the mod:
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>`; SONG's commands below |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
-Rytm's trig), `45` (an arpeggiator edit), each as upstream's; `61 01 <pattern>` (the pattern has edits and no item: name
+Rytm's trig), `45` (an arpeggiator edit), each as upstream's; `66 01 <12 counts>` (how many instances
+each track plays at once, 1 to 8, for the mod's requests: again after a hello); `61 01 <pattern>` (the pattern has edits and no item: name
 it with a `2D 02`); `62 01 <track> <word> <on> <value> <frames>` (a lock of one of the Rytm's own sound words, due that
 many frames from now); `4F 01 <status & 7F> <data> [<data>]` (a channel message for the Rytm's MIDI OUT, upstream's `4F`).
 `64 01 02 ..` (as above: the send FX at a replay's start or undo); `64 01 03 <kind> <index> <value>` (one of them);
@@ -110,7 +112,8 @@ SONG's commands are `song=` and one of `arm`, `disarm`, `replay`, `confirm`, `ca
 answers with upstream's status text. The Rytm's own knobs and mutes reach SONG as MIDI (`EXB_EV_MIDI` from the box), so the
 mod makes a note route from the box to Play.
 
-The box side does not send these yet: today's client mod plays its tracks without Play.
+The client mod's half is `../../box/play.c`, and `play_pages.c` for the pages. It does not send the MIDI machine's `43` and
+`44` or the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
 
 With Library, which Play finds as request 14 of its own mod:
 
@@ -209,7 +212,9 @@ cases do.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
-- **The box's half of the pages**: today's client mod does not open them, send SEQ mode or the font, or show their LEDs.
+- **A hand's chords on two tracks at once.** Upstream has its engines standing by for every track. Here instances are asked
+  for, so of the tracks Play does not sequence, only the one selected last (on a machine that plays chords from the
+  pads) has more than one.
 - **MIDI keyboards on the Pi** are not read.
 - **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
   and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).

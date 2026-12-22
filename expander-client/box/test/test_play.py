@@ -1,0 +1,392 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Play's side of the client mod (box/play.c): what the service is told and when, whose trigs it gets, and what it sets on
+the Rytm: the tracks' silence, the locks of the Rytm's own words, MIDI OUT, the arpeggiators and SONG's send FX.
+The service's part is played by the test. Flashed and on the +Drive."""
+import ctypes
+
+import pytest
+
+from test_client import NONE14, PLAY_REQ, SLOTS, blk, on, w  # noqa: F401
+
+STEP, HELLO = 0x2D, 0x35
+PATTERN_2, GRID, LIVE = 5, 1, 2
+CLIP_PATTERN, CLIP_TRACK, CLIP_PAGE, CLIP_TRIGS = 0, 1, 3, 4
+COPY, PASTE, CLEAR, UNDO = 0, 1, 2, 3
+
+
+def two(v):
+    return [v >> 7 & 127, v & 127]
+
+
+def lo_hi(v):
+    return [v & 127, v >> 7]
+
+
+def tell(w, *data, run=0):
+    w.pi._send(w.port, "MSG", owner=0, inst=w.lib.sc_play(1), data=bytes(data))
+    w.sim.run(run or 20)
+
+
+def told(w, since=0, op=None, kind=None):
+    """the messages to Play: their bytes after the number and the version"""
+    got = [bytes(m.data) for m in w.box.sent[since:] if m.name == "MSG" and m.inst == w.lib.sc_play(1)]
+    assert all(b[1] == 1 for b in got)
+    if op is None:
+        return got
+    got = [list(b[2:]) for b in got if b[0] == op]
+    return got if kind is None else [b[1:] for b in got if b[0] == kind]
+
+
+def trigs(w, since):
+    return [(m.inst, m.note, m.velocity) for m in w.box.sent[since:] if m.name == "TRIG"]
+
+
+def tracks(w, mask=0, pin=0, flags=0):
+    tell(w, 0x2E, 1, *lo_hi(mask), flags, 0, 0, *lo_hi(pin))
+
+
+@pytest.fixture
+def p(w):  # noqa: F811
+    """Play answered: it sequences no track"""
+    w.lib.sc_patterns(0, 0, 0)
+    w.sim.run(200)
+    tracks(w, flags=2)
+    w.sim.run(1500)
+    assert w.lib.sc_play(0) == 1
+    return w
+
+
+# --- what Play is told -------------------------------------------------------------------------------------------------
+
+def test_play_is_asked_for_and_told_everything_once_it_answers(w):  # noqa: F811
+    req = [m for m in w.box.of("REQUEST") if m.req == PLAY_REQ][-1]
+    assert (req.plays, req.parts, req.rank) == (0, 0, 4)
+    assert w.lib.sc_play(1) != NONE14 and w.lib.sc_play(0) == 0
+    assert told(w) and {b[0] for b in told(w)} == {HELLO}         # hello until it answers, nothing else
+    w.lib.sc_patterns(0, 0, 0)
+    mark = len(w.box.sent)
+    tracks(w, flags=2)
+    w.sim.run(1500)
+    ops = [b[0] for b in told(w, mark)]
+    assert HELLO not in ops
+    assert told(w, mark, 0x33) == [[127] * 12]
+    assert [b[0] for b in told(w, mark, 0x45)] == list(range(12))
+    assert told(w, mark, 0x64, 1) == [list(b"~T LINK")]
+    assert [b[0] for b in told(w, mark, STEP, 4)] == list(range(12)) + [127]
+    for kind in (2, 5, 6, 8, 12, 13):
+        assert len(told(w, mark, STEP, kind)) == 1, kind
+    mark = len(w.box.sent)
+    w.sim.run(2000)
+    assert not told(w, mark)                                      # nothing changed, nothing said
+    tracks(w, flags=2)
+    w.sim.run(1500)
+    assert sorted(b[0] for b in told(w, mark)) == sorted(o for o in ops)
+
+
+def test_what_changes_on_the_box_is_said_alone(p):
+    def said(what, *args):
+        mark = len(p.box.sent)
+        getattr(p.lib, what)(*args)
+        p.sim.run(400)
+        return [list(b[:1] + b[2:]) for b in told(p, mark)]
+    assert said("fc_mutes", 1 << 8 | 1) == [[STEP, 5, 1, 2]]
+    assert said("sc_solos", 1 << 12) == [[STEP, 13, 0, 32]]
+    assert said("sc_mode", GRID, 1) == [[STEP, 6, 0, 1]]
+    assert said("sc_mode", LIVE, 1) == [[STEP, 6, 1, 1]]
+    assert said("sc_fill", 1) == [[STEP, 12, 1]]
+    assert said("sc_fill", 0) == [[STEP, 12, 0]]
+    assert said("fc_select", 3) == [[0x49, 2, 3]]
+    assert said("fc_machine", 4, SLOTS[3]) == [[0x33] + [127] * 4 + [1 | 0x48] + [127] * 7]   # 6-OP FM on BT
+
+
+def test_seq_mode_is_grid_recording_on_a_track_play_sequences(p):
+    tracks(p, 1 << 3)
+    p.lib.fc_select(3)
+    mark = len(p.box.sent)
+    p.lib.sc_mode(GRID, 1)
+    p.sim.run(400)
+    assert told(p, mark, STEP, 8) == [[1, 3]]
+    p.lib.fc_select(4)
+    p.sim.run(400)
+    assert told(p, mark, STEP, 8) == [[1, 3], [0, 127]]
+
+
+def test_the_patterns_scale_and_a_write_of_it(p):
+    d = (ctypes.c_uint8 * 86016).from_address(ctypes.cast(p.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    mark = len(p.box.sent)
+    d[917 * 2 + 0x2C5], d[917 * 2 + 0x2C7], d[85689] = 48, 4, 1
+    d[85683], d[85684], d[85685], d[85686], d[85690] = 1, 0, 0, 200, 3
+    p.sim.run(3000)
+    s = told(p, mark, STEP, 4)
+    assert [2, 48, 0, 4, 1] in s and s[-1] == [127, 0, 2, 3, 1, 72, 1]
+    assert told(p, mark, STEP, 0x0B)[-1] == [0]                   # the pattern was written
+    mark = len(p.box.sent)
+    p.lib.fc_play(1)
+    d[100] = 9
+    p.sim.run(3000)
+    assert not told(p, mark, STEP, 0x0B)                          # not looked for while the Rytm plays
+
+
+# --- the patterns ------------------------------------------------------------------------------------------------------
+
+def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
+    p.lib.fc_play(1)
+    p.lib.sc_clock(0, 0)
+    mark = len(p.box.sent)
+    p.lib.sc_patterns(0, 5, 0)
+    p.sim.run(300)
+    q = told(p, mark, STEP, 2)
+    assert q[-1][:2] == [0, 5]
+    p.lib.sc_patterns(5, 5, 0)                                    # stock's variable moves with the last step
+    p.lib.sc_clock(0, 0)
+    p.sim.run(300)
+    assert told(p, mark, STEP, 2)[-1][:2] == [0, 5]               # for the player the old one still sounds
+    assert not told(p, mark, STEP, 3)
+    p.lib.sc_clock(0x1FFF, 0)
+    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0]]
+    p.lib.sc_patterns(5, 5, 5)
+    p.sim.run(300)
+    assert told(p, mark, STEP, 2)[-1][:2] == [5, 127]
+
+
+def test_a_jump_that_keeps_the_position_is_told_with_it(p):
+    p.lib.fc_play(1)
+    p.lib.sc_clock(0, 0)
+    mark = len(p.box.sent)
+    p.lib.sc_patterns(9, 9, 0)
+    p.lib.sc_clock(0, 0)
+    for _ in range(24):
+        p.lib.sc_clock(0, 0)
+    p.lib.sc_clock(0x1FFF, 7)
+    assert told(p, mark, STEP, 3)[0][3:] == two(7)
+
+
+def test_a_change_while_stopped_needs_no_switch(p):
+    mark = len(p.box.sent)
+    p.lib.sc_patterns(5, 5, 5)
+    p.lib.sc_clock(0, 0)
+    p.sim.run(300)
+    assert told(p, mark, STEP, 2)[-1][:2] == [5, 127] and not told(p, mark, STEP, 3)
+
+
+def test_a_pattern_with_edits_gets_its_name(p):
+    p.lib.fc_play(1)
+    p.lib.sc_patterns(0, 7, 0)
+    p.sim.run(300)
+    assert told(p, 0, STEP, 2)[-1][4:] == two(NONE14)
+    tell(p, 0x61, 1, 7, run=600)
+    last = told(p, 0, STEP, 2)[-1]
+    assert last[1] == 7 and last[4:] == two(1000 + 200 + 7)       # the stand-in core's handle for it
+
+
+# --- whose trigs ---------------------------------------------------------------------------------------------------------
+
+W8 = blk(*[(k + 1) << 8 for k in range(8)])
+
+
+def hit(w, track, note, vel=100, seq=0, unit=0):  # noqa: F811
+    w.lib.fc_seq_trig(seq)
+    mark = len(w.box.sent)
+    w.lib.fc_voice(unit, track, 1, vel, 0, W8, note)
+    return mark
+
+
+def lift(w, track, note, unit=0):  # noqa: F811
+    mark = len(w.box.sent)
+    w.lib.fc_voice(unit, track, 0, 0, 1, W8, note)
+    return mark
+
+
+def test_a_track_play_does_not_play_keeps_the_cores_trigs(p):
+    on(p, 0, 0)
+    inst = p.lib.sc_req(0, 5)
+    mark = hit(p, 0, 60, seq=1)
+    assert trigs(p, mark) == [(inst, 60, 100)] and not told(p, mark)
+    lift(p, 0, 60)
+    assert trigs(p, mark)[-1] == (inst, 60, 0)
+
+
+def test_a_sequenced_tracks_trigs_and_pads_go_to_play(p):
+    on(p, 0, 0)
+    tracks(p, 1)
+    mark = hit(p, 0, 60, seq=1)
+    assert told(p, mark, 0x04) == [[0, 60, 100, 0]]
+    lift(p, 0, 60)
+    assert told(p, mark, 0x11) == [[0]]
+    mark = hit(p, 0, 62)
+    hit(p, 0, 65, 90)                                             # the Rytm's pads are mono: 62 ends without a release
+    lift(p, 0, 65)
+    assert told(p, mark, 0x10) == [[0, 62, 100], [0, 65, 90], [0, 62, 0], [0, 65, 0]]
+    assert not trigs(p, mark)
+    assert p.lib.pl_live_rec(0, 60, 100, 3) and not p.lib.pl_live_rec(1, 60, 100, 3)
+    tracks(p, 0)
+    mark = hit(p, 0, 60, seq=1)
+    assert len(trigs(p, mark)) == 1 and not p.lib.pl_live_rec(0, 60, 100, 3)
+
+
+def test_an_arpeggiators_track_gives_play_its_trigs_and_pads(p):
+    on(p, 0, 0)
+    snd = (ctypes.c_uint8 * 152)()
+    p.lib.sc_kit_sound(0, snd)
+    tell(p, 0x45, 1, 0, 0x55, 1, run=300)                         # the SEQ page switched it on: into the sound
+    assert (snd[140] << 8 | snd[141]) == 0xD5
+    assert told(p, 0, 0x45)[-1] == [0, 0x55, 1]
+    mark = hit(p, 0, 60, seq=1)
+    hit(p, 0, 62)
+    assert told(p, mark, 0x04) == [[0, 60, 100, 0], [0, 62, 100, 1]]
+    lift(p, 0, 62)
+    assert told(p, mark, 0x11) == [[0]] and not trigs(p, mark)
+    p.lib.sc_kit_sound(0, None)
+
+
+def test_a_track_with_a_hands_voices_gives_play_only_its_pads(p):
+    on(p, 0, 3)
+    tell(p, 0x66, 1, 4, *[1] * 11, run=1000)
+    req = [m for m in p.box.of("REQUEST") if m.req == 0][-1]
+    assert (req.plays, list(req.count)[0]) == (4, 4)
+    mark = hit(p, 0, 60, seq=1)
+    assert [t[1:] for t in trigs(p, mark)] == [(60, 100)] and not told(p, mark)
+    mark = hit(p, 0, 64)
+    assert told(p, mark, 0x10) == [[0, 64, 100]] and not trigs(p, mark)
+    tell(p, 0x66, 1, *[1] * 12, run=1000)
+    assert [m for m in p.box.of("REQUEST") if m.req == 0][-1].plays == 1
+    mark = hit(p, 0, 64)
+    assert len(trigs(p, mark)) == 1
+
+
+def test_a_runtime_that_goes_gives_the_tracks_back(p):
+    on(p, 0, 0)
+    tracks(p, 1)
+    assert p.lib.sc_play(2) == 1
+    p.pi.restart()
+    p.sim.run(100)
+    assert p.sim.until(lambda: p.lib.sc_play(0) == 0, 20_000) and p.lib.sc_play(2) == 0 and p.lib.sc_play(3) == 0
+    p.sim.run(20_000)
+    assert told(p)[-1][0] == HELLO                                # the new one is asked again
+    tracks(p, 1, flags=2)
+    assert p.lib.sc_play(2) == 1
+
+
+# --- what Play sets --------------------------------------------------------------------------------------------------------
+
+def words(p, lfo=0):
+    a = (ctypes.c_uint16 * (13 * 42))(*[1000 + k for k in range(13 * 42)])
+    p.lib.sc_block(a, lfo)
+    return list(a)
+
+
+def test_a_lock_of_the_rytms_own_word_holds_until_it_ends(p):
+    rest = [1000 + k + 5 for k in range(13 * 42)]
+    lock = lambda word, on_, v, frames: tell(p, 0x62, 1, 2, word, on_, *two(v), *two(frames))   # noqa: E731
+    assert words(p, 5) == rest
+    lock(20, 1, 3000, 0)                                          # 14 bits: the word is twice it
+    lock(3, 1, 4000, 0)                                           # before the LFO, which reads words 1..8
+    got = words(p, 5)
+    assert got[2 * 42 + 20] == 6000 + 5 and got[2 * 42 + 3] == 8000 + 5
+    assert [v for k, v in enumerate(got) if k not in (2 * 42 + 20, 2 * 42 + 3)] == \
+        [v for k, v in enumerate(rest) if k not in (2 * 42 + 20, 2 * 42 + 3)]
+    lock(20, 0, 0, 3200)                                          # its end, 100 blocks on
+    assert words(p, 5)[2 * 42 + 20] == 6005
+    p.lib.fc_blocks(100)
+    assert words(p, 5)[2 * 42 + 20] == rest[2 * 42 + 20]
+    lock(20, 1, 16383, 0)
+    assert words(p, 5)[2 * 42 + 20] == 0x7FFF                     # it does not wrap
+    p.lib.sc_patterns(0, 0, 0)
+    p.pi.restart()
+    p.sim.until(lambda: p.lib.sc_play(0) == 0, 20_000)
+    assert words(p, 5) == rest
+
+
+def frame(p):
+    f = (ctypes.c_uint32 * 128)(*[0x11110000 + k for k in range(128)])
+    b = (ctypes.c_uint16 * 256).from_buffer(f)
+    b[13 + 3], b[5 + 3] = 100, 200                                # voice 3's levels
+    p.lib.sc_frame(f)
+    return f, b
+
+
+def test_a_pinned_tracks_analog_voice_is_held_open_and_closes(p):
+    f, _ = frame(p)
+    assert f[42 + 6] == 0x11110000 + 48                           # no track pinned: untouched
+    p.lib.sc_voice(3, 4, 0x3F80)                                  # voice 3 plays BT
+    tracks(p, 1 << 4)
+    f, b = frame(p)
+    amp = lambda f: (f[42 + 6], f[42 + 7], f[58 + 6], f[58 + 7])  # noqa: E731
+    start = (0x4000007F, 0xB0000000 | 0x54321)
+    assert amp(f) == start * 2 and f[74 + 6] == 0                 # the amp starts open, the filter's envelope is off
+    assert (b[5 + 3], b[13 + 3]) == (400, 200) and p.lib.sc_velocity(4) == 0x7F00   # the trig's velocity taken out
+    f, _ = frame(p)
+    assert amp(f) == (0x7F, 0x30000000 | 0x54321) * 2             # then holds
+    assert [f[k] for k in (42, 43, 44, 45)] == [0x11110000 + k for k in (42, 43, 44, 45)]   # other voices: stock's
+    tell(p, 0x46, 1, *lo_hi(1 << 4))
+    f, _ = frame(p)
+    assert amp(f) == (0x80, 0xB0112345) * 2   # silent: a stock decay
+    tell(p, 0x46, 1, 0, 0)
+    assert amp(frame(p)[0]) == start * 2
+    tracks(p, 1 << 4, flags=4)                                    # sequenced, not pinned (a MIDI machine's)
+    assert amp(frame(p)[0])[0] == 0x80
+    assert amp(frame(p)[0])[0] == 0x80                            # until stock starts it
+
+
+def test_plays_midi_goes_out_of_the_rytm(p):
+    tell(p, 0x4F, 1, 0x12, 60, 100)
+    tell(p, 0x4F, 1, 0x43, 7)
+    assert [p.lib.sc_din(k) for k in range(6)] == [0x92, 60, 100, 0xC3, 7, -1]
+
+
+def test_the_clipboards_edits_carry_upstreams_numbers(p):
+    mark = len(p.box.sent)
+    for op, track, undo in ((CLIP_PATTERN, 0xFF, 0xFF), (CLIP_TRACK, 6, 0xFF), (CLIP_TRIGS, 6, 0xFF)):
+        assert p.lib.sc_clip(1, op, COPY, track, undo) == 0       # before stock acts: not yet
+        p.lib.sc_clip(0, op, COPY, track, undo)
+        p.lib.sc_clip(0, op, PASTE, track, undo)
+    p.lib.sc_clip(0, CLIP_TRACK, UNDO, 6, CLEAR)
+    p.sim.run(300)
+    got = [b[:4] for b in told(p, mark, STEP, 0x0A)]
+    ops = [b[0] for b in got]
+    assert len(set(ops)) == 7 and all(b[1] == 0 and b[3] == 1 for b in got)
+    assert [b[2] for b in got] == [127, 127, 6, 6, 6, 6, 6]
+    assert told(p, mark, STEP, 0x0A)[-1][5] == 1                  # a clear undone
+    mark = len(p.box.sent)
+    p.lib.sc_clip(0, CLIP_PAGE, CLEAR, 6, 0xFF)
+    p.sim.run(300)
+    assert len(told(p, mark, STEP, 0x0A)) == 1                    # one page: that one
+
+
+def test_a_page_edit_of_a_long_track_is_not_guessed(p):
+    d = (ctypes.c_uint8 * 86016).from_address(ctypes.cast(p.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    d[85689], d[917 * 6 + 0x2C5] = 1, 32
+    mark = len(p.box.sent)
+    p.lib.sc_clip(0, CLIP_PAGE, CLEAR, 6, 0xFF)
+    p.sim.run(300)
+    assert not told(p, mark, STEP, 0x0A)
+
+
+def test_songs_send_fx_come_from_the_kit_and_go_back(p):
+    sounds = [(ctypes.c_uint8 * 152)() for _ in range(12)]
+    for t, s in enumerate(sounds):
+        s[0x14], s[0x15] = t, 2 * t + 2                           # SFX1, SFX2
+        p.lib.sc_kit_sound(t, s)
+    p.lib.sc_field_set(0, 1)                                      # CHORUS
+    p.lib.sc_field_set(1, 1)
+    p.lib.sc_field_set(4, 33)
+    p.sim.run(400)
+    fx = told(p, 0, 0x64, 2)[-1]
+    assert fx[:24] == [v for t in range(12) for v in (t, t + 1)]
+    assert fx[24:30] == [1, 64, 33, 0, 0, 0] and len(fx) == 37
+    tell(p, 0x64, 1, 3, 1, 2, 99, run=200)
+    assert p.lib.sc_field(4) == 99
+    tell(p, 0x64, 1, 3, 1, 1, 0, run=200)
+    assert p.lib.sc_field(1) == 0
+    tell(p, 0x64, 1, 3, 0, 5, 77, run=200)                        # RS/CP's second send
+    assert (p.lib.fc_last_set(0), p.lib.fc_last_set(1), p.lib.fc_last_set(2)) == (2, 0, 2 << 8 | 154)
+    for t in range(12):
+        p.lib.sc_kit_sound(t, None)
+
+
+@pytest.mark.parametrize("stored,layout_id,kept", [(0x0D5, 0, 0x0D5), (0x400, 0, 0), (0x0D5, 77, 0)])
+def test_053s_arpeggiator_is_read_from_a_sound_it_saved(w, stored, layout_id, kept):  # noqa: F811
+    live, src = (ctypes.c_uint8 * 152)(), (ctypes.c_uint8 * 162)()
+    live[104], src[0x78], src[0x79] = 3, stored >> 8, stored & 255   # on a stock machine as well
+    w.lib.sc_adopt(1, live, src, layout_id)
+    assert (live[140] << 8 | live[141]) == kept

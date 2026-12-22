@@ -28,6 +28,8 @@ constexpr int kVoices = 64;
 constexpr int kEdits = 9;                  // reads of the list's edits waiting (upstream: one and eight)
 constexpr int kHead = 8192;                // a sample file's bytes read at a time while its loop is looked for
 constexpr int kTag = 0x1000;               // BOX POOL's tags: kTag + set * kSamples + sample (voices.h has 1..1016)
+constexpr uint8_t kKeepVersion = 1;        // of what is kept: 'M', it, u16 how many, the members
+void sfz_name(const uint8_t* key, char out[32]);   // where, by the .sfz's sha256
 constexpr int kMember = 40;                // a member kept: its sha256 (zeros: not known), u64 size
 
 // One .sfz's text read and taken in, a bite a step. One at a time.

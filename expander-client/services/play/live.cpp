@@ -9,12 +9,12 @@
 // Notes started within kGestureMs of each other are one chord, written back to the Rytm for the step it recorded (28).
 #include "hooks.h"
 #include "inst.h"
+#include "page.h"
 #include "play.h"
 #include "poly.h"
 #include "ui/remote.h"
 #include "voices.h"
-
-extern "C" void* memset(void*, int, size_t);
+#include <string.h>
 
 namespace core {
 namespace live {
@@ -95,9 +95,38 @@ void close_window(int r) {
   if (shift) root = root - shift < 36 ? 36 : root - shift > 84 ? 84 : root - shift;   // the Rytm's own octave
   to_rytm(msg, poly::sysex_chord_write(msg, r, root, d.c));
 }
+
+// How many instances each track plays at once, for the mod's requests: a track whose notes are Play's has its poly
+// config's, and the last one selected whose machine takes a hand's chords has those. Every other plays one: its notes
+// are the Rytm's own trigs. (Upstream has its engines standing by; here an instance is asked for.)
+uint8_t said[seq::kRytmTracks];
+bool said_all;
+int hand = -1;
+int notes_at_once(int r, seq::PolyCfg c) {
+  int m = ui::remote_track_machine(r);
+  const inst::Decl* d = m < 0 || m == 0x7F || midi::on(r) ? nullptr : inst::builtin(m);
+  c.unison = 0;
+  return d ? inst::resolve(c, *d).instances : 1;
+}
+void say_voices() {
+  int sel = page::selected_track();
+  if (sel >= 0 && sel < kTracks && notes_at_once(sel, live_cfg(sel)) > 1) hand = sel;
+  uint8_t m[2 + kTracks] = {kTrackVoices, 1};
+  const uint16_t mine = seq::pins();
+  for (int r = 0; r < kTracks; ++r) {
+    int n = mine >> r & 1 ? notes_at_once(r, seq::poly_of(r)) : 1, h = r == hand ? notes_at_once(r, live_cfg(r)) : 1;
+    m[2 + r] = (uint8_t)(n > h ? n : h);
+  }
+  if (said_all && !memcmp(said, m + 2, sizeof said)) return;
+  tell(m, sizeof m);
+  memcpy(said, m + 2, sizeof said), said_all = true;
+}
 }  // namespace
 
+void hello() { said_all = false; }
 void reset() {
+  hand = -1, said_all = true;
+  memset(said, 1, sizeof said);
   memset(pads, 0, sizeof pads);
   for (Pads& c : pads) c.cur = c.prev = -1, memset(c.plays, kSilent, sizeof c.plays);
 }
@@ -156,6 +185,7 @@ void trig_off(int r) {
 }
 
 void tick(uint32_t ms) {
+  say_voices();
   for (int r = 0; r < kTracks; ++r)
     if (pads[r].open && (ms - pads[r].last_ms > poly::kGestureMs || ms - pads[r].t0 > 2000)) close_window(r);
 }

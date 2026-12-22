@@ -5,7 +5,7 @@ import ctypes
 
 import pytest
 
-from test_client import CODEC, NONE14, REQ_GRANTED, w  # noqa: F401
+from test_client import CODEC, NONE14, PLAY_REQ, REQ_GRANTED, w  # noqa: F401
 
 KNOB = 555
 TYPE, ROUT, BASE, WID, P2, P3, P4, P5 = range(8)              # a slot's fields, and sc_field's order
@@ -152,7 +152,7 @@ def test_rout_reads_pre_and_post(w):
 
 def test_off_asks_for_nothing(w):
     assert w.lib.sc_sfx(0, 0) == w.lib.sc_sfx(1, 0) == NONE14
-    assert not [m for m in w.box.of("REQUEST") if m.req >= 12]
+    assert not [m for m in w.box.of("REQUEST") if m.req > PLAY_REQ]
     assert w.lib.sc_ret_inst() == NONE14
     assert not routes(w)
 
@@ -312,7 +312,7 @@ def ask(w, inst, *data):
     mark = len(w.box.sent)
     w.pi._send(w.port, "MSG", owner=0, inst=inst, data=bytes(data))
     w.sim.run(200)
-    return [(m.inst, bytes(m.data)) for m in w.box.sent[mark:] if m.name == "MSG"]
+    return [(m.inst, bytes(m.data)) for m in w.box.sent[mark:] if m.name == "MSG" and m.inst == inst]
 
 
 def swap(w, dly=0, rev=0, gains=(0, 0, 0, 0)):

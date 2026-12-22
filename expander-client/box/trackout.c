@@ -303,7 +303,15 @@ static void trk_enc(int32_t e, int32_t delta, int32_t func) {
   for (t = 0; t < XR_TRACKS; t++) if (trk_voice[t] == voice) trk_track(t, SFX_AUDIO_KIT());
 }
 static void trk_shown(int32_t on) { if (on) trk_pg.touched = -1; }
-static const uint32_t trk_keys[4];                      /* none: NO is navigation's, the pads and the rest stock's */
+/* The keys the page takes and does nothing with, as 0.5.3's mask (sidecar-firmware core/ui/remote.cpp, kCatchKeys): those
+ * that open or change a stock screen, which would change unseen under the page. NO is the core's navigation's. The trigs,
+ * pads, pad modes, TRK, FUNC and the transport stay stock's. Bits are the Rytm profile's codes. */
+#define TRK_K(c) (1u << ((c) & 31))
+static const uint32_t trk_keys[4] = {
+  TRK_K(16) | 0x3Fu << 21 | TRK_K(27) | TRK_K(28) | TRK_K(29) | TRK_K(30) | TRK_K(31),   /* FX, TRIG..LFO, the arrows, YES */
+  0xFFu << (36 - 32) | TRK_K(46) | TRK_K(47) | TRK_K(49),   /* PUSH A..H, SONG, CHAIN, PAGE */
+  TRK_K(64) | TRK_K(65) | TRK_K(68) | TRK_K(69),            /* GLOBAL, QPER, SAMPLER, PLAYMODE (without FUNC: stock's) */
+};
 static struct xb_page trk_page = { .draw = trk_draw, .enc = trk_enc, .shown = trk_shown, .keys = trk_keys, .encs = 0xff };
 
 /* sidecar.c's page and shortcut lists point here. Keys are the Rytm profile's codes (expander-core box/ar2/profile.toml). */
