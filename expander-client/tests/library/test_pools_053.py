@@ -27,12 +27,14 @@ def test_edits_answer_as_053(tmp_path, seed):
         elif word == "sel":
             x.select(arg[0])
         elif word == "bank":
-            assert pools_script.rows(x.bank(*arg)) == json.loads(want), (n, line, lines[max(0, n - 20):n])
+            got = x.bank(*arg)
+            assert pools_script.rows(got) == json.loads(want), (n, line, lines[max(0, n - 20):n])
+            assert all(r[8] == (r[1] == "instrument") for r in got["rows"]), got["rows"]   # its samples: one each (pools_script.make_card)
         elif line == "pool":
             assert x.pool(line).split("samples ")[1] == want.split("samples ")[1].split(";")[0]
-        elif want.endswith(": READING"):   # upstream reads the .sfz first; the rows that come of it are compared at "bank"
-            assert x.pool(line).split(": ")[-1] in ("SET", "IN POOL"), (n, line, lines[max(0, n - 12):n])
         else:
             assert x.pool(line) == want, (n, line, lines[max(0, n - 12):n])
             if ": filling from" in want:
                 x.w.run(500)
+            if want.endswith(": READING"):
+                x.w.run(200)                                      # the .sfz, then its row

@@ -5,8 +5,8 @@
 // instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder (D10).
 //
 // Its files are known by their content, from an index of the card's shared folder (index.h).
-// Not here yet: instruments' samples, presets, slice maps, table levels, bundles, 0.5.3's
-// own pool files. The recorder and the sampler are parts of their own.
+// An INSTRUMENTS row's .sfz, its samples and its regions for MULTISAMPLE: instruments.h.
+// Not here yet: presets, slice maps, table levels, bundles, 0.5.3's own pool files. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -28,6 +28,11 @@
 //                                  changes
 //     'G' 'K' u14 row, u8 kind     what the row is, before 'S' 'S' and when it changes, unless it is what the template
 //                                  has there: 0 a file, 1..10 a live source, 11 PAD, 12 BELLS, 13 nothing
+//   MULTISAMPLE's (the row little endian; the bytes: ../msamp/msamp_svc.cpp):
+//     'M' 'W' u16 row, u8 here     from a voice: it has this row of INSTRUMENTS (0 none), and whether the instrument is with
+//                                  it. Answered with 'M' 'A'; a voice asks again until it is
+//     'M' 'A' u16 row, u8 state    0 no instrument in the row, 1 it is on its way, 2 the voice has it
+//     'M' 'B' 'M' 'S' 'M' 'R' 'M' 'E', 'M' 'X'     an instrument, once all its samples are in the pool; taken back
 //   to every voice of the tracks, once, when this instance starts:
 //     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
 //   to the mod:
@@ -46,6 +51,7 @@
 #include "files_page.h"
 #include "fill.h"
 #include "index.h"
+#include "instruments.h"
 #include "pool_page.h"
 #include "pools.h"
 #include "text.h"
@@ -66,6 +72,7 @@ struct Library {
   pools::Fill fill;
   files_page::FilesPage files;
   voices::Voices vs;
+  inst::Instruments ins;          // the INSTRUMENTS rows' samples and regions
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   bool adopted;                    // it was asked for since this instance started
   web::Page web;
@@ -85,7 +92,8 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n);
+    if (ins.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
@@ -120,7 +128,7 @@ struct Library {
     txt::copy(path, sizeof path, (const char*)e.data, e.n);
     if (!txt::starts(path, "/shared/")) return;
     idx.touched(path, e.b == 1, exb_now());
-    if (e.b == 1) vs.files_came();
+    if (e.b == 1) vs.files_came(), ins.files_came();
   }
   // "lib" and "lib=...": the card's index. False: not one of them
   bool lib(txt::Out* o) {
@@ -148,7 +156,7 @@ struct Library {
         if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a);
         if (web.take(e, &m)) page(m);
       }
-      else if (e.type == EXB_EV_OPEN) vs.pool_check();
+      else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check();
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
@@ -156,10 +164,10 @@ struct Library {
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
         if (adopt <= 0) idx.start();
-      } else if (e.type == EXB_EV_DONE && !idx.done(e) && !files.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !idx.done(e) && !files.done(e) && !ins.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         idx.start();                // (not before: a 0.5.3 card's folders are in the shared folder now)
-        vs.files_came();
+        vs.files_came(), ins.files_came();
       }
     }
     if (wake) vs.wake();
@@ -169,6 +177,7 @@ struct Library {
     lists.step(now, playing());
     fill.step(playing());
     files.step(&web, now);
+    ins.step(now, playing());
     if (!was && lists.ready()) vs.lists_in();
     changes();
     pool.step(&web, lists, vs.ram);
@@ -177,19 +186,27 @@ struct Library {
     const uint32_t c = idx.due(now, playing());
     uint32_t at = a < b ? a : b;
     if (c < at) at = c;
+    const uint32_t d = ins.due(now);
+    if (d < at) at = d;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting()) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
-    return list == pools::kSamples ? static_cast<Library*>(x)->vs.users(code) : 0;
+    Library* y = static_cast<Library*>(x);
+    return list == pools::kSamples ? y->vs.users(code) : list == pools::kInstr ? y->ins.users(code) : 0;
   }
   static bool fill_bank(void* x, int list, int bank, const char* folder) { return static_cast<Library*>(x)->fill.start(list, bank, folder); }
+  static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
+    return static_cast<Library*>(x)->ins.read(code, bank, path, confirm, take);
+  }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
+    if (list == pools::kInstr) static_cast<Library*>(x)->ins.refound(code);
   }
   static void row_moved(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.moved(code);
+    if (list == pools::kInstr) static_cast<Library*>(x)->ins.moved(code);
   }
 };
 
@@ -198,12 +215,14 @@ void* make(const struct exb_make*) {
   if (!x) return nullptr;
   x->idx.init();
   x->lists.init();
+  x->lists.read_sfz = Library::read;
   x->lists.idx = &x->idx, x->lists.refound = Library::refound, x->lists.fill = Library::fill_bank;
   x->fill.init(&x->lists, &x->idx);
   x->files.init(&x->idx);
   x->lists.moved = Library::row_moved, x->lists.users = Library::vs_users, x->lists.ctx = x;
   x->lists.reload();
   x->vs.init(&x->lists);
+  x->ins.init(&x->lists, &x->idx, &x->vs);
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
   x->adopt = -1, x->adopted = false;

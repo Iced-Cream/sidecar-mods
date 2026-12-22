@@ -1,0 +1,302 @@
+--- a/core/msamp/elmulti.cpp
++++ b/core/msamp/elmulti.cpp
+@@ -36,6 +36,13 @@
+   Region cur;
+   char sample[kPath];
+   bool open = false, loop_forward = false, loop_off = false, keep = false;
++  const char* t;           // (the port) where the reading is
++  int end, i;
++  bool skip, read;         // in a line longer than is read; all of it read: the ranges are next, from region `zone_at`
++  int zone_at;
++  bool has[128];
++  uint32_t keys[kReadSamples];   // path_key() of each sample
++  Tmp tmps[kReadRegions];
+ 
+   void ignored(const char* name) {
+     if (!d->ignored++ && name) {
+@@ -44,9 +51,11 @@
+     }
+   }
+   int sample_index(const char* path) {
++    const uint32_t k = path_key(path);
+     for (int i = 0; i < d->nsamples; ++i)
+-      if (strcasecmp(d->samples[i], path) == 0) return i;
+-    if (d->nsamples >= d->max_samples) return -1;
++      if (keys[i] == k && strcasecmp(d->samples[i], path) == 0) return i;
++    if (d->nsamples >= d->max_samples || d->nsamples >= kReadSamples) return -1;
++    keys[d->nsamples] = k;
+     strcpy(d->samples[d->nsamples], path);
+     return d->nsamples++;
+   }
+@@ -56,7 +65,7 @@
+     open = false;
+     char full[kPath];
+     int i = -1;
+-    if (zone_pitch >= 0 && zone_pitch <= 127 && sample[0] && d->nregions < d->max_regions &&
++    if (zone_pitch >= 0 && zone_pitch <= 127 && sample[0] && d->nregions < d->max_regions && d->nregions < kReadRegions &&
+         join_path(dir, sample, full, sizeof full))
+       i = sample_index(full);
+     if (i < 0) {
+@@ -145,10 +154,9 @@
+ };
+ 
+ // Ranges and round robin from the zone / layer tree, once the whole file is read. A zone's regions are contiguous.
+-CORE_COLD void finish(Desc* d, const Tmp* tmp) {
+-  bool has[128] = {false};
+-  for (int i = 0; i < d->nregions; ++i) has[tmp[i].pitch] = true;
+-  for (int a = 0; a < d->nregions;) {
++// (the port) One zone, from region a on: where the next begins.
++CORE_COLD int finish(Desc* d, const Tmp* tmp, const bool* has, int a) {
++  {
+     int b = a;
+     while (b < d->nregions && tmp[b].zone == tmp[a].zone) ++b;
+     int p = tmp[a].pitch;
+@@ -186,7 +194,7 @@
+         for (int k = i; k < j; ++k) d->regions[k].seq_length = (uint16_t)(j - i), d->regions[k].seq_position = (uint16_t)(k - i + 1);
+       i = j;
+     }
+-    a = b;
++    return b;
+   }
+ }
+ 
+@@ -201,20 +209,36 @@
+   return false;
+ }
+ 
+-CORE_COLD bool parse_elmulti(const char* t, int len, const char* dir, Desc* d) {
+-  d->nregions = d->nsamples = d->ignored = d->skipped = d->malformed = d->load = 0;
+-  d->first_ignored[0] = d->err[0] = 0;
+-  Reader* R = new Reader;   // off the control core's stack
+-  R->tmp = new Tmp[d->max_regions > 0 ? d->max_regions : 1];
+-  R->d = d, R->dir = dir;
+-  for (int i = 0; i < len;) {
++CORE_COLD void elmulti_open(void* mem, const char* t, int len, const char* dir, Desc* d) {
++  static_assert(sizeof(Reader) + 8 <= kReadBytes, "the caller's memory holds it");
++  memset(mem, 0, sizeof(Reader));
++  Reader* R = (Reader*)mem;
++  R->zone = R->layer = R->zone_pitch = -1, R->zone_center = -1, R->layer_vel = 64;
++  R->tmp = R->tmps;
++  R->d = d, R->dir = dir, R->t = t, R->end = len;
++}
++CORE_COLD int elmulti_more(void* mem, int chars) {
++  Reader* R = (Reader*)mem;
++  Desc* d = R->d;
++  const char* t = R->t;
++  int& i = R->i;
++  const int from = i;
++  while (!R->read && i < R->end) {
++    if (i - from >= chars) return 1;
++    const int len = i + kLongest < R->end ? i + kLongest : R->end;
+     int e = i;
+     while (e < len && t[e] != '\n' && t[e] != '\r') ++e;
++    const bool rest = R->skip;   // (the end of a line of more than kLongest)
++    R->skip = e == len && e < R->end;
++    if (rest) {
++      i = R->skip ? e : e + 1;
++      continue;
++    }
+     char ln[2 * kPath];
+     int l = e - i < (int)sizeof ln - 1 ? e - i : (int)sizeof ln - 1;
+     memcpy(ln, t + i, l);
+     ln[l] = 0;
+-    i = e + 1;
++    i = R->skip ? e : e + 1;
+     if (memchr(ln, 0, l) != nullptr) break;
+     char* s = ln;
+     while (is_space(*s)) ++s;
+@@ -265,15 +289,18 @@
+     }
+     R->value(nm, v, quoted);
+   }
+-  R->commit();
+-  if (d->nregions) finish(d, R->tmp);
+-  delete[] R->tmp;
+-  delete R;
++  if (!R->read) {
++    R->commit();
++    for (int k = 0; k < d->nregions; ++k) R->has[R->tmps[k].pitch] = true;
++    R->read = true;
++  }
++  for (int zones = 4; R->zone_at < d->nregions; R->zone_at = finish(d, R->tmps, R->has, R->zone_at))
++    if (zones-- <= 0) return 1;
+   if (!d->nregions) {
+     sniprintf(d->err, sizeof d->err, "no playable region (%d skipped, %d malformed)", d->skipped, d->malformed);
+-    return false;
++    return -1;
+   }
+-  return true;
++  return 0;
+ }
+ 
+ }  // namespace msamp
+--- a/core/msamp/elmulti.h
++++ b/core/msamp/elmulti.h
+@@ -25,8 +25,10 @@
+ 
+ // The text is an .elmulti: it has a [[key-zones...]] table header at the start of a line
+ bool is_elmulti(const char* text, int len);
+-// As parse() (sfz.h): regions and samples into d, False (d->err says why) when no region is left
+-bool parse_elmulti(const char* text, int len, const char* dir, Desc* d);
++// (the port) read_open() and read_more() (sfz.h) of one, in their memory
++constexpr int kReadSamples = 512, kReadRegions = 1024;   // at most, whatever the Desc has room for
++void elmulti_open(void* mem, const char* text, int len, const char* dir, Desc* d);
++int elmulti_more(void* mem, int chars);
+ 
+ }  // namespace msamp
+ }  // namespace core
+--- a/core/msamp/sfz.cpp
++++ b/core/msamp/sfz.cpp
+@@ -56,6 +56,10 @@
+ }
+ 
+ struct Parser {
++  const char* t;           // (the port) where the reading is
++  int end, i;
++  uint8_t skip;            // in a comment: 1 to the line's end, 2 to its end mark
++  uint32_t keys[kReadSamples];   // path_key() of each sample
+   Desc* d;
+   const char* dir;
+   Define defs[kDefines];
+@@ -90,9 +94,11 @@
+     }
+   }
+   int sample_index(const char* path) {
++    const uint32_t k = path_key(path);
+     for (int i = 0; i < d->nsamples; ++i)
+-      if (strcasecmp(d->samples[i], path) == 0) return i;
+-    if (d->nsamples >= d->max_samples) return -1;
++      if (keys[i] == k && strcasecmp(d->samples[i], path) == 0) return i;
++    if (d->nsamples >= d->max_samples || d->nsamples >= kReadSamples) return -1;
++    keys[d->nsamples] = k;
+     strcpy(d->samples[d->nsamples], path);
+     return d->nsamples++;
+   }
+@@ -313,33 +319,60 @@
+ 
+ CORE_COLD Region default_region_sfz() { return default_region(); }
+ 
+-CORE_COLD bool parse(const char* t, int len, const char* dir, Desc* d) {
+-  if (is_elmulti(t, len)) return parse_elmulti(t, len, dir, d);   // 7q: Elektron's multisample format, same regions
++CORE_COLD void read_open(void* mem, const char* t, int len, const char* dir, Desc* d, bool elmulti) {
++  static_assert(sizeof(Parser) + 8 <= kReadBytes, "the caller's memory holds it");
+   d->nregions = d->nsamples = d->ignored = d->skipped = d->malformed = d->load = 0;
+   d->first_ignored[0] = d->err[0] = 0;
+-  Parser* P = new Parser;   // ~1 KB of levels and defines: off the control core's stack
+-  Parser& p = *P;
++  *(int*)mem = elmulti;
++  void* at = (char*)mem + 8;
++  if (elmulti) return elmulti_open(at, t, len, dir, d);
++  memset(at, 0, sizeof(Parser));
++  Parser& p = *(Parser*)at;
++  p.t = t, p.end = len;
+   p.d = d;
+   p.dir = dir;
++  p.at = kNone;
+   p.global = Level{default_region(), "", false};
+   p.master = p.group = p.region = p.global;
+-  int i = 0;
+-  auto line_end = [&](int j) {
+-    while (j < len && t[j] != '\n' && t[j] != '\r') ++j;
+-    return j;
++}
++CORE_COLD int read_more(void* mem, int chars) {
++  if (*(int*)mem) return elmulti_more((char*)mem + 8, chars);
++  Parser& p = *(Parser*)((char*)mem + 8);
++  Desc* d = p.d;
++  const char* t = p.t;
++  int& i = p.i;
++  auto comment = [&] {   // a bite of one
++    const int to = i + kLongest < p.end ? i + kLongest : p.end;
++    if (p.skip == 1) {
++      while (i < to && t[i] != '\n' && t[i] != '\r') ++i;
++      if (i < to) p.skip = 0;
++    } else {
++      while (i < to && !(t[i] == '*' && i + 1 < p.end && t[i + 1] == '/')) ++i;
++      if (i < to) i += 2, p.skip = 0;
++    }
+   };
+-  while (i < len) {
++  const int from = i;
++  while (i < p.end) {
++    if (i - from >= chars) return 1;
++    if (p.skip) {
++      comment();
++      continue;
++    }
++    const int len = i + kLongest < p.end ? i + kLongest : p.end;   // (a token's end is looked for as far as this)
++    auto line_end = [&](int j) {
++      while (j < len && t[j] != '\n' && t[j] != '\r') ++j;
++      return j;
++    };
+     char c = t[i];
+     if (c == 0) {
+       ++d->malformed;   // binary: stop
+       break;
+     }
+     if (is_space(c)) { ++i; continue; }
+-    if (c == '/' && i + 1 < len && t[i + 1] == '/') { i = line_end(i); continue; }
++    if (c == '/' && i + 1 < len && t[i + 1] == '/') { p.skip = 1; continue; }
+     if (c == '/' && i + 1 < len && t[i + 1] == '*') {
+       i += 2;
+-      while (i + 1 < len && !(t[i] == '*' && t[i + 1] == '/')) ++i;
+-      i += 2;
++      p.skip = 2;
+       continue;
+     }
+     if (c == '<') {
+@@ -385,7 +418,7 @@
+       } else {
+         ++d->malformed;   // #include, or a bad #define
+       }
+-      i = e;
++      i = e, p.skip = 1;
+       continue;
+     }
+     // an opcode: name=value
+@@ -430,12 +463,11 @@
+     i = v1 > j + 1 ? v1 : j + 1;
+   }
+   p.commit();
+-  delete P;
+   if (!d->nregions) {
+     sniprintf(d->err, sizeof d->err, "no playable region (%d skipped, %d malformed)", d->skipped, d->malformed);
+-    return false;
++    return -1;
+   }
+-  return true;
++  return 0;
+ }
+ 
+ }  // namespace msamp
+--- a/core/msamp/sfz.h
++++ b/core/msamp/sfz.h
+@@ -68,6 +68,13 @@
+ // Parse len bytes of SFZ text (or of an Elektron .elmulti: text with a [[key-zones]] table goes to elmulti.h); dir is the .sfz's folder on the card ("/MULTISAMPLE/Piano", no trailing '/').
+ // False (d->err says why) when no region is left.
+ bool parse(const char* text, int len, const char* dir, Desc* d);
++// (the port) The same a bite at a time: `mem` is kReadBytes of the caller's, aligned to 8. read_open(), then read_more()
++// until it is not 1: 0 done, as parse()'s true; -1 no region left, d->err says why. It reads `chars` of the text a call and
++// what the last token has beyond. elmulti: what is_elmulti() says. (parse() itself is not here.)
++constexpr int kReadBytes = 16 * 1024;
++void read_open(void* mem, const char* text, int len, const char* dir, Desc* d, bool elmulti);
++int read_more(void* mem, int chars);
++constexpr int kLongest = 4096;   // a token, or a bite of a comment: longer ones are read as several
+ // "c4" "C#3" "db-1" "60" -> 0..127 (note_offset / octave_offset not applied); -1 not a note
+ int note_value(const char* s);
+ // A Region with the SFZ defaults (full key / velocity range, key centre 60, ...): the .elmulti reader starts from it
+--- a/core/msamp/text.h
++++ b/core/msamp/text.h
+@@ -11,6 +11,12 @@
+ inline bool is_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+ inline bool is_word(char c) { return is_alpha(c) || is_digit(c) || c == '_'; }
+ inline char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
++// (the port) a path's hash, without case, so that a sample is looked for among 512 without reading all their paths
++inline uint32_t path_key(const char* p) {
++  uint32_t h = 2166136261u;
++  for (; *p; ++p) h = (h ^ (uint8_t)lower(*p)) * 16777619u;
++  return h;
++}
+ 
+ // A decimal integer with an optional sign; *end after it (== s: none)
+ inline long to_long(const char* s, const char** end) {

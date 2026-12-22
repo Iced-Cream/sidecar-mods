@@ -7,7 +7,7 @@
 //                                   "bank":{"list","bank","locked","ro","count","rows":[[row,type,name,state,path,times
 //                                   seen,voices,size,members,channels,always in RAM],..]}}
 //
-// Not told: the project's name (the runtime does not say it), an instrument's members (0).
+// Not told: the project's name (the runtime does not say it).
 // A full bank is too much work for one step, so an answer is written a bite a step and sent when it is whole.
 #pragma once
 #include "../common/web.h"

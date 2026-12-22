@@ -7,7 +7,7 @@
 //                                u16 times
 //   0x110 + list * 16 + half     half a bank, half = bank * 2 + (row >= 64), none when it is empty:
 //                                'P' 'R' version min, u8 rows, then a row each: u8 row, u8 type, u8 id, u8 channels,
-//                                u32 frames, u32 rate, u8 name length, name, u8 path length, path,
+//                                u32 frames (an instrument's: its samples), u32 rate, u8 name length, name, u8 path length, path,
 //                                u64 size, u8 1 with a sha256, that (no name: the path's own; the last three from
 //                                version 2 on, and only for files)
 // `version` is what wrote it, `min` the oldest reader's version that may take it.
@@ -155,6 +155,8 @@ const char* result_text(int r) {
     case kErrUsed: return "IN USE: REPLACE?";
     case kErrPlaying: return "PLAYING: STOP FIRST";
     case kErrEmpty: return "EMPTY";
+    case kPending: return "READING";
+    case kErrBusy: return "BUSY";
     default: return "?";
   }
 }
@@ -435,15 +437,22 @@ int Pools::set_file(int i, int c, const char* path, int* out, int confirm, bool 
   if (p == kErrType || path[0] != '/') return p;
   if (e[i][c].type == kInput || e[i][c].type == kBuiltin) return kErrBuiltin;
   if (p != kOk) return p;
+  if (i != kInstr) return place(i, c, path, 0, out, confirm, playing);
+  r = guard(i, c, confirm, playing);
+  return r != kOk ? r : read_sfz(ctx, c, 0, path, confirm, false) ? kPending : kErrBusy;
+}
+int Pools::place(int i, int c, const char* path, int samples, int* out, int confirm, bool playing) {
   if (idx->sure() && idx->find(path) < 0) return kErrPath;
   const int there = same_content(i, path);
   if (there >= 0) return *out = there, kExisting;
-  r = guard(i, c, confirm, playing);
+  if (e[i][c].type == kInput || e[i][c].type == kBuiltin) return kErrBuiltin;
+  const int r = guard(i, c, confirm, playing);
   if (r != kOk) return r;
   if (e[i][c].type != kEmpty) keep_undo(i, c);
   Entry n;
   memset(&n, 0, sizeof n);
   n.type = i == kInstr ? kInstrument : kSample;
+  n.frames = (uint32_t)samples;
   copy(n.path, kPath, path);
   name_of(path, n.name);
   put(i, c, n);
@@ -455,6 +464,7 @@ int Pools::add_file(int i, int bank, const char* path, int* out, bool playing) {
   if (l[i].locked || load >= 0) return kErrLocked;
   const int p = path_check(i, path);
   if (p != kOk) return p;
+  if (i == kInstr) return read_sfz(ctx, -1, bank, path, kAsk, false) ? kPending : kErrBusy;
   if (idx->sure() && idx->find(path) < 0) return kErrPath;
   const int there = same_content(i, path);
   if (there >= 0) return *out = there, kExisting;
@@ -463,8 +473,36 @@ int Pools::add_file(int i, int bank, const char* path, int* out, bool playing) {
 }
 int Pools::add_take(int i, const char* path, int* out, bool playing) {   // the bank shown, or the next with room
   int r = kErrFull;
+  if (i == kInstr) {
+    if (l[i].locked || load >= 0) return kErrLocked;
+    r = path_check(i, path);
+    return r != kOk ? r : read_sfz(ctx, -1, l[i].shown, path, kAsk, true) ? kPending : kErrBusy;
+  }
   for (int k = 0; k < kBanks && r == kErrFull; ++k) r = add_file(i, (l[i].shown + k) % kBanks, path, out, playing);
   return r;
+}
+void Pools::read_done(int c, int bank, const char* path, int confirm, bool take, bool playing, bool good, int regions,
+                      int samples, const char* why) {   // upstream's sfz_done
+  char t[160];
+  Out o(t, sizeof t);
+  o.raw("pools: ").raw(path + 7).raw(": ");   // (past "/shared", as upstream names it)
+  if (!good) return exb_log(o.raw("not an instrument this reads (").raw(why).ch(')').b);
+  int r = kOk, out = -1;
+  if (l[kInstr].locked || load >= 0) r = kErrLocked;
+  else if (c < 0) {
+    if (same_content(kInstr, path) >= 0) r = kExisting;
+    for (int k = 0; r == kOk && c < 0 && k < (take ? kBanks : 1); ++k) c = first_free(kInstr, (bank + k) % kBanks);
+    if (r == kOk && c < 0) r = kErrFull;
+  }
+  if (r == kOk) r = place(kInstr, c, path, samples, &out, confirm, playing);
+  o.num((uint32_t)regions).raw(" regions, ").num((uint32_t)samples).raw(" samples (").raw(result_text(r)).ch(')');
+  exb_log(t);
+}
+void Pools::members(int i, int c, int n) {
+  Entry& x = e[i][c];
+  if (x.type != kInstrument || x.frames == (uint32_t)n) return;
+  x.frames = (uint32_t)n, changed |= 1u << i;
+  l[i].soft |= 1u << (bank_of(c) * 2 + (row_of(c) >= 64));
 }
 int Pools::set_special(int i, int c, int type, int id, int confirm, bool playing) {
   int r = check(i, c);
@@ -641,7 +679,7 @@ void Pools::bank_rows(int i, int bank, int from, int end, const char* (*path)(co
     if (!*first) o->ch(',');
     *first = false;
     o->ch('[').num((uint32_t)r).raw(",\"").raw(kTypes[x.type]).raw("\",").json(x.name).raw(",\"").raw(state_text(x)).raw("\",");
-    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).ch(',').num64(x.size).raw(",0,").num(x.ch).raw(",0]");
+    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).ch(',').num64(x.size).ch(',').num(x.type == kInstrument ? x.frames : 0).ch(',').num(x.ch).raw(",0]");
   }
 }
 void Pools::unused_json(int i, int from, int end, bool* first, Out* o) const {

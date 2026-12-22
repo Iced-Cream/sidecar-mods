@@ -21,6 +21,7 @@ NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 LIBRARY = 14                                                      # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
+BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
 
@@ -34,15 +35,15 @@ def code(row):
 
 
 class Lib(test_pages.Pages):
-    def __init__(self, card, extra=()):
+    def __init__(self, card, machine="GRANULAR"):
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
         bundle = test_pages.bundle_bytes(card)
-        mod = Mod(4, items=[blob("GRANULAR", SERVICES / "granular.exb"), blob("LIBRARY", SERVICES / "library.exb"),
+        mod = Mod(4, items=[blob(machine, SERVICES / f"{BLOB[machine]}.exb"), blob("LIBRARY", SERVICES / "library.exb"),
                             (K.WEB, "~T WEB", bundle, 1)],
-                  requests=[ModReq(0, [["GRANULAR", 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")],
+                  requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")],
                   routes=lambda g: {p: ((1, g[0].group, p), (0, p, 0), world.UNITY) for p in (0, 1)
                                     if g.get(0) and g[0].group != NONE},
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
@@ -57,7 +58,7 @@ class Lib(test_pages.Pages):
         self.client = test_pages.lines(test_pages.open_channel(self, self.token, self.secret, 6))[0]["client"]
         self.w.run(50)
         self.asked, self.hello = 0, self.heard()
-        self.select("H011")                                       # the mod tells a new voice its knobs: SRC as it starts
+        self.select("H011" if machine == "GRANULAR" else "-")   # the mod tells a new voice its knobs: SRC as it starts
 
     # ---- the box's side
     def tell(self, data, ms=30):
