@@ -9,7 +9,8 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
   `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
 - `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
-  recording, records, a full card, the messages.
+  recording, records, a full card, the messages. Its MIDI machine checks expect the bytes upstream's own test does
+  (`core/tests/test_midim.cpp`).
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -28,7 +29,8 @@ arpeggiators are in the fixed cases only. No ratchet goes over more than two oct
 
 ## A case
 
-Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `voices
+Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
+TRACK VOICE` (it plays the MIDI machine), `voices
 TRACK N` (instances granted, 8 unless said), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
 line a command, `FRAME COMMAND`:
 
@@ -41,6 +43,8 @@ line a command, `FRAME COMMAND`:
 | `master N` | the pattern's change length, in sixteenths |
 | `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
 | `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
+| `ports 0/1` | the MIDI ports and the way to the Rytm's MIDI OUT refuse, or take, what comes |
+| `raw` and hex bytes | a message, whole |
 | hex bytes | a 2D message's body |
 
 The oracle takes `edit`, the transport, the patterns and hex bytes; the rest are `run_play`'s only.
