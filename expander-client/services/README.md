@@ -1,4 +1,4 @@
-# Machine render services (port plan WP1.1)
+# Render services: the machines (port plan WP1.1) and the effects (WP4.1)
 
 Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is ported as its own EXB render service,
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
@@ -147,6 +147,71 @@ A silent instance is skipped and a voice group's resting member is not called, w
 `common/svc.h` starts its 12-frame grid again after such a gap (found 2026-12-21; before, every event came late by the
 time missed, in every machine here). A note still sounding when its machine is put to rest goes on from there when the
 machine is chosen again; upstream ends it as the voice leaves the machine. Open.
+
+## The effects (WP4.1)
+
+Upstream's effect code runs unchanged (`../upstream/core/fx`: the insert chains, the send FX, the limiter). What is here is
+what stood around it: the values arrive as parameters, the key bus is an input port, AMP's captures come as messages, and
+the globals upstream's headers expect point at the running instance (`fx/host.h`). There are three sources, built eight
+ways, because the runtime charges a request by its `stress()`: AMP and the send TYPEs on insert slots are dear, so only a
+kit that uses them asks for the build that has them (D1 e).
+
+| service | asked for | what it is |
+|---|---|---|
+| INSERT | one a track with an insert (D1 g) | slots A and B, SIDECHAIN, POST EQ, upstream's soft limiter; mono, or stereo with OUT ST |
+| INSERT AMP | instead, where a slot is AMP | the same with AMP |
+| INSERT BUS | bus B3's chain | stereo, with the send TYPEs (CHORUS .. HALO) and their MIX, no AMP, no limiter |
+| SEND FX | one a send FX slot | the nine send FX, ROUTE, BASE / WIDTH, and the return's own insert slots and sidechain (bus B1 / B2) |
+| SEND FX INS | instead, where the return has a send TYPE | the same with the send TYPEs on those slots |
+| MASTER | the master FX | four slots, two sidechains, POST EQ, LEV, bypass, PRE moved onto POST, SRC MIX (the stems), the limiter |
+| MASTER AMP | instead, where a slot is AMP | the same with AMP: two captures, or one L/R pair |
+| MASTER FX | instead, where a slot is a send TYPE | the same with AMP and the send TYPEs |
+
+Ports and parameters are listed at the head of each source. The pieces that matter to whoever sends to them:
+
+- **Order**: INSERT takes a machine's row as it leaves the machine service. Upstream's kVoiceGain (0.35) comes after the
+  chain, so it belongs to the stage after INSERT.
+- **Values** are upstream's knobs, 0..127, as they play. A TYPE's default knobs, an LFO's offset and a lock are the sender's.
+- **Sidechain**: the box routes the source into KEY and sends its trigs as TRIG events (on MASTER, note 0 is M1's and 1 is
+  M2's). SRC only tells the stage whether trigs come: AINL, AINR and AINLR have none, so a level onset starts PUMP.
+- **AMP**: the control service sends a capture's 1,871 weights and then says which slot plays them (`fx/amp_svc.h`). The
+  capture is warmed up a block at a time and plays 0.13 s later, over upstream's 10 ms crossfade.
+- **Send FX on PRE** stay in phase: SEND FX adds no delay and keeps the polarity, as 0.5.3.
+- **Latency**: 0, but MASTER's limiter delays POST by its 48 frames while the chain or SRC MIX is in (the header says 48).
+  Upstream's master also waits 96 frames for another core; that is gone.
+- **Limits**: each SEND FX limits its own return, where upstream limits the two together. The PRE and POST limits after the
+  mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
+- **All Sound Off** is the one-byte message `01`.
+- Not here: the voices' sends (routes), user send FX (WP8), and each track's LEV, PAN and WID.
+
+`make test` checks them against upstream 0.5.3 (`../tests/refs/README.md`):
+
+| service | references | stress() (Q32) | stress / costliest candidate |
+|---|---|---|---|
+| INSERT | 31 of 31 bit exact | SAT on both slots, DUCK with its key band, POST EQ, stereo | 0.97 |
+| INSERT AMP | 26 of 26: 25 bit exact, 1 in tolerance | AMP on both slots and a third capture warming up, DUCK, POST EQ, stereo | 1.56 |
+| INSERT BUS | 8 of 8 bit exact | CLOUD on both slots, DUCK, POST EQ | 1.09 |
+| SEND FX | 26 of 26 bit exact | CLOUD, SAT on both return slots, DUCK, the return's EQ | 1.03 |
+| SEND FX INS | 20 of 20 bit exact | CLOUD, CLOUD on both return slots, DUCK, the return's EQ | 1.06 |
+| MASTER | 27 of 27: 18 bit exact, 9 in tolerance | SAT on four slots, both DUCKs, POST EQ, SRC MIX, the limiter | 0.95 |
+| MASTER AMP | 20 of 20: 18 bit exact, 2 in tolerance | AMP x2 and a third warming up, SAT x2, the rest as MASTER | 1.50 |
+| MASTER FX | 26 of 26: 24 bit exact, 2 in tolerance | AMP x2 and a third warming up, CLOUD x2, the rest as MASTER | 1.41 |
+
+The last column is `stress.py`'s, from host timings. The AMP builds are above 1 because a candidate plays two captures,
+while `stress()` also has the third engine that a change of capture runs; the runtime has to have room for that.
+
+| service | EXB file | image + bss | instance |
+|---|---|---|---|
+| INSERT | 29 KB | 64 KB | 92 KB |
+| INSERT AMP | 52 KB | 64 KB | 373 KB |
+| INSERT BUS | 77 KB | 128 KB | 5.7 MB |
+| SEND FX | 86 KB | 128 KB | 5.7 MB |
+| SEND FX INS | 89 KB | 128 KB | 11.3 MB |
+| MASTER | 35 KB | 64 KB | 157 KB |
+| MASTER AMP | 58 KB | 64 KB | 437 KB |
+| MASTER FX | 106 KB | 128 KB | 11.6 MB |
+
+An instance with a send FX in it holds upstream's `SendFx` whole (5.6 MB: STUTTER's 2 MB ring, two CLOUDs, two SPACEs).
 
 ## Coupling: where upstream's shared state went
 

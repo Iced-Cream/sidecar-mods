@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The stress table of the machine render services (port plan WP1.1, Q32): does each service's stress() put it in
+"""The stress table of the render services (port plan WP1.1 and WP4.1, Q32): does each service's stress() put it in
 its costliest state?
 
     stress.py [--build ../../services/build] [--runs 3] [SERVICE...]
@@ -15,6 +15,8 @@ These are host timings (x86-64 or whatever runs it): they rank the states, they 
 budget comes from the AArch64 runtime's own measurements.
 """
 import argparse
+import array
+import random
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fx_cases as fx  # noqa: E402
 import sampled_cases as sc  # noqa: E402
 from check_refs import sample_rows, report, zone_value  # noqa: E402
 
@@ -39,6 +42,8 @@ def hits(p, note, every=0):
 
 
 def candidates(service):
+    if service in EFFECTS:
+        return fx_candidates(service)
     out = []
     if service == "plaits":   # each model, DEC longest, the modulation amounts up
         for z in range(17):
@@ -118,8 +123,59 @@ def candidates(service):
     return out
 
 
+EFFECTS = {"insert": 3, "insertamp": 3, "insertbus": 3, "sendfx": 3, "sendfxins": 3, "master": 14, "masteramp": 14, "masterfx": 14}
+_NOISE = None
+
+
+def noise():
+    """A second of noise at -12 dBFS: what every input of an effect plays."""
+    global _NOISE
+    if not _NOISE:
+        r = random.Random(1)
+        _NOISE = Path(tempfile.mkdtemp(prefix="stress-noise-")) / "noise.f32"
+        array.array("f", (r.uniform(-0.25, 0.25) for _ in range(FRAMES))).tofile(_NOISE.open("wb"))
+    return _NOISE
+
+
+def fx_candidates(service):
+    """Each TYPE on every slot (two captures at most: AMP on the first two), each sidechain mode, the EQ in, knobs at 100. The
+    send FX also over each of its own TYPEs. TYPEs and modes are searched one after the other: they are stages in a row."""
+    master, send = service.startswith("master"), service.startswith("sendfx")
+    slots = [0, 7, 14, 21] if master else [10, 16] if send else [0, 6]
+    eq, scs = (28, [32, 41]) if master else (6, [22]) if send else (12, [16])
+    types = list(range(1, 9)) + [fx.SAT]
+    if service in ("insertbus", "sendfxins", "masterfx"):
+        types += list(range(fx.CHORUS, fx.HALO + 1))
+    amp = service in ("insertamp", "masteramp", "masterfx")
+    names = {v: k for k, v in vars(fx).items() if isinstance(v, int) and k in
+             "FILTER CRUSH DRIVE EQ COMP DELAY TREMOLO RINGMOD AMP SAT CHORUS COMB SPACE RINGS CLOUD HALO".split()}
+    tail = fx.par(eq, 40, 40, 100, 100) if not send else fx.par(eq, 20, 70, 100, 100)
+    tail += fx.par(51, 1) if master else [] if send else fx.par(25, 1) if service != "insertbus" else []
+
+    def sc(mode):
+        return [ln for at in scs for ln in fx.par(at, mode, fx.AINL, *[60] * 6, 0)]
+
+    def fill(t, n=len(slots)):
+        return [ln for at in slots[:n] for ln in fx.par(at, t, 100, 100, 100, 100)]
+    base = fx.par(0, 8, 0, 100, 100, 100, 100) if send else []
+    out = [(f"{names[t]} x{len(slots)}, DUCK", base + fill(t) + sc(fx.DUCK) + tail) for t in types]
+    out.append((f"{names[fx.SAT]} x{len(slots)}, PUMP", base + fill(fx.SAT) + sc(fx.PUMP) + tail))
+    if send:
+        out += [(f"send TYPE {t}, SAT x2, DUCK", fx.par(0, t, 0, 100, 100, 100, 100) + fill(fx.SAT) + sc(fx.DUCK) + tail)
+                for t in (1, 2, 5, 6, 15, 16, 17, 18)]
+    if amp:   # both captures in from the start (the warm-up is in the timing, as a change under way is in stress()'s)
+        load = fx.capture(0, 0, 1) + fx.capture(28, 1, 2)
+        for t in types if master else [fx.AMP]:
+            rest = [ln for at in slots[2:] for ln in fx.par(at, t, 100, 100, 100, 100)]
+            out.append((f"AMP x2{', ' + names[t] + ' x2' if master else ''}, DUCK", fx.ordered(load + fill(fx.AMP, 2) + rest + sc(fx.DUCK) + tail)))
+    return out
+
+
 def pool_lines(service):
-    """The sample services' two samples and where their rows are (check_refs), ahead of every case and of the stress line."""
+    """What comes ahead of every case and of the stress line: the sample services' two samples and where their rows are
+    (check_refs), an effect's inputs."""
+    if service in EFFECTS:
+        return [f"in {k} {noise()}" for k in range(EFFECTS[service])]
     if service not in ("dsps", "sampler", "granular", "chop", "msamp"):
         return []
     return sample_rows()
@@ -146,7 +202,7 @@ def main():
     ap.add_argument("--build", default=str(HERE.parent.parent / "services" / "build"))
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("services", nargs="*", default=["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler",
-                                                             "livein", "granular", "chop", "msamp"])
+                                                             "livein", "granular", "chop", "msamp", *EFFECTS])
     a = ap.parse_args()
     runner = Path(a.build) / "host" / "run_service"
     bad = []
