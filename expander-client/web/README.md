@@ -6,7 +6,8 @@ Upstream's page (`../upstream/web-next`, 0.5.3) as the mod's WEB bundle: the Exp
 ```sh
 make            # typecheck, build, pack build/sidecar-web.zip
 make test       # upstream's unit tests and this part's
-make browser    # the bundle in a browser, against the runtime's host build (RT=<built expander-runtime checkout>)
+make browser    # the bundle in a browser, against the runtime's host build (`RT=<built expander-runtime checkout> make browser`,
+                # RT in front: after `make` it would also reach the runtime's own Makefile)
 make serve      # the same to look at by hand
 ```
 
