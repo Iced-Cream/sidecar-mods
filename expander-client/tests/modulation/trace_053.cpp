@@ -12,6 +12,7 @@
 
 #include "check.h"
 #include "core.h"
+#include "fx/out.h"
 #include "fx/send_fx.h"
 #include "machines.h"
 #include "mod/mod.h"
@@ -22,7 +23,8 @@ using namespace core;
 
 static uint64_t g_us = 1000000;
 static float g_said[kVoices][16];
-static bool g_any = false;
+static bool g_any = false, g_outs = false;   // g_outs: the scenario sets a voice's LEV, PAN, WID: "out MS VOICE LEV PAN WID"
+static int g_out[kVoices][3];
 static void say(int ms) {
   for (int vi = 0; vi < kVoices; ++vi) {
     if (g_any && !memcmp(g_said[vi], (const float*)v[vi].p, sizeof g_said[vi])) continue;
@@ -32,6 +34,12 @@ static void say(int ms) {
     printf("\n");
   }
   g_any = true;
+  for (int vi = 0; vi < kVoices && g_outs; ++vi) {
+    const int o[3] = {out::control.lev[vi], out::control.pan[vi], out::control.wid[vi]};
+    if (!memcmp(o, g_out[vi], sizeof o)) continue;
+    memcpy(g_out[vi], o, sizeof o);
+    printf("out %d %d %d %d %d\n", ms, vi, o[0] * 128, o[1] * 128, o[2] * 128);
+  }
 }
 static void report(int vi, bool trig, const int* p) {
   std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, (uint8_t)(trig ? 0x04 : 0x03), (uint8_t)(kPlaits | vi)};
@@ -138,6 +146,9 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "hold")) {
       CHECK(sscanf(q, "%d %d", &a, &b) == 2);
       mod::manual((mod::Tid)a, (float)b / 128.0f);
+    } else if (!strcmp(w, "knob")) {                 // a voice's LEV, PAN or WID
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      out::set_param(a, b, c), g_outs = true;
     } else if (!strcmp(w, "kit")) {
       CHECK(sscanf(q, "%d", &a) == 1);
       const uint8_t k[] = {0xF0, 0x7D, 0x52, 0x54, 0x3B, 1, (uint8_t)a, 0xF7};

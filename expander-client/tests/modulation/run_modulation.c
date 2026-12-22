@@ -6,7 +6,7 @@
 // scale, plus the offset. The runtime's own part, a note's first frame among it, is tested there and in test_runtime.py.
 //   run_modulation SERVICE.exb SCENARIO    the lines trace_053 writes; to stderr the most calls and the longest step
 // More lines than trace_053's: list VOICE MASK (the stepped parameters), say HEX (a message, its answer printed),
-// regrant TRACK (its instance made anew on the same handle), play TRACK PARAM BASE (Play's parameter; "play MS ..."
+// regrant TRACK (its instances made anew on the same handles), play TRACK PARAM BASE (Play's parameter; "play MS ..."
 // lines say what it plays), project (another one).
 #define _GNU_SOURCE
 #include <math.h>
@@ -32,6 +32,7 @@ int plat_guard_call(void (*fn)(void*), void* arg, uint64_t* pc) { return (void)p
 
 #define DIE(...) (fprintf(stderr, "run_modulation: " __VA_ARGS__), fputc('\n', stderr), exit(1))
 #define VOICE 100          // track t's instance; 150 is track 0's second machine
+#define OUT 160            // track t's TRACK OUT
 #define PLAY 200
 #define ME 300
 #define TARGETS 201
@@ -51,11 +52,13 @@ static void fresh(int h, int params) {
 static int plays(int h, int p) {
   const struct target* t = &target[h];
   int v = (t->base[p] * t->scale[p] + EXB_MOD_ONE / 2) / EXB_MOD_ONE + t->offset[p];
-  return v < 0 ? 0 : v > 16383 ? 16383 : v;
+  const int hi = h >= OUT && h < OUT + 12 ? 127 * 128 : 16383;   // TRACK OUT holds its own top
+  return v < 0 ? 0 : v > hi ? hi : v;
 }
 static int my_part(int req, int part, int* first, int* count) {
   *count = 1;
   if (req >= 0 && req < 12 && part == 0 && !gone[req]) return *first = VOICE + req, 0;
+  if (req >= 18 && req < 30 && part == 0 && !gone[req - 18]) return *first = OUT + req - 18, 0;
   if (req == 0 && part == 3) return *first = 150, 0;
   if (req == 12 && part == -1 && target[PLAY].params) return *first = PLAY, 0;
   return -1;
@@ -64,7 +67,7 @@ static int my_param_info(int inst, int index, struct exb_param* p) {
   if (inst < 0 || inst >= TARGETS || index < 0 || index >= target[inst].params) return -1;
   memset(p, 0, sizeof *p);
   int v = inst == 150 ? 0 : inst < 112 ? track_voice[inst - VOICE] : -1, q = index & 15;
-  int step = v >= 0 ? lists[v] >> index & 1 : q < 2 || q == 3 || q == 4 || q == 7 || q >= 8;
+  int step = inst >= OUT && inst < OUT + 12 ? 0 : v >= 0 ? lists[v] >> index & 1 : q < 2 || q == 3 || q == 4 || q == 7 || q >= 8;
   return p->mod = step ? EXB_MOD_STEP : EXB_MOD_CONT, 0;
 }
 static int my_mod_scale(int inst, int index, int scale, int offset) {
@@ -140,7 +143,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   return f;
 }
 
-static int said[8][16], any, play_said[256];
+static int said[8][16], any, play_said[256], outs, out_said[8][3], together[8];
 static void say(int ms) {
   for (int v = 0; v < 8; ++v) {
     int p[16], t = 0;
@@ -159,6 +162,20 @@ static void say(int ms) {
     printf("\n");
   }
   any = 1;
+  for (int v = 0; v < 8 && outs; ++v) {
+    int o[3], t = 0, apart = 0;
+    while (track_voice[t] != v) ++t;
+    for (int k = 0; k < 3; ++k) {
+      o[k] = plays(OUT + t, k);
+      for (int u = 0; u < 12; ++u)
+        if (track_voice[u] == v && !gone[u] && !gone[t] && plays(OUT + u, k) != o[k]) apart = 1;
+    }
+    if (!apart) together[v] = ms;                     // (one made anew is looked up within 13 ms)
+    if (ms - together[v] > 13) DIE("%d ms: voice %d's TRACK OUTs play apart", ms, v);
+    if (!memcmp(o, out_said[v], sizeof o)) continue;
+    memcpy(out_said[v], o, sizeof o);
+    printf("out %d %d %d %d %d\n", ms, v, o[0], o[1], o[2]);
+  }
   for (int k = 0; k < target[PLAY].params; ++k)
     if (plays(PLAY, k) != play_said[k]) printf("play %d %d %d %d\n", ms, k / 16, k % 16, play_said[k] = plays(PLAY, k));
 }
@@ -195,6 +212,7 @@ int main(int argc, char** argv) {
 
   for (int t = 0; t < 12; ++t) fresh(VOICE + t, 17);
   fresh(150, 17);
+  for (int t = 0; t < 12; ++t) fresh(OUT + t, 3), target[OUT + t].base[0] = 100 << 7, target[OUT + t].base[1] = target[OUT + t].base[2] = 64 << 7;
   FILE* sf = fopen(argv[2], "r");
   if (!sf) DIE("cannot read %s", argv[2]);
   char line[600], w[16];
@@ -258,8 +276,13 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "bpm") && sscanf(q, "%d", &a) == 1) bpm = a, clk.tempo = (uint32_t)a * 10, event(EXB_EV_CLOCK);
     else if (!strcmp(w, "start")) clk.state = EXB_PLAY, ++clk.starts, playing = 1, marks = 0, next = frame, event(EXB_EV_CLOCK);
     else if (!strcmp(w, "stop")) clk.state = EXB_STOP, playing = 0, event(EXB_EV_CLOCK);
-    else if (!strcmp(w, "regrant") && sscanf(q, "%d", &a) == 1) fresh(VOICE + a, 17);
-    else if (!strcmp(w, "shed") && sscanf(q, "%d %d", &a, &b) == 2) gone[a] = b, fresh(VOICE + a, 17);
+    else if (!strcmp(w, "regrant") && sscanf(q, "%d", &a) == 1) fresh(VOICE + a, 17), fresh(OUT + a, 3);
+    else if (!strcmp(w, "shed") && sscanf(q, "%d %d", &a, &b) == 2) gone[a] = b, fresh(VOICE + a, 17), fresh(OUT + a, 3);
+    else if (!strcmp(w, "knob") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
+      outs = 1;
+      for (int t = 0; t < 12; ++t)
+        if (track_voice[t] == a) target[OUT + t].base[b] = k << 7;
+    }
     else if (!strcmp(w, "play") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!target[PLAY].params) fresh(PLAY, 192);
       target[PLAY].base[a * 16 + b] = k;

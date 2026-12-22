@@ -47,12 +47,14 @@ bool takes(int l, int type, int id) {
     default: return false;
   }
 }
+}  // namespace
 int special_of(int l, int type, const char* name) {
   const int n = type == kInput ? (l == kSamples ? kInputs : 0) : builtins(l);
   for (int i = 0; i < n; ++i)
     if (same(name, special_name(l, type, i))) return i;
   return -1;
 }
+namespace {
 const char* base(const char* path) {
   const char* s = last(path, '/');
   return s ? s + 1 : path;
@@ -280,6 +282,7 @@ bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT 
         const int w = buf[at] | buf[at + 1] << 8, li = w >> 10;
         if (li < kLists) used[li][w & 1023] = (uint16_t)(buf[at + 2] | buf[at + 3] << 8);
       }
+    if (take_old(ctx, nullptr)) return load = kLoads, true;
     load = -1, at_row = 0;
     return true;
   }
@@ -297,6 +300,20 @@ bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT 
   if (why) lock(i, why), load += kPerList - 1 - k;
   else ++load;
   return true;
+}
+void Pools::old_wait() { load = kLoads; }
+void Pools::old_done() { load = -1, at_row = 0, changed |= (1u << kLists) - 1; }
+bool Pools::old_row(int i, int c, const Entry& n) {
+  Entry x = n;
+  if (has_file(x)) {
+    if (path_check(i, x.path) != kOk) return false;
+    if (!x.name[0]) name_of(x.path, x.name);
+  } else if (x.type != kEmpty) x = special(i, x.type, x.id);
+  return put(i, c, x), true;
+}
+void Pools::old_taken(int i) {
+  l[i].own = true, l[i].dirty = kHeadBit | (kHeadBit - 1), l[i].fails = 0;
+  at_row = 0;
 }
 bool Pools::save_one(uint64_t now) {   // true: wrote one, or was refused
   for (int i = 0; i < kLists; ++i) {
@@ -332,7 +349,7 @@ void Pools::save_used(uint64_t now) {
 }
 void Pools::step(uint64_t now, bool playing) {
   if (load >= 0) {
-    if (!wait) load_one();
+    if (!wait && load < kLoads) load_one();
     return;
   }
   if (!playing)
@@ -342,7 +359,7 @@ void Pools::step(uint64_t now, bool playing) {
   if (used_dirty && !playing && now - used_at >= kUsedDelay) save_used(now);
 }
 uint32_t Pools::due(uint64_t now, bool playing) const {
-  if (load >= 0) return wait ? ~0u : 0;
+  if (load >= 0) return wait || load >= kLoads ? ~0u : 0;
   if (at_row >= 0 || gen != idx->gen) return 0;
   uint64_t at = ~0ull;
   for (const auto& x : l)
@@ -559,6 +576,10 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   if (!starts(p, "pool") || (p[4] && p[4] != '=')) return false;
   const char* a = p[4] ? p + 5 : "";
   o->raw("pool: ");
+  if (starts(a, "import:")) {
+    const bool on = load < 0 && !playing && take_old(ctx, a + 7);
+    return o->raw("import ").raw(a + 7).raw(on ? ": READING" : playing ? ": PLAYING: STOP FIRST" : ": nothing to take: no such key, or no list is the template"), true;
+  }
   if (!*a || same(a, "status")) {
     o->raw(ready() ? "samples " : "(loading) samples ").num((uint32_t)count(kSamples)).raw(", wavetables ");
     o->num((uint32_t)count(kTables)).raw(", instruments ").num((uint32_t)count(kInstr));

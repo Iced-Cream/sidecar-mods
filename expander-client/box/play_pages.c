@@ -125,10 +125,8 @@ static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
   if (pp.seq_view && pl_page.in) { pp_close(); return; }
   if (pp_put(m, 3, PL_QN / 2)) pp.seq_view = 1;
 }
-static const struct xn_key pl_keys[] = {
-  { PL_P_UP, PL_P_TRIG, XN_K_CALL, 0, pp_shortcut },
-  { PL_P_UP, PL_P_T6, XN_K_CALL, PL_CODE_SONG, pp_shortcut },
-};
+#define PL_SHORTCUTS { PL_P_UP, PL_P_TRIG, XN_K_CALL, 0, pp_shortcut }, \
+                     { PL_P_UP, PL_P_T6, XN_K_CALL, PL_CODE_SONG, pp_shortcut }     /* sc_decl's */
 
 /* --- keys and turns ------------------------------------------------------------------------------------------------------ */
 

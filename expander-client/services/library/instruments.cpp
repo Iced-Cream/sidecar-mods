@@ -11,7 +11,6 @@ using namespace rows;
 using voices::code_of;
 using voices::row_of;
 
-constexpr uint8_t kVersion = 1;
 constexpr int kChars = 512;                // of the text a step
 constexpr int kMarkChars = 4096;               // characters looked through for an .elmulti's mark a step
 constexpr int kTakeRegions = 32, kTakeSamples = 16, kResolves = 8, kKeeps = 16;   // a step
@@ -47,12 +46,12 @@ void encode(const core::msamp::Region& r, uint8_t* d) {
                        r.lorand, r.hirand, r.attack, r.hold, r.decay, r.sustain, r.release};
   memcpy(d + 36, f, sizeof f);
 }
+}  // namespace
 void sfz_name(const uint8_t* key, char out[32]) {
   memcpy(out, "library/sfz/", 12);
   for (int k = 0; k < 16; ++k) out[12 + k] = "0123456789abcdef"[key[k / 2] >> (k & 1 ? 0 : 4) & 15];
   out[28] = 0;
 }
-}  // namespace
 
 // ---- the text
 void Reader::start(const char* p) {
@@ -422,7 +421,7 @@ bool Instruments::done(const struct exb_event& e) {
     member_job = 0;
     if (loading < 0 || set[loading].st != Set::kMembers) return true;   // (written, or no longer wanted)
     Set& x = set[loading];
-    if (!e.b && e.n == (uint32_t)(4 + x.nsamples * kMember) && text_buf[0] == 'M' && text_buf[1] == kVersion &&
+    if (!e.b && e.n == (uint32_t)(4 + x.nsamples * kMember) && text_buf[0] == 'M' && text_buf[1] == kKeepVersion &&
         r16(text_buf + 2) == (uint32_t)x.nsamples)
       memcpy(x.member, text_buf + 4, (size_t)x.nsamples * kMember);
     x.st = Set::kResolve, x.at = 0;
@@ -598,7 +597,7 @@ void Instruments::keep(int s) {
   if (member_job > 0 || loading >= 0) return;
   x.keep = false;
   if (!x.learned || !x.has_key) return;
-  text_buf[0] = 'M', text_buf[1] = kVersion, w16(text_buf + 2, (uint32_t)x.nsamples);
+  text_buf[0] = 'M', text_buf[1] = kKeepVersion, w16(text_buf + 2, (uint32_t)x.nsamples);
   memcpy(text_buf + 4, x.member, (size_t)x.nsamples * kMember);
   char name[32];
   sfz_name(x.key, name);

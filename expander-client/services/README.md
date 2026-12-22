@@ -144,11 +144,32 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **0.5.3's folders are in the shared folder** (D10): `/Samples/kick.wav` in a line is `/shared/Samples/kick.wav`, and both
   are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
 - **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
-- **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
+- **A 0.5.3 card's folders** move into the shared folder, and its settings into the mod's own, at the first start
+  (`EXB_JOB_ADOPT`, D10).
 - **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's, CHOP's and MULTISAMPLE's voices. WAVETABLE does not say its row
   to this service yet, so WAVETABLES' rows are never "in use". A machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
-  files, slice maps, table levels, presets, bundles, the recorder and the sampler.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), slice maps, table levels, presets,
+  bundles, the recorder and the sampler.
+
+**A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
+`samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
+mod's own folder (decided 2026-12-22), and a project's files become its records when it is first opened. Needs `exb_project`
+from expander-runtime.
+
+- **Once for each list**: only one the project has no records of. The files stay as they are and are not read again after the
+  project is saved. The lists are not ready until this is over, so no voice hears the template first.
+- **Found by the project's name.** 0.5.3 files them under the Rytm's project slot, which the Expander is not told, and
+  `projects.txt` has the name of each. When several slots had a project of that name none is taken: the log names their keys
+  and `pool=import:@005` takes one, into the lists that are still the template. A name that is not there is looked for as a
+  folder, which is how 0.5.3 filed a project before it knew the slots. A new project with an old one's name gets its lists.
+- **Refused as 0.5.3 does**: a damaged list, or one of a newer Sidecar, locks that list and nothing is written.
+- **An instrument's samples** by content go where its members are kept (below), so one that moved since is found.
+- **Left out**: a row whose path is over 120 characters with `/shared` (the log counts them), and what was "always in RAM",
+  because every sample is.
+- **MISSING at first**: rows with files in `/GRANULAR`, `/WAVETABLES` or `/MULTISAMPLE` at the card's root. These folders are
+  not among those that move; moved into `Expander/shared` by hand, the files are found by their content.
+- **Step times** for three full lists with 21,000 samples of instruments, the least of twelve host runs for each step: 14 us
+  at most. Times three is an estimate for a Pi 4 (42 us); not measured on one.
 
 **The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
 with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
@@ -322,7 +343,7 @@ An instance with a send FX in it holds upstream's `SendFx` whole (5.6 MB: STUTTE
 
 `trackout/` is one small service a Sidecar track, after its machine or INSERT. It holds what upstream does to a voice
 between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit on the track's own channel. The box side
-(the OUT choice, the values in the kit, the page) is not written yet; this is what it is built against.
+(the OUT choice, the values in the kit, the page) is `box/trackout.c`; this is what it is built against.
 
 | port | | |
 |---|---|---|
@@ -392,11 +413,12 @@ starts on its modulated value, a step lock stays the base, and the service hears
 offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
 
 - **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
-  tracks and every machine of theirs). The sequencer's and arpeggiator's settings are kept in a kit and move nothing, as
-  in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
+  tracks and every machine of theirs), and its LEV, PAN and WID (O1..O8), on the TRACK OUT of each of its tracks. The
+  steps between two whole values play there too, where 0.5.3 rounds them. The sequencer's and arpeggiator's settings are
+  kept in a kit and move nothing, as in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
   2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
   (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
-  sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
+  sends, inserts, buses, master and the Rytm's own parameters are kept in a kit and move nothing until their
   services exist. A send that is a route's gain is not a parameter, so it needs another way.
 - **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
 - **Idle**, with no LFO aimed and no scene on the fader, it asks for no wake.
@@ -409,7 +431,7 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **Not here yet**: MIDI learn, the XY pad and the Rytm's own parameters;
   reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
 
-`make test-modulation` runs 15 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 16 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
 the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 
