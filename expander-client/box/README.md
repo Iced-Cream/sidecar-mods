@@ -119,7 +119,7 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
-Checked 2026-12-21 with expander-core branch box-return-want, expander-runtime 231a0f8 and core-ar2 0.38 (elekloader fork
-branch core-ar2-ob-send-event): 172 passed; the Rytm object is 10.3 KB of code, 0.9 KB data, 2.0 KB bss. The FX return's MAC
-loop was also run in unicorn's ColdFire V4e: it gives the C reference's result within 2 LSB on positive samples, at half
-scale, because unicorn leaves out the fractional shift and the signs. Its scale and signs are for the emulator gate.
+Checked 2026-12-22 with expander-core branch box-return-want, expander-runtime e23edd5 and core-ar2 0.38 (elekloader fork
+branch core-ar2-ob-send-event): 172 passed. The emulator gate of the same day (expander-runtime 231a0f8) passed flashed and
+on +Drive, a 0.5.3 project's move to both included. Not run on a unit: PRE and POST sides (the emulator crosses them for
+stock's own reverb too) and every sound.
