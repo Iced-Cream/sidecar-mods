@@ -1,0 +1,81 @@
+# The questions: make a poly track, its menu, off, the kept notes, PRINT, why not
+machine 1 0x48
+machine 2 0x4a
+machine 5 0x09
+machine 6 0x7f
+frames 1440000
+9600 page 1
++9600 shot plain
++4800 tap 44
++4800 shot yes
++4800 tap 44
++4800 shot yes_yes
++4800 tap 45
++4800 shot no
++4800 turn 1 3
++4800 shot turn_b
++4800 tap 44
++4800 shot made
++4800 tap 0
++4800 tap 6
++4800 shot two_notes
++4800 key 80 1
++4800 shot func
++4800 tap 43              # FUNC + DOWN: the track's menu
++4800 key 80 0
++4800 shot menu
++4800 tap 43
++4800 shot menu_1
++4800 tap 43
++4800 shot menu_2
++4800 tap 41
++4800 shot menu_2_right
++4800 turn 0 1
++4800 shot menu_turn
++4800 tap 43
++4800 shot menu_3
++4800 tap 43
++4800 shot menu_4
++4800 tap 44
++4800 shot menu_4_yes
++4800 key 80 1
++4800 tap 43
++4800 key 80 0
++4800 tap 42
++4800 shot menu_up
++4800 tap 44
++4800 shot print
++144000 shot print_over
++4800 key 80 1
++4800 tap 43
++4800 key 80 0
++4800 tap 43
++4800 tap 44              # TURN OFF
++4800 shot off
++4800 tap 44
++4800 shot off_yes
++9600 page 1
++9600 shot plain_again
++4800 turn 1 2
++4800 tap 44
++4800 shot restore
++4800 tap 45
++4800 shot restore_no
++4800 key 80 1
++4800 tap 44
++4800 key 80 0
++4800 shot restore_undo
++144000 select 2
++4800 turn 1 1
++4800 shot make_2
++4800 tap 45
++4800 shot make_2_no
++4800 select 5
++4800 turn 1 1
++4800 shot juno
++4800 tap 45
++4800 select 6
++4800 turn 1 1
++4800 shot analog
++4800 tap 44
++4800 shot analog_yes

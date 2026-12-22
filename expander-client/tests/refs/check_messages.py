@@ -73,7 +73,7 @@ def gran(p, *more, **kw):
 ref, _ = gran(pad)
 y, sent = gran(card, *POOL, *told(3000))
 check("GRANULAR: a trig waits for its sample", first(y) is not None and 2900 < first(y) < 4000)
-check("GRANULAR: it asks SAMPLES for the row, and says the slot it plays", b"SW\x01\x00" in sent and b"SP\x03\x00" in sent)
+check("GRANULAR: it asks LIBRARY for the row, and says the slot it plays", b"SW\x01\x00" in sent and b"SP\x03\x00" in sent)
 y, _ = gran(card, *POOL, *told(12100))
 check("GRANULAR: 250 ms at most", first(y) is None)
 kind = "msg 0 " + (b"GK" + sc.u14(1) + bytes([11])).hex()

@@ -1,0 +1,80 @@
+# Sidecar's web page (port plan WP7.2)
+
+Upstream's page (`../upstream/web-next`, 0.5.3) as the mod's WEB bundle: the Expander runtime serves it at
+`http://sidecar.local` and on the mod's own port (expander-runtime `docs/WEB.md`, "Mods' pages").
+
+```sh
+make            # typecheck, build, pack build/sidecar-web.zip
+make test       # upstream's unit tests and this part's
+make browser    # the bundle in a browser, against the runtime's host build (`RT=<built expander-runtime checkout> make browser`,
+                # RT in front: after `make` it would also reach the runtime's own Makefile)
+make serve      # the same to look at by hand
+```
+
+The same commit gives the same bytes, so both elemods can name the bundle by its hash (D7).
+
+## How it is put together
+
+Upstream's page speaks to one WebSocket and some HTTP endpoints of the Sidecar engine. Here both ends of that are in the
+browser: `src/host.ts` stands where the socket and `fetch` were, and behind it are the runtime's own endpoints and
+Sidecar's control services. Upstream's client, pages and stores stay as they are, but for one small patch
+(`../upstream/patches/web-next-expander.patch`).
+
+| File | What |
+|---|---|
+| `src/host.ts` | The connection: status, log, commands, topics and queries, and the pairing's life |
+| `src/channel.ts` | The messages to and from the control services (below) |
+| `src/runtime.ts` | The runtime's status as the members upstream's page reads |
+| `src/served.ts` | Which pages and sections show |
+| `src/pairing.ts`, `PairCard.vue` | Pairing by the code on the Rytm |
+| `src/*Card.vue`, `settings.ts` | The Settings sections that differ from upstream's |
+
+## What shows
+
+Home (overview, log) and Settings' Look, Expander, Storage, Wi-Fi, Access, Update and About stand on the runtime alone and
+always show. Every other page or section shows once a running control service names it in its hello, so none is there
+with nothing behind it. A service names a section only when it serves all that section asks for;
+`../upstream/web-next/PARITY.md` lists that, row by row.
+
+| Upstream's row | Here |
+|---|---|
+| Pairing: code, resume, stale pairing | The runtime's pairing. "Show it on the Rytm" is gone: the code is asked for on the Rytm |
+| Forget every device | `xrt.py unpair`, with the Expander's key |
+| Home's CPU, FIFO, underrun and power figures | Hidden: the runtime does not report them |
+| Wi-Fi | No list of networks: the runtime does not look for them. The name is typed |
+| USB-C | Not here: the runtime stores the mode but does not read it yet |
+| MIDI bridge | Left out (port plan R12) |
+| Storage's eject, card test and bench | Not here: the runtime has none |
+| Update | The Expander's own boot file; Sidecar's parts come with the mod |
+| Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
+| Classic page | Left out |
+
+## The channel
+
+A page's message goes to every control service of the mod on that box, so each message begins with whose it is: a
+service's number is its request number (`../services/common/requests.h`: Play 12, Modulation 13, Library 14, Display 15).
+Numbers are little endian. A message is at most 4096 bytes; `../services/common/web.h` is the services' side.
+
+To a service: `u8 to, u16 id, u8 kind`, then text.
+
+| Kind | Text | Answer |
+|---|---|---|
+| `c` | A command as upstream's console takes it: `brightness=50` | `r` |
+| `q` | A request: `GET /lists?x=1`, and after a newline its body. Empty: who is there? | `d`, or `r` when it is refused; `h` |
+| `s` | A topic wanted: its name, the ms between two pushes (0: the service's choice), and for `spectrum` the strip | `p`, for as long as the page is open |
+| `u` | A topic no longer wanted | |
+
+From a service: `u8 from, u16 id, u8 kind`, then:
+
+| Kind | Rest |
+|---|---|
+| `h` | JSON: `name`, and lists of the `topics`, `commands` (the word before `=`), `paths` and `sections` (`/mix/mixer`) it serves. Sent when the service starts, when a page opens, and when asked |
+| `r` | `u16` code (200, or HTTP-like), then a sentence for the user |
+| `d` | A piece of an answer: `u32` at, `u32` total, bytes |
+| `p` | A piece of a topic's news, JSON: `u8` length and the topic's name, then as `d`. The id numbers the push |
+
+Pieces come in order; a push with a piece missing is dropped. The topic `status` needs no `s`: a service pushes its part of
+upstream's status when it changes and when a page opens, and the page puts the parts together. An answer has 4.5 s.
+
+The pairing code is not on the channel. The service that draws Sidecar's pages asks for it with `exb_web_pair(1)` when the
+user does, and draws what `EXB_EV_WEB` brings (`test/t_display.cpp` shows the calls).

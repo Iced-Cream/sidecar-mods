@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """GRANULAR, CHOP, MULTISAMPLE and LIVE IN under expander-runtime's C runtime and its simulated wire (`make pooltest`):
-they load, are granted, and play from expander-core's BOX POOL with SAMPLES in a request of its own. The
+they load, are granted, and play from expander-core's BOX POOL with LIBRARY in a request of its own. The
 reference check (../refs) proves the sound with a stand-in for the pool; here the pool and the messages are the real
 ones. What the machine's own control service will send (a slice map, an instrument) the mod sends to the voice itself.
 
@@ -16,7 +16,7 @@ import crt
 import test_blobs_run as t
 import world
 from sim.box import Mod, ModReq
-from test_samples_pool import BYTES, CORE, K, LIBRARY, NONE, READ, REFS, SERVICES, UNITY, check_refs, matches, u14
+from test_samples_pool import BYTES, CORE, K, LIBRARY, NONE, READ, REFS, SERVICES, UNITY, check_refs, matches, say, u14
 
 import sampled_cases  # noqa: E402  (tests/refs, on the path by test_samples_pool)
 
@@ -27,9 +27,9 @@ LATE = 14 * 4 + 12 + 96                                           # the next blo
 
 
 class One:
-    """One voice of one machine, SAMPLES beside it, the project's rows A001..A005 in the card's shared folder."""
+    """One voice of one machine, LIBRARY beside it, the project's rows A001..A005 in the card's shared folder."""
 
-    def __init__(self, tmp_path, service, inputs=(), control="SAMPLES"):
+    def __init__(self, tmp_path, service, inputs=(), control="LIBRARY"):
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -42,7 +42,7 @@ class One:
             return {**{p: ((1, v, p), (0, p, 0), UNITY) for p in (0, 1)},
                     **{2 + n: ((0, ch, 0), (1, v, port), UNITY) for n, (ch, port) in enumerate(inputs)}}
         # ~T PUSER is expander-core's test user: it passes the mod's bytes to the pool, and the answers back
-        controls = {"SAMPLES": SERVICES / "samples.exb", "~T PUSER": CORE / "t_puser.exb"}
+        controls = {"LIBRARY": SERVICES / "library.exb", "~T PUSER": CORE / "t_puser.exb"}
         voice = Mod(4, items=[blob(LABEL[service], SERVICES / f"{service}.exb"), blob(control, controls[control])],
                     requests=[ModReq(0, [[LABEL[service], 1, 1]], plays=1), ModReq(LIBRARY, [], control=control)],
                     routes=routes, invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
@@ -50,15 +50,16 @@ class One:
         folder.mkdir(parents=True)
         for name in sampled_cases.SAMPLES:
             shutil.copy(INPUTS / f"{name}.wav", folder)
-        self.w = t.running(core, voice, card_dir=tmp_path, services=(1, 2, 3, 4, 5))
+        self.w = t.running(core, voice, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 8))
         self.mod = self.w.box.mods[1]
         g = self.mod.grants[0]
         self.voice, self.control = g.handles(0)[0], self.mod.grants[LIBRARY].control
         assert self.control != NONE
-        for k, name in enumerate(sampled_cases.SAMPLES if control == "SAMPLES" else ()):
-            self.tell(self.control, bytes([*b"SR", *u14(k + 1), *f"/shared/Samples/{name}.wav".encode()]))
+        self.w.run(100)                                           # its lists are read, a record a step
+        for k, name in enumerate(sampled_cases.SAMPLES if control == "LIBRARY" else ()):
+            say(self.w, self.control, f"set:A{k + 1:03}:/shared/Samples/{name}.wav")
         self.w.run(20)
-        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of SAMPLES' grant
+        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of LIBRARY's grant
 
     def tell(self, inst, data):
         self.w.box.send("MSG", inst=inst, stamp=NONE, data=data)
@@ -79,7 +80,7 @@ class One:
     def play(self, lines, ms):
         """A reference case's lines at frame 0, in the box's own words: what comes before the trig first, then the trig."""
         lines = [ln.split() for ln in lines if ln.split()[0] in ("param", "msg", "trig")]
-        for ln in lines:                                          # rows are SAMPLES' to answer, not the case's
+        for ln in lines:                                          # rows are LIBRARY's to answer, not the case's
             if ln[0] == "param" and ln[1] == "0":
                 t.param(self.w, self.voice, int(ln[2]), int(ln[3]))
             elif ln[0] == "msg" and bytes.fromhex(ln[2])[:2] != b"SS":

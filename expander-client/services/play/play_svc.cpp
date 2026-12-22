@@ -9,6 +9,7 @@
 #include "exb_desc.h"
 #include "hooks.h"
 #include "midim/midim.h"
+#include "page.h"
 #include "play.h"
 #include "ui/remote.h"
 
@@ -102,11 +103,13 @@ void from_mod(const uint8_t* d, int n) {
     case kFillJob:
       return fill::request(b, nb);
     default:
+      page::from_mod(d[0], b, nb);
       return;
   }
 }
 
 void event(const struct exb_event& e) {
+  if (page::event(e)) return;
   switch (e.type) {
     case EXB_EV_MSG:
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
@@ -137,7 +140,7 @@ void begin() {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = false;
-  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset();
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), page::begin();
   voice::grants(), seq::project(), clock_now();
 }
 
@@ -158,6 +161,7 @@ void step(void* inst, const struct exb_step* s) {
   uint32_t ms = now_ms();
   live::tick(ms);
   seq::tick(ms);
+  page::tick(ms);
   // At least one block a step, however slow it has been so far; while the pattern to play is still being read there are
   // none to make, and a record goes first
   if (seq::work())
@@ -170,11 +174,16 @@ void step(void* inst, const struct exb_step* s) {
   i->idle = !seq::work() && !live::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
-  else if (uint32_t us = fill::wake_us()) exb_wake(us);
-  else if (seq::watch()) exb_wake(kWatchUs);
+  else {
+    uint32_t us = fill::wake_us();
+    if ((seq::watch() || page::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
+    if (us) exb_wake(us);
+  }
 }
 
-const struct exb_control control = {EXB_IF, nullptr, make, step, nullptr, nullptr};
+void draw(void*, const struct exb_canvas* c) { page::draw(c); }   // beside the steps (page.h)
+
+const struct exb_control control = {EXB_IF, nullptr, make, step, draw, nullptr};
 }  // namespace
 
 namespace core {

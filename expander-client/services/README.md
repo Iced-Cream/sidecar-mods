@@ -3,12 +3,15 @@
 Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is ported as its own EXB render service,
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
 adds is the glue that upstream's `core/voices.cpp` and the machine's own module did for one voice.
-The Play control service (WP3.2a) is described in `play/README.md`.
+The Play control service (WP3.2a) is described in `play/README.md`, the Display control service (WP6.2) in
+`display/README.md`.
+A control service talks to the web page with `common/web.h` (`../web/README.md`, "The channel").
 
 ```sh
 make EXPANDER_RUNTIME=<expander-runtime checkout>        # build/aarch64/*.exb and build/host/*.exb
 make test EXPANDER_RUNTIME=...                           # the reference check (../tests/refs/README.md)
 make pooltest EXPANDER_RUNTIME=... EXPANDER_CORE=...      # the sample machines on the box pool (below)
+make test-library EXPANDER_RUNTIME=... EXPANDER_CORE=...  # the pool lists (below)
 python3 ../tests/refs/stress.py                          # the stress table (after make build/host/run_service)
 python3 ../tests/refs/sizes.py                           # the sizes table
 ```
@@ -71,7 +74,7 @@ holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `str
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
-  the box pool, SAMPLES says (below). A voice keeps every answer, so a row it had
+  the box pool, LIBRARY says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
 - **Not streamed** (decided 2026-12-21: streaming is WP5.2's, with MULTISAMPLE). Until then two things differ from
   0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
@@ -93,7 +96,7 @@ is the control service's (WP5.2), which these messages are the seam to:
 | MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back | `'M' 'W'` the row it has, and whether its instrument is here |
 | LIVE IN | - | `'L' 'S'` input level, gate, guard |
 
-GRANULAR and CHOP also speak SAMPLES' messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
+GRANULAR and CHOP also speak LIBRARY's messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
 gets pool slots with its instrument, so its sender must load and pin those samples and let the voice read the pool
 (`exb_pool_from`).
 
@@ -113,29 +116,71 @@ Where they differ from 0.5.3:
 instruments, the least memory. `make pooltest` runs the four under the runtime's C build on the real BOX POOL
 (`../tests/pool/test_sampled_machines.py`).
 
-## SAMPLES, the control part
+## LIBRARY, the control part
 
-`samples/samples_svc.cpp` (WP5.1) is one control service for the sample machines of every track. It asks BOX POOL
-(expander-core `services/boxpool`) to load, pin and unpin, and tells the voices their slots; its head has the messages.
+`library/` is the one control service that keeps what the project plays from the card (WP5.2's first part, WP5.1's SAMPLES
+before it), request 14 of the mod (`common/requests.h`). `library_svc.cpp`'s head has every message.
+
+**The pool lists** (`pools.cpp`; upstream's `core/lib/pools.cpp`): SAMPLES, WAVETABLES and INSTRUMENTS, eight banks of 127
+rows each, with upstream's template, guards (a row in use asks, one playing wants the transport stopped), the list of rows
+seen playing, and one level of undo. The page and the mod edit them with upstream's console words:
+
+| Words after `pool=smp:` (or `wt:`, `inst:`) | |
+|---|---|
+| `set:A010:/Samples/kick.wav`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
+| `add:B:<path>`, `take:<path>` | in the bank's first free row; in the bank last shown |
+| `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
+| `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
+
+- **Kept in the project's records**, so a pool goes with the Rytm's own save, reload and copy of a project; 0.5.3 has files
+  on the card. Half a bank a record, written by the edit that changed it. A record of a newer version, or a damaged one,
+  locks its list: nothing plays from it and it is not written over.
+- **A file is its path.** 0.5.3 knows a file by its content (sha256) and finds it again after a move. That needs the card's
+  index, which is still to be built (expander-runtime PR 108 has the jobs that list, read and hash files). So a row's state
+  is UNVERIFIED (or MISSING once the pool could not read it), and a path that names nothing is taken.
+- **0.5.3's folders are in the shared folder** (D10): `/Samples/kick.wav` in a line is `/shared/Samples/kick.wav`, and both
+  are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
+- **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
+- **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
+- **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's and CHOP's voices. WAVETABLE and MULTISAMPLE do not say their row
+  to this service yet, so their lists' rows are never "in use". A machine that rests in its track's group still counts.
+- **Not here yet**: `fill`, `assign`, `accept`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
+  files, instruments' samples, slice maps, table levels, presets, bundles, the recorder and the sampler.
+
+**The page's Pool section** (`pool_page.h`, over `common/web.h`): `GET /pool` as upstream's `poolweb.cpp` answers it, and
+the command `pool=`, whose answer goes to the runtime's log, where upstream's page waits for it.
+
+- **An answer is written a bite a step**, 16 rows or 128 codes, and sent when it is whole: a full bank is up to 48 KB.
+- **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
+- **Not told**: the project's name, a file's size, an instrument's members. No row is ever CHANGED, so Accept does not show.
+- **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
+
+**The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
+voices their slots.
 
 - **Loads** when a voice first has a row (its knob, or a trig's own value), as upstream; nothing up front.
 - **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
-- **Rows** come from the mod for now (`'S' 'R' row path`). The library, the pool lists, pages and presets are WP5.2's.
-- **One instance for the mod**, in a request of its own that the library control service takes over (D13's split, decided
-  2026-12-21). A voice names it by its request number (`common/requests.h`, `EXB_CONTROL_OF`), which needs
+- **A file that could not be read** is tried again when a voice next asks for its row.
+- **One instance for the mod** (decided 2026-12-21). A voice names it by its request number (`EXB_CONTROL_OF`), which needs
   expander-runtime with PR 98. It has room for 64 voices: four sample machines on each of the twelve tracks, and 16 more.
-- **Asked until answered.** SAMPLES may be granted after a voice, and what is sent to it before is lost without a word. So a
-  voice says its row and slot again every 50 ms until SAMPLES has answered for the row (`common/row_slots.h`).
+- **Asked until answered.** LIBRARY may be granted after a voice, and what is sent to it before is lost without a word. So a
+  voice says its row and slot again every 50 ms until LIBRARY has answered for the row (`common/row_slots.h`).
 - **Made again**, it says so to the voices of all tracks (`'S' 'N'`), and each that has a row or plays a slot tells it
-  both, so its samples are loaded and pinned anew. The mod has to send the rows' files again.
+  both, so its samples are loaded and pinned anew.
 - **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
   control service of another request's grant.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
   with the voice's handle. The mod sets the six knobs; the client does not do that yet.
-- **Not wired into the client yet**: its request, the INVITE below, the rows' files and the six knobs.
+- **Not wired into the client yet**: its request, the INVITE below, and the six knobs.
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
-`make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, SAMPLES and BOX POOL
+`make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
+page (`../tests/library/README.md`). The pool lists' longest steps (a record or the template read, an edit, with two full
+lists) take about 14 us each on a PC, so about 42 us on a Pi 4 by the host x 3 rule, of the 100 a control service may take;
+a bite of the page's bank takes 6 us on a PC. Not measured on a Pi. `make -C ../web browser` has the Pool section in a
+browser.
+
+`make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
@@ -264,7 +309,7 @@ sound seldom reaches the knee.
   service: a poly track's notes become instances of the voice group (WP1.4). 6-OP FM's chord notes stay inside the
   FM instance (its wanted memory), as poly.cpp plays them on the voice.
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
-  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through SAMPLES to the mod (above).
+  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through LIBRARY to the mod (above).
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
 - **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's (MODULATION, below): the runtime puts them
   on each value, and a PARAM event carries what plays in `b` and the box's own value in `n`. JUNO's knob sync goes by
