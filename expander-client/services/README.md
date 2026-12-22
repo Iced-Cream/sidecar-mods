@@ -130,29 +130,47 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 | `set:A010:/Samples/kick.wav`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
 | `add:B:<path>`, `take:<path>` | in the bank's first free row; in the bank last shown |
 | `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
+| `accept:A010` | a CHANGED row takes its file's new content |
 | `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
 
 - **Kept in the project's records**, so a pool goes with the Rytm's own save, reload and copy of a project; 0.5.3 has files
   on the card. Half a bank a record, written by the edit that changed it. A record of a newer version, or a damaged one,
   locks its list: nothing plays from it and it is not written over.
-- **A file is its path.** 0.5.3 knows a file by its content (sha256) and finds it again after a move. That needs the card's
-  index, which is still to be built (expander-runtime PR 108 has the jobs that list, read and hash files). So a row's state
-  is UNVERIFIED (or MISSING once the pool could not read it), and a path that names nothing is taken.
+- **A file is its content** (sha256), as in 0.5.3: one that moved is found again and its row takes the new path, one content
+  under two names is one row, and a path that names nothing is refused. The card's index (below) says where a content is.
+  A row's state is upstream's word: EXACT, MOVED, CHANGED (other content under its name: `accept`), MISSING, UNVERIFIED
+  (a file is there, its content not read yet) or PENDING (the card is not read yet).
 - **0.5.3's folders are in the shared folder** (D10): `/Samples/kick.wav` in a line is `/shared/Samples/kick.wav`, and both
   are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
 - **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
 - **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
 - **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's and CHOP's voices. WAVETABLE and MULTISAMPLE do not say their row
   to this service yet, so their lists' rows are never "in use". A machine that rests in its track's group still counts.
-- **Not here yet**: `fill`, `assign`, `accept`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
+- **Not here yet**: `fill`, `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
   files, instruments' samples, slice maps, table levels, presets, bundles, the recorder and the sampler.
+
+**The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
+with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
+expander-runtime PR 112), a step only takes in a few entries.
+
+- **Read once an instance starts**, after a 0.5.3 card's folders have moved, and again a second after the page put a file
+  there or on `lib=rescan`. `lib` says how far it is. A computer's changes to the card show at the next start or rescan.
+- **Hashed one file at a time**: what a row needs first, the rest only while the transport stands.
+- **Kept on the card**, `library/000` to `127` in the mod's folder for this box, 128 files each, so a start hashes only what
+  is new or whose size or time is another. Two contents of one length written within the same two seconds (FAT's step) look
+  alike, unless the page put the second.
+- **Room** for 16384 files and 1024 folders (upstream: 400000 files), about 3 MB. A name of 99 characters or more, or a
+  path of more than 120, is left out. While anything is left out, a path the index does not know is taken, UNVERIFIED.
+- **Step times**, 16384 files, the least of eight host runs: 5.5 us at worst while it reads the card, 3.5 us while it
+  hashes, 6 us for the rows. Times three is an estimate for a Pi 4 (18 us); not measured on one.
+- **The page may write to the shared folder** (`exb_web_folder`), what its mod may change there. No section does yet.
 
 **The page's Pool section** (`pool_page.h`, over `common/web.h`): `GET /pool` as upstream's `poolweb.cpp` answers it, and
 the command `pool=`, whose answer goes to the runtime's log, where upstream's page waits for it.
 
 - **An answer is written a bite a step**, 16 rows or 128 codes, and sent when it is whole: a full bank is up to 48 KB.
 - **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
-- **Not told**: the project's name, a file's size, an instrument's members. No row is ever CHANGED, so Accept does not show.
+- **Not told**: the project's name, an instrument's members.
 - **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the

@@ -21,6 +21,7 @@ def test_edits_answer_as_053(tmp_path, seed):
         word, *arg = line.split(" ")
         if word == "project":
             x.project(arg[0])
+            x.indexed()
         elif word == "play":
             x.play(arg[0] == "1")
         elif word == "sel":
