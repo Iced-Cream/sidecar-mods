@@ -3,8 +3,8 @@
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout (main with PRs 3, 5 and 6), RUNTIME expander-runtime at the commit its
-# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38.
+# EXPANDER_CORE is an expander-core checkout with xr_return_want (0.6.0), RUNTIME expander-runtime at the commit its
+# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send and core_pattern_old_locks).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
 ELEK ?= ../../../../elekloader/elekloader/sdk/include
@@ -23,9 +23,9 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c host/items.h
+build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c host/items.h
 	mkdir -p build
-	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -shared -fPIC $(INC) -o $@ $(SRC)
+	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 
 test: all
 	$(RUN) $(PY) -m pytest -q -p no:cacheprovider .

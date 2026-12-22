@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Sidecar client mod's items: one render service a machine, in sidecar.c's machine order (SC_PLAITS ...).
+# The Sidecar client mod's items: one render service a machine, in sidecar.c's machine order (SC_PLAITS ...),
+# then SEND FX (sendfx.c).
 # Packed by expander-core's box/tools/pack.py; tools/build_client.py copies the services' AArch64 builds
 # (services/build/aarch64/*.exb) beside this file first. --hash-only builds D7's second elemod, which offers each
 # service by hash alone (the runtime takes it from its card library).
@@ -16,3 +17,5 @@ file = "fm.exb"
 file = "md.exb"
 [[item]]
 file = "wavetable.exb"
+[[item]]
+file = "sendfx.exb"
