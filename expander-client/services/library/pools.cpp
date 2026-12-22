@@ -1,0 +1,574 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/library/pools.cpp - see pools.h.
+//
+// The records (scope 0, the project). All numbers little endian.
+//   0x100 + list                 the project has a list of its own: 'P' 'L' version min; none: the template
+//   0x103                        the used set: 'P' 'U' version min, then a row seen playing each: u16 list << 10 | code,
+//                                u16 times
+//   0x110 + list * 16 + half     half a bank, half = bank * 2 + (row >= 64), none when it is empty:
+//                                'P' 'R' version min, u8 rows, then a row each: u8 row, u8 type, u8 id, u8 channels,
+//                                u32 frames, u32 rate, u8 name length, name, u8 path length, path
+//                                (no name: the path's own)
+// `version` is what wrote it, `min` the oldest reader's version that may take it.
+#include "pools.h"
+
+#include "exb.h"
+
+namespace pools {
+
+using namespace txt;
+
+namespace {
+constexpr uint8_t kVersion = 1;
+constexpr int kKeyList = 0x100, kKeyUsed = 0x103, kKeyHalf = 0x110;
+constexpr int kPerList = 1 + kHalves, kLoads = kLists * kPerList + 1;
+constexpr uint32_t kHeadBit = 1u << kHalves;
+constexpr uint64_t kUsedDelay = 1000000, kRetry = 1000000;
+constexpr int kMaxFails = 3;
+
+const char* const kTags[kLists] = {"smp", "wt", "inst"};
+const char* const kInputNames[kInputs] = {"IN", "MAIN", "BD", "SD", "RS-CP", "BT", "LT", "MT-HT", "CH-OH", "CY-CB"};
+const char* const kSmpBuiltins[] = {"PAD", "BELLS"};
+const char* const kWtBuiltins[] = {"BASIC", "PWM", "VOCAL", "ORGAN", "FM", "SYNC"};
+const char* const kNewer = "made by a newer Sidecar. Not loaded, not changed.";
+const char* const kDamaged = "a record this Sidecar cannot read. Not loaded, not changed.";
+
+int builtins(int l) { return l == kSamples ? 2 : l == kTables ? 6 : 0; }
+const char* special_name(int l, int type, int id) {
+  return type == kInput ? kInputNames[id] : l == kSamples ? kSmpBuiltins[id] : kWtBuiltins[id];
+}
+bool takes(int l, int type, int id) {
+  switch (type) {
+    case kSample: return l != kInstr;
+    case kInput: return l == kSamples && id >= 0 && id < kInputs;
+    case kBuiltin: return id >= 0 && id < builtins(l);
+    case kInstrument: return l == kInstr;
+    default: return false;
+  }
+}
+int special_of(int l, int type, const char* name) {
+  const int n = type == kInput ? (l == kSamples ? kInputs : 0) : builtins(l);
+  for (int i = 0; i < n; ++i)
+    if (same(name, special_name(l, type, i))) return i;
+  return -1;
+}
+const char* base(const char* path) {
+  const char* s = last(path, '/');
+  return s ? s + 1 : path;
+}
+void name_of(const char* path, char* out) {
+  const char* b = base(path);
+  const char* dot = last(b, '.');
+  copy(out, kName, b, dot && dot != b ? (size_t)(dot - b) : strlen(b));
+}
+int path_check(int l, const char* p) {   // kOk, or upstream's word for it
+  if (p[0] != '/') return kErrPath;
+  const char* b = base(p);
+  const bool fits = b[0] && b[0] != '.' &&
+                    (l == kInstr ? ends_nocase(b, ".sfz") || ends_nocase(b, ".elmulti")
+                                 : ends_nocase(b, ".wav") || ends_nocase(b, ".aif") || ends_nocase(b, ".aiff"));
+  if (!fits) return kErrType;
+  return starts(p, "/shared/") && strlen(p) < (size_t)kPath ? kOk : kErrPath;
+}
+// 0.5.3's folders are in the shared folder here (D10): "/Samples/kick.wav" is "/shared/Samples/kick.wav". Upstream's page
+// puts "/Samples/" before what a row shows when it is replaced, so also before another folder's path
+constexpr int kLine = 176;   // room for upstream's longest path, 159, and ":force": told what it is, not cut
+struct OnCard {
+  char full[kLine];
+  const char* p;
+  explicit OnCard(const char* path) : p(path) {
+    if (starts(p, "/Samples//")) p += 9;
+    if (p[0] != '/' || starts(p, "/shared/")) return;
+    copy(full, sizeof full, "/shared");
+    copy(full + 7, sizeof full - 7, p);
+    p = full;
+  }
+};
+uint32_t key_of(const char* p) {   // FNV-1a without case, never 0
+  uint32_t h = 2166136261u;
+  for (; *p; ++p) h = (h ^ (uint32_t)lower((uint8_t)*p)) * 16777619u;
+  return h ? h : 1;
+}
+void clear(Entry& e, int c) {
+  memset(&e, 0, sizeof e);
+  e.type = row_of(c) ? kEmpty : kOff;
+}
+Entry special(int l, int type, int id) {
+  Entry e;
+  memset(&e, 0, sizeof e);
+  e.type = (uint8_t)type, e.id = (uint8_t)id;
+  copy(e.name, kName, special_name(l, type, id));
+  return e;
+}
+Entry template_entry(int l, int c) {   // upstream's template_of
+  const int b = bank_of(c), r = row_of(c) - 1;
+  if (l == kSamples && b == 7 && r >= 0 && r < kInputs) return special(l, kInput, r);
+  if (l == kSamples && b == 7 && r >= kInputs && r < kInputs + builtins(l)) return special(l, kBuiltin, r - kInputs);
+  if (l == kTables && b == 0 && r >= 0 && r < builtins(l)) return special(l, kBuiltin, r);
+  Entry e;
+  clear(e, c);
+  return e;
+}
+void w32(uint8_t* d, uint32_t v) { d[0] = (uint8_t)v, d[1] = (uint8_t)(v >> 8), d[2] = (uint8_t)(v >> 16), d[3] = (uint8_t)(v >> 24); }
+uint32_t r32(const uint8_t* d) { return d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24; }
+// a record's head: null good, else why not
+const char* head(const uint8_t* d, int n, char what) {
+  if (n < 4 || d[0] != 'P' || d[1] != what) return kDamaged;
+  return d[3] > kVersion ? kNewer : nullptr;
+}
+void put_head(uint8_t* d, char what) { d[0] = 'P', d[1] = (uint8_t)what, d[2] = d[3] = kVersion; }
+}  // namespace
+
+const char* tag(int l) { return kTags[l]; }
+int list_of(const char* t) {
+  for (int l = 0; l < kLists; ++l)
+    if (same(t, kTags[l])) return l;
+  return -1;
+}
+void row_text(int c, char out[5]) {
+  const int r = row_of(c);
+  out[0] = (char)('A' + bank_of(c)), out[1] = (char)('0' + r / 100), out[2] = (char)('0' + r / 10 % 10);
+  out[3] = (char)('0' + r % 10), out[4] = 0;
+}
+static int bank_at(const char* s) { return *s >= 'A' && *s <= 'H' ? *s - 'A' : *s >= 'a' && *s <= 'h' ? *s - 'a' : -1; }
+bool parse_row(const char* s, int* c, const char** end) {
+  const int b = bank_at(s);
+  if (b < 0) return false;
+  int r = 0, d = 0;
+  for (++s; *s >= '0' && *s <= '9' && d < 4; ++s, ++d) r = r * 10 + (*s - '0');
+  if (!d || d > 3 || r > 127) return false;
+  *c = code(b, r), *end = s;
+  return true;
+}
+const char* result_text(int r) {
+  switch (r) {
+    case kOk: return "SET";
+    case kExisting: return "IN POOL";
+    case kErrOff: return "000 IS OFF";
+    case kErrBuiltin: return "BUILT-IN";
+    case kErrType: return "NOT FOR THIS POOL";
+    case kErrFull: return "BANK FULL";
+    case kErrLocked: return "POOL LOCKED";
+    case kErrPath: return "NO SUCH FILE";
+    case kErrRow: return "NO SUCH ROW";
+    case kErrUsed: return "IN USE: REPLACE?";
+    case kErrPlaying: return "PLAYING: STOP FIRST";
+    case kErrEmpty: return "EMPTY";
+    default: return "?";
+  }
+}
+const char* state_text(const Entry& e) {   // upstream's words; UNVERIFIED: known by its path alone
+  switch (e.type) {
+    case kOff: return "OFF";
+    case kEmpty: return "EMPTY";
+    case kInput: return "INPUT";
+    case kBuiltin: return "BUILT-IN";
+    default: return e.st == kMissing ? "MISSING" : "UNVERIFIED";
+  }
+}
+
+// ---- the records
+void Pools::init() {
+  memset(this, 0, sizeof *this);
+  for (int i = 0; i < kLists; ++i)
+    for (int c = 0; c < kCodes; ++c) clear(e[i][c], c);
+}
+void Pools::reload() {   // what was not written is the other project's, or older than what the records say
+  load = 0, wait = false, used_dirty = false;
+  for (auto& x : l) x.dirty = 0, x.fails = 0, x.undo = false, x.locked = false, x.why = "";
+}
+void Pools::put(int i, int c, const Entry& n) {
+  Entry& x = e[i][c];
+  const bool other = x.type != n.type || x.id != n.id || !same(x.path, n.path);
+  if (!other && same(x.name, n.name)) return;
+  x = n;
+  key[i][c] = has_file(n) ? key_of(n.path) : 0;
+  changed |= 1u << i;
+  if (other) moved(ctx, i, c);
+}
+void Pools::lock(int i, const char* why) {   // nothing of it plays
+  l[i].locked = true, l[i].why = why, changed |= 1u << i;
+  Entry none;
+  for (int c = 0; c < kCodes; ++c) clear(none, c), put(i, c, none);
+}
+// The record of a half into the list: the rows it does not name are empty
+bool Pools::read(int i, int half, const uint8_t* d, int n) {
+  int at = 5, row = half & 1 ? 64 : 0;
+  const int end = row + 64, bank = half >> 1;
+  Entry x;
+  for (int k = n ? d[4] : 0; k; --k) {
+    if (n - at < 14) return false;
+    const uint8_t* h = d + at;
+    const int r = h[0], name = h[12];
+    if (r < row || r >= end || !r || !takes(i, h[1], h[2]) || name >= kName || n - at < 14 + name) return false;
+    const int path = h[13 + name];
+    if (path >= kPath || n - at < 14 + name + path) return false;
+    memset(&x, 0, sizeof x);
+    x.type = h[1], x.id = h[2], x.ch = h[3], x.frames = r32(h + 4), x.rate = r32(h + 8);
+    copy(x.name, kName, (const char*)h + 13, (size_t)name);
+    copy(x.path, kPath, (const char*)h + 14 + name, (size_t)path);
+    if (!has_file(x)) x = special(i, x.type, x.id);
+    else if (path_check(i, x.path) != kOk) return false;
+    else if (!name) name_of(x.path, x.name);
+    Entry none;
+    for (; row < r; ++row) clear(none, row), put(i, code(bank, row), none);
+    put(i, code(bank, row++), x);
+    at += 14 + name + path;
+  }
+  Entry none;
+  for (; row < end; ++row) clear(none, row), put(i, code(bank, row), none);
+  return at == n || !n;
+}
+int Pools::write(int i, int half, uint8_t* d) const {   // its length, 0 empty
+  int n = 5, rows = 0;
+  const int first = half & 1 ? 64 : 1, end = half & 1 ? 128 : 64;
+  char own[kName];
+  put_head(d, 'R');
+  for (int r = first; r < end; ++r) {
+    const Entry& x = e[i][code(half >> 1, r)];
+    if (x.type == kEmpty) continue;
+    name_of(x.path, own);
+    const int name = !has_file(x) || same(own, x.name) ? 0 : (int)strlen(x.name), path = (int)strlen(x.path);
+    uint8_t* h = d + n;
+    h[0] = (uint8_t)r, h[1] = x.type, h[2] = x.id, h[3] = x.ch, w32(h + 4, x.frames), w32(h + 8, x.rate);
+    h[12] = (uint8_t)name, memcpy(h + 13, x.name, (size_t)name);
+    h[13 + name] = (uint8_t)path, memcpy(h + 14 + name, x.path, (size_t)path);
+    n += 14 + name + path, ++rows;
+  }
+  d[4] = (uint8_t)rows;
+  return rows ? n : 0;
+}
+static_assert(5 + 64 * (14 + kName - 1 + kPath - 1) <= kRecord, "a full half fits its record");
+static_assert(4 + 4 * kLists * (kCodes - kBanks) <= kRecord, "the used set fits its record");
+
+void Pools::mark(int i, int c) {
+  auto& x = l[i];
+  if (!x.own) {   // the template becomes the project's own list
+    x.own = true, x.dirty = kHeadBit;
+    for (int k = 0; k < kCodes; ++k)
+      if (row_of(k) && e[i][k].type != kEmpty) x.dirty |= 1u << (bank_of(k) * 2 + (row_of(k) >= 64));
+  }
+  x.dirty |= 1u << (bank_of(c) * 2 + (row_of(c) >= 64));
+  x.fails = 0;
+}
+bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT will say
+  const int i = load / kPerList, k = load % kPerList - 1;
+  const bool set = load == kLoads - 1;
+  const int n = exb_rec_get(0, set ? kKeyUsed : k < 0 ? kKeyList + i : kKeyHalf + i * kHalves + k, buf, kRecord);
+  if (n == -2) return wait = true, false;
+  if (set) {
+    memset(used, 0, sizeof used);
+    changed |= (1u << kLists) - 1;
+    if (n > 4 && !head(buf, n, 'U'))   // (losing it costs little: it fills again as rows play)
+      for (int at = 4; at + 4 <= n; at += 4) {
+        const int w = buf[at] | buf[at + 1] << 8, li = w >> 10;
+        if (li < kLists) used[li][w & 1023] = (uint16_t)(buf[at + 2] | buf[at + 3] << 8);
+      }
+    load = -1;
+    return true;
+  }
+  if (k < 0) {
+    l[i].own = n > 0;
+    const char* why = n > 0 ? head(buf, n, 'L') : nullptr;
+    if (why) lock(i, why);
+    if (n <= 0)
+      for (int c = 0; c < kCodes; ++c) put(i, c, template_entry(i, c));
+    load += n > 0 && !why ? 1 : kPerList;
+    return true;
+  }
+  const char* why = n <= 0 ? nullptr : n < 5 ? kDamaged : head(buf, n, 'R');
+  if (!why && !read(i, k, buf, n > 0 ? n : 0)) why = kDamaged;
+  if (why) lock(i, why), load += kPerList - 1 - k;
+  else ++load;
+  return true;
+}
+bool Pools::save_one(uint64_t now) {   // true: wrote one, or was refused
+  for (int i = 0; i < kLists; ++i) {
+    auto& x = l[i];
+    if (!x.dirty || x.fails >= kMaxFails) continue;
+    int k = 0;
+    while (!(x.dirty >> k & 1)) ++k;   // the halves first, then that there is a list
+    int n = 4;
+    if (k < kHalves) n = write(i, k, buf);
+    else put_head(buf, 'L');
+    if (exb_rec_put(0, k < kHalves ? kKeyHalf + i * kHalves + k : kKeyList + i, buf, n) == 0) {
+      x.dirty &= ~(1u << k), x.fails = 0;
+    } else {
+      retry_at = now + kRetry;
+      if (++x.fails >= kMaxFails) exb_log("LIBRARY: a pool list has no room on the card: its last edits are not kept");
+    }
+    return true;
+  }
+  return false;
+}
+void Pools::save_used(uint64_t now) {
+  int n = 4;
+  put_head(buf, 'U');
+  for (int i = 0; i < kLists; ++i)
+    for (int c = 0; c < kCodes; ++c)
+      if (used[i][c]) {
+        const int w = i << 10 | c;
+        buf[n] = (uint8_t)w, buf[n + 1] = (uint8_t)(w >> 8), buf[n + 2] = (uint8_t)used[i][c];
+        buf[n + 3] = (uint8_t)(used[i][c] >> 8), n += 4;
+      }
+  if (exb_rec_put(0, kKeyUsed, buf, n) == 0) used_dirty = false;
+  else used_at = now;
+}
+void Pools::step(uint64_t now, bool playing) {
+  if (load >= 0) {
+    if (!wait) load_one();
+    return;
+  }
+  if (now >= retry_at && save_one(now)) return;
+  if (used_dirty && !playing && now - used_at >= kUsedDelay) save_used(now);
+}
+uint32_t Pools::due(uint64_t now, bool playing) const {
+  if (load >= 0) return wait ? ~0u : 0;
+  uint64_t at = ~0ull;
+  for (const auto& x : l)
+    if (x.dirty && x.fails < kMaxFails) at = retry_at;
+  if (used_dirty && !playing && used_at + kUsedDelay < at) at = used_at + kUsedDelay;
+  return at == ~0ull ? ~0u : at <= now ? 0 : (uint32_t)(at - now);
+}
+
+// ---- what is in them
+int Pools::count(int i) const {
+  int n = 0;
+  for (int c = 0; c < kCodes; ++c) n += e[i][c].type > kOff;
+  return n;
+}
+int Pools::first_free(int i, int bank) const {
+  for (int r = 1; r < kRows; ++r)
+    if (e[i][code(bank, r)].type == kEmpty) return code(bank, r);
+  return -1;
+}
+int Pools::find(int i, const char* path) const {
+  const uint32_t k = key_of(path);
+  for (int c = 0; c < kCodes; ++c)
+    if (key[i][c] == k && same_nocase(e[i][c].path, path)) return c;
+  return -1;
+}
+void Pools::seen(int i, int c, uint64_t now) {
+  if (load >= 0 || e[i][c].type <= kOff) return;
+  uint16_t& k = used[i][c];
+  if (!k) used_dirty = true, used_at = now, changed |= 1u << i;   // (a count alone is written with the next new row)
+  if (k < 0xFFFF) ++k;
+}
+void Pools::info(int i, int c, State st, uint32_t frames, uint32_t rate, int ch) {
+  Entry& x = e[i][c];
+  if (!has_file(x)) return;
+  if (x.st != st) x.st = (uint8_t)st, changed |= 1u << i;
+  if (st == kRead) x.frames = frames, x.rate = rate, x.ch = (uint8_t)ch;   // (kept with the half's next edit)
+}
+
+// ---- edits, upstream's checks in its order
+int Pools::check(int i, int c) const {
+  if (c < 0 || c >= kCodes) return kErrRow;
+  if (!row_of(c)) return kErrOff;
+  return l[i].locked || load >= 0 ? kErrLocked : kOk;
+}
+int Pools::guard(int i, int c, int confirm, bool playing) const {
+  if (e[i][c].type == kEmpty || !in_use(i, c)) return kOk;
+  if (playing && confirm < kForced) return kErrPlaying;
+  return confirm < kConfirmed ? kErrUsed : kOk;
+}
+void Pools::keep_undo(int i, int c) { l[i].undo = true, l[i].undo_code = (int16_t)c, l[i].undo_e = e[i][c]; }
+int Pools::set_file(int i, int c, const char* path, int* out, int confirm, bool playing) {
+  int r = check(i, c);
+  if (r != kOk) return r;
+  const int p = path_check(i, path);
+  if (p == kErrType || path[0] != '/') return p;
+  if (e[i][c].type == kInput || e[i][c].type == kBuiltin) return kErrBuiltin;
+  if (p != kOk) return p;
+  const int there = find(i, path);
+  if (there >= 0) return *out = there, kExisting;
+  r = guard(i, c, confirm, playing);
+  if (r != kOk) return r;
+  if (e[i][c].type != kEmpty) keep_undo(i, c);
+  Entry n;
+  memset(&n, 0, sizeof n);
+  n.type = i == kInstr ? kInstrument : kSample;
+  copy(n.path, kPath, path);
+  name_of(path, n.name);
+  put(i, c, n);
+  mark(i, c);
+  return *out = c, kOk;
+}
+int Pools::add_file(int i, int bank, const char* path, int* out, bool playing) {
+  if (l[i].locked || load >= 0) return kErrLocked;
+  const int p = path_check(i, path);
+  if (p != kOk) return p;
+  const int there = find(i, path);
+  if (there >= 0) return *out = there, kExisting;
+  const int c = first_free(i, bank);
+  return c < 0 ? (int)kErrFull : set_file(i, c, path, out, kAsk, playing);
+}
+int Pools::add_take(int i, const char* path, int* out, bool playing) {   // the bank shown, or the next with room
+  int r = kErrFull;
+  for (int k = 0; k < kBanks && r == kErrFull; ++k) r = add_file(i, (l[i].shown + k) % kBanks, path, out, playing);
+  return r;
+}
+int Pools::set_special(int i, int c, int type, int id, int confirm, bool playing) {
+  int r = check(i, c);
+  if (r != kOk) return r;
+  if (!takes(i, type, id)) return kErrType;
+  if (e[i][c].type == kInput || e[i][c].type == kBuiltin) return kErrBuiltin;
+  r = guard(i, c, confirm, playing);
+  if (r != kOk) return r;
+  if (e[i][c].type != kEmpty) keep_undo(i, c);
+  put(i, c, special(i, type, id));
+  mark(i, c);
+  return kOk;
+}
+int Pools::unload(int i, int c, int confirm, bool playing) {
+  int r = check(i, c);
+  if (r != kOk) return r;
+  if (e[i][c].type == kEmpty) return kErrEmpty;
+  r = guard(i, c, confirm, playing);
+  if (r != kOk) return r;
+  keep_undo(i, c);
+  Entry none;
+  clear(none, c);
+  put(i, c, none);
+  mark(i, c);
+  return kOk;
+}
+bool Pools::undo(int i) {
+  auto& x = l[i];
+  if (!x.undo || x.locked || load >= 0) return false;
+  if (has_file(x.undo_e)) {   // not when the file went into another row since
+    const int there = find(i, x.undo_e.path);
+    if (there >= 0 && there != x.undo_code) return false;
+  }
+  x.undo = false;
+  put(i, x.undo_code, x.undo_e);
+  mark(i, x.undo_code);
+  return true;
+}
+
+// ---- the console's words (upstream pools::command) and the web's bank (status_json, bank_json)
+bool Pools::command(const char* p, bool playing, Out* o) {
+  if (!starts(p, "pool") || (p[4] && p[4] != '=')) return false;
+  const char* a = p[4] ? p + 5 : "";
+  o->raw("pool: ");
+  if (!*a || same(a, "status")) {
+    o->raw(ready() ? "samples " : "(loading) samples ").num((uint32_t)count(kSamples)).raw(", wavetables ");
+    o->num((uint32_t)count(kTables)).raw(", instruments ").num((uint32_t)count(kInstr));
+    for (int i = 0; i < kLists; ++i)
+      if (l[i].locked) o->raw("; LOCKED: ").raw(kTags[i]).raw(": ").raw(l[i].why);
+    return true;
+  }
+  int i = -1;
+  const char* r = find_after(a, &i);
+  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|input|builtin|unused|shown|undo"), true;
+  const char* k = kTags[i];
+  auto res = [&](int c, int rr, const char* what) {
+    char row[5] = "-";
+    if (c >= 0) row_text(c, row);
+    o->raw(k).ch(' ').raw(row).ch(' ').raw(what).raw(": ").raw(result_text(rr));
+    return true;
+  };
+  int c = -1, out = -1;
+  const char* q = txt::find(r, ':');
+  q = q ? q + 1 : "";
+  const char* end;
+  if (starts(r, "set:") || starts(r, "replace:")) {
+    if (!parse_row(q, &c, &end) || *end != ':') return o->raw("a row A000..H127"), true;
+    char path[kLine];
+    copy(path, sizeof path, end + 1);
+    int conf = kAsk;
+    if (ends_nocase(path, ":yes")) path[strlen(path) - 4] = 0, conf = kConfirmed;
+    else if (ends_nocase(path, ":force")) path[strlen(path) - 6] = 0, conf = kForced;
+    const int rr = set_file(i, c, OnCard(path).p, &out, conf, playing);
+    return res(rr == kExisting ? out : c, rr, path);
+  }
+  if (starts(r, "add:")) {
+    const int b = bank_at(q);
+    if (b < 0 || q[1] != ':') return o->raw("a bank A..H"), true;
+    const int rr = add_file(i, b, OnCard(q + 2).p, &out, playing);
+    return res(out, rr, q + 2);
+  }
+  if (starts(r, "take:")) {
+    const int rr = add_take(i, OnCard(q).p, &out, playing);
+    return res(out, rr, q);
+  }
+  if (starts(r, "clear:") || starts(r, "unload:")) {
+    int done = 0, refused = 0, why = kOk;
+    while (parse_row(q, &c, &end)) {
+      const bool force = starts(end, ":force"), yes = starts(end, ":yes");   // (":force": upstream has none here)
+      const int rr = unload(i, c, force ? kForced : yes ? kConfirmed : kAsk, playing);
+      if (rr == kOk) ++done;
+      else ++refused, why = rr;
+      q = end + (force ? 6 : yes ? 4 : 0);
+      if (*q++ != ',') break;
+    }
+    o->raw(k).raw(": ").num((uint32_t)done).raw(" unloaded");
+    if (refused) o->raw(", refused: ").raw(result_text(why));
+    return true;
+  }
+  if (starts(r, "input:") || starts(r, "builtin:")) {
+    if (!parse_row(q, &c, &end) || *end != ':') return o->raw("a row A000..H127"), true;
+    const int type = r[0] == 'i' ? kInput : kBuiltin, id = special_of(i, type, end + 1);
+    return res(c, id < 0 ? (int)kErrType : set_special(i, c, type, id, kAsk, playing), end + 1);
+  }
+  if (same(r, "unused")) {
+    uint32_t n = 0;
+    for (c = 0; c < kCodes; ++c) n += has_file(e[i][c]) && !in_use(i, c);
+    o->raw(k).raw(": ").num(n).raw(" unused (").raw(kUnusedWarning).raw("):");
+    for (c = 0; c < kCodes && o->n < o->cap - 8; ++c)
+      if (has_file(e[i][c]) && !in_use(i, c)) {
+        char row[5];
+        row_text(c, row);
+        o->ch(' ').raw(row);
+      }
+    return true;
+  }
+  if (starts(r, "shown:")) {
+    if (bank_at(q) >= 0) l[i].shown = (uint8_t)bank_at(q);
+    o->raw(k).raw(": bank ").ch((char)('A' + l[i].shown)).raw(" shown");
+    return true;
+  }
+  if (same(r, "undo")) return o->raw(k).raw(undo(i) ? ": undone" : ": nothing to undo"), true;
+  if (starts(r, "fill") || starts(r, "assign") || starts(r, "accept") || starts(r, "ram") || starts(r, "list"))
+    return o->raw(k).raw(": not in this version"), true;
+  o->raw(k).raw(": set|replace|add|take|clear|unload|input|builtin|unused|shown|undo");
+  return true;
+}
+const char* Pools::find_after(const char* a, int* list) {   // past "smp:", null when it is none of them
+  for (int i = 0; i < kLists; ++i)
+    if (starts(a, kTags[i]) && a[strlen(kTags[i])] == ':') return *list = i, a + strlen(kTags[i]) + 1;
+  return nullptr;
+}
+void Pools::status_json(Out* o) const {
+  o->raw("{\"ready\":").raw(ready() ? "true" : "false");
+  for (int i = 0; i < kLists; ++i) {
+    o->raw(",\"").raw(kTags[i]).raw("\":{\"n\":").num((uint32_t)count(i)).raw(",\"locked\":").raw(l[i].locked ? "true" : "false");
+    o->raw(",\"ro\":false,\"why\":").json(l[i].locked ? l[i].why : "").ch('}');
+  }
+  o->ch('}');
+}
+void Pools::bank_head(int i, int bank, Out* o) const {
+  o->raw("{\"list\":\"").raw(kTags[i]).raw("\",\"bank\":").num((uint32_t)bank).raw(",\"locked\":").raw(l[i].locked ? "true" : "false");
+  o->raw(",\"ro\":false,\"count\":").num((uint32_t)count(i)).raw(",\"rows\":[");
+}
+void Pools::bank_rows(int i, int bank, int from, int end, const char* (*path)(const char*), bool* first, Out* o) const {
+  static const char* const kTypes[] = {"", "", "sample", "input", "builtin", "instrument"};
+  for (int r = from < 1 ? 1 : from; r < end; ++r) {
+    const int c = code(bank, r);
+    const Entry& x = e[i][c];
+    if (x.type == kEmpty) continue;
+    if (!*first) o->ch(',');
+    *first = false;
+    o->ch('[').num((uint32_t)r).raw(",\"").raw(kTypes[x.type]).raw("\",").json(x.name).raw(",\"").raw(state_text(x)).raw("\",");
+    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).raw(",0,0,").num(x.ch).raw(",0]");
+  }
+}
+void Pools::unused_json(int i, int from, int end, bool* first, Out* o) const {
+  for (int c = from; c < end; ++c)
+    if (has_file(e[i][c]) && !in_use(i, c)) {
+      if (!*first) o->ch(',');
+      *first = false, o->num((uint32_t)c);
+    }
+}
+
+}  // namespace pools

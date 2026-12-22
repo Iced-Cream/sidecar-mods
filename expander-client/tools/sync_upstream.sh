@@ -13,6 +13,8 @@
 #   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 #   upstream/third_party/mdkit/            mdkit's voices, for the mdkit plugin
+#   upstream/web-next/, upstream/web/lfo.js, upstream/VERSION   the web page and what it reads beside it, then the
+#                      port's edits to it (../web)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -77,6 +79,8 @@ fi
 rm -rf "$DEST/engines"
 mkdir -p "$DEST"
 cp -R "$tmp/engines" "$DEST/engines"
+rm -rf "$DEST/web" "$DEST/web-next"
+git -C "$SF" archive HEAD VERSION web/lfo.js web-next | tar -x -C "$DEST"
 for f in "${CORE[@]}"; do
   [ -f "$SF/core/$f" ] || { echo "sync_upstream.sh: core/$f is not in $SF"; exit 1; }
   mkdir -p "$DEST/core/$(dirname "$f")"
