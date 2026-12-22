@@ -167,9 +167,7 @@ static int sfx_plays(void *kit, int s) {
 #define SFX_RANK 8                                      /* Q33: shed after every track, before the master */
 #define SFX_HOLD 20                                     /* ev_ticks (1 s) an OFF slot keeps its service, for its fade */
 
-/* sidecar.c's, filled there */
-#define SC_NREQS (SFX_REQ + SFX_SLOTS)
-#define SC_NROUTES (SFX_ROUTE + SFX_NROUTES)
+/* sidecar.c's, sized and filled there */
 static struct xl_req sc_reqs[SC_NREQS];
 static struct xl_route sc_routes[SC_NROUTES];
 extern struct xb_decl sc_decl;

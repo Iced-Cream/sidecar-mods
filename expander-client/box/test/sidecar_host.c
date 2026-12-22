@@ -23,6 +23,15 @@ static uint8_t sc_fields[SFX_HOST_FIELDS] = { [sfx1_wid] = 127, [sfx2_wid] = 127
 #define SFX_GET(field, kit) ((void)(kit), (unsigned)sc_fields[(field) & 0xff])
 #define SFX_SET(field, kit, v) ((void)(kit), (void)(sc_fields[(field) & 0xff] = (uint8_t)(v)))
 #define SFX_AUDIO_KIT() core_current_kit_item()
+/* trackout.c's fields, eight voices each */
+enum { trk_out, trk_lev, trk_pan, trk_wid, TRK_HOST_FIELDS };
+#define TRK_FIELD(sym) (0x20000100u | (sym))
+static uint8_t sc_outs[TRK_HOST_FIELDS][8] = { [trk_lev] = { 100, 100, 100, 100, 100, 100, 100, 100 },
+  [trk_pan] = { 64, 64, 64, 64, 64, 64, 64, 64 }, [trk_wid] = { 64, 64, 64, 64, 64, 64, 64, 64 } };
+#define TRK_GET(field, kit, v) ((void)(kit), (unsigned)sc_outs[(field) & 0xff][v])
+#define TRK_SET(field, kit, v, x) ((void)(kit), (void)(sc_outs[(field) & 0xff][v] = (uint8_t)(x)))
+static int sc_edits;
+void core_project_edited(void) { sc_edits++; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
 #define FX_GAIN_PRE sc_gain
 #define FX_GAIN_POST (sc_gain + 2)
@@ -179,3 +188,10 @@ void sc_fxin(int32_t gd_pre, int32_t gr_pre, int32_t gd_post, int32_t gr_post, c
   memcpy(sc_reverb, r, sizeof sc_reverb);
   sfx_ob_send(frames, 32);
 }
+
+/* --- trackout.c ----------------------------------------------------------------------------------------------------- */
+int sc_out(int f, int voice) { return sc_outs[f][voice]; }
+void sc_out_set(int f, int voice, int v) { sc_outs[f][voice] = (uint8_t)v; }
+int sc_edited(void) { return sc_edits; }
+int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? trk[t].member : trk[t].group; }
+int sc_page_top(void) { return xb_page_on_top(&trk_page); }
