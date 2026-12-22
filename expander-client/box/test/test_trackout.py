@@ -238,10 +238,27 @@ def test_up_and_amp_open_it_and_no_leaves(page):
     assert not w.lib.sc_page_top() and w.lib.xb_screen_state() == 0
 
 
-def test_other_keys_and_pads_stay_stocks(page):
-    before = page.lib.fc_stock_keys()
-    assert key(page, "T1", 1) == 0 and key(page, "FLTR", 1) == 0 and key(page, "PLAY", 1) == 0
-    assert page.lib.sc_page_top() and page.lib.fc_stock_keys() == before
+def test_keys_that_open_a_stock_screen_do_nothing_under_it(page):
+    """0.5.3's mask: stock would change its screen unseen, and a YES could answer it."""
+    names = ["TRIG", "SRC", "SMPL", "FLTR", "AMP", "LFO", "FX", "LEFT", "RIGHT", "UP", "DOWN", "YES", "PAGE", "SONG", "CHAIN",
+             "GLOBAL", "QPER", "SAMPLER"] + ["PUSH " + c for c in "ABCDEFGH"]
+    for name in names:
+        assert (name, key(page, name, 1), key(page, name, 0)) == (name, 1, 1)
+        assert page.lib.sc_page_top(), name
+    press_open(page)                                              # UP + AMP again: still there
+    assert page.lib.sc_page_top()
+    key(page, "NO", 1)
+    key(page, "NO", 0)
+    page.sim.run(100)
+    assert not page.lib.sc_page_top()
+    assert key(page, "AMP", 1) == 0                               # closed: stock's again
+    key(page, "AMP", 0)
+
+
+def test_pads_trigs_modes_and_transport_stay_stocks(page):
+    for name in ("T1", "BD", "TRK", "MUTE", "CHRO", "SCNE", "PERF", "FUNC", "PLAY", "STOP", "RECORD", "PUSH LEVEL"):
+        assert (name, key(page, name, 1), key(page, name, 0)) == (name, 0, 0)
+    assert page.lib.sc_page_top()
 
 
 def test_out_steps_as_a_list_and_moves_the_routes(page):

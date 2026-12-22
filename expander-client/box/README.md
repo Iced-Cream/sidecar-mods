@@ -150,7 +150,8 @@ and mutes.
 
 Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.7.0 (`xr_outs`).
 
-**The page** opens on UP + AMP for the selected track, and NO leaves it. It follows the selected track; on the FX track it
+**The page** opens on UP + AMP for the selected track, and NO leaves it. As in 0.5.3, keys
+that open a stock screen (AMP, FLTR, YES, ...) do nothing while it is open. It follows the selected track; on the FX track it
 stays on the last drum track.
 
 | Knob | | |
