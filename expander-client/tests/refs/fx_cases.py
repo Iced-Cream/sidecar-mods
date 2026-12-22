@@ -23,7 +23,9 @@ class Case:
     """One render. inputs: {port: where its signal is}, "more:NAME" a file of --more's inputs/, "ref:NAME:CHANNEL" a WP0.1
     render. outs: the output ports the reference's channels are, of nout. late / ref_late: frames the service's / the
     reference's output trails the input; skip: frames after that not compared. gain: the reference is after kVoiceGain.
-    up: the lines upstream's side plays, where they differ."""
+    up: the lines upstream's side plays, where they differ. eight: the reference is a sum of eight tracks (Eight)."""
+
+    eight = None
 
     def __init__(self, service, name, frames, lines, inputs, outs, nout, skip=0, late=0, ref_late=0, more=False, gain=False,
                  up=None, ref=None):
@@ -263,9 +265,55 @@ def master_more(service):
                                         par(M_TRIM, 0, frame=110000)), stems, skip=19200, ref_late=PI_STEMS + LOOK)]
 
 
+# ---- TRACK OUT (WP4.3). Its values are x 128
+T_LEV, T_PAN, T_WID = range(3)
+
+
+class Eight:
+    """WP0.1's out/ renders: eight tracks through the output stage at once, onto their own channels ("trksum"), the PRE or the
+    POST pair. The pair as sent is the box return's (its trim, tenths of a dB, and its limit), so the check puts that on the sum."""
+
+    def __init__(self, tracks, values, gain, ceiling=None, trim=0):
+        self.tracks, self.values, self.ceiling, self.trim = tracks, values, ceiling, trim
+        self.gain = gain                                   # the most a track is raised by, LEV and PAN, before the trim
+
+
+def track(lev=100, pan=64, wid=64, frame=0):
+    return par(0, lev * 128, pan * 128, wid * 128, frame=frame)
+
+
+def trackout_refs(service):
+    trk, pre, post = range(3)
+    pans, routes = (0, 20, 40, 64, 64, 90, 110, 127), (0, 1, 2, 0, 1, 2, 1, 2)
+
+    def case(name, to, route=None, lev=100, pan=None, wid=64, trim=0):
+        c = Case(service, f"out/{name}_{('trksum', 'pre', 'post')[to]}", 36000, [], {}, [0] if to == trk else [1, 2], 4,
+                 skip=0 if to == trk else 384)              # (upstream comes off TRK over 8 ms at the start)
+        c.eight = Eight([v for v in range(8) if (route or [to] * 8)[v] == to], [track(lev, (pan or [64] * 8)[v], wid) for v in range(8)],
+                        lev / 100 * (2 ** 0.5 if pan else 1), None if to == trk else 0.5 if to == pre else 0.25, trim)
+        return c
+    return [case("all_trk", trk), case("all_pre", pre), case("all_post", post), case("mixed_routes", pre, routes),
+            case("mixed_routes", post, routes), case("post_pans", post, pan=pans), case("post_lev127", post, lev=127),
+            case("post_lev50", post, lev=50), case("post_wid0", post, wid=0), case("post_wid127", post, pan=pans, wid=127),
+            case("pre_hot", pre, lev=127, trim=60), case("post_hot", post, lev=127, trim=60), case("post_trim_cut", post, trim=-60)]
+
+
+def trackout_more(service):
+    def case(name, lines, inputs=TONES):
+        return Case(service, f"out/{name}", 72000, lines, inputs, [0, 1, 2, 3], 4, more=True)
+    mono, change = {0: "more:tone_l", 1: "more:tone_l"}, {0: "more:change_l", 1: "more:change_r"}
+    knobs = [ln for i in range(110) for ln in par((0, 1, 2, 1, 0, 2)[i % 6], (i * 53 + 17) % 128 * 128, frame=1200 + 612 * i)]
+    sweep = [ln for i in range(1400) for ln in par(i % 3, (20 + i * 7 % 100, abs(i % 254 - 127), i * 3 % 128)[i % 3] * 128, frame=48 * i)]   # LFOs' pace
+    return [case("stereo", track()), case("stereo_set", track(110, 30, 100)), case("stereo_moves", track() + knobs),
+            case("mono_moves", track() + knobs, mono), case("stereo_lfo", sweep), case("mono_lfo", sweep, mono),
+            case("mono_stereo_mono", track(100, 100, 90), change), case("lev0", track(0) + track(100, frame=24000) + track(0, frame=48000)),
+            case("hot", track(127, 20, 127), {0: "more:hot_l", 1: "more:hot_r"})]
+
+
 REFS = {"insert": (insert_refs, insert_more), "insertamp": (insert_refs, insert_more), "insertbus": (None, bus_more),
         "sendfx": (sendfx_refs, sendfx_more), "sendfxins": (sendfx_refs, sendfx_more),
-        "master": (master_refs, master_more), "masteramp": (master_refs, master_more), "masterfx": (master_refs, master_more)}
+        "master": (master_refs, master_more), "masteramp": (master_refs, master_more), "masterfx": (master_refs, master_more),
+        "trackout": (trackout_refs, trackout_more)}
 
 
 def cases(service):

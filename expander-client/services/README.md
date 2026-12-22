@@ -170,7 +170,7 @@ kit that uses them asks for the build that has them (D1 e).
 Ports and parameters are listed at the head of each source. The pieces that matter to whoever sends to them:
 
 - **Order**: INSERT takes a machine's row as it leaves the machine service. Upstream's kVoiceGain (0.35) comes after the
-  chain, so it belongs to the stage after INSERT.
+  chain: TRACK OUT applies it.
 - **Values** are upstream's knobs, 0..127, as they play. A TYPE's default knobs, an LFO's offset and a lock are the sender's.
 - **Sidechain**: the box routes the source into KEY and sends its trigs as TRIG events (on MASTER, note 0 is M1's and 1 is
   M2's). SRC only tells the stage whether trigs come: AINL, AINR and AINLR have none, so a level onset starts PUMP.
@@ -182,7 +182,7 @@ Ports and parameters are listed at the head of each source. The pieces that matt
 - **Limits**: each SEND FX limits its own return, where upstream limits the two together. The PRE and POST limits after the
   mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
 - **All Sound Off** is the one-byte message `01`.
-- Not here: the voices' sends (routes), user send FX (WP8), and each track's LEV, PAN and WID.
+- Not here: the voices' sends (the box return's parameters) and user send FX (WP8).
 
 `make test` checks them against upstream 0.5.3 (`../tests/refs/README.md`):
 
@@ -212,6 +212,45 @@ while `stress()` also has the third engine that a change of capture runs; the ru
 | MASTER FX | 106 KB | 128 KB | 11.6 MB |
 
 An instance with a send FX in it holds upstream's `SendFx` whole (5.6 MB: STUTTER's 2 MB ring, two CLOUDs, two SPACEs).
+
+## TRACK OUT, a track's last stage (WP4.3)
+
+`trackout/` is one small service a Sidecar track, after its machine or INSERT. It holds what upstream does to a voice
+between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit on the track's own channel. The box side
+(the OUT choice, the values in the kit, the page) is not written yet; this is what it is built against.
+
+| port | | |
+|---|---|---|
+| in 0, 1 | IN L, IN R | the machine or INSERT. Route both, also for a mono track (they send R = L) |
+| out 0 | TRK | OUT = TRK: to the track's own channel. Mono, the voice gain (0.35), upstream's -12 dBFS soft limit. LEV, PAN and WID are not in it |
+| out 1, 2 | OUT L, OUT R | OUT = PRE or POST: to the box return's PRE or POST pair, which trims and limits the sum |
+| out 3 | FEED | with OUT L/R only: to the box return's STEM input of this track, in the place of the Rytm's silent stem. The half sum x LEV |
+
+| parameter | default | value | plays |
+|---|---|---|---|
+| 0 LEV | 12800 | 0..127 x 128 | 100 is unity |
+| 1 PAN | 8192 | 0..127 x 128 | 64 is the centre. A balance when L and R differ, else equal power with the centre at unity |
+| 2 WID | 8192 | 0..127 x 128 | 0 mono, 64 as rendered, 127 twice the side |
+
+- **All outputs play all the time.** A change of OUT is only routes: re-aim, and the runtime's ramp takes the place of
+  upstream's 8 ms crossfade. The machine's and INSERT's OUT ST goes with it: 0 on TRK, 1 on PRE and POST.
+- **Values are x 128**, like a machine's P1..P16 and unlike the other effects' plain 0..127, so MODULATION's LFOs and MORPH
+  move them with `exb_mod_scale` as they move a machine's. Values between two of upstream's steps play.
+- **The voice gain is here and nowhere else.** A track routed past this service plays 9 dB too loud: use a route gain of
+  2867 (0.35) if it has to. So its routes must not carry the INSERT flag, which would pass the input through at full
+  level. Request it with the voice, at the voice's shed rank.
+- **The mute gate** is the core's route gain. Give it the route of FEED as well.
+- **DEC** stays in the DSP SAMPLE and SAMPLER services (parameter 17). Upstream runs it inside the machine, from the trig
+  and ahead of the inserts; here it would need the trigs and would sit after them.
+- **As upstream**, a LEV move glides over 3 ms in OUT L/R but steps in FEED. Whether a pair is real stereo is read from the
+  sound, and silence keeps the last answer, so PAN's law does not flip in a tail.
+- **Differs**: upstream rounds a voice to int16 after the gain, this keeps the float.
+
+`make test` checks it against 0.5.3: WP0.1's 13 renders that hold a track output (sums of up to eight voices; the check adds the
+tracks up and applies the box return's trim and limit) and 9 new ones, 22 of 22 within upstream's rounding (2 steps of 32768
+for one track; half a step a track, times its gain, for the sums). EXB 3 KB, image 64 KB, instance under 1 KB, latency 0.
+`stress()` runs the limiter's knee on every sample with the matrix gliding: 3.1 times the costliest candidate, whose
+sound seldom reaches the knee.
 
 ## Coupling: where upstream's shared state went
 
