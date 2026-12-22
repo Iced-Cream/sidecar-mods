@@ -7,19 +7,23 @@
 //   --slow US (each exb_now takes that long: a step runs out of time),
 //   --time F (the steps' times to stderr, times F: how much slower the Pi is; the service's own clock runs with it and
 //   sends are only counted), --over US (with --time: each step over that)
+//   --card DIR (the card is that folder; without it every card job fails)
 // CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
 //   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
 //   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT,
 //   H midi usba|usbc STATUS D1 D2 a message for the USB MIDI ports, H ask N and H write N a pattern dump asked of the
-//   Rytm and written to it, and after `rytm show N`: H lock T P STEP:VALUE[.FINE] ..., H vel T STEP V, H rest SUM
+//   Rytm and written to it, H box HEX a channel message or STOP for the Rytm, H set NAME SUM a working buffer written, H
+//   job WHAT NAME CODE N a card job's end, after `rytm state` H is WHAT SUM, and after `rytm show N`: H lock T P STEP:VALUE[.FINE] ..., H vel T STEP V, H rest SUM
 //   H shot NAME OPEN KEYS LEDS PAGELEDS PICTURE the SEQ page (check_page.py)
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "exb_load.h"
@@ -211,10 +215,89 @@ static void take_dump(const uint8_t* m) {
   if (rytm_garble) r[4 + 5 * 641 + 0x100] ^= 1, --rytm_garble;
   later(5, -1), later(30, -1);
 }
+// ... and as far as SONG does: the working buffers (the 0x5A kind of dump, the payload as it is). Each pattern has its own
+// working pattern and the kit that names; a PC selects a pattern, while it plays at the next bar.
+enum { XKIT = 2988, XPAT = 14978, XSET = 1204, XGLOB = 92 };
+static uint8_t xkit[8][XKIT], xpat[8][XPAT], xset[XSET], xglob[XGLOB];
+static int xnow, xnext = -1, xmutes, xanswers, playing, box_stop;
+static struct { int64_t at; int id; } xq[16];
+static void fill_x(uint8_t* p, int n, int seed) {
+  for (int i = 0; i < n; ++i) p[i] = (uint8_t)((i * 31 + seed * 17 + (i >> 7)) & 127);
+}
+static void set_global(int good) {
+  uint8_t u[80] = {0};
+  for (int t = 0; t < 13; ++t) u[12 + t] = (uint8_t)t;
+  u[11] = 13, u[27] = 14, u[32] = !good, u[34] = u[35] = u[36] = u[37] = u[38] = 1, u[44] = u[46] = (uint8_t)good;
+  memset(xglob, 0, sizeof xglob);
+  for (int k = 0; k < 80; ++k) xglob[k / 7 * 8 + 1 + k % 7] = u[k] & 127, xglob[k / 7 * 8] |= (uint8_t)(u[k] >> 7 << (6 - k % 7));
+}
+static uint8_t* xbuf(int id, int* n) {
+  switch (id) {
+    case 0x58: return *n = XKIT, xkit[xpat[xnow][0] & 7];
+    case 0x5A: return *n = XPAT, xpat[xnow];
+    case 0x5C: return *n = XSET, xset;
+    case 0x5D: return *n = XGLOB, xglob;
+    default: return 0;
+  }
+}
+static int x_dump(int id, uint8_t* m) {
+  int n, sum = 0;
+  uint8_t* p = xbuf(id, &n);
+  memcpy(m, (const uint8_t[]){0xF0, 0, 0x20, 0x3C, 7, 0, (uint8_t)id, 1, 1, 0}, 10), memcpy(m + 10, p, (size_t)n);
+  for (int i = 0; i < n; ++i) sum += p[i];
+  n += 10;
+  m[n] = sum >> 7 & 127, m[n + 1] = sum & 127, m[n + 2] = (uint8_t)((n - 5) >> 7), m[n + 3] = (n - 5) & 127, m[n + 4] = 0xF7;
+  return n + 5;
+}
+static uint32_t sum_of(const uint8_t* p, int n) {
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < n; ++i) h = (h ^ p[i]) * 16777619u;
+  return h;
+}
+static void x_state(void) {
+  long long f = (long long)frame;
+  for (int p = 0; p < 8; ++p) printf("%lld is pattern%d %08x\n%lld is kit%d %08x\n", f, p, sum_of(xpat[p], XPAT), f, p, sum_of(xkit[p], XKIT));
+  printf("%lld is settings %08x\n%lld is now %d\n%lld is mutes %x\n", f, sum_of(xset, XSET), f, xnow, f, xmutes);
+}
+static void msg(const uint8_t* d, int n);
+static struct { char s[64]; } todo[32];              // commands the Rytm does itself, at the next pass
+static int ntodo;
+static int x_midi(const uint8_t* m, int n) {         // 1: it was for these
+  if (n == 1 || (m[0] & 0x80 && m[0] < 0xF0)) {
+    printf("%lld box", (long long)frame);
+    for (int i = 0; i < n; ++i) printf(" %02x", m[i]);
+    printf("\n");
+    if (m[0] == 0xFC) box_stop = 1;
+    if (m[0] == 0xCD && m[1] < 8 && !rytm_deaf) {
+      if (playing) xnext = m[1];
+      else xnow = m[1];
+      if (ntodo < 32) snprintf(todo[ntodo++].s, 64, "pattern %d %d", xnow, playing ? xnext : 127);
+    }
+    if ((m[0] & 0xF0) == 0xB0 && m[1] == 94 && (m[0] & 15) < 12) {
+      int bit = 1 << (m[0] & 15);
+      xmutes = m[2] ? xmutes | bit : xmutes & ~bit;
+      if (ntodo < 32) snprintf(todo[ntodo++].s, 64, "05 %x %x", xmutes & 127, xmutes >> 7);
+    }
+    return 1;
+  }
+  if (n < 15 || m[0] != 0xF0 || m[1]) return 0;
+  if (n == 15 && (m[6] == 0x68 || m[6] == 0x6A || m[6] == 0x6C || m[6] == 0x6D)) {
+    if (!rytm_quiet && xanswers < 16) xq[xanswers].at = frame + rytm_late * 48, xq[xanswers++].id = m[6] - 0x10;
+    return printf("%lld ask x%02x\n", (long long)frame, m[6]), 1;
+  }
+  int len;
+  uint8_t* p = xbuf(m[6], &len);
+  if (!p) return 0;
+  if (n != len + 15) return printf("%lld bad dump x%02x %d\n", (long long)frame, m[6], n), 1;
+  if (!rytm_deaf) memcpy(p, m + 10, (size_t)len);
+  if (rytm_garble) p[100] ^= 1, --rytm_garble;
+  return printf("%lld set %02x %08x\n", (long long)frame, m[6], sum_of(m + 10, len)), 1;
+}
 static uint64_t ns(void);
 static int box_midi(const void* d, int n) {
   const uint8_t* m = d;
   if (rytm_refuse) return --rytm_refuse, -1;
+  if (x_midi(m, n)) return 0;
   if (n > 6 && m[0] == 0xF0 && m[6] == 0x64) printf("%lld ask %d\n", (long long)frame, m[9]);
   else if (n == DUMP && m[0] == 0xF0 && m[6] == 0x54) printf("%lld write %d\n", (long long)frame, m[9]), take_dump(m);
   else printf("%lld bad box midi %d bytes\n", (long long)frame, n);
@@ -289,6 +372,65 @@ static int my_put(int scope, int item, int key, const void* d, int n) {
 static int my_get0(int scope, int key, void* buf, int cap) { return my_get(scope, 0, key, buf, cap); }
 static int my_put0(int scope, int key, const void* d, int n) { return my_put(scope, 0, key, d, n); }
 
+// ---- the card: a folder; a job at a time, done card_ms after its turn came. The service's memory is touched only then
+static const char* card;
+static int card_ms = 3, card_fail, card_cut = -1;
+enum { J_LIST = 10, J_READ, J_WRITE, J_APPEND };
+static struct job { int h, what, n; char a[140], b[140]; uint64_t at; void* mem; } jobs[8];
+static int njobs, job_h;
+static int64_t job_due;
+static int job_add(int what, const char* a, const char* b, uint64_t at, void* mem, int n) {
+  if (njobs == 8 || !a || strlen(a) > 99 || strstr(a, "..") || (a[0] == '/' && what == J_APPEND)) return -1;
+  struct job* j = &jobs[njobs++];
+  memset(j, 0, sizeof *j);
+  j->h = ++job_h, j->what = what, j->n = n, j->at = at, j->mem = mem;
+  snprintf(j->a, sizeof j->a, "%s", a), snprintf(j->b, sizeof j->b, "%s", b ? b : "");
+  if (njobs == 1) job_due = frame + card_ms * 48;
+  return j->h;
+}
+static int my_job(int what, const char* a, const char* b) { return job_add(what, a, b, 0, 0, 0); }
+static int my_list(const char* a, uint32_t from, struct exb_file* o, int max) { return job_add(J_LIST, a, 0, from, o, max); }
+static int my_read(const char* a, uint64_t from, void* o, int n) { return job_add(J_READ, a, 0, from, o, n); }
+static int my_write(const char* a, const void* d, int n) { return job_add(J_WRITE, a, 0, 0, (void*)(uintptr_t)d, n); }
+static int my_append(const char* a, const void* d, int n) { return n > 0 ? job_add(J_APPEND, a, 0, 0, (void*)(uintptr_t)d, n) : -1; }
+static int my_web_folder(const char* f, int up, int down) { return printf("%lld web %s %d %d\n", (long long)frame, f, up, down), 0; }
+static int by_name(const void* a, const void* b) { return strcmp(((const struct exb_file*)a)->name, ((const struct exb_file*)b)->name); }
+static int job_run(struct job* j, int* n) {
+  char a[400], b[400];
+  struct stat st;
+  *n = 0;
+  if (!card || card_fail > 0) return card_fail -= card_fail > 0, EXB_DONE_FAILED;
+  snprintf(a, sizeof a, "%s/%s", card, j->a), snprintf(b, sizeof b, "%s/%s", card, j->b);
+  if (j->what == J_WRITE || j->what == J_APPEND || j->what == EXB_JOB_MOVE) {
+    char* p = j->what == EXB_JOB_MOVE ? b : a;
+    for (char* s = p + strlen(card) + 1; (s = strchr(s, '/')); ++s) *s = 0, mkdir(p, 0777), *s = '/';
+  }
+  if (j->what == EXB_JOB_DELETE) return remove(a) ? EXB_DONE_ABSENT : EXB_DONE_OK;
+  if (j->what == EXB_JOB_MOVE) return stat(a, &st) ? EXB_DONE_ABSENT : !stat(b, &st) ? EXB_DONE_EXISTS : rename(a, b) ? EXB_DONE_FAILED : EXB_DONE_OK;
+  if (j->what == J_LIST) {
+    static struct exb_file all[512];
+    DIR* d = opendir(a);
+    if (!d) return EXB_DONE_ABSENT;
+    int k = 0;
+    for (struct dirent* e; (e = readdir(d)) && k < 512;) {
+      if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+      snprintf(all[k].name, sizeof all[k].name, "%s", e->d_name);
+      all[k++].dir = e->d_type == DT_DIR;
+    }
+    closedir(d);
+    qsort(all, (size_t)k, sizeof *all, by_name);
+    for (int i = (int)j->at; i < k && *n < j->n; ++i) all[i].at = (uint32_t)i, ((struct exb_file*)j->mem)[(*n)++] = all[i];
+    return EXB_DONE_OK;
+  }
+  FILE* f = fopen(a, j->what == J_READ ? "rb" : j->what == J_WRITE ? "wb" : "ab");
+  if (!f) return EXB_DONE_ABSENT;
+  if (j->what == J_READ) fseek(f, (long)j->at, SEEK_SET), *n = (int)fread(j->mem, 1, (size_t)j->n, f);
+  else *n = (int)fwrite(j->mem, 1, (size_t)(card_cut >= 0 && card_cut < j->n ? card_cut : j->n), f);
+  fclose(f);
+  if (card_cut >= 0 && j->what == J_APPEND && *n < j->n) printf("%lld power cut\n", (long long)frame), fflush(stdout), exit(0);
+  return EXB_DONE_OK;
+}
+
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   static const struct { const char* n; exb_fn f; } own[] = {
@@ -298,6 +440,8 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
     {"exb_param_info", (exb_fn)my_info}, {"exb_page", (exb_fn)my_page}, {"exb_page_dirty", (exb_fn)my_dirty}, {"exb_keys", (exb_fn)my_keys},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
+    {"exb_job", (exb_fn)my_job}, {"exb_file_list", (exb_fn)my_list}, {"exb_file_read", (exb_fn)my_read},
+    {"exb_file_write", (exb_fn)my_write}, {"exb_file_append", (exb_fn)my_append}, {"exb_web_folder", (exb_fn)my_web_folder},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
     if (exb_hash(own[i].n) == hash) return own[i].f;
@@ -336,6 +480,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--late") && i + 1 < argc) sscanf(argv[++i], "%d:%u", &late_n, &late_us);
     else if (!strcmp(argv[i], "--time") && i + 1 < argc) pi = atof(argv[++i]);
     else if (!strcmp(argv[i], "--over") && i + 1 < argc) over = (uint32_t)(atof(argv[++i]) * 1000);
+    else if (!strcmp(argv[i], "--card") && i + 1 < argc) card = argv[++i];
     else if (!exb) exb = argv[i];
     else path = argv[i];
   }
@@ -357,7 +502,7 @@ int main(int argc, char** argv) {
   if ((r = exb_start(&c, &pc)) || !c.control) return fprintf(stderr, "run_play: exb_start %d, or no control blob\n", r), 1;
 
   // the case
-  static struct { int64_t at; char s[700]; } cmds[8192];
+  static struct { int64_t at; char s[700]; } cmds[16384];
   int ncmds = 0, len = 16, speed = 2;
   int on_midi = 0;             // the tracks on the MIDI machine
   int64_t frames = 480000;
@@ -381,10 +526,10 @@ int main(int argc, char** argv) {
     else if (sscanf(l, "scale %d %d", &t, &v) == 2) len = t, speed = v;
     else if (sscanf(l, "stamplead %d", &t) == 1) stamp_lead = t;
     else if (sscanf(l, "room %d", &t) == 1) recs_max = t;
-    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = last = l[0] == '+' ? last + at : at, snprintf(cmds[ncmds++].s, 700, "%s", l + k);
+    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 16384) cmds[ncmds].at = last = l[0] == '+' ? last + at : at, snprintf(cmds[ncmds++].s, 700, "%s", l + k);
   }
   clk.tempo = (uint32_t)(bpm * 10 + 0.5);
-  static uint8_t imem[4096] __attribute__((aligned(64)));
+  uint8_t* imem = mmap(0, x.h.inst_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, -1, 0);
   heap = imem, heap_left = x.h.inst_bytes;
   struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = (uint32_t)block, .step_us = 100, .count = 1, .mem = imem, .mem_bytes = x.h.inst_bytes};
   void* inst = c.control->make(&m);
@@ -392,13 +537,17 @@ int main(int argc, char** argv) {
   heap_left = 0;
 
   set_up_patterns();
+  for (int p = 0; p < 8; ++p) fill_x(xkit[p], XKIT, p), fill_x(xpat[p], XPAT, 40 + p), xpat[p][0] = (uint8_t)p;
+  fill_x(xset, XSET, 90), set_global(1);
+  static uint8_t fx[37];
   uint8_t b[256] = {0x33, 1};
   for (int t = 0; t < TRACKS; ++t) b[2 + t] = (uint8_t)vb[t];
   b[14] = (uint8_t)(on_midi >> 7), b[15] = on_midi & 127;
   msg(b, on_midi ? 16 : 14);
   live.pattern = (uint16_t)item_of(0);
   event(EXB_EV_PROJECT, 0, 0);
-  int playing = 0, at = 0, steps = 0;
+  int at = 0, steps = 0, playing_was = 0;
+  (void)playing_was;
   int64_t k16 = 0, t0 = 0, base = 0;   // the sixteenth since the start, the start's frame, the pattern's first sixteenth
   uint32_t* took = malloc(sizeof *took * (size_t)(frames / 48 + 2));
   int64_t held_until = -1;
@@ -414,8 +563,19 @@ int main(int argc, char** argv) {
       struct exb_canvas cv = {128, 64, 16, EXB_PIX_BITS(1), canvas};
       page_dirty = 0, c.control->draw(inst, &cv);
     }
-    for (; at < ncmds && cmds[at].at <= frame; ++at) {
-      char* s = cmds[at].s;
+    char own[64];
+    if (box_stop) {
+      box_stop = 0;
+      if (ntodo < 32) snprintf(todo[ntodo++].s, 64, "stop");
+    }
+    for (int nt = 0; nt < ntodo || (at < ncmds && cmds[at].at <= frame);) {
+      char* s;
+      if (nt < ntodo) {
+        s = strcpy(own, todo[nt++].s);
+        if (nt == ntodo) nt = ntodo = 0;
+      } else {
+        s = cmds[at++].s;
+      }
       int p = 0, q = 0, v = 0, w = 0;
       if (!strncmp(s, "edit ", 5)) {
         b[0] = 0x60, b[1] = 1;
@@ -423,7 +583,7 @@ int main(int argc, char** argv) {
         memcpy(b + 2, s + 5, (size_t)z), msg(b, 2 + z);
       } else if (!strncmp(s, "play", 4)) {
         if (!playing && s[4] != ' ') k16 = base = 0, ++clk.starts;   // ("play 1": continue)
-        t0 = cmds[at].at - (int64_t)(k16 * period), playing = 1, clk.state = EXB_PLAY;
+        t0 = cmds[at - 1].at - (int64_t)(k16 * period), playing = 1, clk.state = EXB_PLAY;
         event(EXB_EV_CLOCK, 0, 0);
       } else if (!strcmp(s, "stop") || !strcmp(s, "pause")) {
         playing = 0, clk.state = s[0] == 's' ? EXB_STOP : EXB_PAUSE;
@@ -460,7 +620,7 @@ int main(int argc, char** argv) {
         int i = item_of(p);
         uint8_t d[] = {0x2D, 1, 3, (uint8_t)p, (uint8_t)(i >> 7), i & 127, 0, 0};
         live.pattern = (uint16_t)i, msg(d, sizeof d), event(EXB_EV_LIVE, 0, 0);
-        base = k16;
+        base = k16, xnow = p & 7, xnext = -1;
       } else if (sscanf(s, "master %d", &p) == 1) {
         uint8_t d[] = {0x2D, 1, 4, 127, len & 127, (uint8_t)(len >> 7), (uint8_t)speed, 0, p & 127, (uint8_t)(p >> 7)};
         msg(d, sizeof d);
@@ -494,7 +654,12 @@ int main(int argc, char** argv) {
         char w1[16] = "";
         int o = 0, st;
         sscanf(s + 5, "%15s %d%n", w1, &p, &o);
-        if (!strcmp(w1, "trigs"))                      // rytm trigs PATTERN TRACK STEP ...
+        if (!strcmp(w1, "state")) x_state();
+        else if (!strcmp(w1, "global")) set_global(p);
+        else if (!strcmp(w1, "own")) sscanf(s + 5 + o, "%d", &q), fill_x(xkit[p], XKIT, q), fill_x(xpat[p], XPAT, q + 1), xpat[p][0] = (uint8_t)p;
+        else if (!strcmp(w1, "links")) sscanf(s + 5 + o, "%d", &q), xpat[p][0] = (uint8_t)q;
+        else if (!strcmp(w1, "at")) xnow = p, snprintf(todo[ntodo++].s, 64, "pattern %d 127", p);
+        else if (!strcmp(w1, "trigs"))                      // rytm trigs PATTERN TRACK STEP ...
           for (s += 5 + o, sscanf(s, "%d%n", &q, &o), s += o; sscanf(s, "%d%n", &st, &o) == 1; s += o)
             pat[p][4 + (q - 1) * 641 + ((st - 1) * 14 + 13) / 8] |= (uint8_t)(1 << (7 - ((st - 1) * 14 + 13) % 8));
         else if (!strcmp(w1, "vel")) sscanf(s + 5 + o, "%d %d %d", &q, &v, &w), pat[p][4 + (q - 1) * 641 + 0xB0 + v - 1] = (uint8_t)w, later(1, -1);
@@ -505,11 +670,29 @@ int main(int argc, char** argv) {
         else if (!strcmp(w1, "late")) rytm_late = p;
         else if (!strcmp(w1, "show")) show_pattern(p);
         else if (!strcmp(w1, "gives")) later(1, p);    // a dump nobody here asked for
+      } else if (sscanf(s, "midi %x %d %d", &p, &q, &v) >= 2) {   // the Rytm's own, by the mod's note route
+        if (strncmp(s, "midi", 4)) continue;
+        event(EXB_EV_MIDI, 0, (uint32_t)p | (uint32_t)q << 8 | (uint32_t)v << 16 | 0x7Du << 24);
+      } else if (sscanf(s, "nrpn %d %d %d %d", &p, &q, &v, &w) == 4) {
+        const int m[4][2] = {{99, q}, {98, v}, {6, w >> 7}, {38, w & 127}};
+        for (int i = 0; i < 4; ++i) event(EXB_EV_MIDI, 0, (uint32_t)(0xB0 | (p - 1)) | (uint32_t)m[i][0] << 8 | (uint32_t)m[i][1] << 16 | 0x7Du << 24);
+      } else if (!strncmp(s, "name ", 5)) {
+        uint8_t d[64] = {0x64, 1, 1};
+        int z = (int)strlen(s + 5);
+        memcpy(d + 3, s + 5, (size_t)z), msg(d, 3 + z);
+      } else if (sscanf(s, "fx %d %d", &p, &q) == 2) {
+        uint8_t d[40] = {0x64, 1, 2};
+        fx[p] = (uint8_t)q, memcpy(d + 3, fx, 37), msg(d, 40);
+      } else if (!strncmp(s, "card ", 5)) {
+        if (sscanf(s, "card late %d", &p) == 1) card_ms = p;
+        else if (sscanf(s, "card fail %d", &p) == 1) card_fail = p;
+        else if (sscanf(s, "card cut %d", &p) == 1) card_cut = p;
       } else {                 // a message's bytes: a 2D's, or after `raw` all of them
         uint8_t d[256] = {0x2D, 1};
         int z = 2, o = 0;
         if (!strncmp(s, "raw ", 4)) s += 4, z = 0;
         for (unsigned h; z < 256 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
+        if (d[0] == 0x2D && d[2] == 5) xmutes = (d[3] | d[4] << 7) & 0xFFF;
         msg(d, z);
       }
     }
@@ -524,11 +707,31 @@ int main(int argc, char** argv) {
       }
       memmove(answers + i, answers + i + 1, (size_t)(--nanswers - i) * sizeof *answers);
     }
+    for (int i = 0; i < xanswers;) {
+      static uint8_t x[16][XPAT + 15];
+      static int xi;
+      if (xq[i].at > frame) { ++i; continue; }
+      xi = (xi + 1) & 15;
+      int z = x_dump(xq[i].id, x[xi]);
+      struct exb_event* e = event(EXB_EV_BOX_SYSEX, 0, 0);
+      e->data = x[xi], e->n = (uint32_t)z;
+      memmove(xq + i, xq + i + 1, (size_t)(--xanswers - i) * sizeof *xq);
+    }
+    if (njobs && frame >= job_due) {
+      static const char* const names[] = {"list", "read", "write", "append"};
+      int z, code = job_run(&jobs[0], &z);
+      printf("%lld job %s %s %d %d\n", (long long)frame, jobs[0].what >= J_LIST ? names[jobs[0].what - J_LIST] : jobs[0].what == EXB_JOB_MOVE ? "move" : "delete",
+             jobs[0].a, code, z);
+      event(EXB_EV_DONE, (uint32_t)jobs[0].h, (uint32_t)code)->n = (uint32_t)z;
+      memmove(jobs, jobs + 1, (size_t)--njobs * sizeof *jobs);
+      job_due = frame + card_ms * 48;
+    }
     // a clock mark each sixteenth
     int64_t tf = t0 + (int64_t)((double)k16 * period + 0.5);
     if (playing && tf <= frame) {
       clk.step = (uint32_t)k16++, clk.step_frame = (uint64_t)(tf + (stamp_lead > 0 ? stamp_lead : 0));
       event(EXB_EV_CLOCK, 0, 0);
+      if (xnext >= 0 && (k16 - 1 - base) % 16 == 0) snprintf(todo[ntodo++].s, 64, "switch %d", xnext), base = k16 - 1;
     }
     if (late_n >= 0 && pass % 100 == late_n) held_until = frame + late_us * 6 / 125;
     if (frame < held_until) continue;                                    // the control core is busy: no step yet

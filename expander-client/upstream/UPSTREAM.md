@@ -30,14 +30,18 @@ sidecar-firmware checkout and shows the difference against what is committed.
   time, same result (compared on 3,000 random patterns). FILL does all three inside one control step.
 - `patches/dump-message.patch` (`core/seq/patwrite.h`, `.cpp`): `message()` takes an answer whole, as the runtime brings
   it, beside `byte()`.
+- `patches/song.patch` (`core/song/`): a take, a text and a file's piece stand in memory the caller gives and do not grow;
+  the recovery of a journal goes line by line; base64 and checksums are done in smaller pieces; a take keeps an index of
+  its pattern changes and transport events, so a replay does not search 65536 events in one step. Same files, same replay
+  (compared with the unpatched code on 400 random takes).
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing and Settings cards are the port's
   (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
-The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
-under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,
+The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine
+parts of `core/voices.cpp`, written as the services under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,
 `master.cpp`, `insert.cpp`'s audio side and `pi/engine/masterfx_pi.cpp`, and after them `core/fx/out_mix.h` with
 `pi/engine/output.cpp`'s limit) names in each file the upstream file and commit it replaces; later upstream changes to it
 are carried over by hand.

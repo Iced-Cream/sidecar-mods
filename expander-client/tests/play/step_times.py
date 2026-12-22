@@ -8,6 +8,8 @@
 import argparse
 import glob
 import os
+import random
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -52,6 +54,16 @@ def heavy(tracks, slides=True, page=False):
     return "\n".join(sorted(out, key=lambda l: int(l.split()[0]) if l[0].isdigit() else -1)) + "\n"
 
 
+def song():
+    """SONG: ten bars with a knob every 2 ms recorded, saved, replayed onto another state, undone, loaded again."""
+    r = random.Random(1)
+    out = ["frames 3200000", "machine 1 0x00", "480 name TIMES", "480 pattern 0 127", "480 05 0 0", "480 fx 3 20", "4800 edit song=arm", "48000 play"]
+    out += [f"{f} nrpn {r.randint(1, 12)} 1 {r.randint(1, 30)} {r.randint(0, 16383)}" for f in range(50000, 1000000, 96)]
+    out += ["1010000 stop", "1200000 rytm at 2", "1300000 edit song=replay", "1310000 edit song=confirm", "1440000 play",
+            "2600000 edit song=undo", "2900000 edit song=load:take-001"]
+    return "\n".join(out) + "\n"
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("cases", nargs="*")
@@ -61,7 +73,7 @@ def main():
     o = a.parse_args()
     names = {os.path.splitext(os.path.basename(c))[0]: open(c).read() for c in o.cases or sorted(glob.glob(HERE + "/cases/*.case"))}
     if not o.cases:
-        names.update({"one full track": heavy(1), "four full tracks": heavy(4), "four, no slides": heavy(4, False), "four, the page": heavy(4, page=True)})
+        names.update({"one full track": heavy(1), "SONG": song(), "four full tracks": heavy(4), "four, no slides": heavy(4, False), "four, the page": heavy(4, page=True)})
         names.update({"page " + os.path.basename(c)[:-5]: open(c).read() for c in sorted(glob.glob(HERE + "/pages/*.case"))})
     print(f"us a step, this machine x {o.pi:g}, the median of {o.runs} runs each")
     for name, text in names.items():
@@ -70,8 +82,10 @@ def main():
             f.write(text)
             f.flush()
             for _ in range(o.runs):
-                r = subprocess.run([f"{o.build}/host/run_play", f"{o.build}/host/play.exb", f.name, "--time", str(o.pi), "--over", "0.001"],
+                card = tempfile.mkdtemp()
+                r = subprocess.run([f"{o.build}/host/run_play", f"{o.build}/host/play.exb", f.name, "--card", card, "--time", str(o.pi), "--over", "0.001"],
                                    capture_output=True, text=True, check=True)
+                shutil.rmtree(card)
                 for l in r.stderr.splitlines():
                     w = l.replace(":", " ").split()
                     if len(w) == 5 and w[0].isdigit():

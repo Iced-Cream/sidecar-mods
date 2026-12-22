@@ -73,7 +73,7 @@ library_FLAGS := -U_FORTIFY_SOURCE
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
   seq/xcmd.cpp seq/lockfill.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  ui/canvas.cpp ui/widgets.cpp)
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp ui/canvas.cpp ui/widgets.cpp)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
@@ -236,6 +236,10 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
 	python3 ../tests/play/check_play.py
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
+	python3 ../tests/play/check_song.py
+	python3 ../tests/play/check_song.py --target aarch64
+	PLAY_EXB=$(abspath build/host/play.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/play ../tests/play/test_runtime.py
 	python3 ../tests/play/check_page.py
 	python3 ../tests/play/check_page.py --target aarch64
 
