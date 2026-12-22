@@ -42,6 +42,7 @@
 //   'M' 'g' n from  -> 'M' 'g' n from count, then up to 24 locks (t, v)
 //   'N' channel velocity   a note of the Rytm's own tracks (0 up): the send FX's LFOs on TRIG
 #include "exb_desc.h"
+#include "../common/requests.h"
 #include "lfo.h"
 #include "scene.h"
 
@@ -50,8 +51,8 @@ namespace {
 using namespace modsvc;
 using namespace core::mod;
 
-constexpr int kTracks = 12, kParts = 12, kVoiceParams = 16;
-constexpr int kPlayReq = 12;                    // the Play service: the control instance of the mod's request 12
+constexpr int kTracks = req::kTracks, kParts = 12, kVoiceParams = 16;
+constexpr int kPlayReq = req::kPlay;            // the Play service: its control instance
 constexpr int kEnts = 255;                      // 26 LFOs, two scenes of 64, and as many again on their way out
 constexpr int kCalls = 160;                     // exb_mod_scale calls in one step; the rest goes on in the next
 constexpr int KEY_LFO = 0x20, KEY_SCENE = 0x21, BOX_QPERF = 0x20;

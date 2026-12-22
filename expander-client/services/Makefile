@@ -38,7 +38,7 @@ SERVICES := $(MACHINES) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
-modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h
+modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
