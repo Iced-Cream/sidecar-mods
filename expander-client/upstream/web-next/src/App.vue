@@ -12,6 +12,7 @@ import { notify } from "./lib/notify";
 import { boxName } from "./lib/tiles";
 import type { Status } from "./lib/protocol";
 import { routes } from "./router";
+import { served, takes } from "./expander/app";
 import { provideSidecar } from "./lib/useSidecar";
 import { usePrefs } from "./lib/usePrefs";
 import { transportText } from "./lib/status";
@@ -19,7 +20,7 @@ import { WEB_BUILD, buildNote } from "./lib/build";
 
 usePrefs();
 const { state, paired, levels, status, seqpos, hello } = provideSidecar();
-const tabs = routes.filter((r) => r.meta?.title); // the pages (not the catch-all)
+const tabs = computed(() => routes.filter((r) => r.meta?.title && served(r.path))); // the pages (not the catch-all)
 const masterLevel = computed(() => (levels.value ? Math.max(...levels.value.master) : 0));
 const conn = computed(() =>
   state.value === "open" ? (paired.value ? "Live" : "Live, not paired") : state.value === "connecting" ? "Connecting…" : state.value === "incompatible" ? "Incompatible" : "Offline",
@@ -66,7 +67,7 @@ watch(boxOn, (now, before) => {
   else notify.warn(`${b} not seen`, "Check its USB cable to the Pi.", "box");
 });
 watch(paired, (now, before) => {
-  if (before && !now && state.value === "open") notify.warn("This browser is no longer paired", "Pair it again in Settings to change things.", "pair");
+  if (before && !now && state.value === "open") notify.warn("This browser is no longer paired", "Pair it again on Home to change things.", "pair");
 });
 </script>
 
@@ -85,7 +86,7 @@ watch(paired, (now, before) => {
           <span class="lamp" :class="{ on: state === 'open' }" aria-hidden="true" />
           <span>{{ conn }}</span>
         </p>
-        <LagButton compact />
+        <LagButton v-if="takes('lagnow')" compact />
       </div>
     </div>
   </header>

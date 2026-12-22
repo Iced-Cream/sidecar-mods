@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 import { has, type Feat } from "../lib/box";
 import { useSidecar } from "../lib/useSidecar";
+import { served } from "../expander/app";
 
 const route = useRoute();
 const { status } = useSidecar();
@@ -14,11 +15,12 @@ const tabs = computed(() =>
   (parent.value?.children ?? [])
     .filter((c) => c.meta?.title && (!c.meta.needs || has(status.value, c.meta.needs as Feat)))
     // "/" + "" is "/", "/" + "log" is "/log" (Home's sections), "/mix" + "master" is "/mix/master"
-    .map((c) => ({ to: `${parent.value.path.replace(/\/$/, "")}/${c.path}` || "/", title: String(c.meta!.title) })),
+    .map((c) => ({ to: `${parent.value.path.replace(/\/$/, "")}/${c.path}` || "/", title: String(c.meta!.title) }))
+    .filter((t) => served(t.to)),
 );
 const missing = computed(() => {
   const n = route.meta.needs as Feat | undefined;
-  return !!n && !!status.value && !has(status.value, n);
+  return !served(route.path) || (!!n && !!status.value && !has(status.value, n));
 });
 </script>
 
@@ -27,7 +29,7 @@ const missing = computed(() => {
   <nav class="sub" :aria-label="`${parent?.meta.title} sections`">
     <router-link v-for="t in tabs" :key="t.to" :to="t.to" class="subtab">{{ t.title }}</router-link>
   </nav>
-  <p v-if="missing" class="card">This Sidecar's build has no {{ route.meta.title }}.</p>
+  <p v-if="missing" class="card">{{ route.meta.title }} is not here: no part of Sidecar that is running serves it.</p>
   <router-view v-else />
 </template>
 

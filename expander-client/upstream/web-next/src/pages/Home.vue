@@ -15,13 +15,15 @@ import { LogBuffer, type LogPush } from "../lib/logbuf";
 import { STATS_LINE, boxName, shortBoxName } from "../lib/tiles";
 import { TEMP, pills as healthPills, pushSample, readEngine, readOb, readPower, readUsbC } from "../lib/health";
 import { useSidecar } from "../lib/useSidecar";
+import PairCard from "../expander/PairCard.vue";
+import { takesAny } from "../expander/app";
 import { REC_STATES, hms } from "../lib/rec";
-import { boxes as boxList, has } from "../lib/box";
+import { boxes as boxList } from "../lib/box";
 import { uptimeText } from "../lib/status";
 
 const props = withDefaults(defineProps<{ view?: "overview" | "tracks" | "log" }>(), { view: "overview" });
 
-const { client, state, hello, paired, status, pair, api, cmd } = useSidecar();
+const { client, state, hello, paired, status, cmd } = useSidecar();
 const st = computed(() => status.value as Record<string, any> | null);
 
 // the log: its pushes into lines; the stats lines feed the tiles
@@ -89,28 +91,6 @@ const src = computed(() => {
 });
 const ROLE: Record<string, string> = { host: "in use", waiting: "waiting", listening: "listening", spare: "spare", other: "other" };
 
-// pairing
-const code = ref("");
-const pairMsg = ref("");
-async function doPair() {
-  pairMsg.value = "";
-  try {
-    await pair(code.value);
-    code.value = "";
-    pairMsg.value = paired.value ? "Paired." : "Paired, but the Sidecar did not take the token yet.";
-  } catch (e) {
-    pairMsg.value = (e as Error).message;
-  }
-}
-async function showCode() {
-  try {
-    const r = await api.post<{ shown?: boolean; wait?: number }>("/pair/show");
-    pairMsg.value = r.shown ? `The code is on the ${box.value}'s screen now.` : `Try again in ${r.wait ?? 10} s.`;
-  } catch (e) {
-    pairMsg.value = (e as Error).message;
-  }
-}
-
 // the console line
 const line = ref("");
 const lineMsg = ref("");
@@ -128,16 +108,7 @@ async function send() {
 </script>
 
 <template>
-  <Card v-if="!paired && state === 'open'" label="Pair this browser" tone="warm">
-    <p>Changes need the pairing code. It is on the {{ box }}'s screen and the Sidecar's screen.</p>
-    <form class="row" @submit.prevent="doPair">
-      <label for="code">Pairing code</label>
-      <input id="code" v-model="code" inputmode="numeric" autocomplete="off" maxlength="9" />
-      <button type="submit" :disabled="code.replace(/\s/g, '').length !== 8">Pair</button>
-      <button v-if="has(status, 'remoteui')" type="button" @click="showCode">Show it on the {{ box }}</button>
-    </form>
-    <p v-if="pairMsg" role="status">{{ pairMsg }}</p>
-  </Card>
+  <PairCard v-if="!paired && state === 'open'" :box="box" />
 
   <template v-if="view === 'overview'">
   <section class="health" aria-labelledby="health-h">
@@ -150,12 +121,12 @@ async function send() {
       </li>
     </ul>
     <p class="meta">
-      <template v-if="status">{{ status.host }}.local · up <span class="tnum">{{ uptimeText(status.uptime) }}</span></template>
+      <template v-if="status">{{ status.host }} · up <span class="tnum">{{ uptimeText(status.uptime) }}</span></template>
       <template v-if="hello"> · Sidecar {{ hello.version }}</template>
     </p>
   </section>
 
-  <Card label="Engine">
+  <Card v-if="eng.busiest !== null || fifo || st?.underruns !== undefined" label="Engine">
     <div class="grid engine">
       <StatTile id="cpu" class="cpu" label="CPU" :value="pct(eng.busiest)" unit="% busiest" :warn="blockWarn || (eng.busiest ?? 0) >= 90"
         :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, 'core 0 (system) from the 10 s idle line'] : []">
@@ -194,13 +165,13 @@ async function send() {
     </div>
   </Card>
 
-  <Card label="Connections">
+  <Card v-if="ob || usbc || rec" label="Connections">
     <div class="grid">
-      <StatTile v-if="ob" id="box" :label="box" :detail="ob.streaming ? `Overbridge streaming · link ${ob.link}` : `no Overbridge stream · link ${ob.link}`"
+      <StatTile v-if="ob" id="box" :label="box" :detail="ob.streaming ? 'sound to and from the Expander' : 'no sound link'"
         :warn="ob.bad" :more="ob.rate !== null ? [`IN ${ob.rate}/s`, `gap ${ob.gap}`, `lost ${ob.lost}`] : []">
         <template #big><span class="word" :class="{ dim: !boxOn }">{{ boxOn ? "Connected" : "Not seen" }}</span></template>
         <p class="tags">
-          <span class="tag" :class="{ on: st?.streaming }">{{ st?.streaming ? "✓" : "–" }} Overbridge</span>
+          <span class="tag" :class="{ on: st?.streaming }">{{ st?.streaming ? "✓" : "–" }} USB audio</span>
           <span class="tag" :class="{ on: st?.rytmMidi }">{{ st?.rytmMidi ? "✓" : "–" }} USB MIDI</span>
         </p>
       </StatTile>
@@ -223,7 +194,7 @@ async function send() {
     </ul>
   </Card>
 
-  <Card label="System">
+  <Card v-if="temp !== null || power || web" label="System">
     <div class="grid">
       <StatTile v-if="temp !== null" id="temp" label="Temperature" :value="String(temp)" unit="°C" :warn="tempHot"
         :detail="(st?.clockLow ?? 0) > 0 ? `clock lowered to ${st?.clockLow} MHz` : `SoC · warning at ${TEMP.warn} °C`">
@@ -268,12 +239,12 @@ async function send() {
     <button v-if="shown.length > 6" type="button" class="sm toggle" aria-controls="log" :aria-expanded="wholeLog" @click="wholeLog = !wholeLog">
       {{ wholeLog ? "Show the last lines only" : `Show the whole log (${shown.length} lines)` }}
     </button>
-    <form class="row" @submit.prevent="send">
+    <form v-if="takesAny" class="row" @submit.prevent="send">
       <label for="console">Console</label>
       <input id="console" v-model="line" class="grow" autocomplete="off" spellcheck="false" placeholder="notes=1" :disabled="!paired" />
       <button type="submit" :disabled="!paired || !line.trim()">Send</button>
     </form>
-    <p v-if="!paired" class="small">The console needs the pairing.</p>
+    <p v-if="takesAny && !paired" class="small">The console needs the pairing.</p>
     <p v-if="lineMsg" role="status" class="warm">{{ lineMsg }}</p>
   </Card>
 </template>

@@ -8,6 +8,8 @@
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
+#   upstream/web-next/, upstream/web/lfo.js, upstream/VERSION   the web page and what it reads beside it, then the
+#                      port's edits to it (../web)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
 set -euo pipefail
@@ -48,8 +50,8 @@ for f in "${CORE[@]}"; do
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
 done
-rm -rf "$DEST/sdk" "$DEST/plugins"
-git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
+rm -rf "$DEST/sdk" "$DEST/plugins" "$DEST/web" "$DEST/web-next"
+git -C "$SF" archive HEAD VERSION web/lfo.js web-next sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
 for p in "$DEST"/patches/*.patch; do patch -s -d "$DEST" -p1 < "$p"; done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50

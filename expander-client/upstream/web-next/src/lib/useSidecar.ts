@@ -3,7 +3,8 @@
 import { inject, onScopeDispose, provide, ref, shallowRef, type InjectionKey, type Ref, type ShallowRef } from "vue";
 import { SidecarClient, type ClientState } from "./client";
 import { Api } from "./api";
-import { Pairing } from "./pairing";
+import { host } from "../expander/app";
+import { Pairing } from "../expander/pairing";
 import type { Hello, Levels, Status } from "./protocol";
 import type { SeqPos } from "./seq";
 
@@ -36,11 +37,12 @@ export interface Sidecar {
 const KEY: InjectionKey<Sidecar> = Symbol.for("sidecar"); // the same across hot updates: a new copy of this module finds App's connection
 
 export function provideSidecar(url = wsUrl()): Sidecar {
-  const pairing = new Pairing();
+  const pairing = new Pairing(host);
   // the session token is reused across reconnects (each resume makes a new session on the Sidecar, which keeps a
   // limited number); a fresh one only when the Sidecar refused it
   const client = new SidecarClient({
     url,
+    socket: () => host.connection(),
     getToken: async () => pairing.current ?? (await pairing.resume().catch(() => null)),
     refreshToken: () => pairing.resume().catch(() => null),
   });
@@ -57,7 +59,7 @@ export function provideSidecar(url = wsUrl()): Sidecar {
     gate: ref(""),
     trusted,
     // with no token the header still goes (NO_TOKEN): on the USB-C cable the Sidecar wants it, another site cannot send it
-    api: new Api({ token: () => pairing.current, onPairLost: () => void client.authenticate().catch(() => false) }),
+    api: new Api({ fetchFn: host.http, token: () => pairing.current, onPairLost: () => void client.authenticate().catch(() => false) }),
     pairing,
     async cmd(c: string) {
       await client.command(c);

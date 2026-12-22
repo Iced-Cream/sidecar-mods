@@ -1,6 +1,7 @@
 // web-next/src/router.ts - the app's pages. Hash history: the Pi serves /next/ as static files and needs no
 // fallback route for /next/mix etc.
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
+import { served } from "./expander/app";
 import Home from "./pages/Home.vue";
 
 // a page of sections (ui/SubPage.vue): /<page> opens its first section, each section its own URL (/library/pool);
@@ -13,7 +14,7 @@ function sections(path: string, name: string, title: string, list: Section[]): R
     name,
     component: SubPage,
     meta: { title },
-    redirect: `${path}/${list[0].path}`,
+    redirect: () => `${path}/${(list.find((c) => served(`${path}/${c.path}`)) ?? list[0]).path}`,
     children: list.map((c) => ({ path: c.path, component: c.component!, meta: { title: c.title, needs: c.needs } })),
   };
 }
@@ -60,14 +61,13 @@ export const routes: RouteRecordRaw[] = [
   sections("/settings", "settings", "Settings", [
     { path: "look", title: "Look", component: () => import("./pages/settings/LookCard.vue") },
     { path: "audio", title: "Audio", component: () => import("./pages/settings/AudioCard.vue") },
-    { path: "usb", title: "USB-C", component: () => import("./pages/settings/UsbCard.vue") },
     { path: "display", title: "Display", component: () => import("./pages/settings/DisplayCard.vue") },
-    { path: "storage", title: "Storage", component: () => import("./pages/settings/StorageCard.vue") },
-    { path: "wifi", title: "Wi-Fi", component: () => import("./pages/settings/WifiCard.vue") },
-    { path: "access", title: "Access", component: () => import("./pages/settings/AccessCard.vue") },
-    { path: "bridge", title: "MIDI bridge", component: () => import("./pages/settings/BridgeCard.vue") },
-    { path: "update", title: "Update", component: () => import("./pages/settings/UpdateCard.vue") },
-    { path: "about", title: "About", component: () => import("./pages/settings/AboutCard.vue") },
+    { path: "pi", title: "Expander", component: () => import("./expander/PiCard.vue") },
+    { path: "storage", title: "Storage", component: () => import("./expander/StorageCard.vue") },
+    { path: "wifi", title: "Wi-Fi", component: () => import("./expander/WifiCard.vue") },
+    { path: "access", title: "Access", component: () => import("./expander/AccessCard.vue") },
+    { path: "update", title: "Update", component: () => import("./expander/UpdateCard.vue") },
+    { path: "about", title: "About", component: () => import("./expander/AboutCard.vue") },
   ]),
   { path: "/:rest(.*)*", redirect: "/" },
 ];
