@@ -6,6 +6,7 @@
 #   make test                 the reference check (../tests/refs): every service against the reference renders,
 #                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
 #   make test-play            the Play service against upstream's sequencer (../tests/play)
+#   make test-library         the Library service's pool lists against upstream's (../tests/library)
 # Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
 # tools/exbpack.py; aarch64-linux-gnu-g++ (the reference renders were made with that compiler, g++ 13, and the same
 # float flags); qemu-aarch64(-static) for the test.
@@ -33,8 +34,8 @@ PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/p
 COMMON_SRC := common/svc.cpp
 
 MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
-# the control parts: no reference renders (samples: ../tests/pool, play: ../tests/play)
-CONTROLS := samples play
+# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play)
+CONTROLS := library play
 SERVICES := $(MACHINES) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
@@ -58,9 +59,9 @@ chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
 # (the slice map's file and edit code is the control service's: what no call reaches is left out)
 chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
-samples_SRC := samples/samples_svc.cpp
+library_SRC := library/library_svc.cpp library/pools.cpp
 # (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
-samples_FLAGS := -U_FORTIFY_SOURCE
+library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
@@ -164,13 +165,20 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
 
 .PHONY: all sizes test test-play test-modulation
 
-# The sample machines and SAMPLES on expander-core's BOX POOL, end to end under the runtime's C build
+# The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
 EXPANDER_CORE ?= ../../../expander-core
-pooltest: $(foreach s,juno dsps sampler granular chop msamp livein samples,build/host/$(s).exb)
+pooltest: $(foreach s,juno dsps sampler granular chop msamp livein library,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
-.PHONY: pooltest
+# LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
+test-library: build/host/library.exb build/host/granular.exb
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
+	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
+	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
+	  python3 -m pytest -q $(abspath ../tests/library) $(PYTEST_ARGS)
+
+.PHONY: pooltest test-library
