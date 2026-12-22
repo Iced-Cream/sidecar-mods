@@ -77,6 +77,7 @@ void from_mod(const uint8_t* d, int n) {
       midi::kit_switched();
       return arp::kit_changed();
     case 0x35:
+      fill::link_lost();
       midi::link_lost(false);
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
@@ -98,6 +99,8 @@ void from_mod(const uint8_t* d, int n) {
       tell(out, 2 + (int)strlen((char*)out + 2));
       return;
     }
+    case kFillJob:
+      return fill::request(b, nb);
     default:
       return;
   }
@@ -113,14 +116,17 @@ void event(const struct exb_event& e) {
     case EXB_EV_GRANT:
       return voice::grants();
     case EXB_EV_PROJECT:
+      fill::project();
       return seq::project();
+    case EXB_EV_BOX_SYSEX:
+      return fill::answer((const uint8_t*)e.data, (int)e.n);
     case EXB_EV_LIVE: {
       struct exb_live lv;
       if (exb_live(&lv) == 0) seq::live_item(lv.pattern == kNoItem ? -1 : lv.pattern);
       return;
     }
     case EXB_EV_RESET:
-      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true);
+      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true), fill::link_lost();
       return;
     default:
       return;
@@ -131,7 +137,7 @@ void begin() {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = false;
-  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset();
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset();
   voice::grants(), seq::project(), clock_now();
 }
 
@@ -157,12 +163,14 @@ void step(void* inst, const struct exb_step* s) {
   if (seq::work())
     for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
   midi::tick(ms);
+  fill::tick(ms);
   bool jobs = true;
   if (!seq::behind() || seq::waiting())
     while (time_left(kJobUs) && (jobs = seq::jobs())) {}
   i->idle = !seq::work() && !live::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
+  else if (uint32_t us = fill::wake_us()) exb_wake(us);
   else if (seq::watch()) exb_wake(kWatchUs);
 }
 
@@ -176,7 +184,8 @@ uint32_t now_us() { return (uint32_t)exb_now(); }
 uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
 void tell(const uint8_t* m, int n) { exb_tell(m, n); }
 void to_rytm(const uint8_t* m, int n) {
-  if (n <= 5 || m[0] != 0xF0) return;
+  if (n < 1 || m[0] != 0xF0 || m[1] != 0x7D) return to_box(m, n);   // the box's own OS's (fill.cpp)
+  if (n <= 5) return;
   int r = exb_tell(m + 4, n - 5);        // F0 7D 52 54 <cmd> ... F7: the mod's frame has its own ends
   if (r < 0 && m[4] == midim::kDinCmd) midi::refused();
 }

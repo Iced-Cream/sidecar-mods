@@ -22,6 +22,10 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum takes four bits at a time instead of
   one, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
   half of it.
+- `patches/dump-words.patch` (`core/seq/rytm_dump.cpp`): a pattern dump is summed, unpacked and packed eight bytes at a
+  time, same result (compared on 3,000 random patterns). FILL does all three inside one control step.
+- `patches/dump-message.patch` (`core/seq/patwrite.h`, `.cpp`): `message()` takes an answer whole, as the runtime brings
+  it, beside `byte()`.
 
 The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
 under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,

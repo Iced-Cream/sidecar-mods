@@ -70,7 +70,7 @@ samples_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp)
+  seq/xcmd.cpp seq/lockfill.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))

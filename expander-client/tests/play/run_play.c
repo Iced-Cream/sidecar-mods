@@ -10,7 +10,8 @@
 // CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
 //   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
 //   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT,
-//   H midi usba|usbc STATUS D1 D2 a message for the USB MIDI ports
+//   H midi usba|usbc STATUS D1 D2 a message for the USB MIDI ports, H ask N and H write N a pattern dump asked of the
+//   Rytm and written to it, and after `rytm show N`: H lock T P STEP:VALUE[.FINE] ..., H vel T STEP V, H rest SUM
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
@@ -105,6 +106,104 @@ static int my_midi(int dst, int status, int d1, int d2) {
   if (pi > 0) return ++sends, 0;
   return printf("%lld midi %s %02x %02x %02x\n", (long long)frame, dst == 0x7E ? "usba" : "usbc", status, d1, d2), 0;
 }
+// The Rytm's own OS, as far as FILL talks to it: eight patterns as stock dumps, answered and taken by number. It keeps its
+// lock slots in an order of its own and says two DIRTYs for a dump it took, as upstream measured.
+#define REC 13101
+#define DUMP 14988
+#define SLOTS 0x2091
+static uint8_t pat[8][REC];
+static struct { int64_t at; int n; } answers[32];   // to give: pattern n, or -1 a DIRTY
+static int nanswers, rytm_quiet, rytm_refuse, rytm_deaf, rytm_garble, rytm_late = 10;
+static void later(int ms, int n) {
+  if (nanswers < 32) answers[nanswers].at = frame + ms * 48, answers[nanswers++].n = n;
+}
+static void set_up_patterns(void) {
+  for (int p = 0; p < 8; ++p) {
+    for (int i = 0; i < REC; ++i) pat[p][i] = (uint8_t)(i * 37 + (i >> 5) + p);
+    pat[p][0] = pat[p][1] = pat[p][2] = 0, pat[p][3] = 5;
+    for (int t = 0; t < 13; ++t) memset(pat[p] + 4 + t * 641, 0, 112), memset(pat[p] + 4 + t * 641 + 0xB0, 0xFF, 64);
+    for (int s = 0; s < 72; ++s) memset(pat[p] + SLOTS + s * 66, 0, 66), memset(pat[p] + SLOTS + s * 66, 0xFF, 2);
+    uint8_t* tail = pat[p] + REC - 12;
+    tail[0] = 0, tail[1] = 16, tail[6] = 0;            // 16 steps, all tracks alike
+  }
+}
+static void dump_of(int n, uint8_t* m) {
+  static const uint8_t head[9] = {0xF0, 0, 0x20, 0x3C, 7, 0, 0x54, 1, 1};
+  memset(m, 0, DUMP), memcpy(m, head, 9), m[9] = (uint8_t)n;
+  for (int k = 0; k < REC; ++k) {
+    int g = 10 + k / 7 * 8, j = k % 7;
+    m[g + 1 + j] = pat[n][k] & 127, m[g] |= (uint8_t)(pat[n][k] >> 7 << (6 - j));
+  }
+  int sum = 0;
+  for (int i = 10; i < DUMP - 5; ++i) sum += m[i];
+  m[DUMP - 5] = sum >> 7 & 127, m[DUMP - 4] = sum & 127, m[DUMP - 3] = (DUMP - 10) >> 7, m[DUMP - 2] = (DUMP - 10) & 127, m[DUMP - 1] = 0xF7;
+}
+static int slot_order(const void* a, const void* b) {
+  const uint8_t *x = a, *y = b;
+  int d = (x[0] == 0xFF) - (y[0] == 0xFF);
+  return d ? d : x[1] != y[1] ? y[1] - x[1] : y[0] - x[0];
+}
+static void take_dump(const uint8_t* m) {
+  int n = m[9] & 7, sum = 0;
+  for (int i = 10; i < DUMP - 5; ++i) sum += m[i];
+  if (((sum >> 7 & 127) != m[DUMP - 5]) || (sum & 127) != m[DUMP - 4]) { printf("%lld bad dump\n", (long long)frame); return; }
+  if (rytm_deaf) return;
+  uint8_t* r = pat[n];
+  for (int k = 0; k < REC; ++k) r[k] = (uint8_t)(m[10 + k / 7 * 8 + 1 + k % 7] | (m[10 + k / 7 * 8] >> (6 - k % 7) & 1) << 7);
+  uint8_t pairs[72][132];                              // a lock with its fine half after it moves as one
+  int np = 0, w = 0;
+  for (int s = 0; s < 72; ++s) {
+    const uint8_t* q = r + SLOTS + s * 66;
+    if (q[0] == 0xFF || q[0] == 0x80) continue;
+    memcpy(pairs[np], q, 66);
+    if (s < 71 && q[66] == 0x80) memcpy(pairs[np] + 66, q + 66, 66);
+    else memset(pairs[np] + 66, 0, 66);
+    ++np;
+  }
+  qsort(pairs, (size_t)np, 132, slot_order);
+  for (int i = 0; i < np; ++i) {
+    memcpy(r + SLOTS + w++ * 66, pairs[i], 66);
+    if (pairs[i][66] == 0x80) memcpy(r + SLOTS + w++ * 66, pairs[i] + 66, 66);
+  }
+  for (; w < 72; ++w) memset(r + SLOTS + w * 66, 0, 66), memset(r + SLOTS + w * 66, 0xFF, 2);
+  if (rytm_garble) r[4 + 5 * 641 + 0x100] ^= 1, --rytm_garble;
+  later(5, -1), later(30, -1);
+}
+static uint64_t ns(void);
+static int box_midi(const void* d, int n) {
+  const uint8_t* m = d;
+  if (rytm_refuse) return --rytm_refuse, -1;
+  if (n > 6 && m[0] == 0xF0 && m[6] == 0x64) printf("%lld ask %d\n", (long long)frame, m[9]);
+  else if (n == DUMP && m[0] == 0xF0 && m[6] == 0x54) printf("%lld write %d\n", (long long)frame, m[9]), take_dump(m);
+  else printf("%lld bad box midi %d bytes\n", (long long)frame, n);
+  if (n < 20 && m[6] == 0x64 && !rytm_quiet) later(rytm_late, m[9] & 7);
+  return 0;
+}
+static int my_box_midi(const void* d, int n) {        // (what the Rytm does with it is not the step's time)
+  uint64_t t = ns();
+  int r = box_midi(d, n);
+  return started += ns() - t, r;
+}
+static void show_pattern(int p) {                      // its locks and velocities, and the sum of all else in it
+  uint32_t rest = 0;
+  for (int i = 0; i < REC; ++i) {
+    int t = (i - 4) / 641, o = (i - 4) % 641;
+    if (i >= SLOTS && i < SLOTS + 72 * 66) continue;
+    if (i >= 4 && t < 13 && o >= 0xB0 && o < 0xF0) {
+      if (pat[p][i] != 0xFF) printf("%lld vel %d %d %d\n", (long long)frame, t + 1, o - 0xB0 + 1, pat[p][i]);
+    } else rest = rest * 31 + pat[p][i];
+  }
+  for (int s = 0; s < 72; ++s) {
+    const uint8_t* q = pat[p] + SLOTS + s * 66;
+    if (q[0] == 0xFF || q[0] == 0x80) continue;
+    int fine = s < 71 && q[66] == 0x80;
+    printf("%lld lock %d %d", (long long)frame, q[1] + 1, q[0] + 1);
+    for (int i = 0; i < 64; ++i)
+      if (q[2 + i] != 0xFF) fine ? printf(" %d:%d.%d", i + 1, q[2 + i], q[68 + i]) : printf(" %d:%d", i + 1, q[2 + i]);
+    printf("\n");
+  }
+  printf("%lld rest %08x\n", (long long)frame, rest);
+}
 static uint64_t ns(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -146,7 +245,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_core", (exb_fn)my_core}, {"exb_log", (exb_fn)my_log}, {"exb_part", (exb_fn)my_part},
     {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_midi_out", (exb_fn)my_midi},
-    {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
+    {"exb_box_midi", (exb_fn)my_box_midi}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
@@ -159,7 +258,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
 
 // ---- this step's events
 static struct exb_event ev[8192];
-static uint8_t ev_bytes[8192][256];
+static uint8_t ev_bytes[8192][256], ev_dump[8][DUMP];
 static uint32_t nev;
 static struct exb_event* event(int type, uint32_t a, uint32_t b) {
   if (nev >= 8192) fprintf(stderr, "run_play: too many events\n"), exit(1);
@@ -208,7 +307,7 @@ int main(int argc, char** argv) {
   if ((r = exb_start(&c, &pc)) || !c.control) return fprintf(stderr, "run_play: exb_start %d, or no control blob\n", r), 1;
 
   // the case
-  static struct { int64_t at; char s[300]; } cmds[8192];
+  static struct { int64_t at; char s[700]; } cmds[8192];
   int ncmds = 0, len = 16, speed = 2;
   int on_midi = 0;             // the tracks on the MIDI machine
   int64_t frames = 480000;
@@ -217,7 +316,7 @@ int main(int argc, char** argv) {
     vb[t] = 0x7F;
     for (int k = 0; k < 16; ++k) box_param[t][k] = 64 * 128;
   }
-  char l[400];
+  char l[800];
   while (fgets(l, sizeof l, cf)) {
     l[strcspn(l, "#\r\n")] = 0;
     long long at;
@@ -230,7 +329,7 @@ int main(int argc, char** argv) {
     else if (sscanf(l, "scale %d %d", &t, &v) == 2) len = t, speed = v;
     else if (sscanf(l, "stamplead %d", &t) == 1) stamp_lead = t;
     else if (sscanf(l, "room %d", &t) == 1) recs_max = t;
-    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = at, snprintf(cmds[ncmds++].s, 300, "%s", l + k);
+    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = at, snprintf(cmds[ncmds++].s, 700, "%s", l + k);
   }
   clk.tempo = (uint32_t)(bpm * 10 + 0.5);
   static uint8_t imem[4096] __attribute__((aligned(64)));
@@ -240,6 +339,7 @@ int main(int argc, char** argv) {
   if (!inst) return fprintf(stderr, "run_play: make refused\n"), 1;
   heap_left = 0;
 
+  set_up_patterns();
   uint8_t b[256] = {0x33, 1};
   for (int t = 0; t < TRACKS; ++t) b[2 + t] = (uint8_t)vb[t];
   b[14] = (uint8_t)(on_midi >> 7), b[15] = on_midi & 127;
@@ -305,13 +405,39 @@ int main(int argc, char** argv) {
         clk.lead = (uint32_t)p, event(EXB_EV_CLOCK, 0, 0);
       } else if (sscanf(s, "ports %d", &p) == 1) {
         ports = p;
+      } else if (!strncmp(s, "rytm ", 5)) {
+        char w1[16] = "";
+        int o = 0, st;
+        sscanf(s + 5, "%15s %d%n", w1, &p, &o);
+        if (!strcmp(w1, "trigs"))                      // rytm trigs PATTERN TRACK STEP ...
+          for (s += 5 + o, sscanf(s, "%d%n", &q, &o), s += o; sscanf(s, "%d%n", &st, &o) == 1; s += o)
+            pat[p][4 + (q - 1) * 641 + ((st - 1) * 14 + 13) / 8] |= (uint8_t)(1 << (7 - ((st - 1) * 14 + 13) % 8));
+        else if (!strcmp(w1, "vel")) sscanf(s + 5 + o, "%d %d %d", &q, &v, &w), pat[p][4 + (q - 1) * 641 + 0xB0 + v - 1] = (uint8_t)w, later(1, -1);
+        else if (!strcmp(w1, "quiet")) rytm_quiet = p;
+        else if (!strcmp(w1, "refuse")) rytm_refuse = p;
+        else if (!strcmp(w1, "deaf")) rytm_deaf = p;
+        else if (!strcmp(w1, "garble")) rytm_garble = p;
+        else if (!strcmp(w1, "late")) rytm_late = p;
+        else if (!strcmp(w1, "show")) show_pattern(p);
+        else if (!strcmp(w1, "gives")) later(1, p);    // a dump nobody here asked for
       } else {                 // a message's bytes: a 2D's, or after `raw` all of them
-        uint8_t d[64] = {0x2D, 1};
+        uint8_t d[256] = {0x2D, 1};
         int z = 2, o = 0;
         if (!strncmp(s, "raw ", 4)) s += 4, z = 0;
-        for (unsigned h; z < 64 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
+        for (unsigned h; z < 256 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
         msg(d, z);
       }
+    }
+    for (int i = 0, k = 0; i < nanswers;) {
+      if (answers[i].at > frame) { ++i; continue; }
+      if (answers[i].n < 0) {
+        msg((const uint8_t[]){0x2D, 1, 11, 0}, 4);
+      } else if (k < 8) {
+        dump_of(answers[i].n, ev_dump[k]);
+        struct exb_event* e = event(EXB_EV_BOX_SYSEX, 0, 0);
+        e->data = ev_dump[k++], e->n = DUMP;
+      }
+      memmove(answers + i, answers + i + 1, (size_t)(--nanswers - i) * sizeof *answers);
     }
     // a clock mark each sixteenth
     int64_t tf = t0 + (int64_t)((double)k16 * period + 0.5);

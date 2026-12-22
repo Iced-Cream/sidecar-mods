@@ -21,7 +21,7 @@ constexpr int kAhead = 96;                   // frames the sequencer works ahead
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 
 // What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
-enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62 };
+enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kFillJob = 0x63 };
 
 // ---- voice.cpp
 namespace voice {
@@ -90,6 +90,20 @@ bool sounding(int vi);
 bool work();                                    // something waits for its time
 bool command(const char* line, char* out, int cap);   // upstream's console line "midim"
 }  // namespace midi
+
+// ---- fill.cpp: FILL, the Rytm's own p-locks written through its pattern dump
+namespace fill {
+enum : uint8_t { kValues = 1, kClear = 2, kUndo = 3 };   // a job
+enum : uint8_t { kRunning = 0, kIsDone = 1, kNot = 2 };  // how it stands, in what the mod is told
+void reset();
+void request(const uint8_t* b, int n);          // the 63's body (README.md)
+void answer(const uint8_t* m, int n);           // a SysEx the box sent
+void project();                                 // EXB_EV_PROJECT
+void link_lost();
+void tick(uint32_t ms);
+uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
+}  // namespace fill
+void to_box(const uint8_t* m, int n);           // a stock SysEx for the box's own OS, whole or a piece of one
 
 // ---- live.cpp
 namespace live {

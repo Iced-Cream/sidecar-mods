@@ -21,6 +21,7 @@
 #include "play.h"
 #include "poly.h"
 #include "seq/rng.h"
+#include "seq/rytm_dump.h"
 #include "ui/remote.h"
 
 extern "C" long long llround(double);
@@ -88,6 +89,7 @@ int transport = kStop;
 void set_transport(int t) {
   if (t == transport) return;
   transport = t;
+  rytm_dump::set_playing(t == kPlay);
   if (t != kPlay) midi::stop();    // the MIDI machine: what the sequencers hold ends here, whatever 11s come
   if (t != kPlay) arp::stop();     // the arpeggiator: a trig's and the sequencer's notes end, keys run on free
 }
@@ -1130,6 +1132,7 @@ void on_switch(int to, int item, int pos) {
   }
   install(to, item);
   pat_now = to, item_now = item, pat_queued = -1, item_queued = -1, pat_changed_ms = now_ms();
+  rytm_dump::pattern_changed(to);
   restart_all();
   for (int r = 0; r < kRytmTracks; ++r) restart_skip[r] = skip[r];
   place(s, pos);
@@ -1534,6 +1537,7 @@ void state(const uint8_t* a, int n) {
       }
       if (!(transport == kPlay && a[1] == pat_queued && a[1] != pat_now)) pat_queued = q, item_queued = qitem;
       named_asked = false;
+      rytm_dump::pattern_changed(pat_now);
       return;
     }
     case kSwitch:   // 03 <to> <to's item hi lo> <the pattern's sixteenth it starts at, hi lo>
@@ -1548,6 +1552,9 @@ void state(const uint8_t* a, int n) {
       if (n < 9) break;
       on_edit(a + 1, n - 1);
       remask(true);
+      return;
+    case kDirty:   // the box's pattern was written: FILL's guard
+      rytm_dump::dirty();
       return;
     case kFill:
       if (n < 2) break;

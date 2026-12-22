@@ -1,0 +1,25 @@
+--- a/core/seq/patwrite.h
++++ b/core/seq/patwrite.h
+@@ -64,6 +64,7 @@
+ bool start(PatchFn fn, void* ctx);
+ void tick(uint32_t ms);
+ void byte(uint8_t b);              // the Rytm -> host MIDI stream, every byte (beside rytm_dump::byte)
++void message(const uint8_t* m, int n);   // (the port: the same, a whole SysEx at a time)
+ State state();
+ bool busy();                       // reading .. verifying
+ int why();                         // the last job's kWhy*
+--- a/core/seq/patwrite.cpp
++++ b/core/seq/patwrite.cpp
+@@ -232,6 +232,12 @@
+   on_answer(g_in);
+ }
+ 
++CORE_COLD void message(const uint8_t* m, int n) {
++  if (!busy() || J.st == kSettle || n != kAnswer || memcmp(m, "\xF0\x00\x20\x3C\x07\x00", 6) || m[6] != kAnsN) return;
++  if (m[9] != J.pat) { log(CORE_STR("fill: a dump of pattern %d, not %d: not taken"), m[9], J.pat); return; }
++  on_answer(m);   // (which checks the rest)
++}
++
+ CORE_COLD State state() { return J.st; }
+ CORE_COLD bool busy() { return J.st == kReading || J.st == kSettle || J.st == kVerifying; }
+ CORE_COLD int why() { return J.why; }

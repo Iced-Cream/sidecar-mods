@@ -321,13 +321,117 @@ def midi_sequenced():
     check("the console's line says where each voice sends", b"USBA/1" in bytes(tells(log, "60")[-1][1][1:]), tells(log, "60"))
 
 
+# FILL. The patterns are run_play's Rytm's, written and read as stock dumps
+VALUES, CLEAR, UNDO = 1, 2, 3
+UP, DOWN, PING, RND, SHUF, SPRD = range(6)
+ALL, EMPTY, LOCKED = range(3)
+
+
+def fill(at, job, track=2, values=(), p=11, fine=0, vel=0, order=UP, trigs=ALL, every=1, offset=0, seed=0):
+    v = [x if isinstance(x, tuple) else (x, 0) for x in values]
+    return raw(at, 0x63, 1, job, *([] if job == UNDO else
+               [track - 1, vel, 0 if vel else p - 1, fine, order, trigs, every, offset, seed >> 7, seed & 127, *[b for x in v for b in x]]))
+
+
+def results(log):
+    """[(state, undo left, text)] of the jobs' ends"""
+    return [(b[2], b[3], bytes(b[4:]).decode()) for _, b in tells(log, "63") if b[2]]
+
+
+def pattern(log, n=-1):
+    """What the n-th `rytm show` said: {"lock 2 11": [...]}, the velocities, the rest's sum"""
+    ends = [i for i, w in enumerate(log) if w[1] == "rest"]
+    i = ends[n]
+    j = max([0] + [e + 1 for e in ends if e < i])
+    r = {}
+    for w in log[j:i + 1]:
+        if w[1] == "lock":
+            r[f"lock {w[2]} {w[3]}"] = w[4:]
+        elif w[1] == "vel":
+            r[f"vel {w[2]} {w[3]}"] = int(w[4])
+    return r, log[i][2]
+
+
+def writes(log):
+    return [w[2] for w in log if w[1] == "write"]
+
+
+FILL_HEAD = "frames 200000\n0 pattern 0 127\n0 rytm trigs 0 2 1 5 9 13 20\n0 rytm trigs 0 3 1 2 3 4\n1000 rytm show 0\n"
+
+
+def fills():
+    end = "100000 rytm show 0\n"
+    log = run(FILL_HEAD + fill(4800, VALUES, values=[(3, 16), (4, 16), (5, 16)], fine=1) + end)
+    a, b = pattern(log, 0), pattern(log)
+    check("FILL: a track's trigs within its length get the values in order, with their banks, as the Rytm's own locks",
+          b[0] == {"lock 2 11": ["1:3.16", "5:4.16", "9:5.16", "13:3.16"]}, b)
+    check("... every other byte of the pattern stays, and it is written once, by its number", a[1] == b[1] and writes(log) == ["0"], (a, b, writes(log)))
+    check("... the mod hears that it runs, then what it did", [x[2] for x in ((b[1], b[2], bytes(b[4:]).decode()) for _, b in tells(log, "63"))] ==
+          ["FILLING..", "FILLED 4: FN+NO UNDO"] and results(log) == [(1, 1, "FILLED 4: FN+NO UNDO")], tells(log, "63"))
+    log = run(FILL_HEAD + fill(4800, VALUES, values=[10, 20, 30, 40, 50], p=1, order=SPRD) + fill(48000, VALUES, 3, [7], p=1, every=2, offset=1) +
+              "90000 rytm show 0\n" + fill(96000, CLEAR, p=1, every=2) + "140000 rytm show 0\n" + fill(144000, UNDO) + "190000 rytm show 0\n")
+    both = {"lock 2 1": ["1:10", "5:20", "9:40", "13:50"], "lock 3 1": ["2:7", "4:7"]}
+    check("... spread over the trigs, and every second one from the second", pattern(log, 1)[0] == both, pattern(log, 1))
+    check("... CLEAR takes the target off the trigs it names", pattern(log, 2)[0] == {"lock 2 1": ["5:20", "13:50"], "lock 3 1": ["2:7", "4:7"]}, pattern(log, 2))
+    check("... UNDO puts it back, once", pattern(log)[0] == both and results(log)[-1] == (1, 0, "UNDONE"), (pattern(log), results(log)))
+    log = run(FILL_HEAD + fill(4800, VALUES, values=[60, 90, 127], vel=1, order=DOWN) + end)
+    check("... VELOCITY is the track's own", pattern(log)[0] == {"vel 2 1": 127, "vel 2 5": 90, "vel 2 9": 60, "vel 2 13": 127}, pattern(log))
+    log = run(FILL_HEAD + fill(4800, VALUES, values=range(1, 101), order=RND, seed=5) + "48000 rytm show 0\n" +
+              fill(52800, VALUES, values=range(1, 101), order=RND, seed=5) + end)
+    check("... the same seed gives the same values", len(pattern(log, 1)[0]["lock 2 11"]) == 4 and results(log)[-1] == (1, 1, "NO CHANGE") and
+          writes(log) == ["0"], (pattern(log, 1), results(log)))
+
+
+def fill_guards():
+    end = "150000 rytm show 0\n"
+    one = fill(4800, VALUES, values=[9])
+
+    def ends(what, log, text, wrote=0, left=None):
+        good = [r[2] for r in results(log)] == [text] and len(writes(log)) == wrote and (left is None or pattern(log)[0] == left)
+        check(what, good, (results(log), writes(log), pattern(log)))
+    filled = {"lock 2 11": ["1:9", "5:9", "9:9", "13:9"]}
+    ends("FILL while the Rytm plays writes nothing", run(FILL_HEAD + "2400 play\n" + one + end), "STOP TO FILL", 0, {})
+    ends("... PLAY before the answer: nothing either", run(FILL_HEAD + "0 rytm late 100\n" + one + "6000 play\n" + end), "PLAY PRESSED: NOT WRITTEN", 0, {})
+    ends("... an edit on the Rytm before the answer: read again, both are there",
+         run(FILL_HEAD + "0 rytm late 100\n" + one + "6000 rytm vel 0 5 1 77\n" + end), "FILLED 4: FN+NO UNDO", 1, {**filled, "vel 5 1": 77})
+    ends("... a pattern change before the answer: the new pattern is the one filled",
+         run(FILL_HEAD + "0 rytm trigs 1 2 3\n0 rytm late 100\n" + one + "6000 pattern 1 127\n150000 rytm show 1\n"), "FILLED 1: FN+NO UNDO", 1, {"lock 2 11": ["3:9"]})
+    ends("... a project change before the answer: nothing is written", run(FILL_HEAD + "0 rytm late 100\n" + one + "6000 project\n" + end),
+         "PROJECT LOADED: STOPPED", 0, {})
+    ends("... a Rytm that does not answer: five tries", run(FILL_HEAD + "frames 600000\n0 rytm quiet 1\n" + one + "500000 rytm show 0\n"),
+         "NO ANSWER FROM RYTM", 0, {})
+    ends("... a Rytm that does not take the write", run(FILL_HEAD + "0 rytm deaf 1\n" + one + end), "NOT TAKEN: UNCHANGED", 1, {})
+    ends("... what is read back differs: the pattern as it was goes back", run(FILL_HEAD + "0 rytm garble 1\n" + one + end), "VERIFY FAILED: RESTORED", 2, {})
+    ends("... no pattern known", run(FILL_HEAD.replace("0 pattern 0 127\n", "", 1) + one + end), "PATTERN UNKNOWN", 0, {})
+    ends("... no trigs", run(FILL_HEAD + fill(4800, VALUES, 7, [9]) + end), "NO TRIGS TO FILL", 0, {})
+    ends("... no values", run(FILL_HEAD + fill(4800, VALUES, 2, []) + end), "NO VALUES IN RANGE", 0, {})
+    ends("... numbers no pattern has", run(FILL_HEAD + fill(4800, VALUES, 13, [9]) + end), "NOT WRITTEN", 0, {})
+    ends("... the port is busy for some milliseconds: it goes then", run(FILL_HEAD + "0 rytm refuse 20\n" + one + end), "FILLED 4: FN+NO UNDO", 1, filled)
+    ends("... a dump of another pattern, asked for by another client, is not taken",
+         run(FILL_HEAD + "0 rytm late 100\n0 rytm trigs 3 2 1 2\n" + one + "6000 rytm gives 3\n" + end), "FILLED 4: FN+NO UNDO", 1, filled)
+    log = run(FILL_HEAD + one + fill(4900, VALUES, 3, [9]) + end)
+    check("... a second one while it runs is refused and changes nothing of it",
+          results(log) == [(2, 0, "A FILL IS RUNNING"), (1, 1, "FILLED 4: FN+NO UNDO")] and pattern(log)[0] == filled, (results(log), pattern(log)))
+    log = run(FILL_HEAD + one + "48000 rytm vel 0 2 1 5\n" + fill(52800, UNDO) + end)
+    check("an edit elsewhere since the fill stays when it is undone", pattern(log)[0] == {"vel 2 1": 5} and results(log)[-1][2] == "UNDONE", (pattern(log), results(log)))
+    log = run(FILL_HEAD + fill(4800, VALUES, values=[90], vel=1) + "48000 rytm vel 0 2 1 5\n" + fill(52800, UNDO) + fill(100000, UNDO) + end)
+    check("... an edit of the target itself ends the undo", [r[2] for r in results(log)][1:] == ["CHANGED SINCE: NO UNDO", "NOTHING TO UNDO"] and
+          pattern(log)[0]["vel 2 1"] == 5, (pattern(log), results(log)))
+    for what, line in (("PATTERN", "48000 pattern 1 127\n"), ("PROJECT", "48000 project\n")):
+        log = run(FILL_HEAD + one + line + fill(52800, UNDO) + end)
+        check(f"... another {what.lower()} ends it", results(log)[-1] == (2, 0, f"UNDO EXPIRED ({what})") and len(writes(log)) == 1, results(log))
+    log = run(FILL_HEAD + one + "4848 records 0\n" + end)
+    check("the project's records leave before the answer: another project is loading, nothing is written",
+          [r[2] for r in results(log)] == ["PROJECT LOADED: STOPPED"] and not writes(log), results(log))
+
+
 def main():
     global opt
     a = argparse.ArgumentParser()
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced):
+    for part in (pads, trigs, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
         part()
     sys.exit(failed > 0)
 

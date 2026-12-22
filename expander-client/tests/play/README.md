@@ -9,7 +9,8 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
   `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
 - `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
-  recording, records, a full card, the messages. Its MIDI machine checks expect the bytes upstream's own test does
+  recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
+  dumps in `run_play.c`. Its MIDI machine checks expect the bytes upstream's own test does
   (`core/tests/test_midim.cpp`).
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
@@ -44,6 +45,9 @@ line a command, `FRAME COMMAND`:
 | `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
 | `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
 | `ports 0/1` | the MIDI ports and the way to the Rytm's MIDI OUT refuse, or take, what comes |
+| `rytm trigs PATTERN TRACK STEP...`, `rytm vel PATTERN TRACK STEP VALUE` | the Rytm's own pattern: trigs put in it, or a velocity edited (with its DIRTY) |
+| `rytm show PATTERN` | its locks and velocities into the log |
+| `rytm late MS`, `quiet 0/1`, `deaf 0/1`, `garble N`, `refuse N`, `gives PATTERN` | it answers that late, not at all, takes no write, spoils the next N, the port refuses the next N messages, another client's dump |
 | `raw` and hex bytes | a message, whole |
 | hex bytes | a 2D message's body |
 
