@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/common/web.h - a control service's side of the messages with Sidecar's web page (../../web/README.md, "The
+// channel"; the page's side is ../../web/src/channel.ts). Every message goes to every control service of the mod, so
+// the first byte is the request number (requests.h) it is for or from.
+//
+//   In make():      page.init(req::kDisplay, R"({"name":"Display","topics":[],"commands":["brightness"],...})");
+//   In each step, for each event:   web::Msg m;
+//                   if (page.take(ev, &m)) { ... page.result(m, 200, ""); }
+//                   and at its end: page.pump();
+//
+// A page's subscription ends when it closes: EXB_WEB_CLOSE still comes to the service, which drops it there.
+// What is sent waits here while the runtime has no room and goes out in order. The text is not copied: it stays as it is
+// until pump() has sent it (busy()). No allocation, and of the C library memcpy and memset only.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+#include "exb.h"
+
+namespace web {
+
+enum Kind : char { kCommand = 'c', kQuery = 'q', kSubscribe = 's', kUnsubscribe = 'u' };
+
+struct Msg {
+  int page;           // the open page (EXB_EV_WEB's a)
+  int id;             // the request's, 0 for a subscription: goes back with the answer
+  Kind kind;
+  const char* text;   // "brightness=50", "GET /lists?x=1\n<body>", "voices 250" (topic, ms, and a strip if any); no 0 at its end
+  int n;
+};
+
+class Page {
+ public:
+  // hello: JSON, {"name","topics","commands","paths","sections"}, for as long as the service lives.
+  void init(int self, const char* hello) {
+    memset(this, 0, sizeof *this);
+    self_ = self, hello_ = hello;
+    put(0, 0, 'h', 0, nullptr, hello, length(hello));   // to the pages open already
+  }
+
+  // A message for this service. A page that opens, or asks who is there, is answered here.
+  bool take(const exb_event& e, Msg* m) {
+    if (e.type != EXB_EV_WEB) return false;
+    if (e.b == EXB_WEB_OPEN) put(e.a, 0, 'h', 0, nullptr, hello_, length(hello_));
+    if (e.b == EXB_WEB_CLOSE) drop(e.a);
+    if (e.b != EXB_WEB_MSG || e.n < kHead) return false;
+    const uint8_t* d = static_cast<const uint8_t*>(e.data);
+    if (d[0] != self_) return false;
+    *m = {e.a, d[1] | d[2] << 8, static_cast<Kind>(d[3]), reinterpret_cast<const char*>(d) + kHead, static_cast<int>(e.n) - kHead};
+    if (m->kind != kQuery || m->n) return true;
+    put(e.a, 0, 'h', 0, nullptr, hello_, length(hello_));
+    return false;
+  }
+
+  // What became of a command, or why a query has no answer: 200, or an HTTP-like code and a sentence for the user.
+  // All three: false when too much waits already.
+  bool result(const Msg& m, int code, const char* why) { return put(m.page, m.id, 'r', code, nullptr, why, length(why)); }
+  // A query's answer.
+  bool answer(const Msg& m, const char* text, int n) { return put(m.page, m.id, 'd', 0, nullptr, text, n); }
+  // A topic's news as JSON, to one page or to all (0). "status" is a part of the page's status, sent to all unasked.
+  bool push(int page, const char* topic, const char* json, int n) {
+    if (++pushes_ == 0) pushes_ = 1;
+    return put(page, pushes_, 'p', 0, topic, json, n);
+  }
+  bool busy() const { return waiting_ > 0; }
+
+  // Sends what there is room for, a few pieces a step so that no step gets long; asks for another step when some is left.
+  void pump() {
+    for (int k = 0; k < kPieces && waiting_; ++k) {
+      Out& o = out_[first_];
+      const int left = o.n - o.at;
+      uint8_t* p = buf_;
+      *p++ = static_cast<uint8_t>(self_), *p++ = o.id & 255, *p++ = o.id >> 8, *p++ = static_cast<uint8_t>(o.kind);
+      if (o.kind == 'r') *p++ = o.code & 255, *p++ = o.code >> 8;
+      if (o.kind == 'p') {
+        const int t = length(o.topic);
+        *p++ = static_cast<uint8_t>(t);
+        memcpy(p, o.topic, t), p += t;
+      }
+      if (o.kind == 'p' || o.kind == 'd') p = u32(u32(p, o.at), o.n);
+      const int room = static_cast<int>(buf_ + sizeof buf_ - p), n = left < room ? left : room;
+      memcpy(p, o.text + o.at, n);
+      if (exb_web(o.page, buf_, static_cast<int>(p - buf_) + n) != 0) break;
+      o.at += n;
+      if (o.at >= o.n || o.kind == 'h' || o.kind == 'r') first_ = (first_ + 1) % kOut, --waiting_;   // (those two are one message)
+    }
+    if (waiting_) exb_wake(2000);
+  }
+
+ private:
+  static constexpr int kHead = 4, kOut = 16, kPieces = 4, kPiece = 1024;
+  struct Out {
+    int page, code, n, at;
+    uint16_t id;
+    char kind;
+    const char* topic;
+    const char* text;
+  };
+  static int length(const char* s) { int n = 0; while (s[n]) ++n; return n; }
+  static uint8_t* u32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; ++i) *p++ = static_cast<uint8_t>(v >> 8 * i); return p; }
+  bool put(int page, int id, char kind, int code, const char* topic, const char* text, int n) {
+    if (waiting_ == kOut) return false;
+    out_[(first_ + waiting_++) % kOut] = {page, code, n, 0, static_cast<uint16_t>(id), kind, topic, text};
+    return true;
+  }
+  void drop(int page) {
+    int kept = 0;
+    for (int i = 0; i < waiting_; ++i) {
+      const Out o = out_[(first_ + i) % kOut];
+      if (o.page != page) out_[(first_ + kept++) % kOut] = o;
+    }
+    waiting_ = kept;
+  }
+
+  int self_, first_, waiting_;
+  uint16_t pushes_;
+  const char* hello_;
+  Out out_[kOut];
+  uint8_t buf_[kPiece];
+};
+
+}  // namespace web

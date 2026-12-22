@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb
+// The runtime is its host build (serve.py), the service on the other end of the channel t_display.cpp. SHOTS=<folder>
+// keeps pictures of the pages. Needs Playwright with its Chromium.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const URL_ = "http://127.0.0.1:8100/", shots = process.env.SHOTS;
+const server = spawn("python3", [fileURLToPath(new URL("serve.py", import.meta.url)), ...process.argv.slice(2)], { stdio: ["ignore", "pipe", "inherit"] });
+const hand = async (what) => (await fetch(`http://127.0.0.1:8101/${what}`)).text();
+let browser, failed = 0;
+
+// Each check starts where the last one left the page, so the first that fails ends the run.
+async function check(name, f) {
+  if (failed) return;
+  const t = Date.now();
+  try { await f(); console.log(`ok    ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL  ${name}\n${e.stack}`); if (shots) await page.screenshot({ path: `${shots}/fail-${failed}.png` }); }
+}
+let page;
+const see = (text, o = {}) => page.getByText(text, { exact: false, ...o }).first().waitFor({ timeout: 8000 });
+const tabs = (name) => page.getByRole("navigation", { name }).getByRole("link").allTextContents();
+const go = async (hash) => { await page.goto(`${URL_}#${hash}`); };
+const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
+const yes = (name) => page.getByRole("dialog").getByRole("button", { name }).click();
+
+try {
+  await new Promise((ok, no) => { server.stdout.once("data", ok); server.once("exit", () => no(new Error("the server ended"))); });
+  browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
+  page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+
+  await check("unpaired: the page loads, and says how to allow a code", async () => {
+    await page.goto(URL_);
+    await see("Pairing by a code is not allowed");
+    await see("Live, not paired");
+    assert.deepEqual(await tabs("Pages"), ["Home", "Settings"]);
+    await shot("1-not-allowed");
+  });
+  await check("a wrong code is refused, the right one pairs", async () => {
+    await hand("allow");
+    await see("Ask for a pairing code on Sidecar's page");
+    const code = await hand("code");
+    await see("It pairs one browser and lasts two minutes");
+    await page.getByLabel("Pairing code").fill(code === "11111111" ? "22222222" : "11111111");
+    await shot("2-pairing");
+    await page.getByRole("button", { name: "Pair" }).click();
+    await see("Not the code on the box");
+    await page.waitForTimeout(400);
+    await page.getByLabel("Pairing code").fill(`${code.slice(0, 4)} ${code.slice(4)}`);
+    await page.getByRole("button", { name: "Pair" }).click();
+    await page.getByText("Live", { exact: true }).waitFor({ timeout: 8000 });
+    await see("61 °C");
+    await see("Rytm connected");
+    await shot("3-home");
+  });
+  await check("the sections a service serves appear, and its settings work", async () => {
+    await go("/settings");
+    await page.getByRole("link", { name: "Display" }).waitFor({ timeout: 8000 });
+    assert.deepEqual(await tabs("Settings sections"), ["Look", "Display", "Expander", "Storage", "Wi-Fi", "Access", "Update", "About"]);
+    await go("/settings/display");
+    await page.getByRole("radio", { name: "4 h" }).click();
+    await see("saved");
+    assert.equal(await page.getByRole("radio", { name: "4 h" }).getAttribute("aria-checked"), "true");
+    await shot("4-display");
+    await go("/mix");
+    await see("no part of Sidecar that is running serves it");
+  });
+  await check("a refused command says why", async () => {
+    await go("/log");
+    await see("line 7");
+    await page.getByRole("textbox", { name: "Console" }).fill("brightness=300");
+    await page.getByRole("button", { name: "Send" }).click();
+    await see("the brightness is 5 to 100");
+    await shot("5-log");
+  });
+  await check("a long answer comes in pieces, in order, and only from the service asked", async () => {
+    const got = await page.evaluate(async () => {
+      const p = await window.xrt.page(), unit = (await p.boxes()).boxes[0].unit, parts = [];
+      const u32 = (b, i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+      return await new Promise((ok) => {
+        p.listen(({ data: b }) => {
+          if (b[3] !== 100) return;
+          parts.push([b[0], b[1], u32(b, 4), u32(b, 8), b.length - 12]);
+          if (u32(b, 4) + b.length - 12 === u32(b, 8)) ok(parts);
+        }, async (up) => {
+          if (!up) return;
+          for (const to of [14, 15]) await p.send(unit, Uint8Array.from([to, to, 0, 113, ...new TextEncoder().encode("GET /lists")]));
+        });
+      });
+    });
+    assert.ok(got.length > 5 && got.every(([from, id, , total]) => from === 15 && id === 15 && total === 9000), JSON.stringify(got));
+    assert.equal(got.reduce((at, [, , a, , n]) => (assert.equal(a, at), at + n), 0), 9000);
+  });
+  await check("the clock is stored and asks for a restart", async () => {
+    await go("/settings/pi");
+    await page.getByRole("radio", { name: "1200 MHz" }).click();
+    await see("Changes take effect at the next restart");
+    await shot("6-expander");
+  });
+  await check("Wi-Fi: a bad password is caught here, a change is stored and tried at the restart", async () => {
+    await go("/settings/wifi");
+    await page.getByLabel("Network name").fill("a network");
+    await page.getByLabel("Password", { exact: true }).fill("short");
+    await page.getByRole("button", { name: "Save" }).click();
+    await see("8 to 63 characters");
+    await page.getByLabel("Password", { exact: true }).fill("long enough");
+    const sent = page.waitForRequest((r) => r.url().includes("/api/settings/wifi"));
+    await page.getByRole("button", { name: "Save" }).click();
+    const target = (await sent).url();
+    assert.ok(target.includes("ssid=a+network") && !target.includes("long"), target);
+    await see("tried at the next restart");
+    assert.equal(await page.getByLabel("Password", { exact: true }).inputValue(), "");
+    await shot("7-wifi");
+  });
+  await check("storage, access and about show the runtime's own", async () => {
+    await go("/settings/storage");
+    await see("Mods keep 5.0 MB on the card, of the 64.0 MB");
+    await go("/settings/access");
+    await see("may see the status, change the settings, read the logs, change the library, update the Expander");
+    await go("/settings/about");
+    await see("commit 0123456");
+    const file = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save the log" }).click();
+    assert.equal((await file).suggestedFilename(), "expander-log.txt");
+    await shot("8-about");
+  });
+  await check("update: a file is sent and followed to its end, and the crash report is there", async () => {
+    await go("/settings/update");
+    await see("The Expander crashed the time before this: a made-up one");
+    await page.locator("input[type=file]").setInputFiles({ name: "engine.img", mimeType: "application/octet-stream", buffer: Buffer.alloc(2_000_000, 7) });
+    await page.getByRole("button", { name: "Update and restart" }).click();
+    await yes("Update and restart");
+    await see("Checking the file.");
+    // the host build stops here (a board's own loop does the rest), so what it would say next is made up
+    let now;
+    await page.route("**/api/update", (r) => r.fulfill({ json: { board: 4, commit: "0123456", from: "0123456", to: "89abcde", why: "", trial: false, kept_in_s: null, ...now } }));
+    for (const [u, words] of [[{ state: "trying", trial: true, kept_in_s: 12 }, "It is kept in 12 s"], [{ state: "failed", why: "the file is for a Pi 5" }, "Not updated: the file is for a Pi 5"],
+      [{ state: "reverted", why: "no network" }, "was undone: no network"], [{ state: "done" }, "Updated from 0123456 to 89abcde"]]) {
+      now = u;
+      await see(words);
+    }
+    await page.unroute("**/api/update");
+    await shot("9-update");
+  });
+  await check("the runtime away and back: offline, then live, still paired", async () => {
+    await go("/");
+    await hand("down");
+    await see("Lost the Sidecar");
+    await hand("up");
+    await page.getByText("Live", { exact: true }).waitFor({ timeout: 20000 });
+    await page.getByRole("link", { name: "Settings" }).waitFor();
+  });
+  await check("a reload keeps the pairing; revoked from the key's side, the page asks for a code again", async () => {
+    await page.reload();
+    await page.getByText("Live", { exact: true }).waitFor({ timeout: 8000 });
+    await hand("revoke");
+    await see("Live, not paired");
+    await see("Pair this browser", { exact: true });
+  });
+  await check("forgetting this browser gives its token up", async () => {
+    await page.getByLabel("Pairing code").fill(await hand("code"));
+    await page.getByRole("button", { name: "Pair" }).click();
+    await page.getByText("Live", { exact: true }).waitFor({ timeout: 8000 });
+    await go("/settings/access");
+    await page.getByRole("button", { name: "Forget this browser" }).click();
+    await yes("Forget it");
+    await see("Pair this browser first");
+    assert.equal(await page.evaluate(() => localStorage.getItem("xrt-token")), null);
+  });
+  await check("on a phone nothing is wider than the screen", async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (const p of ["/", "/log", "/settings/access", "/settings/look"]) {
+      await go(p);
+      await page.waitForTimeout(200);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), p);
+    }
+    await go("/");
+    await shot("10-phone");
+  });
+  await check("no error in the page", async () => assert.deepEqual(errors, []));
+} finally {
+  await browser?.close();
+  server.kill();
+}
+process.exit(failed ? 1 : 0);

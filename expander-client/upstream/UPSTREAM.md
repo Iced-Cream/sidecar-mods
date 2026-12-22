@@ -13,6 +13,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
 | `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
 | `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
+| `web-next/`, `web/lfo.js`, `VERSION` | sidecar-firmware's web page (all of `web-next`), the LFO figures it reads from `web/`, and the release it says it is | `ace19d7` | GPL-2.0-or-later; its fonts OFL-1.1 and libraries MIT (`web-next/public/licenses/`) |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).
@@ -22,6 +23,9 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum takes four bits at a time instead of
   one, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
   half of it.
+- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing and Settings cards are the port's
+  (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
+  and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
 The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
 under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,
