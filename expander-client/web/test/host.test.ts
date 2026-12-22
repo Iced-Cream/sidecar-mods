@@ -119,6 +119,19 @@ it("carries commands, queries and pushes to and from the service that serves the
   expect(w.sent).toEqual(["15 c brightness=50", "15 c brightness=9", "15 q GET /lists?x=1", "15 s voices 100"]);
 });
 
+it("gives a section that opens the log there is at once, so that none of it passes for an answer", async () => {
+  w.tokens.add(w.kept = "t1");
+  start();
+  client.close();                                                // (start()'s own has the log already)
+  client = new SidecarClient({ url: "", socket: () => host.connection(), random: () => 0.5, getToken: async () => "t1", refreshToken: async () => "t1" });
+  client.connect();
+  await run(2500);                                               // between two polls
+  log.mockReset();
+  client.subscribe("log", log);
+  await run(100);
+  expect(text()).toBe("one\ntwo\n");
+});
+
 it("gives an answer when a service does not, and forgets the services when the box goes", async () => {
   w.tokens.add(w.kept = "t1");
   start();

@@ -24,6 +24,7 @@ Sidecar's control services. Upstream's client, pages and stores stay as they are
 |---|---|
 | `src/host.ts` | The connection: status, log, commands, topics and queries, and the pairing's life |
 | `src/channel.ts` | The messages to and from the control services (below) |
+| `src/files.ts` | Upload and download in Library's Files, over the runtime's own page files |
 | `src/runtime.ts` | The runtime's status as the members upstream's page reads |
 | `src/served.ts` | Which pages and sections show |
 | `src/pairing.ts`, `PairCard.vue` | Pairing by the code on the Rytm |
@@ -47,6 +48,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Storage's eject, card test and bench | Not here: the runtime has none |
 | Update | The Expander's own boot file; Sidecar's parts come with the mod |
 | Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
+| Library's Files | The card's shared folder, so "/" is `/Expander/shared`. A file goes in one request once its pieces are there, at most 64 MB. Files Sidecar did not write are shown, but not renamed or deleted. No "free" figure. Of `Go to`, the folders the card does not have say so |
 | Classic page | Left out |
 
 ## The channel

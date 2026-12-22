@@ -20,6 +20,7 @@ export interface XrtPage {
   boxes(): Promise<Boxes>;
   send(unit: string, data: string | Uint8Array): Promise<unknown>;
   listen(onMessage: (m: FromBox) => void, onState?: (up: boolean) => void): void;
+  put(folder: string, path: string, data: ArrayBuffer): Promise<unknown>;
   settings(change?: Record<string, string>): Promise<Settings>;
   wifi(change: Record<string, string>, password?: string): Promise<Settings>;
   update(file?: Blob): Promise<Update>;

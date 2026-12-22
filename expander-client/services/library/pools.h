@@ -64,6 +64,7 @@ struct Pools {
     Entry undo_e;
     const char* why;
   } l[kLists];
+  uint32_t loads;                         // changes with each project
   int load;                               // the next record to read, -1 all in
   bool wait;                              // ... once the records are in (EXB_EV_PROJECT)
   bool used_dirty;
@@ -74,6 +75,7 @@ struct Pools {
   void (*moved)(void* ctx, int list, int code);
   int (*users)(void* ctx, int list, int code);   // the voices that have the row
   void (*refound)(void* ctx, int list, int code);   // its file is there again, or elsewhere: the same content
+  bool (*fill)(void* ctx, int list, int bank, const char* folder);   // fill.h
   void* ctx;
   card::Index* idx;
   uint32_t gen;                           // the index's that the rows were last resolved by

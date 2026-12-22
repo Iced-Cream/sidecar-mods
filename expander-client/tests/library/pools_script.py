@@ -61,6 +61,8 @@ def script(seed):
             out.append(f"pool={lst}:undo")
         elif p < .82:
             out.append(f"pool={lst}:unused")
+        elif p < .83:
+            out.append(f"pool={lst}:fill:{r.choice('ABCZ')}:{r.choice(['/shared/Samples', '/shared/Samples/Drums', '/shared/None', 'x'])}")
         elif p < .85:
             out.append(f"pool={lst}:shown:{r.choice('ABCH')}")
         elif p < .88:
