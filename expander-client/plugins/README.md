@@ -1,8 +1,32 @@
-# Upstream plugins as render services (port plan WP8.1)
+# Upstream plugins as render services (port plan WP8.1, WP8.2)
 
 A machine or effect written for upstream Sidecar's plugin SDK (`sdk/rmp`, Plugin API 1, 2 or 3) builds here as an EXB
 render service, from its own folder, unedited. `shim/plugin_svc.cpp` is the host the plugin sees; it does for one
 instance what upstream's `core/user/um.cpp` (sidecar-firmware `ace19d7`) does for one voice or one send slot.
+
+All of upstream's shipped plugins are built here: 14 machines, `mdkit` as four packages, five send effects and Noise
+Plethora's nine packages, 32 services in all.
+
+```sh
+make                 # all but Noise Plethora
+make noiseplethora   # its nine packages; the first time, fetch_np.sh gets their sources from GitHub at pinned commits
+make catalog         # the 32, with an index: build/catalog/
+make test
+```
+
+`mdkit` and `noiseplethora` write generated files into their own folder under `../upstream/plugins`, in a `build/` that is
+not tracked. Every other plugin's folder is left as it is.
+
+## The catalogue
+
+`make catalog` writes `build/catalog/library/<sha256>.exb`, the names the expander's card library uses, and `index.json`, in
+the form of upstream's machine registry with board `expander`. To install, copy the files into `/Expander/library/` on the
+card, or run `xrt.py install FILE` (expander-runtime docs/CARD.md). `catalog.json` lists the services with the texts their
+manifests lack: a new plugin for the catalogue needs a line there. Upstream's registry packages (`.rmp`) can't be installed
+on the expander; their sources, built here, can.
+
+The card only stores a service. It runs when a mod on the box offers its hash, so a service that no mod knows of stays
+unused (expander-runtime docs/BLOBS.md, "Machines installed onto the Pi's card").
 
 ## Build your plugin
 
@@ -51,15 +75,19 @@ so the service gives them as text views, for the control service that draws the 
 | View | Lines |
 |---|---|
 | `0x1000` | name, short name, id, version, licence, `page2`, `page2_title`, `preset_ext` |
+| `0x1001` | `max_voices`, `pitch`, `compatible_from` |
 | `0x1100 + k` | P(k+1): short label, look, text, how many names (look and text numbered as in upstream's `tools/rmp_pack.py`) |
 | `0x2000 + 256 k + j` | P(k+1)'s names, eight a view from name 8 j |
+| `0x1200` | labels that follow a list knob (upstream's `type_labels`), if any: that knob, the knob that picks its list (0: none), the knobs whose labels change, how many names each list has |
+| `0x1300 + s` | set s (one a name, all the lists together): a label for each of those knobs, the short one in 5 columns, then the long one; empty: as the knob's own |
+| `0x3000 + 256 l + j` | list l's names, eight a view from name 8 j |
 
 **The pool**: `pool_info` and `pool_read` read the box sample pool, for a plugin with a knob of text `pool`. The control
 service points the instance at the pool (`exb_pool_from`) and loads the slot; a slot not in yet reads as NOT_READY.
 
 ## What is not carried
 
-Names in the last column are upstream's plugins at `ace19d7` (Noise Plethora's sources were not available to look at).
+Names in the last column are upstream's plugins at `ace19d7`.
 
 | Upstream | Here | Used by |
 |---|---|---|
@@ -72,27 +100,56 @@ Names in the last column are upstream's plugins at `ace19d7` (Noise Plethora's s
 | Places INSERT, BUS and MASTER | A machine is told VOICE, an effect SEND | none |
 | Voice, slot and instance numbers | A machine: voice = its index in its part of the request, slot 1, instance -1. An effect: voice -1, slot 64, instance = its index | `mist` and `api3_test` keep them; `ufx_bbd` seeds its hiss by the instance, 0 or 1 upstream |
 | The shared part written after `setup()` | Read only once the service is loaded | none |
-| Song position from the Rytm's SPP | Counted from the box's start, from the clock marks | `ufx_phaser` (its synced sweep; a start in mid-song sweeps from 0) |
+| Song position from the Rytm's SPP | The CLOCK step the box sends, in sixteenths, and the frames since. A start in mid-song is right when the box sends the step it starts at | `ufx_phaser` (its synced sweep) |
 | `log` from `render`, `params` or a note | Dropped; it works in `init`, `setup` and `voice_attach` | none |
 | `rmp3_host.board`, `cpu_mhz` | 0 | none |
 | A sample rate other than 48000 | The instance is refused | none |
-| `type_labels` (labels that follow a TYPE knob) | Not in the views; the page service needs the manifest | `mdkit` |
 | `max_voices`, poly tracks | The control service's: it asks for the instances and shares out the notes | `hush1`, `modele`, `nusaw`, `raffo`, `sophie`, `vox`, `mdkit` |
 | Preset lists, the `preset` knob, role `offset` | The control service's | `v2_test` |
 
 Also as upstream: a plugin's globals are one set a loaded copy, shared by all its instances. MIST's grains draw from one
-random generator, so its voices differ from one another and from run to run.
+random generator and MODEL E's analog drift is seeded by a count, so their voices differ from one another and from run to
+run. Unlike upstream, the expander renders instances of one copy on two cores at once, so a global that a render needs for
+itself is unsafe. `tests/two_cores.c` looks for that. Upstream's Teensy Audio shim has one, the graph in use, and Noise
+Plethora stands on it: `shim/audio_cores.cpp` gives each render core its own.
 
-A C library function the runtime does not list (`blob/exb.h`, CORE) stops the build with its name. The 23 packages of the
-other plugin folders all build (`mdkit` in its four families); they are not checked against references here (WP8.2).
-Noise Plethora was not tried.
+A C library function the runtime does not list (`blob/exb.h`, CORE) stops the build with its name.
 
 ## Sizes (AArch64, `make sizes`)
 
 | service | EXB file | image + bss | instance (least) | instance (wanted) |
 |---|---|---|---|---|
 | ACID | 9 KB | 64 KB | 2 KB | 2 KB |
-| MIST | 181 KB | 193 KB | 864 KB | 864 KB |
+| GRAIN | 19 KB | 65 KB | 2 KB | 2 KB |
+| METAL | 9 KB | 64 KB | 2 KB | 2 KB |
+| PLUCK | 9 KB | 64 KB | 10 KB | 10 KB |
+| SNARE | 9 KB | 64 KB | 2 KB | 2 KB |
+| WAVEPAD | 10 KB | 67 KB | 2 KB | 2 KB |
+| NUSAW | 11 KB | 64 KB | 2 KB | 2 KB |
+| VOX | 17 KB | 64 KB | 3 KB | 3 KB |
+| HUSH1 | 10 KB | 64 KB | 2 KB | 2 KB |
+| RAFFO | 11 KB | 64 KB | 2 KB | 2 KB |
+| BP303 | 16 KB | 68 KB | 2 KB | 2 KB |
+| SOPHIE | 14 KB | 64 KB | 15 KB | 15 KB |
+| MODEL E | 27 KB | 64 KB | 2 KB | 2 KB |
+| MIST | 182 KB | 193 KB | 864 KB | 864 KB |
+| MD | 585 KB | 640 KB | 27 KB | 27 KB |
+| MD-PI | 404 KB | 448 KB | 27 KB | 27 KB |
+| MD-EFM | 66 KB | 128 KB | 4 KB | 4 KB |
+| MD-TRX | 175 KB | 192 KB | 4 KB | 4 KB |
 | BBD | 12 KB | 64 KB | 414 KB | 939 KB |
+| GALACTIC | 10 KB | 64 KB | 518 KB | 518 KB |
+| NIMBUS | 15 KB | 64 KB | 602 KB | 602 KB |
+| PHASER | 10 KB | 64 KB | 2 KB | 2 KB |
+| PINGPONG | 8 KB | 64 KB | 377 KB | 1.5 MB |
+| NP ATARI | 14 KB | 64 KB | 5 KB | 5 KB |
+| NP PRIME | 26 KB | 64 KB | 12 KB | 12 KB |
+| NP FIBO | 25 KB | 64 KB | 12 KB | 12 KB |
+| NP PHASE | 27 KB | 64 KB | 19 KB | 19 KB |
+| NP FM | 23 KB | 64 KB | 9 KB | 9 KB |
+| NP PW | 22 KB | 64 KB | 7 KB | 7 KB |
+| NP RING | 25 KB | 64 KB | 11 KB | 11 KB |
+| NP NOISE | 28 KB | 64 KB | 12 KB | 12 KB |
+| NP WALK | 20 KB | 64 KB | 15 KB | 15 KB |
 
 Images are padded to 64 KB.

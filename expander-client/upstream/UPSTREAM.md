@@ -11,7 +11,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `core/fx/` | the effects' DSP, part of the row above: `insert.h` (the INSERT chains), `send_fx.h` with `cloudseed_fx.h`, `rings_fx.h`, `tape_fx.h`, `halo_fx.h`, `stutter_fx.h` (the send FX), `sat_fx.h` (SAT), `limiter.h` (the master's), `knob_labels.h` | `ace19d7` | GPL-2.0-or-later; the MIT parts in them (Cloud Seed, Rings and others) are named in `core/fx/THIRD_PARTY_LICENSES.txt` |
 | `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
-| `plugins/` | sidecar-firmware `plugins/`: `sc_acid`, `mist`, `ufx_bbd`, and its test plugins `v2_test` and `api3_test` | `ace19d7` | MIT; `mist` with Beads and stmlib, MIT (`LICENSE.beads`, `NOTICE`) |
+| `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
+| `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).
