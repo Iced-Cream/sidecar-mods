@@ -35,6 +35,9 @@ inline bool others(const char* p) {   // the mods' private folders: not the page
 
 class FilesPage {
  public:
+  void (*moved)(void* ctx, const char* path);   // a file or folder came there or went
+  void* ctx;
+
   void init(card::Index* idx) { idx_ = idx, n_ = 0, job_ = 0, at_ = kIdle; }
 
   static bool mine(const web::Msg& m) {
@@ -96,6 +99,7 @@ class FilesPage {
         }
         if (code_) return failed(web);
         idx_->touched(a.path, false, now);
+        moved(ctx, a.path);
         return say(web, 200, "deleted");
       case kFolder: {
         if (there) return say(web, a.any ? 200 : 409, "exists");
@@ -109,6 +113,7 @@ class FilesPage {
       default:
         if (code_) return failed(web);
         idx_->renamed(a.path, a.to, now);
+        moved(ctx, a.path), moved(ctx, a.to);
         return say(web, 200, "renamed");
     }
   }

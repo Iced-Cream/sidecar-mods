@@ -4,3 +4,9 @@
 POOLS_TESTS := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 $(B)/pools_oracle: $(POOLS_TESTS)oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and the presets' twin (check_presets.py):  SERVICES=<this repository>/expander-client/services  ... build/preset_twin
+SERVICES ?= $(POOLS_TESTS)../../services
+PRESETS := presets.cpp preset_lists.cpp preset_index.cpp old_presets.cpp
+$(B)/preset_twin: $(POOLS_TESTS)preset_twin.cpp $(wildcard $(SERVICES)/library/*preset* $(SERVICES)/common/*.h) $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -g -fsanitize=address,undefined -fno-sanitize=vptr -ffunction-sections -Wl,--gc-sections -I../pi/engine -I$(SERVICES)/common -I$(SERVICES)/build/rt/blob -o $@ $< \
+	  $(addprefix $(SERVICES)/library/,$(PRESETS)) ../pi/engine/presetweb.cpp $(CORE_OBJ) $(B)/libengines.a

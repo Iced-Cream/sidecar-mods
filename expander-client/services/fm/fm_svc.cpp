@@ -15,11 +15,13 @@
 // The pool's live binding (the Rytm's CHRO pads on MIDI), the sequencer's and the arpeggiator's notes are the control
 // services' (WP3.2a); they reach this service as TRIG and RELEASE events.
 //
-// The project's FM list (upstream's dxlib, kept by the library control service) reaches each instance as MSG:
-//   'F' 'N' n                 the list holds n entries now (0: none, PAT picks one of Plaits' 96 ROM voices)
-//   'F' 'E' entry used b[128]  one entry's packed DX7 voice; used 0: an empty slot or a bank not on the card (silent)
+// The project's FM list (upstream's dxlib) is LIBRARY's; each instance asks it for the whole (../common/preset_list.h; a row
+// is a packed DX7 voice, an empty one or one whose bank is not on the card is silent). A new instance's first events wait for
+// it, 200 ms at most.
+//   'F' 'Q'                   LIBRARY asks what plays; answered with 'F' 'V' PAT
 #include <new>
 
+#include "preset_list.h"
 #include "svc.h"
 // the shim's user_data.h first: fm_machine.h's own quoted include would find the engines' copy beside it, a second
 // fm_user_bank the six-op engine never sees (the service then plays ROM voice 0 whatever PAT says)
@@ -31,7 +33,6 @@
 namespace {
 
 constexpr int kRomVoices = 96;     // presets/dx7_lib.h
-constexpr int kMaxList = 128;
 constexpr int kPerVoice = 6;       // core/poly.h
 constexpr float kHeadAtkMs = 3.0f, kHeadRelMs = 15.0f;
 
@@ -117,9 +118,9 @@ struct Fm {
   rytm::FmMachine fm;
   uint8_t stage[rytm::FmMachine::kStageBytes];   // voices.cpp fm_stage, this instance's
   float p[16];
-  uint8_t list[kMaxList][128];
-  bool used[kMaxList];
-  int nlist, gen, key, pat;
+  presets::List<presets::kFmBytes, presets::kFmPiece> list;
+  bool asked;            // LIBRARY wants to know what plays
+  int gen, key, pat;
   bool fresh, live, trig_seen;
   uint8_t vbytes[128];   // poly.cpp vbytes / vhas / vknobs: what the chord notes play
   bool vhas;
@@ -137,7 +138,9 @@ struct Fm {
     for (int k = 0; k < 16; ++k) p[k] = kInit[k];
     mod.trigger_patched = true;
     fm.Init();
-    nlist = gen = 0;
+    list.init();
+    asked = false;
+    gen = 0;
     key = -1;
     pat = 0;
     fresh = true;
@@ -162,17 +165,17 @@ struct Fm {
   void select(int pt) {   // fm_select
     pt = pt < 0 ? 0 : pt > 127 ? 127 : pt;
     pat = pt;
-    int total = nlist ? nlist : kRomVoices;
+    int total = list.rows ? list.rows : kRomVoices;
     int e = pt >= total ? total - 1 : pt;
     int k = gen << 8 | e;
     if (k == key) return;
     key = k;
     const uint8_t* bytes = nullptr;
-    if (!nlist) {
+    if (!list.rows) {
       const uint8_t* bank = e / 32 == 0 ? plaits::syx_bank_0 : e / 32 == 1 ? plaits::syx_bank_1 : plaits::syx_bank_2;
       bytes = bank + 128 * (e % 32);
-    } else if (used[e]) {
-      bytes = list[e];
+    } else if (list.used[e]) {
+      bytes = list.b[e];
     }
     fm.SetVoice(bytes);
     vhas = bytes != nullptr;   // poly::set_voice
@@ -282,16 +285,16 @@ struct Fm {
     trig_seen = false;
   }
   void msg(int, const uint8_t* d, int n) {
-    if (n >= 3 && d[0] == 'F' && d[1] == 'N') {   // fm_relist
-      nlist = d[2] > kMaxList ? kMaxList : d[2];
+    const int r = list.take('F', d, n);
+    if (r > 0) {             // fm_relist
       ++gen;
       if (!fresh) select(pat);
-    } else if (n >= 132 && d[0] == 'F' && d[1] == 'E' && d[2] < kMaxList) {
-      used[d[2]] = d[3] != 0;
-      memcpy(list[d[2]], d + 4, 128);
+    } else if (r < 0 && n == 2 && d[0] == 'F' && d[1] == 'Q') {
+      asked = true;
     }
   }
-  bool sounding() const { return live; }
+  bool waits() const { return list.waits(); }
+  bool sounding() const { return live || asked || list.asking; }
   void render_add(float* out) {   // poly::render_add, one kBlock
     const float atk = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadAtkMs));
     const float rel = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadRelMs));
@@ -336,6 +339,11 @@ struct Fm {
     }
   }
   bool render(int16_t* l, int16_t* r, bool) {
+    list.ask('F', (int)p[0]);
+    if (asked) {
+      const uint8_t m[3] = {'F', 'V', (uint8_t)(pat < 0 ? 0 : pat > 127 ? 127 : pat)};
+      asked = exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) != 0;
+    }
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;

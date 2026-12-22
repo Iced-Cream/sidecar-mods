@@ -128,7 +128,13 @@ constexpr int kQueue = 64;
 //   void settle()             after the events at one point: upstream's apply() of a report
 //   bool render(int16_t* l, int16_t* r, bool st)   one chunk of kBlock rows; false: nothing sounds (rows zero)
 //   bool sounding() const     the voice may still make sound: the instance cannot be skipped
+//   bool waits() const        (if it has one) events are kept until it is over: what they pick is not known yet
 // With kIn input ports, render(l, r, st, in): in[port], the kBlock frames before the chunk's
+template <class M>
+auto waits(const M& m, int) -> decltype(m.waits()) { return m.waits(); }
+template <class M>
+bool waits(const M&, long) { return false; }
+
 template <class M, int kIn = 0>
 struct Runner {
   M m;
@@ -180,7 +186,7 @@ struct Runner {
     for (uint32_t f = 0; f < b->frames;) {
       if (pos == have) {
         ctx.frame = next;
-        apply_upto(next);
+        if (!waits(m, 0)) apply_upto(next);
         int16_t rl[kBlock], rr[kBlock];
         bool on;
         if constexpr (kIn > 0) {
