@@ -4,6 +4,7 @@ Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
 adds is the glue that upstream's `core/voices.cpp` and the machine's own module did for one voice.
 The Play control service (WP3.2a) is described in `play/README.md`.
+A control service talks to the web page with `common/web.h` (`../web/README.md`, "The channel").
 
 ```sh
 make EXPANDER_RUNTIME=<expander-runtime checkout>        # build/aarch64/*.exb and build/host/*.exb
@@ -125,7 +126,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 
 | Words after `pool=smp:` (or `wt:`, `inst:`) | |
 |---|---|
-| `set:A010:<path>`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
+| `set:A010:/Samples/kick.wav`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
 | `add:B:<path>`, `take:<path>` | in the bank's first free row; in the bank last shown |
 | `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
 | `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
@@ -134,15 +135,24 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   on the card. Half a bank a record, written by the edit that changed it. A record of a newer version, or a damaged one,
   locks its list: nothing plays from it and it is not written over.
 - **A file is its path.** 0.5.3 knows a file by its content (sha256) and finds it again after a move. That needs the card's
-  index, which a control service cannot build today: it can neither list a folder nor read or hash a file. So a row's state
+  index, which is still to be built (expander-runtime PR 108 has the jobs that list, read and hash files). So a row's state
   is UNVERIFIED (or MISSING once the pool could not read it), and a path that names nothing is taken.
-- **A path has at most 120 characters**, the runtime's limit; upstream's has 159.
+- **0.5.3's folders are in the shared folder** (D10): `/Samples/kick.wav` in a line is `/shared/Samples/kick.wav`, and both
+  are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
 - **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
 - **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
 - **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's and CHOP's voices. WAVETABLE and MULTISAMPLE do not say their row
   to this service yet, so their lists' rows are never "in use". A machine that rests in its track's group still counts.
 - **Not here yet**: `fill`, `assign`, `accept`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
   files, instruments' samples, slice maps, table levels, presets, bundles, the recorder and the sampler.
+
+**The page's Pool section** (`pool_page.h`, over `common/web.h`): `GET /pool` as upstream's `poolweb.cpp` answers it, and
+the command `pool=`, whose answer goes to the runtime's log, where upstream's page waits for it.
+
+- **An answer is written a bite a step**, 16 rows or 128 codes, and sent when it is whole: a full bank is up to 48 KB.
+- **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
+- **Not told**: the project's name, a file's size, an instrument's members. No row is ever CHANGED, so Accept does not show.
+- **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
@@ -164,9 +174,10 @@ voices their slots.
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
-page (`../tests/library/README.md`). The pool lists' longest steps (a record or the template read, an edit, a page of a bank,
-with two full lists) take about 14 us each on a PC, so about 42 us on a Pi 4 by the host x 3 rule, of the 100 a control
-service may take. Not measured on a Pi.
+page (`../tests/library/README.md`). The pool lists' longest steps (a record or the template read, an edit, with two full
+lists) take about 14 us each on a PC, so about 42 us on a Pi 4 by the host x 3 rule, of the 100 a control service may take;
+a bite of the page's bank takes 6 us on a PC. Not measured on a Pi. `make -C ../web browser` has the Pool section in a
+browser.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is

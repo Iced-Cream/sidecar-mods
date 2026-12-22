@@ -94,9 +94,11 @@ struct Pools {
 
   // upstream's console words, "pool" and "pool=...": its answer in out. False: not one of them
   bool command(const char* p, bool playing, txt::Out* out);
-  // a bank's rows from row `from` on as upstream's JSON, as many as fit: the row to go on from is "next", 0 none
-  void bank_json(int list, int bank, int from, txt::Out* out) const;
-  void unused_json(int list, int bank, txt::Out* out) const;   // the bank's rows with a file not seen playing
+  // The web's JSON, upstream's status_json and bank_json, in pieces (pool_page.h). `first`: no comma before the next
+  void status_json(txt::Out* out) const;
+  void bank_head(int list, int bank, txt::Out* out) const;   // ... up to the rows' [
+  void bank_rows(int list, int bank, int from, int end, const char* (*path)(const char*), bool* first, txt::Out* out) const;
+  void unused_json(int list, int from, int end, bool* first, txt::Out* out) const;   // the codes with a file not seen playing
 
  private:
   int check(int list, int c) const;
@@ -114,6 +116,7 @@ struct Pools {
   uint8_t buf[kRecord + 1];
 };
 
+inline constexpr char kUnusedWarning[] = "NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT";
 const char* tag(int list);                // "smp" "wt" "inst"
 int list_of(const char* tag);             // -1 none
 bool parse_row(const char* s, int* c, const char** end);

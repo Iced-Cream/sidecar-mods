@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """LIBRARY's own ways, those upstream 0.5.3 has nothing to compare with (README.md): the lists in the project's records,
 its messages with the mod, the voices and the page, and a 0.5.3 card."""
+import json
 import wave
 
 import pytest
+import test_pages
 
-from lib_world import Lib, needs_c, u14
+from lib_world import LIBRARY, Lib, needs_c, u14
 
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
@@ -184,25 +186,86 @@ def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
     assert x.tell(b"PCseq=1") == [] == x.tell(b"XY") == x.tell(b"P")
 
 
-# ---- the page
-def test_the_page_edits_and_hears_of_every_change(x):
-    got = x.ask(f"pool=smp:set:A001:{KICK}")
-    assert {"pool": f"pool: smp A001 {KICK}: SET"} in got and {"changed": ["smp"]} in got
-    x.heard()
-    x.pool(f"pool=wt:set:B001:{SNARE}")                           # by the mod
-    assert x.heard() == [{"changed": ["wt"]}]
-    assert x.ask("pool=wt:set:B001:nothing") == [{"pool": "pool: wt B001 nothing: NO SUCH FILE"}]
-    assert x.ask("pool?l=no&b=A") == x.ask("pool?l=smp&b=Z") == x.ask("poo") == []
+# ---- the page (../../web/README.md, "The channel")
+def test_the_page_hears_what_the_library_serves(x):
+    want = {"name": "Library", "topics": [], "commands": ["pool"], "paths": ["/pool"], "sections": ["/library/pool"]}
+    mine = [m for m in x.hello if m[0] == LIBRARY]
+    assert [(m[3:4], json.loads(m[4:])) for m in mine] == [(b"h", want)]
+    assert [json.loads(m[4:]) for m in x.to("q", "")] == [want]
+    assert x.to("q", "GET /pool", to=15) == [] == x.to("s", "pool 250")   # another service's; no topics
 
 
-def test_a_long_bank_comes_in_parts(x):
-    names = {k: f"/shared/Samples/{'long ' * 12}{k:03}.wav" for k in range(1, 128)}
+def test_the_pages_commands_are_answered_in_the_log(x):
+    ok = (200, "")
+    assert x.cmd("pool=smp:set:A001:/Samples/kick.wav") == (ok, ["pool: smp A001 /Samples/kick.wav: SET"])
+    assert files(x) == {1: KICK}
+    assert x.cmd("pool=wt:set:B001:nothing") == (ok, ["pool: wt B001 nothing: NO SUCH FILE"])
+    assert x.cmd("seq=1") == ((400, "not a command of the Library's"), [])
+    assert x.cmd("pool=smp:set:A002:/Samples/" + "x" * 400)[0][0] == 413
+    code, log = x.cmd("pool=smp:set:A002:/Samples/" + "x" * 140 + ".wav")   # the runtime's log has 159 characters a line
+    assert code == ok and len(log[0]) == 159 and log[0].startswith("pool: smp A002 /Samples/xx") and log[0].endswith("x.wav: NO SUCH FILE")
+
+
+def test_every_answer_fits_a_line_of_the_log(x):
+    longest = "/shared/Samples/" + "n" * 100 + ".sfz"
+    assert len(longest) == 120
+    put(x, "A001", longest, "inst")
+    assert x.cmd(f"pool=inst:set:B001:{longest}")[1] == [f"pool: inst A001 {longest}: IN POOL"]
+
+
+def test_paths_are_the_pages_own(x):
+    """Upstream's page has 0.5.3's folders, and its Replace box puts /Samples/ before what the row shows."""
+    sound(x.dir, "take", folder="Expander/shared/Recordings")
+    x.cmd("pool=smp:add:A:/Samples/kick.wav")
+    x.cmd("pool=smp:add:A:/Recordings/take.wav")
+    assert [r[4] for r in x.get("/pool?l=smp&b=0")[1]["bank"]["rows"]] == ["kick.wav", "/Recordings/take.wav"]
+    assert x.cmd("pool=smp:replace:A001:/Samples//Recordings/take.wav")[1][0].startswith("pool: smp A002 ")
+    assert files(x) == {1: KICK, 2: "/shared/Recordings/take.wav"}
+
+
+def test_a_bank_as_upstreams_page_reads_it(x):
+    put(x, "A005", KICK)
+    x.select("A005")
+    x.w.run(300)
+    x.get("/pool")                                                # BOX POOL is asked for its figures with each
+    code, got = x.get("/pool?l=smp&b=0")
+    assert code == 200 and list(got) == ["st", "ram", "bank"]
+    assert got["st"]["smp"] == {"n": 13, "locked": False, "ro": False, "why": ""} and got["st"]["ready"]
+    assert got["ram"]["budget"] > got["ram"]["used"] >= 9216 and got["ram"]["entries"] == 1 and 0 <= got["ram"]["pct"] < 100
+    assert got["bank"]["rows"][0][5] > 0                          # seen playing
+    got["bank"]["rows"][0][5] = 1
+    assert got["bank"] == {"list": "smp", "bank": 0, "locked": False, "ro": False, "count": 13,
+                           "rows": [[5, "sample", "kick", "UNVERIFIED", "kick.wav", 1, 1, 0, 0, 1, 0]]}
+    other = x.get("/pool?l=no&b=Z")[1]["bank"]                    # upstream: SAMPLES, bank A
+    assert (other["list"], other["bank"], len(other["rows"])) == ("smp", 0, 1)
+    assert x.get("/pool?b=H")[1]["bank"]["bank"] == 7
+    assert x.get("/lists") == (404, "not in the Library")
+
+
+def test_the_longest_bank_and_the_unused_rows(x):
+    """Names of quotes only, each two characters in JSON: the longest answer there is, unless rows are counted in more."""
+    names = {k: f"/shared/{'\"' * 105}{k:03}.wav" for k in range(1, 128)}
     for k, name in names.items():
         put(x, f"A{k:03}", name)
-    first = x.ask("pool?l=smp&b=A&r=0")[0]
-    assert 1 < first["next"] < 128
     assert files(x) == names
-    assert x.ask("pool?l=smp&b=A&u=1")[0]["unused"] == list(names)
+    put(x, "B001", KICK)
+    x.select("B001")
+    code, got = x.get("/pool?l=smp&b=A&u=1")
+    assert code == 200 and got["unused"] == list(names) and "MAY STILL USE IT" in got["warn"]
+
+
+def test_many_questions_at_once_are_all_answered(x):
+    for k in range(20):
+        put(x, f"A{k + 1:03}", f"/shared/Samples/{k}.wav")
+    want = x.get("/pool?l=smp&b=A")[1]
+    data = [bytes([LIBRARY, k, 9, ord("q")]) + b"GET /pool?l=smp&b=A" for k in range(6)]
+    for d in data:
+        assert test_pages.send(x, x.token, x.secret, d, client=x.client).status == 200
+    x.w.run(1000)
+    got = {}
+    for m in x.heard():
+        got[m[1]] = got.get(m[1], b"") + m[12:]
+    assert {k: json.loads(v) for k, v in got.items()} == {k: want for k in range(6)}
 
 
 # ---- the voices and the files
