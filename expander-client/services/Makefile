@@ -71,8 +71,9 @@ library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp)
-play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
+  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp ui/canvas.cpp ui/widgets.cpp)
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
+play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 # The effects: upstream's DSP is header code (../upstream/core/fx), the glue in fx/. -DSVC_AMP=n: AMP with n captures
@@ -116,12 +117,13 @@ $(1)_AOBJ := $$(patsubst $(NAM)/%.c,build/aarch64/obj/nam/%.o,$$(patsubst $(ENG)
 $(1)_HOBJ := $$(patsubst $(NAM)/%.c,build/host/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC)))
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
+	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $$($(1)_AFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
 build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp   # (page_draw.cpp includes it)
 
 define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
@@ -204,6 +206,8 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
 	python3 ../tests/play/check_play.py
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
+	python3 ../tests/play/check_page.py
+	python3 ../tests/play/check_page.py --target aarch64
 
 .PHONY: all sizes test test-play test-modulation
 

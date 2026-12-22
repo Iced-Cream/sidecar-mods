@@ -10,7 +10,8 @@
 //     that comes late moves nothing.
 //   - Patterns are records of the mod (store.cpp). Pattern and track copies, pastes, clears, saves and reloads are the
 //     runtime's own on those records (port plan Q46): Play reads the pattern again when the mod says so.
-//   - The SEQ page, NOTE EDIT, the LEDs, the calibration clicks and the Rytm's dumps are not here (README.md).
+//   - The SEQ page, NOTE EDIT and the LEDs are in seq_page.h, included at the end; the page_ calls here tell it what it
+//     has to know. The calibration clicks and the Rytm's dumps are not here (README.md).
 #include "seq/seq.h"
 
 #include <stdlib.h>
@@ -48,6 +49,16 @@ struct Ev {
   uint8_t step;   // seqtop: the step it belongs to (the mapped one; 0xFF a preview's) and its track's step count
   int32_t v;
 };
+// ---- the SEQ page's side of what happens here (seq_page.h)
+void page_reset();
+void page_project();
+void page_switch();                         // another pattern is about to be the current one
+void page_entered();                        // it is
+void page_remask(uint16_t gone);            // tracks that are no seq tracks now
+void page_seq_set(int r, bool on, bool took);
+void page_seqmode(bool on, int tr);
+bool page_note(int vi, bool on, int pitch, int vel);   // true: a held trig's step took it
+void page_tick(uint32_t ms);
 struct Open {   // a recorded note waiting for its note-off
   bool used;
   int8_t track;
@@ -451,6 +462,7 @@ void entered() {   // *cur is the pattern to play
       for (int k = 0; k < s.n; ++k) s.note[k].fresh = 0;
   ++st.loads;          // (the walk's and the order's caches)
   remask();            // per pattern poly: the seq tracks are this pattern's (its slots that are on)
+  page_entered();
 }
 void swap_in(Pattern*& p, store::Meta*& m, Pattern*& q, store::Meta*& n) {
   Pattern* a = p;
@@ -478,6 +490,7 @@ void put_aside() {   // *cur's edits not saved yet: to *sav
 void install(int index, int item) {
   if (!hold && cur->index == index && mcur->ready && mcur->item == item) return;
   for (Open& o : opens) o.used = false;   // (a held key's note belongs to the pattern it was recorded in)
+  page_switch();
   put_aside();
   if (nxt->index == index && mnxt->ready && mnxt->item == item) {
     swap_in(cur, mcur, nxt, mnxt);
@@ -1204,6 +1217,7 @@ void remask(bool rel) {
     memset(slides[r], 0, sizeof slides[r]), slide_any &= (uint16_t)~(1u << r), cur_set[r].n = 0;
   }
   mask = m;
+  page_remask(gone);
 }
 // 2D 0A EDIT. The page and trig edits change the steps here. A pattern's or a track's are the runtime's, on the records
 // (Q46): before a copy or a save what is not saved yet goes out at once, after the others the pattern is read again.
@@ -1391,10 +1405,12 @@ void settings_touch() { tracks_dirty = true, tracks_ms = now_ms(); }
 void set_seq(int r, bool on) {
   if (r < 0 || r >= kRytmTracks || on == slot_on(r)) return;
   Track* t = on ? slot_for(r) : track_of(*cur, r, false);
+  if (!t) page_seq_set(r, on, false);
   if (!t) return log("play: track %d is no seq track: the pattern's %d slots all hold steps or poly tracks", r + 1, kTracks);
   t->on = on ? 1 : 0;
   mark_dirty();
   remask(true);
+  page_seq_set(r, on, true);
 }
 Note new_note(const Track& t, int pitch, int vel) {
   return {(uint8_t)(pitch & 0x7F), (uint8_t)(vel < 1 ? 1 : vel > 127 ? 127 : vel), t.dlen ? t.dlen : (uint16_t)(kSub * 3 / 4), 0, 0};
@@ -1433,6 +1449,7 @@ void reset() {
   memset(slides, 0, sizeof slides), slide_any = 0;
   memset(poly_def, 0, sizeof poly_def);
   memset(&st, 0, sizeof st);
+  page_reset();
 }
 
 uint64_t frames() { return hframes; }
@@ -1570,6 +1587,10 @@ void state(const uint8_t* a, int n) {
       if (!rec_live)
         for (Open& o : opens) o.used = false;   // (punch-out: a key still held is not rewritten at a later punch-in)
       return;
+    case kSeqMode:   // 08 <on> <track>
+      if (n < 3) break;
+      page_seqmode(a[1] != 0, a[2] < kRytmTracks ? a[2] : -1);
+      return;
     default:
       return;
   }
@@ -1591,6 +1612,7 @@ void project() {
   nxt->index = -1, mnxt->ready = false;
   if (job == kJobNext) job = kNoJob;
   disarm_undo(-1), clip_g_valid = false, clip_r_n = 0;
+  page_project();
   release(-1);
   load_settings();
   hold = true;                                // (nothing of the old project's plays on)
@@ -1664,7 +1686,7 @@ bool jobs() {
   }
   return false;
 }
-void hello(int) { hello_due = true, mask_sent = pin_sent = -1; }
+void hello(int) { hello_due = true, mask_sent = pin_sent = -1, page_hello(); }
 bool watch() { return pins_now() && silent_sent != pins_now(); }
 bool work() {
   return transport == kPlay || nev || slide_any || job || hold || sav_pending || cur_saving || tracks_dirty ||
@@ -1720,10 +1742,12 @@ void tick(uint32_t ms) {
     ++st.masks;
   }
   silence_tick(ms);
+  page_tick(ms);
 }
 
-// A note heard on voice vi, played on `track`: recorded while the Rytm records live
+// A note heard on voice vi, played on `track`: a held trig's step takes it, else recorded while the Rytm records live
 void note(int vi, bool on, int pitch, int vel, int track) {
+  if (page_note(vi, on, clampi(pitch, 0, 127), vel)) return;
   if (!rec_live || transport != kPlay || vi < 0 || reading()) return;
   pitch = clampi(pitch, 0, 127);
   int r = in_mask(track) && voice_of(track) == vi ? track : -1;
@@ -1853,7 +1877,7 @@ bool edit(const char* p, char* out, int cap) {
     replan(r);
     mark_dirty();
     char b[12];
-    return sniprintf(out, cap, "seq: track %d step %d: %s", r + 1, si + 1, lock_cond_text(cond_knob_i(t->step[si]), b, sizeof b)), true;
+    return sniprintf(out, cap, "seq: track %d step %d: %s", r + 1, si + 1, cond_text(t->step[si], b, sizeof b)), true;
   }
   if (!strncmp(p, "seq=len:", 8)) {   // seq=len:T:N: track T's own length (0 AUTO: the Rytm track's)
     int r = atoi(p + 8) - 1;
@@ -1958,3 +1982,5 @@ bool edit(const char* p, char* out, int cap) {
 
 }  // namespace seq
 }  // namespace core
+
+#include "seq_page.h"   // the SEQ page and NOTE EDIT, on the state above

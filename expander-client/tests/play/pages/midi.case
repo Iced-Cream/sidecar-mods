@@ -1,0 +1,19 @@
+# A track on the MIDI machine: made a poly track, its notes, its words' names on the lock pages
+midi 1 0
+machine 2 0x4a
+frames 960000
+4800 page 1
++9600 shot plain
++4800 edit seq=track:1:on
++4800 edit seq=step:1:1:60:100
++4800 shot made
++4800 key 0 1
++4800 shot step
++4800 tap 31
++4800 shot src
++4800 turn 1 5
++4800 shot src_turned
++4800 tap 32
++4800 shot smpl
++4800 key 0 0
++4800 shot let_go
