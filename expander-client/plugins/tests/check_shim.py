@@ -34,7 +34,7 @@ def run(plugin, case):
     r = subprocess.run(cmd, capture_output=True, text=True)
     assert r.returncode == 0, (plugin, r.returncode, r.stderr)
     sends = [(int(t), int(x), int(y), bytes.fromhex(d)) for t, x, y, d in
-             re.findall(r"^send 900 type (\d+) a (\d+) b (\d+) delay \d+:(.*)$", r.stderr, re.M)]
+             re.findall(r"^send -?\d+ type (\d+) a (\d+) b (\d+) delay \d+:(.*)$", r.stderr, re.M)]
     return np.fromfile(TMP / "out.f32", "<f4").reshape(-1, 2), sends, [l.split("\t") for l in r.stdout.splitlines()]
 
 

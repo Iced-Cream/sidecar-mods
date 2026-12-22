@@ -54,7 +54,6 @@ float dec_ms(float p7) { return 5.0f * expf(clampp(p7) / 127.0f * 6.90776f); }
 
 struct Live {
   float p[16];
-  int control;
   // the gate and TRIG's envelope
   float det, gate_g;
   int hold_left;
@@ -87,7 +86,6 @@ struct Live {
     static const float kInit[9] = {127, 64, 0, 0, 0, 0, 64, 127, 40};   // STR, 0 dB, no gate, ALW
     memset(this, 0, sizeof *this);
     for (int k = 0; k < 9; ++k) p[k] = kInit[k];
-    control = svc::control_of();
     in_db10 = -1000;
     clear();
   }
@@ -115,11 +113,10 @@ struct Live {
   bool sounding() const { return eng_zone(p[4], kMons) != kMonTrig || stage != 0 || gstate != 0; }
 
   void send_status() {
-    if (control < 0) return;
     uint8_t m[10] = {'L', 'S', (uint8_t)in_db10, (uint8_t)((unsigned)in_db10 >> 8), open, gstate == 2,
                      (uint8_t)trips, (uint8_t)(trips >> 8), (uint8_t)probes, (uint8_t)(probes >> 8)};
     if (!memcmp(m, told, sizeof m)) return;
-    if (exb_send(control, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) memcpy(told, m, sizeof m);
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) memcpy(told, m, sizeof m);
   }
 
   // livein::render: INPT, GAIN, the gate and TRIG's envelope into l (and r for a pair)

@@ -514,17 +514,16 @@ struct Chop {
     s.poly = q[28] != 0, s.gate = q[29] != 0;
     return s;
   }
-  bool to_tell() const { return rs.control >= 0 && (want_map || tap_due); }
+  bool to_tell() const { return want_map || tap_due; }
   void tell() {   // once a chunk; what the runtime has no room for waits for the next
     rs.tell();
-    if (rs.control < 0) return;
     if (want_map) {
       const uint8_t m[4] = {'C', 'R', (uint8_t)want_map, (uint8_t)(want_map >> 8)};
-      if (exb_send(rs.control, EXB_EV_MSG, 0, 0, m, 4, 0) == 0) want_map = 0;
+      if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 4, 0) == 0) want_map = 0;
     }
     if (tap_due) {
       const uint8_t m[6] = {'C', 'T', (uint8_t)tap, (uint8_t)(tap >> 8), (uint8_t)(tap >> 16), (uint8_t)(tap >> 24)};
-      if (exb_send(rs.control, EXB_EV_MSG, 0, 0, m, 6, 0) == 0) tap_due = false;
+      if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 6, 0) == 0) tap_due = false;
     }
   }
   bool sounding() const {

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/samples/samples_svc.cpp - SAMPLES, the control part that stands between Sidecar's sample machines and
-// expander-core's box sample pool (port plan WP5.1; D6, Q37, D13). It is the control blob of the request its voices are
-// in: a voice says which SMP row it has and which pool slot it plays, this asks BOX POOL to load, pin and unpin, and
-// tells the voice the row's slot. It knows no library, pool list, page or preset (WP5.2): a row's file is what it is
-// told with ROW.
+// expander-core's box sample pool (port plan WP5.1; D6, Q37, D13). One instance serves the sample machines of every
+// track: it is the control blob of the request req::kLibrary (common/requests.h), which the library control service
+// takes over in WP5.2, and its voices are in the tracks' requests. A voice says which SMP row it has and which pool slot
+// it plays, this asks BOX POOL to load, pin and unpin, and tells the voice the row's slot. It knows no library, pool
+// list, page or preset (WP5.2): a row's file is what it is told with ROW.
 //
 // What it replaces of sidecar-firmware ace19d7: DSP SAMPLE's side of the pool RAM (core/pool/sample_ram_pool.cpp want,
 // pin, unpin; core/voices.cpp prepare_stream's want and trigger_stream's pin). Upstream's rules kept: a sample is loaded
@@ -15,24 +16,35 @@
 //   from the mod, later the library control service:
 //     'S' 'R' u14 row, path...     the row's file, as SAMPLES names it ("/shared/Samples/kick.wav"); no path: empty
 //   from a voice:
-//     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now
+//     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
+//                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
 //     'S' 'P' u14 slot             it plays this pool slot from now on (0x3FFF: none)
+//     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
+//                                  the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
-//     'S' 'S' u14 row, u14 slot, n5 frames     where the row is (0x3FFF: nowhere yet, or no longer)
+//     'S' 'S' u14 row, u14 slot, n5 frames     where the row is (0x3FFF: nowhere yet, or no longer), and each time that
+//                                  changes
+//   to every voice of the tracks, once, when this instance starts:
+//     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
+//   to the mod:
+//     'J' 'K' u14 voice, k0..k5    set that voice's six knobs
 //   to and from BOX POOL: services/boxpool/boxpool.c in expander-core. The mod opens this instance to the box for bytes
 //   (INVITE), or the pool cannot answer.
 #include <string.h>
 
 #include "exb_desc.h"
+#include "requests.h"
 #include "sample_rows.h"
 
 namespace {
 
 using namespace rows;
 constexpr int kPath = 160;            // upstream's lib::kPath
-constexpr int kVoices = 16;           // the voices of one request
+constexpr int kVoices = 64;           // four sample machines on each of the twelve tracks, and room
+constexpr int kParts = 32;            // a track's machines, at most
 constexpr uint16_t kNoEntry = 0x3FFF, kNews = 0x3FFF;
 constexpr uint32_t kRetryUs = 2000;   // a full queue: tried again
+constexpr uint32_t kCheckUs = 1000000;   // whether the voices are still there: another request's grant brings no event
 enum : uint8_t { kNone, kLoading, kReady };
 enum { WANT = 1, PIN = 2, UNPIN = 3, TOUCH = 5, STATE = 0x41 };   // BOX POOL's
 
@@ -40,7 +52,7 @@ struct Row {
   char path[kPath];
   uint32_t frames;
   uint16_t entry, slot;               // the pool's
-  uint16_t asked;                     // the voices told of it, a bit each
+  uint64_t asked;                     // the voices told of it, a bit each
   uint8_t st;
   bool due;                           // a WANT the pool has not taken yet
 };
@@ -49,13 +61,15 @@ struct Voice {
   uint16_t sel;                       // the row it has
   uint16_t play;                      // the slot it plays
   uint16_t pin_sel, pin_play;         // the slots the pool holds for it
+  uint8_t req, part;                  // the track and machine it is
   bool on, from;                      // from: it reads the box pool (exb_pool_from)
 };
 struct Samples {
   Row row[kRows + 1];
   Voice v[kVoices];
   int pool;                           // BOX POOL's control instance, -1 not there
-  bool retry;
+  bool retry, old;                    // old: the voices have heard that it is new
+  uint64_t checked;                   // when the voices were last looked for
 
   void send(const uint8_t* d, int n, bool* ok) {
     if (pool < 0 || exb_send(pool, EXB_EV_MSG, 0, 0, d, n, 0) < 0) *ok = false, retry = retry || pool >= 0;
@@ -111,6 +125,10 @@ struct Samples {
     for (int k = 0; k < kVoices; ++k) pins(k);
   }
 
+  static bool in_part(int track, int part, int inst) {
+    int first, count;
+    return exb_part(track, part, &first, &count) == 0 && inst >= first && inst < first + count;
+  }
   int voice(uint16_t inst) {
     int fr = -1;
     for (int k = 0; k < kVoices; ++k) {
@@ -118,18 +136,26 @@ struct Samples {
       if (!v[k].on && v[k].pin_sel == kNoSlot && v[k].pin_play == kNoSlot && fr < 0) fr = k;
     }
     if (fr < 0) return -1;
-    v[fr] = Voice{inst, 0, kNoSlot, kNoSlot, kNoSlot, true, false};
-    for (int r = 0; r <= kRows; ++r) row[r].asked &= (uint16_t)~(1u << fr);
-    return fr;
+    for (int t = 0; t < req::kTracks; ++t)
+      for (int p = 0; p < kParts; ++p) {
+        if (!in_part(t, p, inst)) continue;
+        v[fr] = Voice{inst, 0, kNoSlot, kNoSlot, kNoSlot, (uint8_t)t, (uint8_t)p, true, false};
+        for (Row& w : row) w.asked &= ~(1ull << fr);
+        return fr;
+      }
+    return -1;
   }
-  // the voices still in the request; another's pins go
+  // a voice no longer where it was in its track's request is gone, and its pins with it
   void voices_check() {
-    for (int k = 0; k < kVoices; ++k) {
-      bool in = false;
-      for (int part = 0, first, count; part < kVoices && !in; ++part)
-        in = exb_part(-1, part, &first, &count) == 0 && v[k].inst >= first && v[k].inst < first + count;
-      if (v[k].on && !in) v[k].on = false, v[k].play = kNoSlot, pins(k);
-    }
+    for (int k = 0; k < kVoices; ++k)
+      if (v[k].on && !in_part(v[k].req, v[k].part, v[k].inst)) v[k].on = false, v[k].play = kNoSlot, pins(k);
+  }
+  void hello() {
+    static const uint8_t m[2] = {'S', 'N'};
+    for (int t = 0; t < req::kTracks; ++t)
+      for (int p = 0, first, count; p < kParts; ++p)
+        if (exb_part(t, p, &first, &count) == 0)
+          for (int i = 0; i < count; ++i) exb_send(first + i, EXB_EV_MSG, 0, 0, m, sizeof m, 0);
   }
   // BOX POOL there, gone, or made again (its handle may be the same): the rows in use asked for once more, and its
   // answers set right whatever changed
@@ -211,14 +237,21 @@ struct Samples {
     if (r > kRows) return;
     v[k].sel = (uint16_t)r;
     pins(k);
-    if (!r) return;
     Row& w = row[r];
-    w.asked |= (uint16_t)(1u << k);
-    if (w.st == kReady) ask14(TOUCH, w.entry), tell(k, r);
-    else if (w.st == kNone) want(r);
+    if (r) w.asked |= 1ull << k;
+    if (w.st == kReady) ask14(TOUCH, w.entry);
+    tell(k, r);
+    if (w.st == kNone) want(r);
   }
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (who == pool) return from_pool(d, n);
+    if (n == 8 && d[0] == 'J' && d[1] == 'K' && who != kFromMod) {
+      uint8_t m[10] = {'J', 'K'};
+      put14(m + 2, who);
+      memcpy(m + 4, d + 2, 6);
+      if (exb_tell(m, sizeof m) == 0) exb_send(who, EXB_EV_MSG, 0, 0, d, 8, 0);
+      return;
+    }
     if (n < 4 || d[0] != 'S') return;
     const int x = (int)get14(d + 2);
     if (who == kFromMod) {
@@ -233,11 +266,11 @@ struct Samples {
     else v[k].play = (uint16_t)x, pins(k);
   }
   void step(const struct exb_step* s) {
+    if (!old) old = true, hello();   // (before what this step's voices are told)
     for (uint32_t i = 0; i < s->n_events; ++i) {
       const struct exb_event& e = s->events[i];
       if (e.type == EXB_EV_MSG) msg(e.a, (const uint8_t*)e.data, e.n);
       else if (e.type == EXB_EV_OPEN) pool_check();
-      else if (e.type == EXB_EV_GRANT) voices_check();
       else if (e.type == EXB_EV_WAKE) {
         retry = false;
         for (int r = 1; r <= kRows; ++r)
@@ -245,7 +278,11 @@ struct Samples {
         all_pins();
       }
     }
+    if (exb_now() - checked >= kCheckUs) checked = exb_now(), voices_check();
+    bool any = false;
+    for (const Voice& x : v) any = any || x.on;
     if (retry) exb_wake(kRetryUs);
+    else if (any) exb_wake(kCheckUs);
   }
 };
 
@@ -264,7 +301,8 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, nullptr, nullp
 
 }  // namespace
 
-EXB_DESC = {.name = "SAMPLES", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 64, .inst_bytes = sizeof(Samples) + 64};
+// The queue: every voice's two messages at once, and what the pool and the mod send
+EXB_DESC = {.name = "SAMPLES", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Samples) + 64};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }

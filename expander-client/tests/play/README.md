@@ -1,0 +1,46 @@
+# Checks of the Play service
+
+Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer and arpeggiator play.
+
+    make -C ../../services test-play EXPANDER_RUNTIME=<expander-runtime checkout>
+
+- `check_play.py` runs each case in `cases/` through the service (`run_play.c`, on the runtime's own loader) and compares
+  the notes and the locked parameters with upstream's, kept in `golden/`. The same note must start and end on the same
+  block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
+  `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
+- `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
+  recording, records, a full card, the messages.
+- `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
+
+## The oracle
+
+The golden logs and the random patterns come from upstream's own code: sidecar-firmware `ace19d7` with the project's
+Linux patch (WP0.1), its whole core linked as its tests link it, with the notes caught on the way to the machines
+(`oracle.cpp`).
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/play_oracle CXX=g++ CC=gcc
+    python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the golden logs again
+    python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random patterns
+
+A random pattern draws its tempo, tracks, lengths, speeds, swing, walks, notes, locks, slides, conditions, ratchets,
+order commands, random notes and key, then edits, mutes and FILL while it plays. Pattern switches and the track
+arpeggiators are in the fixed cases only. No ratchet goes over more than two octaves: with UPDN that crashes upstream.
+
+## A case
+
+Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `voices
+TRACK N` (instances granted, 8 unless said), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
+line a command, `FRAME COMMAND`:
+
+| command | |
+|---|---|
+| `edit LINE` | an edit line, as upstream's console takes it |
+| `play`, `play 1`, `stop`, `pause` | the box's transport (`play 1` continues) |
+| `pattern NOW NEXT` | the pattern and the queued one (127 none) |
+| `switch TO` | the queued pattern starts |
+| `master N` | the pattern's change length, in sixteenths |
+| `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
+| `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
+| hex bytes | a 2D message's body |
+
+The oracle takes `edit`, the transport, the patterns and hex bytes; the rest are `run_play`'s only.
