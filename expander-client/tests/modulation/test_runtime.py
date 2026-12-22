@@ -27,15 +27,15 @@ def le(x):
 
 
 class World:
-    def __init__(self, **kw):
+    def __init__(self, at=SD, **kw):                       # at: the request the voice is of
         def routes(grants):
-            g = grants.get(SD)
+            g = grants.get(at)
             return {c: ((1, g.handles(0)[0], c), (0, c, 0), UNITY) for c in range(2)} if g else {}
         mod = Mod(3, items=[item("t_heed"), (CODEC.kind.BLOB, "MODULATION", BLOB.read_bytes(), 1)],
-                  requests=[ModReq(SD, [[NAME["t_heed"], 1, 1]]), ModReq(13, [], control="MODULATION")], routes=routes)
+                  requests=[ModReq(at, [[NAME["t_heed"], 1, 1]]), ModReq(13, [], control="MODULATION")], routes=routes)
         self.w = running(mod, services=(1, 2), **kw)
         self.mod = self.w.box.mods[0]
-        self.v = self.mod.grants[SD].handles(0)[0]
+        self.v = self.mod.grants[at].handles(0)[0]
         self.m = self.mod.grants[13].control
         assert self.m != NONE
 
@@ -43,11 +43,11 @@ class World:
         self.w.box.send("MSG", inst=self.m, stamp=NONE, data=bytes(data))
         self.w.run(50)
 
-    def lfo(self, depth):
+    def lfo(self, depth, to=P1):
         self.say(ord("L"), ord("S"), 0, 0, SQR)
         self.say(ord("L"), ord("S"), 0, 1, SLOW)
         self.say(ord("L"), ord("S"), 0, 4, depth & 255)
-        self.say(ord("L"), ord("T"), 0, *le(P1))
+        self.say(ord("L"), ord("T"), 0, *le(to))
 
     def heard(self, ms=60):
         """From here on, as it changes: [what the last trig started on, its value before modulation, what plays now]."""
@@ -70,6 +70,16 @@ def test_a_note_starts_on_the_lfo_s_value():
     s.lfo(32)
     trig(s.w, s.v)
     assert s.heard() == [[0, 6400 + 4096], [0, 6400], [0, 6400 + 4096]]    # from its first frame, never the bare value
+
+
+def test_a_track_s_lev_is_moved_on_its_track_out():
+    s = World(at=18 + SD)                                                  # (its first parameter is LEV's)
+    param(s.w, s.v, 0, 6400)
+    s.lfo(32, tid(7, 2, 0))
+    trig(s.w, s.v)
+    assert s.heard()[:2] == [[0, 6400 + 4096], [0, 6400]]
+    s.say(ord("L"), ord("S"), 0, 4, 0)
+    assert s.heard()[2] == [6400]
 
 
 def test_an_lfo_set_to_trig_starts_again_with_the_note():

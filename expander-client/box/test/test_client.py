@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -32,11 +33,13 @@ PLAY_REQ = 12
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
-ITEMS = LABELS + ["SEND FX", "PLAY", "BOX RETURN"]   # the machines' services, the send FX's, Play, and the core's own
+ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "BOX RETURN"]   # the machines' services, the mod's other three, the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
 BLOBS += [make_blob("render", ins=3, outs=4, cost=2, size=2700, salt=6),
-          make_blob("control", cost=2, size=2900, salt=8),
+          make_blob("render", ins=2, outs=4, cost=1, size=2600, salt=8),
+          make_blob("control", cost=2, size=2900, salt=9),
           make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)]
+KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
                        ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R"),
@@ -62,6 +65,7 @@ class Box:
         self._cb = SEND(lambda p, n: self._out(bytes(p[:n])))
         lib.fc_on_send(self._cb)
         lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
+        lib.fc_keys(bytes(KEYS.values()), len(KEYS))      # the box's own key table, by the profile's codes
         payload, at = b"", []
         for b in BLOBS:
             at.append(len(payload))
@@ -89,6 +93,7 @@ class Box:
         if self.n % 5 == 0:
             self.lib.fc_tick()
             self.lib.sfx_tick(None)                   # ev_tick
+            self.lib.trk_tick(None)
             self.lib.pl_tick(None)
 
     def of(self, name, since=0):
@@ -191,10 +196,14 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     group = w.lib.sc_req(track, 1)
     assert group != NONE14
     unit = [0, 1, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7][track]           # the voice the track plays through
+    stage = w.lib.sc_trk(track, 0)                               # its TRACK OUT, between the group and the voice's input
     assert w.lib.sc_route(track, 0) & RS_UP
-    assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, 4 + unit)   # into the voice's input
-    assert w.lib.sc_route(track, 5) == 0                         # TRK: no hold
-    others = [m for m in w.box.of("REQUEST") if m.req not in (track, PLAY_REQ)]
+    assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, stage)
+    out = 30 + 3 * track
+    assert w.lib.sc_route(out, 0) & RS_UP
+    assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
+    assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold
+    others = [m for m in w.box.of("REQUEST") if m.req not in (track, 18 + track, PLAY_REQ)]
     assert not others                                            # no other track asked
 
 
@@ -231,7 +240,7 @@ def test_a_track_leaving_sidecars_machines_lets_its_group_go(w):
     assert w.lib.sc_req(3, 0) & REQ_GRANTED
     w.lib.fc_machine(3, 1)                                        # a stock machine
     w.sim.run(1000)
-    assert w.box.of("RELEASE") and w.box.of("RELEASE")[-1].req == 3
+    assert [m.req for m in w.box.of("RELEASE")] == [3, 21]        # the voice and its TRACK OUT
     assert not w.lib.sc_route(3, 0) & RS_UP                       # the route went with the group
     assert not [r for r in w.port.sess.routes if r[0] == 0]
 
@@ -241,10 +250,10 @@ def test_mute_ramps_the_tracks_route(w):
     mark = len(w.box.sent)
     w.lib.fc_mutes(1)
     w.sim.run(300)
-    assert [m for m in w.box.of("GAIN", mark) if m.route == 0][-1].gain == 0
+    assert [m for m in w.box.of("GAIN", mark) if m.route == 30][-1].gain == 0
     w.lib.fc_mutes(0)
     w.sim.run(300)
-    assert [m for m in w.box.of("GAIN", mark) if m.route == 0][-1].gain == GAIN_UNITY
+    assert [m for m in w.box.of("GAIN", mark) if m.route == 30][-1].gain == GAIN_UNITY
 
 
 

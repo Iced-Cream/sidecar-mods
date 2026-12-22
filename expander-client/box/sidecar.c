@@ -5,25 +5,24 @@
  * masks, P1..P8 records), ext_render's trig and P1..P8 report and its USB MIDI sending, and the voice byte. Upstream
  * did all of that in the mod; on the expander the shared parts are expander-core's Rytm layer (box/ar2/xr.h,
  * docs/RYTM-LAYER.md: the track machine registry Q38, parameter write-back Q39, track mute Q42, the marks Q43), so
- * this file is tables only (the send FX's own code is sendfx.c, Play's play.c, both included below):
+ * this file is tables only (the send FX's own code is sendfx.c, Track OUT's trackout.c, Play's play.c, included below):
  *
  *   - the machines Sidecar adds to the Rytm, each a core_machines entry whose engine is the core's xr_engine (stock's
  *     DISABLE, then the TRIG and PARAM reports, 0021's report sites) and a struct xr_machine naming its render
  *     service and the service parameter behind each of P1..P8;
  *   - one voice-group request per Rytm track (Q30's members by use: the core writes the parts and asks), ranked for
  *     Q33's shed order;
- *   - one route per track, group to the voice's own input (TRK), which the core aims at each grant;
+ *   - a TRACK OUT service and six routes per track, from the group to the voice's own input or BOX RETURN (trackout.c);
  *   - the mod's link declaration (struct xb_decl) with its items, the render services, packed by
  *     expander-core's box/tools/pack.py from items.toml.
  *
  * Nothing here is box-code that a flashed mod and a +Drive mod do differently: every table is in the mod's RAM, and
  * the payload is read by the core (core_payload flashed, dl_payload_read from the +Drive).
  *
- * Not in this skeleton (port plan rows): PRE and POST outs to expander-core's BOX RETURN service (WP2.4, on the
- * expander-core branch wp24-box-return), the per-track LEV, PAN and WID stage (R5), declared machine pages and the
- * SIDECAR and SYSTEM pages (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE,
- * SAMPLER, GRANULAR, CHOP, MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), Play's
- * pages and the MIDI machine.
+ * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages
+ * (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE, SAMPLER, GRANULAR, CHOP,
+ * MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly tracks (WP1.4's group plays N),
+ * Play's pages and the MIDI machine.
  *
  * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
  *
@@ -51,8 +50,9 @@
 
 /* The machines, in items.toml's order: machine i plays item i. */
 enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_NMACH };
-_Static_assert(SC_ITEMS_COUNT == SC_NMACH + 2 && SC_ITEMS_SEND_FX == SC_NMACH && SC_ITEMS_PLAY == SC_NMACH + 1,
-               "items.toml lists one render service a machine, then SEND FX, then Play");
+_Static_assert(SC_ITEMS_COUNT == SC_NMACH + 3 && SC_ITEMS_SEND_FX == SC_NMACH && SC_ITEMS_TRACK_OUT == SC_NMACH + 1 &&
+               SC_ITEMS_PLAY == SC_NMACH + 2,
+               "items.toml lists one render service a machine, then SEND FX, TRACK OUT and Play");
 _Static_assert(SC_ITEMS_PLAITS == SC_PLAITS && SC_ITEMS_JUNO == SC_JUNO && SC_ITEMS_DAISYSP == SC_DAISYSP &&
                SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE,
                "items.toml's order is the machines' order");
@@ -77,18 +77,30 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
   return 1;
 }
 
-#include "sendfx.c"
-#include "play.c"
+/* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
+   (control services, these three not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT. services/common/requests.h has
+   the same numbers for the services. */
+#define TRK_REQ 18
+#define SC_NREQS (TRK_REQ + XR_TRACKS)
+/* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then three a track out of its
+   TRACK OUT (in a row, for the core's mute), then the right of each group. */
+#define TRK_ROUTE_IN_L(t) (t)
+#define TRK_ROUTE_OUT(t) (SFX_ROUTE + SFX_NROUTES + 3 * (t))
+#define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + 3 * XR_TRACKS + (t))
+#define SC_NROUTES TRK_ROUTE_IN_R(XR_TRACKS)
 
-/* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down,
-   then send FX, then the master. The voice groups take 16 + track, the send FX 8 and 9 (sendfx.c); 0..7 are left for
-   the master, 48 and up for the inserts. */
+/* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
+   send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 (sendfx.c);
+   0..7 are left for the master, 48 and up for the inserts. */
 #define SC_RANK_TRACK 16
 
-/* --- the link: one voice-group request and one voice route per track, then the send FX's ----------------------- */
+#include "sendfx.c"
+#include "trackout.c"
+#include "play.c"
 
-/* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display (control
-   services, these three not asked for yet), 16 and 17 the send FX */
+/* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
+
+/* 13..15, not asked for yet */
 #define SC_REQ_LATER { .control = XL_NONE, .g_group = XW_NONE14 }
 
 static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */
@@ -98,8 +110,11 @@ static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
 static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_REQ(3), SC_REQ(4), SC_REQ(5),
                                             SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11),
                                             PL_REQ_INIT, SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER,
-                                            SFX_REQ_INIT(0), SFX_REQ_INIT(1) };
-static struct xl_route sc_routes[SC_NROUTES];           /* the core fills the tracks': group to the voice's input (TRK) */
+                                            SFX_REQ_INIT(0), SFX_REQ_INIT(1),
+                                            TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
+                                            TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
+                                            TRK_REQ_INIT(8), TRK_REQ_INIT(9), TRK_REQ_INIT(10), TRK_REQ_INIT(11) };
+static struct xl_route sc_routes[SC_NROUTES];
 
 static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */
 static void sc_session(struct xl *x, uint8_t mod, int state) {
@@ -110,12 +125,20 @@ static void sc_session(struct xl *x, uint8_t mod, int state) {
     pl_closed((state & XL_S_FRESH) != 0);
   }
 }
-static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {      /* the tracks' are the core's to read */
+static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   (void)x; (void)mod;
-  if (req >= SFX_REQ && req < SFX_REQ + SFX_SLOTS) sfx_grant(req - SFX_REQ);
-  if (req == PL_REQ) pl_grant();
+  if (req < XR_TRACKS) trk_grant(req, 0);               /* a voice: the core reads it too */
+  else if (req >= SFX_REQ && req < SFX_REQ + SFX_SLOTS) sfx_grant(req - SFX_REQ);
+  else if (req >= TRK_REQ && req < TRK_REQ + XR_TRACKS) trk_grant(req - TRK_REQ, 1);
+  else if (req == PL_REQ) pl_grant();
 }
-static int sc_live(struct xl *x, uint8_t mod, int turn) { (void)x; (void)mod; (void)turn; sfx_again(); pl_live(); return 0; }
+static int sc_live(struct xl *x, uint8_t mod, int turn) {
+  (void)x; (void)mod; (void)turn;
+  sfx_again();
+  trk_again();
+  pl_live();
+  return 0;
+}
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
   if (!pl_msg(inst, packed, len)) fxin_msg(inst, packed, len);
@@ -129,7 +152,11 @@ static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, 
 static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb = &sc_cbs, .reqs = sc_reqs,
                                 .routes = sc_routes, .nroutes = SC_NROUTES, .nreqs = SC_NREQS };
 
-struct xb_decl sc_decl = { &sc_mod, sc_items, SC_ITEMS_COUNT, SC_PAYLOAD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const struct xn_page sc_pages[] = { TRK_PAGE };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0) };
+struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
+                           .pages = sc_pages, .npages = sizeof sc_pages / sizeof sc_pages[0],
+                           .keys = sc_keys, .nkeys = sizeof sc_keys / sizeof sc_keys[0] };
 
 /* --- the machines ------------------------------------------------------------------------------------------------
  * Upstream's P1..P8 are the services' parameters 0..7 (services/README.md). core-ar2 shows sound index 9 (its
@@ -151,9 +178,10 @@ static struct xr_machine sc_machines[SC_NMACH] = {
 #define SC_ALL XR_NONE
 struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },             /* track t: request t */
-  { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },             /* track t: route t */
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
-  { 0 },                                                /* the voice route carries the sound, at unity */
+                                                        /* trackout.c routes the groups and names the outs (xr_outs) */
+  { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
+  { 0 },
   pl_trig, 0, { 0 } };                                  /* the trigs of Play's tracks */
 
 /* What Play is told of a track (33): upstream's voice byte, the voice's number and the machine's flag */
