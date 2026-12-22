@@ -217,7 +217,7 @@ The full payload is about 1.1 MB (the six machines' services), plus SEND FX and 
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
-(elekloader fork branch upstream-main-1220): 298 passed. The emulator gate of the same day (expander-runtime 231a0f8,
+(elekloader fork branch upstream-main-1220): 299 passed. The emulator gate of the same day (expander-runtime 231a0f8,
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.

@@ -15,7 +15,7 @@ CFLAGS ?= -std=c11 -O1 -g -Wall -Wextra -Wshadow -Werror -fsanitize=undefined,ad
 SRC := $(EC)/box/ar2/xb_ar2.c $(EC)/box/ar2/xr.c $(EC)/box/ar2/menu.c $(EC)/box/ar2/screen.c $(EC)/box/test/fakecore.c \
        sidecar_host.c $(EC)/link/xl.c $(EC)/link/wire/xw.c $(EC)/link/wire/xw_util.c
 INC := -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ihost
-RUN := XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
+RUN := ELEK=$(abspath $(ELEK)) XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
 CROSS ?= m68k-linux-gnu-
 MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-distribute-patterns -Wa,-mcpu=54455 \
   -std=gnu17 -ffreestanding -fno-builtin -nostdlib -fno-pic -fno-pie -fomit-frame-pointer -Wall -Wextra -Werror

@@ -64,7 +64,7 @@
    "fn": "pl_live_rec"
   },
   {
-   "event": "ev_mode",
+   "event": "std_mode",
    "fn": "pl_mode"
   },
   {
@@ -86,7 +86,7 @@
    "fn": "pl_leds"
   },
   {
-   "event": "ev_clip",
+   "event": "std_clip",
    "fn": "pl_clip"
   }
  ],
