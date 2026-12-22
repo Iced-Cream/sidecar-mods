@@ -6,7 +6,7 @@
 //
 // What is not here is the control service's (WP5.2): the .sfz and .elmulti readers, the INSTRUMENTS list, the loading. It
 // sends an instrument as numbers and pool slots, once every sample of it is in expander-core's box pool, whole, and
-// keeps them there until it takes the instrument back. It also lets the voice read the pool (exb_pool_from), as SAMPLES
+// keeps them there until it takes the instrument back. It also lets the voice read the pool (exb_pool_from), as LIBRARY
 // does for the voices that ask it for a row; without that every region is silent. A trig whose instrument is not here yet waits up to 250 ms
 // (kLateMs). Nothing streams: upstream's head, its loop part and its stream ring are ways to play a sample that is not
 // whole in RAM, and give the same frames (streaming from the pool is WP5.2's too).

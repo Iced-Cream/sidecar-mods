@@ -37,7 +37,7 @@ def frames_of(path):
 
 
 def sample_rows(refs, names=SAMPLES):
-    """The samples in the pool stand-in, and SAMPLES' answer where each row is ('S' 'S')."""
+    """The samples in the pool stand-in, and LIBRARY's answer where each row is ('S' 'S')."""
     out = []
     for name in names:
         row = SAMPLES.index(name) + 1

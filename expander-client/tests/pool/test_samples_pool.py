@@ -2,7 +2,7 @@
 """Sidecar's sample machines on the box sample pool, end to end (port plan WP5.1), under expander-runtime's C runtime and
 its simulated wire: `make pooltest` in services/. Mod 3 is expander-core with BOX POOL (expander-core services/boxpool)
 as its control instance, opened READ | BYTES to the box; mod 4 is Sidecar: one track's voice group, DSP SAMPLE and
-SAMPLER, and SAMPLES as the control instance of a request of its own, opened for bytes so the pool can answer. The
+SAMPLER, and LIBRARY as the control instance of a request of its own, opened for bytes so the pool can answer. The
 samples are files in the card's shared folder; the mod only says which row is which file, turns knobs and trigs.
 
 What is heard is compared with upstream 0.5.3's sample RAM renders (tests/refs, REFS), from the first frame that
@@ -49,12 +49,21 @@ def r5(b):
     return sum(x << (7 * i) for i, x in enumerate(b[:5]))
 
 
+def row_name(row):                                               # 1.. as the machines count, A001.. as the pool names it
+    return f"{'ABCDEFGH'[(row - 1) // 127]}{(row - 1) % 127 + 1:03}"
+
+
+def say(w, library, what):
+    """An edit of the project's SAMPLES list, in upstream's console words."""
+    w.box.send("MSG", inst=library, stamp=NONE, data=b"PC" + f"pool=smp:{what}".encode())
+
+
 LABEL = {"dsps": "DSP SAMPLE", "sampler": "SAMPLER", "juno": "JUNO"}
 
 
 class Track:
     """`tracks`: the requests with a voice group of `machines`; one track is heard on both outs, of two or more the
-    first two, the left side of each on one. The methods below are about the first. `library`: whether SAMPLES' request is there from the start."""
+    first two, the left side of each on one. The methods below are about the first. `library`: whether LIBRARY's request is there from the start."""
 
     def __init__(self, tmp_path, tracks=(0,), machines=("dsps", "sampler"), library=True):
         pool = (K.BLOB, "BOX POOL", (CORE / "boxpool_small.exb").read_bytes(), 1)
@@ -69,9 +78,9 @@ class Track:
             ends = [(tracks[0], 0), (tracks[0], 1)] if len(tracks) == 1 else [(tracks[0], 0), (tracks[1], 0)]
             return {out: ((1, g[r].group, p), (0, out, 0), UNITY) for out, (r, p) in enumerate(ends)
                     if g.get(r) and g[r].group != NONE}
-        sidecar = Mod(4, items=[blob(LABEL[m], m) for m in machines] + [blob("SAMPLES", "samples")],
+        sidecar = Mod(4, items=[blob(LABEL[m], m) for m in machines] + [blob("LIBRARY", "library")],
                       requests=[ModReq(r, [[LABEL[m], 1, 1] for m in machines], plays=1) for r in tracks] +
-                               [ModReq(LIBRARY, [], control="SAMPLES")] * library,
+                               [ModReq(LIBRARY, [], control="LIBRARY")] * library,
                       routes=routes, invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         # a third mod's control blob that reads the pool's figures and fills it (expander-core's test user)
         other = Mod(5, items=[user], requests=[ModReq(0, [], control="~T PUSER")],
@@ -82,23 +91,24 @@ class Track:
         for n in ("mono", "mono2", "mono3"):
             shutil.copy(mono, self.dir / f"{n}.wav")
         shutil.copy(stereo, self.dir / "stereo.wav")
-        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5))
+        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 8))
         self.mod, self.other = self.w.box.mods[1], self.w.box.mods[2]
         self.voices = [{m: self.mod.grants[r].handles(k)[0] for k, m in enumerate(machines)} for r in tracks]
         self.voice = self.voices[0]
         if library:
             self.rows()
         self.w.run(20)
-        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of SAMPLES' grant
+        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of LIBRARY's grant
 
     def rows(self):
         self.control = self.mod.grants[LIBRARY].control
         assert self.control != NONE
+        self.w.run(100)                                           # its lists are read, a record a step
         self.row(1, "/shared/Samples/mono.wav")
         self.row(2, "/shared/Samples/stereo.wav")
 
     def grant_library(self):
-        self.mod.requests.append(ModReq(LIBRARY, [], control="SAMPLES"))
+        self.mod.requests.append(ModReq(LIBRARY, [], control="LIBRARY"))
         self.w.box.ask(self.mod, self.mod.requests[-1])
         self.w.run(100)
         self.rows()
@@ -108,7 +118,8 @@ class Track:
         self.mod.requests = [r for r in self.mod.requests if r.req != req]
 
     def row(self, row, path):
-        self.w.box.send("MSG", inst=self.control, stamp=NONE, data=bytes([*b"SR", *u14(row), *path.encode()]))
+        """The row's file, "" none; the test does not ask first when the row is in use."""
+        say(self.w, self.control, f"replace:{row_name(row)}:{path}:force" if path else f"unload:{row_name(row)}:force")
 
     def select(self, service):
         self.w.box.send("SELECT", inst=self.voice[service], stamp=NONE)
@@ -312,7 +323,7 @@ def test_a_row_given_another_file_and_an_emptied_one(tmp_path):
     x.select("sampler")
     x.knobs("sampler", [*p[:SMP], 2, *p[SMP + 1:]], pre)
     x.w.run(300)
-    x.row(2, "/shared/Samples/mono.wav")                          # the selected row: loaded at once
+    x.row(2, "/shared/Samples/mono2.wav")                         # the selected row: loaded at once
     x.w.run(300)
     start = x.mark()
     x.trig("sampler", note)
