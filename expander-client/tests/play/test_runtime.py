@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Play service on the expander runtime itself (its C runtime on the host, over its simulated wire), with a folder as
-the card: a SONG take from arming to the file. The rest of SONG is check_song.py's, over a stand-in for the runtime. Run
-by `make test-play` in ../../services, with an expander-runtime checkout's tests/ on the path."""
+the card: a SONG take from arming to the file. The rest of SONG is check_song.py's, over a stand-in for the runtime. And the FILL page beside the Library
+service, whose rows it names. Run by `make test-play` in ../../services, with an expander-runtime checkout's tests/ on the path."""
 import json
 import os
+import wave
 from pathlib import Path
 
+import world
 from sim.box import Mod, ModReq
 from test_blobs_run import running
+from test_screen import RYTM, Glass
 from world import CODEC
 
 BLOB = Path(os.environ["PLAY_EXB"])
 NONE = CODEC.const["NONE14"]
-CLOCK, RECORDS, FILES, SCREEN, WEB, NOTES = 1, 2, 4, 6, 8, 10
+CLOCK, RECORDS, FILES, SAMPLES, SCREEN, WEB, NOTES = 1, 2, 4, 5, 6, 8, 10
 
 
 class World:
@@ -60,3 +63,47 @@ def test_a_take_is_a_file_in_the_mod_s_folder(tmp_path):
     assert (t0, a, b) == (0, "play", "stop") and abs(t1 - 64 * 96) <= 2 and abs(stop["ms"] - 8000) <= 2
     assert "loaded take-001" in s.line("song=load:take-001", 1000)
     assert s.w.pi.inst()["calls_refused"] == s.w.pi.inst()["steps_muted"] == 0
+
+
+def test_the_fill_page_has_the_rows_of_library(tmp_path, monkeypatch):
+    f = tmp_path / "Expander/shared/Samples/KICK.wav"
+    f.parent.mkdir(parents=True)
+    with wave.open(str(f), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(bytes(4800))
+    plain = world.make_profile
+    monkeypatch.setattr(world, "make_profile", lambda *a, **k: plain(*a, **k, screen=RYTM))
+    blobs = [(CODEC.kind.BLOB, "PLAY", BLOB.read_bytes(), 1),
+             (CODEC.kind.BLOB, "LIBRARY", BLOB.with_name("library.exb").read_bytes(), 1)]
+    mod = Mod(3, items=blobs, requests=[ModReq(12, [], control="PLAY"), ModReq(14, [], control="LIBRARY")])
+    w = running(mod, services=(CLOCK, RECORDS, FILES, SAMPLES, SCREEN, WEB, NOTES), card_dir=tmp_path)
+    w.screen = RYTM
+    glass, (play, library) = Glass(w), (w.box.mods[0].grants[r].control for r in (12, 14))
+
+    def tell(inst, *data, ms=100):
+        w.box.send("MSG", inst=inst, stamp=NONE, data=bytes(data))
+        w.run(ms)
+
+    def opened(track=0):                                                  # its FROM is the pool's first row
+        glass.top(NONE)
+        w.run(50)
+        tell(play, 0x49, 1, 2, 1)                                         # (another track first: the page starts again)
+        tell(play, 0x49, 1, 1, 16)
+        tell(play, 0x49, 1, 2, track)
+        tell(play, 0x49, 1, 1, 16)
+        glass.top(play)
+        w.run(500)
+        glass.take()
+        return [bytes(glass.px[y * 16:y * 16 + 16]) for y in range(19, 27)]   # the line of FROM and TRIGS
+
+    w.box.set_project(0x11, "ONE", count=0, why=0)
+    w.run(1500)
+    tell(play, 0x33, 1, 0x20, *[0x7F] * 11)
+    before = opened()
+    assert any(any(r) for r in before)
+    tell(library, *b"PCpool=smp:set:A001:/shared/Samples/KICK.wav", ms=500)
+    assert b"PS\x01" in [bytes(m) for _, m in w.box.mods[0].msgs]
+    after = opened()
+    assert after != before
+    tell(library, *b"PCpool=smp:clear:A001:yes", ms=500)
+    assert opened() == before
+    assert w.pi.inst()["calls_refused"] == w.pi.inst()["steps_muted"] == 0

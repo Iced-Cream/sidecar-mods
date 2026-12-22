@@ -3,11 +3,13 @@
 //
 // Upstream draws the page and changes the pattern in one thread. Here draw() runs beside step(), and is set aside at any
 // instruction, so it never looks at the sequencer: the step copies what the page shows into a Picture when that has
-// changed (seq.cpp picture(), song_page.cpp's), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by
-// one exchange each, so neither side ever waits.
+// changed (seq.cpp picture(), song_page.cpp's and
+// fill_page.cpp's), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by one exchange
+// each, so neither side ever waits.
 #pragma once
 #include "inst_alloc.h"
 #include "play.h"
+#include "seq/filltargets.h"
 #include "song/song.h"
 
 struct exb_event;
@@ -27,9 +29,22 @@ struct Range {
   bool on;
   int lo, hi;
 };
-enum Which : uint8_t { kSeq, kSong };       // the page
+enum Which : uint8_t { kSeq, kSong, kFill };   // the page
+struct FillPicture {                         // the FILL page
+  int track, nd, cur;                        // its track, -1 none; how many targets that has, and the one shown
+  filltargets::Def def;
+  int from, to;
+  char from_name[48], to_name[48];
+  lockfill::Options o;                       // with the target's ORDER
+  bool func;
+  int turned;                                // the encoder whose turn still shows, -1 none
+  bool noted, read;                          // `note` shows; the pattern was read:
+  char note[28];
+  int slots, trigs;                          // ... its lock slots in use, the trigs a fill writes
+};
 struct Picture {
   Which which;
+  FillPicture fill;
   song::Status song;                         // the SONG page: its state, and the MIDI CONFIG's how-to instead
   int song_question;
   // the SEQ page
@@ -57,6 +72,7 @@ void publish();                              // and handed over
 const Picture& front();                      // draw()'s own, the newest
 void draw(const struct exb_canvas* c);
 void draw_song(ui::Canvas& c, uint32_t ms);  // song_draw.cpp
+void draw_fill(ui::Canvas& c, uint32_t ms);  // fill_draw.cpp
 
 // ---- page_svc.cpp
 void begin();
@@ -69,5 +85,22 @@ uint32_t steps();                            // counts the ticks
 
 // ---- song_page.cpp
 bool song_picture(uint32_t ms, bool all);    // as seq::picture
+
+// ---- fill_page.cpp
+void open_fill();                            // on the track selected on the box
+void fill_reset();
+void fill_poll();                            // the pattern writer may have ended a job of the page's
+bool fill_picture(uint32_t ms, bool all);
 }  // namespace page
+
+// ---- pool_rows.cpp: Library's POOL lists as FILL reads them (shim/lib/pools.h)
+namespace pools {
+void reset();
+void grants();                               // Library may be there now, or another
+void message(const uint8_t* d, int n);       // from a service of this mod
+void tick(uint32_t ms);
+bool ready();                                // every list is in as Library said last
+bool busy();                                 // an answer is awaited
+void ask_again();                            // however often it was asked in vain
+}  // namespace pools
 }  // namespace core
