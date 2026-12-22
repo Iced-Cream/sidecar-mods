@@ -1,0 +1,52 @@
+# The SONG page beside the SEQ page and seq mode, a wrong MIDI CONFIG, an UNDO that runs out, a replay stopped by T2
+rytm
+machine 1 0x48
+machine 2 0x4a
+bpm 97.3
+frames 2400000
+4800 pattern 2 127
++2400 edit seq=track:1:on
++0 edit seq=step:1:5:62:100
++0 rytm global 0
++4800 page 1
++4800 shot seq
++4800 open 6              # over the SEQ page
++4800 shot over_seq
++4800 tap 0               # its keys are SONG's now
++48000 shot armed_wrong
++4800 select 2            # and a selection does not close it
++4800 shot selected
++4800 page 1              # back to the SEQ page
++4800 shot seq_again
++4800 open 6
++4800 shot song_again
++4800 page 0
++4800 shot closed
++4800 open 6
++4800 shot opened
+192000 play
++72000 nrpn 2 1 9 9000
++72000 stop
++96000 shot saved_wrong
++4800 tap 1
++4800 shot question_wrong
++4800 tap 44
++144000 shot ready
++4800 play
++96000 tap 1              # T2: replay off
++4800 shot off_playing
++4800 stop
++24000 shot off
++4800 pattern 5 127       # the user's own pattern change ends the undo
++9600 tap 4
++4800 shot expired
++96000 tap 4
++4800 shot long_expired
++4800 8 1 0               # seq mode on track 1
++48000 shot seq_mode
++4800 open 6
++4800 shot song_in_seq_mode
++4800 8 0 0
++48000 shot seq_mode_off
++4800 tap 45
++9600 shot out

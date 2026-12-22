@@ -153,6 +153,7 @@ struct Engine {
   int16_t mach[kTracks], src[kTracks];
   uint32_t poll_ms = 0;
   uint32_t show_req = 0;
+  int ui_question = 0;                     // the page: 2 shows the MIDI CONFIG's how-to
   uint32_t ms = 0;
   bool more = false;                       // idle() has another piece at once
   // what the mod was told
@@ -964,6 +965,7 @@ void cancel() {
   } else {
     disarm();
   }
+  e.ui_question = 0;
 }
 
 // ---- UNDO REPLAY
@@ -1310,6 +1312,64 @@ bool command(const char* p, char* o, int cap) {
             state_name(e.state), e.take_valid ? e.take.name : "-", e.take_valid ? e.take.n : 0, (unsigned)(t / kBar + 1), e.ntakes,
             bad[0] ? bad : "ok", (unsigned)e.rep.sent, (unsigned)e.rep.skipped, (unsigned)e.rep.pcs, (unsigned)e.rep.reanchors, e.msg);
   return true;
+}
+
+// ---- the SONG page (upstream's ui/page_song.cpp)
+Status status() {
+  Engine& e = *E;
+  Status s = {};
+  s.state = e.state;
+  s.t_now = e.state == kRec ? e.rec.clk.at(now_frame()) : e.state == kReplaying ? e.rclk.at(now_frame()) + (uint32_t)e.rep.offset : 0;
+  s.length = e.take_valid ? (e.state == kRec ? s.t_now : e.take.end) : 0;
+  s.events = e.take_valid ? (uint32_t)e.take.n : 0;
+  s.tempo = e.tempo;
+  s.pattern = e.pattern;
+  s.take_i = e.take_i, s.takes = e.ntakes;
+  bool replay = e.state >= kConfirm && e.state <= kReplaying;
+  s.problems = config_problems(replay && e.take_valid && !e.cfg_valid ? e.take.cfg : e.cfg, replay);
+  s.cfg_valid = e.cfg_valid, s.settings = e.settings, s.recovered = e.take_valid && e.take.recovered;
+  s.cfg_wrong = (int8_t)(e.cfg_valid ? config_wrong(e.cfg) : -1);
+  s.undo = undo_ok();
+  s.undo_t5 = s.undo || (e.undo_was && e.ms - e.undo_gone < kGraceMs);
+  sniprintf(s.name, sizeof s.name, "%s", e.take_valid ? e.take.name : "");
+  sniprintf(s.project, sizeof s.project, "%s", project);
+  sniprintf(s.msg, sizeof s.msg, "%s", e.msg);
+  return s;
+}
+void show() {                              // (as upstream: a page not in its list yet is put there by song=show)
+  if (!page_shown()) ++E->show_req;
+}
+bool page_shown() { return E->state != kOff || E->take_valid || E->ntakes > 0 || E->show_req > 0; }
+int ui_question() { return E->ui_question; }
+// T1 ARM / DISARM, T2 REPLAY, T3 MARK, T4 the MIDI CONFIG's how-to, T5 UNDO REPLAY; YES / NO answer the question
+bool ui_key(int code) {
+  Engine& e = *E;
+  switch (code) {
+    case 0x44:                             // YES
+      if (e.state == kConfirm) return confirm(), true;
+      if (e.ui_question != 2) return false;
+      return e.ui_question = 0, true;
+    case 0x45:                             // NO
+      if (e.ui_question == 2) return e.ui_question = 0, true;
+      if (e.state == kConfirm) return cancel(), true;
+      return false;
+    case 0:
+      if (e.state == kOff) arm();
+      else if (e.state == kArming || e.state == kArmed) disarm();
+      return true;
+    case 1:
+      if (e.state == kOff) replay_request();
+      else if (e.state == kReplayReady || e.state == kReplaying || e.state == kConfirm) cancel();
+      return true;
+    case 2: return e.rec.mark(now_frame(), e.ms), true;
+    case 3: return e.ui_question = e.ui_question == 2 ? 0 : 2, true;
+    case 4:
+      if (undo_ok()) undo();
+      else if (!e.undo && e.undo_was && e.ms - e.undo_gone < kGraceMs)   // a late press: said
+        set_msg(strcmp(e.undo_why, "undone") ? "UNDO EXPIRED (%s)" : "the replay is undone already", e.undo_why);
+      return true;
+    default: return code >= 0 && code < 16;
+  }
 }
 
 // ---- the memory: the instance's, given out once

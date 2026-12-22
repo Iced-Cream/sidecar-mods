@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/play/page_draw.cpp - draws the SEQ page with upstream's own code (../../upstream/core/ui, unchanged) from the
+// services/play/page_draw.cpp - draws the SEQ page, and hands the others their turn, with upstream's own code (../../upstream/core/ui, unchanged) from the
 // Picture the step handed over (page.h). Everything here runs in draw(), but for back() and publish().
 //
 // The words are in the Rytm's own font once the mod has sent it (common/rytm_font.h), at upstream's places. Until then they
@@ -32,7 +32,7 @@ uint8_t at_back = 0, at_front = 1, middle = 2;
 }  // namespace
 Picture& back() { return pictures[at_back]; }
 void publish() { at_back = __atomic_exchange_n(&middle, (uint8_t)(at_back | kFresh), __ATOMIC_ACQ_REL) & 3; }
-static const Picture& front() { return pictures[at_front]; }
+const Picture& front() { return pictures[at_front]; }
 static void take() {
   if (__atomic_load_n(&middle, __ATOMIC_ACQUIRE) & kFresh) at_front = __atomic_exchange_n(&middle, at_front, __ATOMIC_ACQ_REL) & 3;
 }
@@ -128,7 +128,10 @@ void draw(const struct exb_canvas* c) {
   static uint32_t ms = 0;
   take();
   // Its own limit on how often the playhead moves has been kept by the step already
-  ui::seq_draw(page, 0, 1, ms += ui::kPlayheadMs);
+  // (and so on every page: a second goes by between two pictures)
+  ms += 1000;
+  if (front().which == kSong) draw_song(page, ms);
+  else ui::seq_draw(page, 0, 1, ms);
   rytm_font::preview(page, seen);
   uint8_t* rows = (uint8_t*)c->pixels;
   for (int y = 0; y < ui::kH; ++y)

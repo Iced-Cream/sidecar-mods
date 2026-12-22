@@ -4,5 +4,5 @@
 PLAY_TESTS := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 WRAP := _ZN4core4inst6seq_onEiiiRKNS_3seq7PolyCfgE _ZN4core4inst7seq_offEii \
   _ZN4core4inst7play_onEiiiRKNS_3seq7PolyCfgE _ZN4core4inst8play_offEii
-$(B)/play_oracle: $(PLAY_TESTS)oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+$(B)/play_oracle: $(PLAY_TESTS)oracle.cpp $(PLAY_TESTS)rytm.h $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) $(WRAP:%=-Wl,--wrap=%) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/play/shim/ui/extra.h - upstream core/ui/extra.h: what the SEQ page (../../../../upstream/core/ui/page_seq.cpp,
-// unchanged) takes from it.
+// services/play/shim/ui/extra.h - upstream core/ui/extra.h: what the pages (../../../../upstream/core/ui/page_*.cpp) take
+// from it.
 #pragma once
 #include "ui/ui.h"
 
 namespace core {
 namespace ui {
-struct ExtraPage {   // (page_seq.cpp fills it by position)
+// The trig keys' LEDs a page sets: the Rytm's palette
+enum : uint8_t { kLedOff = 0, kLedBlueDim = 43, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };
+struct ExtraPage {   // (each page fills it by position)
   const char* title;
   bool (*shown)();
   void (*draw)(Canvas& c, int page, int npages, uint32_t ms);
@@ -22,7 +24,7 @@ struct ExtraPage {   // (page_seq.cpp fills it by position)
   uint16_t (*enc_tid)(int e);
   bool updown;
 };
-extern const ExtraPage kSeqPage;
+extern const ExtraPage kSeqPage, kSongPage;
 // NOTE EDIT's roll: the first lane shown (of n) for `visible` lanes, from w0 (the frame before), and the last frame's
 int ne_window(int w0, int visible, int n, int focus, int margin = 1);
 struct NeRoll {

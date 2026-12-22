@@ -28,7 +28,10 @@ WHAT = ["the page open", "the keys taken (trigs, YES, UP and DOWN, DATA)", "the 
 
 
 def shots(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    with open(cmd[-1]) as f, tempfile.TemporaryDirectory() as card:   # a case with a Rytm that answers has a card, too
+        if "\nrytm\n" in f.read() and "run_play" in " ".join(cmd):
+            cmd = cmd[:-1] + ["--card", card, cmd[-1]]
+        r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"{' '.join(cmd)}: {r.returncode}\n{r.stderr[-2000:]}")
     bad = [l for l in r.stdout.splitlines() if l.split()[1:2] == ["bad"]]

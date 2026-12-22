@@ -10,18 +10,19 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
 - `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
   recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
-  dumps in `run_play.c`. Its MIDI machine checks expect the bytes upstream's own test does
+  dumps (`rytm.h`). Its MIDI machine checks expect the bytes upstream's own test does
   (`core/tests/test_midim.cpp`).
 - `check_song.py` has SONG: recording, a power cut at each stage, a card that fails or is late, the replay, the undo, what
   is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
   the card (`run_play`'s `--card`).
 - `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its file.
-- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page and NOTE EDIT with upstream's,
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT and the SONG page with upstream's,
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
   millisecond, and the key mask while the page is closed.
   Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
   whose characters have different widths.
+- `rytm.h` is that stand-in for the Rytm. The oracle has it too, for the pages whose content comes from the Rytm's answers.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -49,7 +50,7 @@ arpeggiators are in the fixed cases only. No ratchet goes over more than two oct
 
 Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
 TRACK VOICE` (it plays the MIDI machine), `voices
-TRACK N` (instances granted, 8 unless said), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
+TRACK N` (instances granted, 8 unless said), `rytm` (a page case: the oracle's Rytm answers, and there is a card), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
 line a command, `FRAME COMMAND`:
 
 | command | |
@@ -69,12 +70,12 @@ line a command, `FRAME COMMAND`:
 | `midi ST D1 D2`, `nrpn CH M L V14` | the Rytm's own MIDI, as the runtime brings it |
 | `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
 | `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
-| `page TRACK`, `select TRACK` | the page opened, the track selected on the box |
+| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG), the track selected on the box |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
-| `shot NAME` | a picture of the page, with its LEDs and keys |
+| `shot NAME` | a picture of the page that shows, with its LEDs and keys |
 | `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
 | hex bytes | a 2D message's body |
 
 A line that starts with `+N` is N frames after the one before.
 
-The oracle takes `edit`, the transport, the patterns, `knob`, the page's commands and hex bytes; the rest are `run_play`'s only.
+The oracle takes `edit`, the transport, the patterns, `knob`, `rytm`, `midi`, `nrpn`, the page's commands and hex bytes; the rest are `run_play`'s only.

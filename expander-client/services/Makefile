@@ -125,7 +125,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp   # (page_draw.cpp includes it)
+build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp ../upstream/core/ui/page_song.cpp   # (included)
 
 define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
@@ -203,7 +203,7 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	  $(OV)/runtime/exb_names.c -lm
 
 # The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
-build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c $(LOADER) $(OV)/stamp
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h $(LOADER) $(OV)/stamp
 	@mkdir -p $(dir $@) $(OV)/runtime
 	cd $(OV) && python3 tools/exb.py write
 	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
