@@ -7,13 +7,17 @@
 //
 // Its files are known by their content, from an index of the card's shared folder (index.h).
 // An INSTRUMENTS row's .sfz, its samples and its regions for MULTISAMPLE: instruments.h.
-// Not here yet: presets, slice maps, table levels, bundles. The recorder and the sampler are parts of their own.
+// A WAVETABLES row's file worked out into the levels WAVETABLE plays: tables.h, levels.h.
+// CHOP's slice maps, the instruments of a sample's slices, their edits and files: slices.h, slicefile.h.
+// Not here yet: presets, bundles. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
 //   from the mod or another service of the mod, answered to the asker the same way:
 //     'P' 'C' text                 a console line of upstream's POOL, "pool=smp:set:A010:/Samples/kick.wav"
 //                                  (docs: ../README.md) -> 'P' 'A' its answer, "pool: smp A010 ...: SET"
+//                                  "chop=..." too, upstream's words for CHOP's editor. V is the track, 0..11. An edit is
+//                                  answered when it is done: "chop: ok" or "chop: refused"
 //     'P' 'G' list u14 code        what a row holds -> 'P' 'G' list, u14 code, type (pools.h Type), state (card::State),
 //                                  voices that have it, 1 when seen playing, its name
 //     'P' 'N' list u14 code        the names of a list from this row on -> 'P' 'N' list, u14 code, u14 where the next
@@ -37,6 +41,21 @@
 //                                  it. Answered with 'M' 'A'; a voice asks again until it is
 //     'M' 'A' u16 row, u8 state    0 no instrument in the row, 1 it is on its way, 2 the voice has it
 //     'M' 'B' 'M' 'S' 'M' 'R' 'M' 'E', 'M' 'X'     an instrument, once all its samples are in the pool; taken back
+//   WAVETABLE's (a code little endian; the tables are slots of this instance's own pool):
+//     'W' 'W' u16 a, u16 b, u8 slots     from a voice: the rows it has as table A and B, codes (0: none, or a B that cannot be
+//                                  heard), and the slots it plays, a bit each: those stay. Answered with 'W' 'T' for a, always,
+//                                  and for b; a voice asks again until both are there
+//     'W' 'T' u16 code, u8 kind, u8 id     what the row is: 0 nothing, 1 the built-in `id`, 2 a table on its way, 3 the table
+//                                  in pool slot `id`, 4 a file that is no table. Also when a table it has is ready
+//     'W' 'N' u8 slots             a row or a slot changed: what the voice was told of tables no longer counts, and these slots,
+//                                  a bit each, are another table's from now on
+//   CHOP's (the row little endian; the bytes: ../chop/chop_svc.cpp):
+//     'C' 'R' u16 row, u32 id      from a voice: it has this row of SAMPLES, and that map for it (0 none). It asks again until
+//                                  it is answered with a map or 'C' 'K'
+//     'C' 'T' u32 frames           from a voice: a LAZY tap
+//     'C' 'B' 'C' 'S' 'C' 'E'      the row's map, and again after each edit to every voice that has it; 'C' 'K' the voice has it
+//                                  already, or there is none (GRID 16); 'C' 'X' maps are to be dropped
+//     'C' 'A', 'C' 'L'             an audition; LAZY starts, ends or is tapped
 //   to every voice of the tracks, once, when this instance starts:
 //     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
 //   to the mod:
@@ -47,6 +66,7 @@
 // Sidecar's web page (EXB_EV_WEB, ../common/web.h; pool_page.h):
 //   the command "pool=..."       a console line as above; its answer goes to the runtime's log, where
 //                                upstream's page looks for it
+//   the command "chop=..."       as above, its answers in the log
 //   the command "lib"            how far the card's index is; "lib=rescan": read the card again ('P' 'C' takes both too)
 //   GET /pool                    a bank of a list, asked for again every 2 s
 //   GET /fs/ls, POST /fs/..      the card's files (files_page.h)
@@ -59,6 +79,8 @@
 #include "old_lists.h"
 #include "pool_page.h"
 #include "pools.h"
+#include "slices.h"
+#include "tables.h"
 #include "text.h"
 #include "voices.h"
 
@@ -80,6 +102,8 @@ struct Library {
   voices::Voices vs;
   old::Lists was;                  // a 0.5.3 project's lists on their way in
   inst::Instruments ins;          // the INSTRUMENTS rows' samples and regions
+  tables::Tables tabs;             // the WAVETABLES rows' levels
+  slices::Slices cut;              // CHOP's slice maps
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
@@ -101,13 +125,13 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n);
-    if (ins.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
-      if (lists.command(line, playing(), &o) || lib(&o)) answer(who, text, 2 + o.n);
+      if (lists.command(line, playing(), &o) || lib(&o) || cut.command(line, who, false, &o) == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
       const pools::Entry& e = lists.e[l][c];
@@ -142,7 +166,10 @@ struct Library {
     if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
     take((const uint8_t*)m.text, (uint32_t)m.n);
     txt::Out o(text, sizeof text);
-    if (!lists.command(line, playing(), &o) && !lib(&o)) return (void)web.result(m, 400, "not a command of the Library's");
+    if (!lists.command(line, playing(), &o) && !lib(&o)) {
+      const int r = cut.command(line, 0, true, &o);
+      if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
+    }
     if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
     exb_log(text);   // (cut in the middle: the page looks at both ends)
     web.result(m, 200, "");
@@ -153,7 +180,7 @@ struct Library {
     txt::copy(path, sizeof path, (const char*)e.data, e.n);
     if (!txt::starts(path, "/shared/")) return;
     idx.touched(path, e.b == 1, exb_now());
-    if (e.b == 1) vs.files_came(), ins.files_came();
+    if (e.b == 1) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
   }
   // "lib" and "lib=...": the card's index. False: not one of them
   bool lib(txt::Out* o) {
@@ -184,7 +211,7 @@ struct Library {
         if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a);
         if (web.take(e, &m)) page(m);
       }
-      else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check();
+      else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
@@ -193,10 +220,10 @@ struct Library {
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
         if (adopt <= 0) idx.start();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         idx.start();                // (not before: a 0.5.3 card's folders are in the shared folder now)
-        vs.files_came(), ins.files_came();
+        vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
       }
     }
     if (wake) vs.wake();
@@ -207,8 +234,10 @@ struct Library {
     fill.step(playing());
     files.step(&web, now);
     ins.step(now, playing());
-    if (lists.ready() && !ready) vs.lists_in();
+    if (lists.ready() && !ready) vs.lists_in(), tabs.lists_in(), cut.lists_in();
     ready = lists.ready();
+    tabs.step(now);
+    cut.step(now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
@@ -220,13 +249,17 @@ struct Library {
     if (d < at) at = d;
     const uint32_t f = was.due(now);
     if (f < at) at = f;
+    const uint32_t g = tabs.due(now);
+    if (g < at) at = g;
+    const uint32_t h = cut.due(now);
+    if (h < at) at = h;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting() || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
     Library* y = static_cast<Library*>(x);
-    return list == pools::kSamples ? y->vs.users(code) : list == pools::kInstr ? y->ins.users(code) : 0;
+    return list == pools::kSamples ? y->vs.users(code) : list == pools::kInstr ? y->ins.users(code) : y->tabs.users(code);
   }
   static bool take_old(void* x, const char* key) {
     Library* y = static_cast<Library*>(x);
@@ -239,10 +272,13 @@ struct Library {
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
     if (list == pools::kInstr) static_cast<Library*>(x)->ins.refound(code);
+    if (list == pools::kTables) static_cast<Library*>(x)->tabs.moved(code);
   }
   static void row_moved(void* x, int list, int code) {
+    static_cast<Library*>(x)->cut.moved(list, code);
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.moved(code);
     if (list == pools::kInstr) static_cast<Library*>(x)->ins.moved(code);
+    if (list == pools::kTables) static_cast<Library*>(x)->tabs.moved(code);
   }
 };
 
@@ -260,6 +296,8 @@ void* make(const struct exb_make*) {
   x->lists.reload();
   x->vs.init(&x->lists);
   x->ins.init(&x->lists, &x->idx, &x->vs);
+  x->tabs.init(&x->lists);
+  x->cut.init(&x->lists, &x->idx, &x->vs);
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
   x->adopt = -1, x->adopted = x->ready = false, x->untold = 0;
@@ -271,8 +309,10 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, nullptr, nullp
 
 }  // namespace
 
+// The sample block: WAVETABLE's tables (tables.h). Without it the service does all else.
 // The queue: every voice's two messages at once, and what the pool and the mod send
-EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64};
+EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
+            .sample_bytes = 64, .sample_want = tables::kBlock};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }
