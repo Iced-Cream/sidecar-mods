@@ -244,4 +244,4 @@ Checked again 2026-12-22 with Track OUT, expander-core branch track-out-mute (0.
 0.38 (elekloader fork branch upstream-main-1220): 220 passed. The emulator gate has not run with it.
 
 Checked again 2026-12-22 with Play and the MIDI machine too, expander-core branch track-trigs-to-mod (0.9.0) and elekloader branch
-core-ar2-lend-knobs: 322 passed. The runtime Play itself needs is newer (its README).
+core-ar2-lend-knobs: 323 passed. The runtime Play itself needs is newer (its README).
