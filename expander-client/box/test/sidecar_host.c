@@ -8,7 +8,7 @@ static int sc_marks;
 #define SC_MARK(live) ((void)(live), sc_marks++)
 
 /* sendfx.c's side of core-ar2 and stock: ids by hand (the linker's, 555 up and 12 up, don't fit a 64-bit pointer's
- * constants), the kit's fields as an array, the current track's sound and one track's locks of the sound's index 0. */
+ * constants) and the kit's fields as an array. */
 #define SC_HOST
 #include <analog-rytm-mk2/pages.h>
 #include <analog-rytm-mk2/obsend.h>
@@ -32,13 +32,6 @@ static uint8_t sc_outs[TRK_HOST_FIELDS][8] = { [trk_lev] = { 100, 100, 100, 100,
 #define TRK_SET(field, kit, v, x) ((void)(kit), (void)(sc_outs[(field) & 0xff][v] = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
-int32_t core_face_dst;
-static int sc_lock[12][64];                             /* the step's word + 1, 0 none */
-int core_param_value(int track, unsigned field);
-static int sfx_knob_word(int track) { return core_param_value(track, 0); }
-static int sfx_lock_word(int track, int step) { return sc_lock[track][step] - 1; }
-static int sfx_lock_put(int track, int step, int word) { sc_lock[track][step] = word + 1; return 1; }
-static int sfx_lock_drop(int track, int step) { sc_lock[track][step] = 0; return 1; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
 #define FX_GAIN_PRE sc_gain
 #define FX_GAIN_POST (sc_gain + 2)
@@ -204,11 +197,12 @@ int sc_put_count(void) { return sc_puts; }
 int sc_put_at(int f, int step) { return sc_put_rows[f][step]; }
 
 int sc_page_id(int p, int knob) {
-  const struct core_page *const pages[3] = { &sfx_page_amp, &sfx_page_1, &sfx_page_2 };
-  return pages[p]->ids[knob];
+  return (p == 0 ? &sfx_page_1 : &sfx_page_2)->ids[knob];
 }
-const char *sc_page_name(int p) { return p == 0 ? sfx_page_amp.name : p == 1 ? sfx_page_1.name : sfx_page_2.name; }
-int sc_page_view(int p) { return p == 0 ? sfx_view_amp.view : p == 1 ? sfx_view_1.view : sfx_view_2.view; }
+const char *sc_page_name(int p) { return p == 0 ? sfx_page_1.name : sfx_page_2.name; }
+int sc_page_view(int p) { return p == 0 ? sfx_view_1.view : sfx_view_2.view; }
+extern const struct core_view_page xr_send_view;        /* expander-core's AMPLITUDE 2 */
+int sc_sends_shown(void) { return xr_send_view.shown(0); }
 int sc_knob_value(int id) { int32_t v = -1; return sfx_params.get(id, &v) ? v : -1; }
 int sc_turn_knob(int id, int delta) { return sfx_params.delta(0, id, delta, 0); }
 const char *sc_knob_text(int id, int value) {
@@ -220,9 +214,9 @@ const char *sc_face_label(int id) { return sfx_faces.face(id, 0)->label; }
 int sc_face_look(int id) { return sfx_faces.face(id, 0)->look; }
 int sc_face_max(int id) { return sfx_faces.face(id, 0)->max; }
 int sc_scale(int id, int v, int back) { return back ? sfx_scale.unshow(id, v) : sfx_scale.show(id, v); }
-int sc_send_lock(int what, int id, int track, int step, int v) {
-  return what == 0 ? sfx_locks_own.get(id, track, step) : what == 1 ? sfx_locks_own.set(id, track, step, v)
-       : what == 2 ? sfx_locks_own.turn(id, track, step, v) : sfx_locks_own.clear(id, track, step);
+int sc_no_lock(int id) {                                /* the mod's own entry has it, and gives no lock */
+  const struct core_param_lock *l = &sfx_locks_own;
+  return id >= l->first && id <= l->last && !l->get && !l->turn && !l->set && !l->clear;
 }
 int sc_sfx(int s, int what) { return what == 0 ? sfx[s].inst : sc_reqs[SFX_REQ + s].st; }
 int sc_ret_inst(void) { return xr_return(); }

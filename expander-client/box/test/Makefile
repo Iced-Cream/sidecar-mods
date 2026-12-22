@@ -3,7 +3,7 @@
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout with xr_mod's trig and xl_cbs' msg_now (0.9.0), RUNTIME expander-runtime at the commit its
+# EXPANDER_CORE is an expander-core checkout with xr_send_fx, xr_mod's trig and xl_cbs' msg_now (0.9.0), RUNTIME expander-runtime at the commit its
 # link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send and core_pattern_old_locks).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
@@ -15,7 +15,7 @@ CFLAGS ?= -std=c11 -O1 -g -Wall -Wextra -Wshadow -Werror -fsanitize=undefined,ad
 SRC := $(EC)/box/ar2/xb_ar2.c $(EC)/box/ar2/xr.c $(EC)/box/ar2/menu.c $(EC)/box/ar2/screen.c $(EC)/box/test/fakecore.c \
        sidecar_host.c $(EC)/link/xl.c $(EC)/link/wire/xw.c $(EC)/link/wire/xw_util.c
 INC := -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ihost
-RUN := XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
+RUN := ELEK=$(abspath $(ELEK)) XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
 CROSS ?= m68k-linux-gnu-
 MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-distribute-patterns -Wa,-mcpu=54455 \
   -std=gnu17 -ffreestanding -fno-builtin -nostdlib -fno-pic -fno-pie -fomit-frame-pointer -Wall -Wextra -Werror
@@ -23,7 +23,7 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c host/items.h
+build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 

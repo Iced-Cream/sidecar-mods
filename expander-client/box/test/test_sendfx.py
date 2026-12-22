@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The send FX of the client mod (box/sendfx.c): the pages against 0.5.3's labels, texts and steps, the sends and their
-locks, a slot's service, routes and PARAM against expander-runtime's model runtime, 0.5.3's kits and patterns, and the
+"""The send FX of the client mod (box/sendfx.c): the pages against 0.5.3's labels, texts and steps, a slot's service, routes and PARAM against expander-runtime's model runtime, 0.5.3's kits and patterns, and the
 FX return on AUDIO IN. Flashed and on the +Drive."""
 import ctypes
 
@@ -9,14 +8,13 @@ import pytest
 from test_client import CODEC, NONE14, PLAY_REQ, REQ_GRANTED, w  # noqa: F401
 
 KNOB = 555
-SFX1, SFX2 = KNOB, KNOB + 1
 TYPE, ROUT, BASE, WID, P2, P3, P4, P5 = range(8)              # a slot's fields, and sc_field's order
 FXIN_ASK, FXIN_IS = 0x26, 0x27
 CHORUS, COMB, SPACE, RINGS, CLOUDSEED, STUTTER, CRUSH, RINGMOD, HALO = 1, 2, 5, 6, 8, 15, 16, 17, 18
 
 
 def knob(slot, field):
-    return KNOB + (2 + 4 * slot + field if field < P2 else 10 + 4 * slot + field - P2)
+    return KNOB + (4 * slot + field if field < P2 else 8 + 4 * slot + field - P2)
 
 
 def put(w, slot, field, value):
@@ -46,14 +44,17 @@ def routes(w):
 # --- the pages ---------------------------------------------------------------------------------------------------------
 
 def test_the_pages_are_053s_on_the_same_keys(w):
-    assert [w.lib.sc_page_name(p).decode() for p in range(3)] == ["AMPLITUDE 2", "SEND FX 1", "SEND FX 2"]
-    assert len({w.lib.sc_page_view(p) for p in range(3)}) == 3
-    assert [w.lib.sc_page_id(0, k) for k in range(8)] == [SFX1, SFX2, 0, 0, 0, 0, 0, 0]
+    assert [w.lib.sc_page_name(p).decode() for p in range(2)] == ["SEND FX 1", "SEND FX 2"]
+    assert len({w.lib.sc_page_view(p) for p in range(2)}) == 2
     for s in range(2):
-        assert [w.lib.sc_page_id(1 + s, k) for k in range(8)] == \
+        assert [w.lib.sc_page_id(s, k) for k in range(8)] == \
             [knob(s, f) for f in (TYPE, ROUT, P2, P3, P4, P5, BASE, WID)]
         assert [w.lib.sc_face_label(knob(s, f)).decode() for f in range(4)] == ["TYPE", "ROUT", "BASE", "WID"]
-    assert [w.lib.sc_face_label(k).decode() for k in (SFX1, SFX2)] == ["SFX1", "SFX2"]
+        assert [bool(w.lib.sc_no_lock(knob(s, f))) for f in range(8)] == [True] * 4 + [False] * 4      # as in 0.5.3
+
+
+def test_the_core_shows_the_tracks_sends_for_this_mod(w):
+    assert w.lib.sc_sends_shown()                                 # AMPLITUDE 2, expander-core's own tests have the rest
 
 
 # sidecar-firmware 0.5.3 sim/protocol.py SENDFX_LABEL_SETS: labels, and zones (knob, lo, base, show, name, step)
@@ -145,37 +146,6 @@ def test_rout_reads_pre_and_post(w):
     assert text(w, 0, ROUT) == "PRE"
     w.lib.sc_turn_knob(knob(0, ROUT), 256)
     assert (text(w, 0, ROUT), w.lib.sc_field(ROUT)) == ("POST", 1)
-
-
-# --- the sends ---------------------------------------------------------------------------------------------------------
-
-def test_the_sends_turn_in_the_sounds_index_0(w):
-    w.lib.fc_select(4)
-    w.lib.fc_word(4, 0, 24 << 8 | 12 << 1)
-    assert (w.lib.sc_knob_value(SFX1), w.lib.sc_knob_value(SFX2)) == (24 << 8, 12 << 8)
-    w.lib.sc_turn_knob(SFX1, 3 * 256)
-    w.lib.sc_turn_knob(SFX2, -20 * 256)
-    assert w.lib.core_param_value(4, 0) == 27 << 8                # what expander-core sends to BOX RETURN
-    w.lib.sc_turn_knob(SFX1, 200 * 256)
-    assert w.lib.core_param_value(4, 0) == 127 << 8
-
-
-def test_a_send_lock_holds_both_halves_and_clears_both(w):
-    get, put_, turn, clear = range(4)
-    lock = w.lib.sc_send_lock
-    w.lib.fc_select(2)
-    w.lib.fc_word(2, 0, 10 << 8 | 20 << 1)
-    assert lock(get, SFX1, 2, 5, 0) == -1
-    assert lock(turn, SFX1, 2, 5, 4 * 256) == 14 << 8
-    assert lock(get, SFX2, 2, 5, 0) == 20 << 8                    # the other half took the sound's value
-    assert lock(put_, SFX2, 2, 5, 90 << 8) == 1
-    assert (lock(get, SFX1, 2, 5, 0), lock(get, SFX2, 2, 5, 0)) == (14 << 8, 90 << 8)
-    assert w.lib.core_param_value(2, 0) == 10 << 8 | 20 << 1      # the sound itself did not move
-    assert lock(clear, SFX2, 2, 5, 0) == 1
-    assert lock(get, SFX1, 2, 5, 0) == -1
-    for field in (TYPE, ROUT, BASE, WID):                         # no lock on these, as 0.5.3
-        assert lock(turn, knob(0, field), 12, 5, 256) == -1
-    assert lock(turn, SFX1, 12, 5, 256) == -1                     # the FX track has no sends
 
 
 # --- the service -------------------------------------------------------------------------------------------------------

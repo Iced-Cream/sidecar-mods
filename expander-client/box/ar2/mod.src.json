@@ -4,7 +4,7 @@
  "title": "Sidecar",
  "category": "Expander",
  "license": "GPL-3.0-or-later",
- "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; UP + TRIG, UP + T6 and UP + RIGHT open its SEQ, SONG and FILL pages. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; UP + TRIG, UP + T6 and UP + RIGHT open its SEQ, SONG and FILL pages. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
  "device": "analog-rytm-mk2",
  "os": "1.74",
  "sources": [
@@ -64,7 +64,7 @@
    "fn": "pl_live_rec"
   },
   {
-   "event": "ev_mode",
+   "event": "std_mode",
    "fn": "pl_mode"
   },
   {
@@ -86,7 +86,7 @@
    "fn": "pl_leds"
   },
   {
-   "event": "ev_clip",
+   "event": "std_clip",
    "fn": "pl_clip"
   }
  ],
@@ -233,7 +233,7 @@
    "init": 64
   }
  ],
- "knobs": 18,
+ "knobs": 16,
  "contribute": [
   {
    "to": "xb_decls",
@@ -347,19 +347,6 @@
     [
      0,
      "abs32",
-     "sym:sfx_page_amp",
-     0
-    ]
-   ]
-  },
-  {
-   "to": "core_pages",
-   "order": 52,
-   "data": "00000000",
-   "relocs": [
-    [
-     0,
-     "abs32",
      "sym:sfx_page_1",
      0
     ]
@@ -374,19 +361,6 @@
      0,
      "abs32",
      "sym:sfx_page_2",
-     0
-    ]
-   ]
-  },
-  {
-   "to": "core_view_pages",
-   "order": 52,
-   "data": "00000000",
-   "relocs": [
-    [
-     0,
-     "abs32",
-     "sym:sfx_view_amp",
      0
     ]
    ]
