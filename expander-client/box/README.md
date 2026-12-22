@@ -21,6 +21,7 @@ with the test in the service's place; neither an emulator nor a unit has run it.
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
+| Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT and Play (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
@@ -115,8 +116,35 @@ tracks play as without it.
 - A page copied, pasted, cleared or undone on a track longer than 16 steps does not reach Play's steps: core-ar2 does not
   say which page. The same edit of a whole track or pattern does.
 
-**Not there yet**: opening Play's pages, their keys, LEDs and font; the MIDI machine; a played chord written back into the
-trig (`28`), which needs 6-OP FM's chord words; the note route that gives SONG the Rytm's knobs.
+**Not there yet**: the MIDI machine; a played chord written back into the trig (`28`), which needs 6-OP FM's chord words.
+
+## Play's pages (`play_pages.c`)
+
+Play draws SEQ (with NOTE EDIT), SONG and FILL and says when its page opens and closes; expander-core's screen stack shows
+it. The keys are 0.5.3's:
+
+| Keys | What |
+| --- | --- |
+| UP + TRIG | the selected track's SEQ page; again: out |
+| UP + T6 | SONG |
+| UP + RIGHT | FILL, on the Rytm's own screen or Play's page; again: out. In a stock menu, or with a trig held, they stay the Rytm's |
+| GRID REC on a track Play sequences (SEQ mode) | the trig keys, PAGE and TRIG are Play's, page open or not. FUNC + PAGE stays SCALE |
+| ... with a step held | also SRC to LFO, FX, YES, NO, the knobs A to H and their pushes: the step's locks and preview |
+| ... a step or PAGE held, FUNC + RECORD, STOP, PLAY | copy, paste, clear those steps, or the page. With a step held, UP works as FUNC |
+
+A key's release goes where its press went. The mod's key and encoder handlers run before expander-core's, whose pages
+never get RECORD, STOP or PLAY. In SEQ mode the trig keys' and the PAGE LEDs show Play's colours.
+
+After Play answers, the mod has the Rytm's text routine draw the characters 0x20 to 0x5F into memory and sends Play their
+pixels, so the pages use the Rytm's own font. It also routes the Rytm's own MIDI to Play, from which SONG records the knobs
+and mutes.
+
+**Differences from 0.5.3**
+- When the link or Play goes, the page closes and does not come back by itself.
+- With shortcuts declared, the core shows its own EXPANDER CONNECTED for 3 s when a session opens, in place of 0.5.3's.
+- The TRK forms of the shortcuts are not there, nor the map of combinations UP alone brings up.
+- In SEQ mode with the page open, the trig keys, PAGE and TRIG go to Play as with it closed: the page's own key mask comes a
+  moment after the page, and a trig key in between would set a trig of the Rytm's.
 
 ## Track OUT (`trackout.c`)
 
@@ -197,4 +225,4 @@ Checked again 2026-12-22 with Track OUT, expander-core branch track-out-mute (0.
 0.38 (elekloader fork branch upstream-main-1220): 220 passed. The emulator gate has not run with it.
 
 Checked again 2026-12-22 with Play too, expander-core branch track-trigs-to-mod (0.9.0) and elekloader branch
-core-ar2-ob-send-event: 264 passed. The runtime Play itself needs is newer (its README).
+core-ar2-ob-send-event: 298 passed. The runtime Play itself needs is newer (its README).

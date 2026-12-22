@@ -1,10 +1,10 @@
 {
- "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/sendfx.c, box/trackout.c and box/play.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/sendfx.c, box/trackout.c, box/play.c and box/play_pages.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
  "id": "sidecar",
  "title": "Sidecar",
  "category": "Expander",
  "license": "GPL-3.0-or-later",
- "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; the pages that edit it are not here yet. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; UP + TRIG, UP + T6 and UP + RIGHT open its SEQ, SONG and FILL pages. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
  "device": "analog-rytm-mk2",
  "os": "1.74",
  "sources": [
@@ -73,7 +73,17 @@
   },
   {
    "event": "ev_key",
-   "fn": "pl_key"
+   "fn": "pl_key",
+   "order": 4
+  },
+  {
+   "event": "ev_enc",
+   "fn": "pl_enc",
+   "order": 4
+  },
+  {
+   "event": "ev_leds",
+   "fn": "pl_leds"
   },
   {
    "event": "ev_clip",

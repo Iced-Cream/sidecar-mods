@@ -66,6 +66,32 @@ static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
+/* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
+ * c the bits (c + k) & 31 */
+#include <analog-rytm-mk2/screen.h>
+static int sc_leds[128];
+static uint8_t *sc_bits;
+static int sc_text_width(int font, const char *s) {
+  int w = 0;
+  for (; *s; s++) w += *s == 'W' ? 10 : 5;
+  return font == CORE_FONT_MAIN && w ? w - 1 : 0;
+}
+static void sc_bitmap_init(void *bmp, int w, int h, void *bits, void *mask) {
+  (void)bmp;
+  sc_bits = w == 16 && h == 64 && !mask ? bits : 0;
+}
+static void sc_text_draw(void *bmp, int font, int x, int y, int align, const char *s) {
+  int k;
+  if (!sc_bits) { core_text_draw(bmp, font, x, y, align, s); return; }  /* trackout.c's: the stand-in core's log */
+  if (font != CORE_FONT_MAIN || x || y != 59 || align) return;
+  for (k = 0; k < sc_text_width(font, s); k++) sc_bits[8 * k + 7] = (uint8_t)((*s + k) & 31);
+}
+static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
+#define core_text_width sc_text_width
+#define core_bitmap_init sc_bitmap_init
+#define core_text_draw sc_text_draw
+#define core_font_height(f) ((void)(f), 5)
+#define core_led sc_led_set
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -259,6 +285,25 @@ int sc_play(int what) {
   return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
 }
 int sc_track_voices(int t) { return sc_xr.voices[t]; }
+
+/* --- play_pages.c: keys and turns through the mod's handler, then the screen stack's, as the box runs them; 1 taken ------- */
+int fc_key(uint32_t code, uint32_t down);
+int fc_enc(int32_t idx, int32_t delta);
+int sc_key(int code, int down) {
+  uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
+}
+int sc_enc(int i, int d) {
+  int32_t ev[6] = { 0, 0, 0, i, d, 0 };
+  return pl_enc(0, ev) ? 1 : fc_enc(i, d) ? 2 : 0;
+}
+int sc_led(int led) {                                   /* the colour the mod shows on it now, -1 stock's */
+  int k;
+  for (k = 0; k < 128; k++) sc_leds[k] = -1;
+  pl_leds();
+  return sc_leds[led];
+}
+int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return sc_outs[f][voice]; }

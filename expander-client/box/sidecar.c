@@ -22,7 +22,7 @@
  * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages
  * (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE, SAMPLER, GRANULAR, CHOP,
  * MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly tracks (WP1.4's group plays N),
- * Play's pages and the MIDI machine.
+ * the MIDI machine.
  *
  * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
  *
@@ -78,8 +78,8 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 }
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
-   (control services, these three not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT. services/common/requests.h has
-   the same numbers for the services. */
+   (control services, these three not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT.
+   services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SC_NREQS (TRK_REQ + XR_TRACKS)
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then three a track out of its
@@ -97,6 +97,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "sendfx.c"
 #include "trackout.c"
 #include "play.c"
+#include "play_pages.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
 
@@ -153,8 +154,9 @@ static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb
                                 .routes = sc_routes, .nroutes = SC_NROUTES, .nreqs = SC_NREQS };
 
 static const struct xn_page sc_pages[] = { TRK_PAGE };
-static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0) };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
+                           .page_want = pl_page_want,
                            .pages = sc_pages, .npages = sizeof sc_pages / sizeof sc_pages[0],
                            .keys = sc_keys, .nkeys = sizeof sc_keys / sizeof sc_keys[0] };
 

@@ -112,8 +112,8 @@ SONG's commands are `song=` and one of `arm`, `disarm`, `replay`, `confirm`, `ca
 answers with upstream's status text. The Rytm's own knobs and mutes reach SONG as MIDI (`EXB_EV_MIDI` from the box), so the
 mod makes a note route from the box to Play.
 
-The client mod's half is `../../box/play.c`. It does not send the MIDI machine's `43` and `44`, FILL's `65`, the console's
-`60` or the note route yet, and leaves a played chord (`28`) unwritten.
+The client mod's half is `../../box/play.c`, and `play_pages.c` for the pages. It does not send the MIDI machine's `43` and
+`44` or the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
 
 With Library, which Play finds as request 14 of its own mod:
 
@@ -212,7 +212,6 @@ cases do.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
-- **The box's half of the pages**: today's client mod does not open them, send the font or the keys, or show their LEDs.
 - **A hand's chords on two tracks at once.** Upstream has its engines standing by for every track. Here instances are asked
   for, so of the tracks Play does not sequence, only the one selected last (on a machine that plays chords from the
   pads) has more than one.
