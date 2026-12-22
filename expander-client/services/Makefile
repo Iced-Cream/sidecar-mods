@@ -72,7 +72,8 @@ library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp ui/canvas.cpp ui/widgets.cpp)
+  seq/xcmd.cpp seq/lockfill.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
+  ui/canvas.cpp ui/widgets.cpp)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)

@@ -26,6 +26,10 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum takes four bits at a time instead of
   one, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
   half of it.
+- `patches/dump-words.patch` (`core/seq/rytm_dump.cpp`): a pattern dump is summed, unpacked and packed eight bytes at a
+  time, same result (compared on 3,000 random patterns). FILL does all three inside one control step.
+- `patches/dump-message.patch` (`core/seq/patwrite.h`, `.cpp`): `message()` takes an answer whole, as the runtime brings
+  it, beside `byte()`.
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing and Settings cards are the port's

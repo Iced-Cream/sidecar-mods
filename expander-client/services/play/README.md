@@ -2,7 +2,8 @@
 
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
-instances, the chords and the pads, the MIDI machine, and the SEQ page with NOTE EDIT (WP6.1). It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
+instances, the chords and the pads, the MIDI machine, FILL, and the SEQ page with NOTE EDIT (WP6.1). It is one EXB
+(`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
 make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
@@ -13,12 +14,13 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 
 | file | what |
 |---|---|
-| `../../upstream/core/seq/`, `arp/`, `midim/`, `poly.h`, `inst_alloc.*` | upstream's model of a pattern and its file, the edit commands, the clock follower, conditions, chords, ratchets, the arpeggiator, the note allocator, the MIDI machine (`midim/`); unchanged but for the file's checksum (`../../upstream/UPSTREAM.md`) |
+| `../../upstream/core/seq/`, `arp/`, `midim/`, `poly.h`, `inst_alloc.*` | upstream's model of a pattern and its file, the edit commands, the clock follower, conditions, chords, ratchets, the arpeggiator, the note allocator, the MIDI machine (`midim/`), FILL's patch and its pattern writer (`seq/lockfill`, `patwrite`, `rytm_dump`); unchanged but for the speed of a checksum and of a dump's packing (`../../upstream/UPSTREAM.md`) |
 | `seq.cpp` | upstream's `core/seq/seq.cpp`: planner, switches, locks, slides, live recording, edits, kept close to it |
 | `voice.cpp` | in place of `core/inst.cpp`: a track's notes and locks to its render instances |
 | `store.cpp` | in place of the pattern files on the card: a pattern as records of the mod |
 | `live.cpp` | pads and trigs: arpeggiator, live recording, held chords and their write-back to the Rytm |
 | `midi.cpp` | the MIDI machine's side of that: which track's words a voice has, and when each message goes |
+| `fill.cpp` | FILL: what upstream's page does around the patch and the writer: a job, its result, the undo |
 | `../../upstream/core/ui/` | upstream's SEQ page and NOTE EDIT as they are drawn, its canvas, widgets and CC0 fonts; one patch |
 | `seq_page.h` | the page's half of upstream's `seq.cpp`: keys, encoders, questions, NOTE EDIT, undo, the LEDs. `seq.cpp` includes it at its end |
 | `page.h`, `page_draw.cpp` | the copy of what the page shows, and `draw()`, which runs upstream's page over that copy |
@@ -50,6 +52,10 @@ Where it works differently from upstream, on purpose:
   the computer and for USB-A go through the runtime's NOTES (`exb_midi_out`), which also drops a note that comes straight
   back; those for the Rytm's MIDI OUT go to the mod (`4F`). `exb_midi_out` has no time in it, so a note planned ahead
   waits here for its block and goes out in the 1 ms step that reaches it, as early before the sound as upstream's.
+- **FILL** changes the Rytm's own pattern: read as a stock dump, patched, written back by its number and read again, with
+  upstream's guards (`../../upstream/core/seq/patwrite.h`). The dumps go through the runtime (`exb_box_midi`,
+  `EXB_EV_BOX_SYSEX`). As upstream, it is refused while the Rytm plays. Which targets a machine has and which values lie
+  between FROM and TO is the sender's to say, because they come from the pool and preset lists, which are the Library's.
 
 ## Messages
 
@@ -61,7 +67,7 @@ From the mod:
 |---|---|---|
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
 | `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern starts at that sixteenth of the old one |
-| `2D` | `04`, `05`, `06`, `0A`, `0C`, `0D` | scale, mutes, live REC, a trig edit, FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
+| `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
 | `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
 | `45` | `<track> <hi> <lo>` | upstream's arpeggiator code |
 | `3B` | | another kit |
@@ -71,6 +77,7 @@ From the mod:
 | `43` | `<track> <P1..P16, two bytes each>` | those words, when they change |
 | `11` | `<track>` | the end of a `04` or `44` |
 | `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
+| `65` | `<1 fill, 2 clear, 3 undo> <track> <0 a lock, 1 VELOCITY> <P - 1> <1 with a bank> <ORDER> <TRIGS> <EVERY> <OFFSET> <SEED, two bytes>`, then `<value> <bank x 16>` each | FILL, with the numbers of `seq/lockfill.h` and the values FROM .. TO in order, 1024 at most; an undo is its first byte alone. Answered with `65 01 <job> <0 runs, 1 done, 2 not done> <1 an undo is left> <text>` |
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>` |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
@@ -115,7 +122,7 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
 
 Play says lock and unlock (`exb_lock`), and the runtime keeps the lock in force, between the box's value and the
 modulation (decided 2026-12-21). A knob turned under a lock is heard when the lock ends. This needs an expander-runtime
-with `exb_lock` (main from 2026-12-21).
+with `exb_lock` (main from 2026-12-21). FILL needs one with `exb_box_midi` (expander-runtime PR 107).
 
 ## Time a step takes
 
@@ -132,13 +139,15 @@ with `exb_lock` (main from 2026-12-21).
 A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
 is 100 us a step. The worst ones are PLAY, which can go over it with four such tracks, reading or writing a full page's record, and a
 NOTE EDIT turn over everything in such a track. A step begins no new block of
-notes after 55 us and no record after 15. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
+notes after 55 us and no record after 15. The step that takes a pattern dump, patches it and writes it back
+is 50 to 80 us, and it happens only while the Rytm is stopped. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
 cases do.
 
 ## Not here
 
-- **FILL's and SONG's writes to the Rytm** (the rest of WP3.2a). They need the Rytm's pattern and kit dumps, which nothing
-  carries here yet.
+- **SONG** (the rest of WP3.2a). Its takes will be files on the card, as upstream's (decided 2026-12-22).
+- **FILL's page**, with its lists of targets and values, is WP6.1's. The samples a fill names are not loaded ahead, as
+  upstream does after one: that is the Library's.
 - **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's
   realtime bytes on.
 - **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has
