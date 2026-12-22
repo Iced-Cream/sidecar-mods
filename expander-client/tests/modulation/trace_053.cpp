@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// tests/modulation/trace_053.cpp - what upstream Sidecar 0.5.3 plays in a scenario (check.py), for the MODULATION
+// service to be held against. It is built inside a sidecar-firmware checkout, as one of its core tests (check.py --help).
+//   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
+//                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <unistd.h>
+
+#include "check.h"
+#include "core.h"
+#include "fx/send_fx.h"
+#include "machines.h"
+#include "mod/mod.h"
+#include "mod/scene.h"
+#include "ui/remote.h"
+
+using namespace core;
+
+static uint64_t g_us = 1000000;
+static float g_said[kVoices][16];
+static bool g_any = false;
+static void say(int ms) {
+  for (int vi = 0; vi < kVoices; ++vi) {
+    if (g_any && !memcmp(g_said[vi], (const float*)v[vi].p, sizeof g_said[vi])) continue;
+    memcpy(g_said[vi], (const float*)v[vi].p, sizeof g_said[vi]);
+    printf("%d %d", ms, vi);
+    for (float x : g_said[vi]) printf(" %.3f", x * 128.0f);
+    printf("\n");
+  }
+  g_any = true;
+}
+static void report(int vi, bool trig, const int* p) {
+  std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, (uint8_t)(trig ? 0x04 : 0x03), (uint8_t)(kPlaits | vi)};
+  if (trig) m.push_back(60), m.push_back(100);
+  for (int k = 0; k < 16; ++k) m.push_back((uint8_t)(p[k] >> 7)), m.push_back((uint8_t)(p[k] & 127));
+  m.push_back(0xF7);
+  engine_sysex(m.data(), (int)m.size());
+}
+static void put_lfo(int i, const lfo::Settings& s) { CHECK(lfo::set(i, s)); }
+static bool target(lfo::Settings* s, mod::Tid t) {   // the LFO list's target and parameter of an id
+  if (!t) return s->target = 0, true;
+  for (int g = 1; g < lfo::kTargets; ++g)
+    for (int p = 0; p < lfo::params_of(g); ++p)
+      if (lfo::target_ok(0, g) && lfo::tid_of(g, p) == t) return s->target = (uint8_t)g, s->param = (uint8_t)p, true;
+  return false;
+}
+
+int main(int argc, char** argv) {
+  CHECK(argc == 2);
+  FILE* f = fopen(argv[1], "r");
+  CHECK(f);
+  char tmpl[] = "/tmp/modtrace_XXXXXX";
+  CHECK(mkdtemp(tmpl));
+  CHECK(system((std::string("mkdir -p '") + tmpl + "/Samples'").c_str()) == 0);
+  host_set_card(tmpl);
+  host_fake_time(true, g_us);
+  CHECK(engine_begin());
+  const uint8_t pr[] = {0xF0, 0x7D, 0x52, 0x54, 0x10, 'T', 0xF7};
+  engine_sysex(pr, sizeof pr);
+  for (int i = 0; i < 100000 && project_loading(); ++i) idle_save();
+  ui::list_pacing(false);
+  lfo::reset(), scene::reset();
+  scene::set_qp_mode(scene::kQpAlways);            // (0.5.3 trusts the mute only after a hello; the scenario says mode 2)
+  int zero[16] = {0};
+  for (int vi = 0; vi < kVoices; ++vi) report(vi, false, zero);
+  for (int vi = 0; vi < kVoices; ++vi) {
+    unsigned mask = 0;
+    for (int k = 0; k < 16; ++k) mask |= (unsigned)ui::remote_is_list(vi, k) << k;
+    printf("list %d %u\n", vi, mask);
+  }
+  uint64_t t0 = g_us, tick_us = 20833, next = 0;
+  bool clk = false;
+  int now = 0;
+  auto to = [&](int ms) {                            // the ticks of now .. ms - 1
+    for (; now < ms; ++now) {
+      g_us = t0 + (uint64_t)now * 1000;
+      host_fake_time(true, g_us);
+      while (clk && next <= g_us) {
+        host_fake_time(true, next), fx::clock_in(0xF8), host_fake_time(true, g_us);
+        next += tick_us;
+      }
+      mod::tick(now_us());
+      say(now);
+    }
+    g_us = t0 + (uint64_t)now * 1000, host_fake_time(true, g_us);
+  };
+  char line[400], w[16];
+  int ms, a, b, c, d, n;
+  while (fgets(line, sizeof line, f)) {
+    if (sscanf(line, "%d %15s %n", &ms, w, &n) != 2) continue;
+    to(ms);
+    const char* q = line + n;
+    if (!strcmp(w, "report")) {
+      int p[16], k = 0;
+      CHECK(sscanf(q, "%d %d%n", &a, &b, &n) == 2);
+      for (q += n; k < 16 && sscanf(q, "%d%n", &p[k], &n) == 1; ++k) q += n;
+      CHECK(k == 16);
+      report(a, b != 0, p), say(now);
+    } else if (!strcmp(w, "tgt")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      lfo::Settings s = lfo::get(a);
+      CHECK(target(&s, (mod::Tid)b));
+      put_lfo(a, s);
+    } else if (!strcmp(w, "set")) {                  // wave rate sync retrig depth
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      lfo::Settings s = lfo::get(a);
+      if (b == 0) s.wave = (uint8_t)c;
+      if (b == 1) s.rate = (uint8_t)c;
+      if (b == 2) s.sync = (uint8_t)c;
+      if (b == 3) s.retrig = (uint8_t)c;
+      if (b == 4) s.depth = (int8_t)c;
+      put_lfo(a, s);
+    } else if (!strcmp(w, "design")) {
+      CHECK(sscanf(q, "%d %d %d %d", &a, &b, &c, &d) == 4);
+      lfo::Settings s = lfo::get(a);
+      s.step[b] = (int8_t)c, s.shape[b] = (uint8_t)d;
+      put_lfo(a, s);
+    } else if (!strcmp(w, "lock")) {
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3 && scene::lock(a, (mod::Tid)b, (uint16_t)c));
+    } else if (!strcmp(w, "unlock")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2 && scene::unlock(a, (mod::Tid)b));
+    } else if (!strcmp(w, "ab")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      scene::set_ab(a, b);
+    } else if (!strcmp(w, "fader")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      scene::set_fader((uint16_t)a, b);
+    } else if (!strcmp(w, "qperf")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      scene::qperf(a, 0, (uint8_t)b);
+    } else if (!strcmp(w, "qmode")) {
+      CHECK(sscanf(q, "%d", &a) == 1);
+      scene::set_qp_mode(a);
+    } else if (!strcmp(w, "hold")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      mod::manual((mod::Tid)a, (float)b / 128.0f);
+    } else if (!strcmp(w, "kit")) {
+      CHECK(sscanf(q, "%d", &a) == 1);
+      const uint8_t k[] = {0xF0, 0x7D, 0x52, 0x54, 0x3B, 1, (uint8_t)a, 0xF7};
+      engine_sysex(k, sizeof k);
+    } else if (!strcmp(w, "bpm")) {
+      CHECK(sscanf(q, "%d", &a) == 1);
+      tick_us = 2500000 / a;
+    } else if (!strcmp(w, "start")) {
+      fx::clock_in(0xFA), clk = true, next = g_us;
+    } else if (!strcmp(w, "stop")) {
+      fx::clock_in(0xFC), clk = false;
+    } else if (!strcmp(w, "end")) {
+      break;
+    } else {
+      CHECK(!"a line this does not know");
+    }
+  }
+  return 0;
+}

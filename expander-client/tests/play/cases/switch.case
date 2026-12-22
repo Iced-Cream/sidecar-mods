@@ -1,0 +1,36 @@
+# pattern changes: queued and predicted, a jump while stopped, edits kept through their records, a master length
+bpm 125
+frames 1000000
+machine 1 0x00
+machine 9 0x14
+480 edit seq=seed:11
+480 edit seq=track:1:on
+480 edit seq=track:9:on
+480 edit seq=step:1:1:48:100
+480 edit seq=step:1:9:50:90
+480 edit seq=step:1:16:51:91
+480 edit seq=len:9:12
+480 edit seq=step:9:1:70:33
+480 edit seq=step:9:6:71:34
+480 edit seq=lock:1:9:4:99
+60000 pattern 1 127
+61440 edit seq=seed:12
+61440 edit seq=track:1:on
+61440 edit seq=step:1:1:60:101
+61440 edit seq=step:1:2:62:101
+61440 edit seq=step:1:15:64:101
+61440 edit seq=lock:1:1:4:12
+130080 pattern 0 127
+144000 play
+150000 master 16
+200640 pattern 0 1
+236160 switch 1
+288000 pattern 1 0
+328320 switch 0
+384000 pattern 0 1
+400800 pattern 0 127
+550080 pattern 0 1
+604800 switch 1
+680640 pattern 1 0
+696960 switch 0
+800640 stop

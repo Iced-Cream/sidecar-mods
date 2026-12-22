@@ -2,8 +2,8 @@
 """Sidecar's sample machines on the box sample pool, end to end (port plan WP5.1), under expander-runtime's C runtime and
 its simulated wire: `make pooltest` in services/. Mod 3 is expander-core with BOX POOL (expander-core services/boxpool)
 as its control instance, opened READ | BYTES to the box; mod 4 is Sidecar: one track's voice group, DSP SAMPLE and
-SAMPLER, with SAMPLES as the request's control instance, opened for bytes so the pool can answer. The samples are files
-in the card's shared folder; the mod only says which row is which file, turns knobs and trigs.
+SAMPLER, and SAMPLES as the control instance of a request of its own, opened for bytes so the pool can answer. The
+samples are files in the card's shared folder; the mod only says which row is which file, turns knobs and trigs.
 
 What is heard is compared with upstream 0.5.3's sample RAM renders (tests/refs, REFS), from the first frame that
 sounds. SAMPLER is equal to the bit; DSP SAMPLE within one step, as its host build is outside the runtime too (its
@@ -35,6 +35,7 @@ REFS = Path(os.environ["REFS"])
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 K = CODEC.kind
+LIBRARY = 14                                                      # services/common/requests.h
 SMP = 10                                                         # P11
 TOLERANCE = {"dsps": 1, "sampler": 0}
 CASES = [(s, *c) for s in ("dsps", "sampler") for c in check_refs.SCASES]
@@ -48,8 +49,14 @@ def r5(b):
     return sum(x << (7 * i) for i, x in enumerate(b[:5]))
 
 
+LABEL = {"dsps": "DSP SAMPLE", "sampler": "SAMPLER", "juno": "JUNO"}
+
+
 class Track:
-    def __init__(self, tmp_path):
+    """`tracks`: the requests with a voice group of `machines`; one track is heard on both outs, of two or more the
+    first two, the left side of each on one. The methods below are about the first. `library`: whether SAMPLES' request is there from the start."""
+
+    def __init__(self, tmp_path, tracks=(0,), machines=("dsps", "sampler"), library=True):
         pool = (K.BLOB, "BOX POOL", (CORE / "boxpool_small.exb").read_bytes(), 1)
         user = (K.BLOB, "~T PUSER", (CORE / "t_puser.exb").read_bytes(), 1)
 
@@ -59,10 +66,13 @@ class Track:
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
 
         def routes(g):
-            return {p: ((1, g[0].group, p), (0, p, 0), UNITY) for p in (0, 1)} if g.get(0) and g[0].group != NONE else {}
-        sidecar = Mod(4, items=[blob("DSP SAMPLE", "dsps"), blob("SAMPLER", "sampler"), blob("SAMPLES", "samples")],
-                      requests=[ModReq(0, [["DSP SAMPLE", 1, 1], ["SAMPLER", 1, 1]], control="SAMPLES", plays=1)],
-                      routes=routes, invites=lambda g: {0: [(0, NONE), (0, NONE), (BYTES, NONE)]} if 0 in g else {})
+            ends = [(tracks[0], 0), (tracks[0], 1)] if len(tracks) == 1 else [(tracks[0], 0), (tracks[1], 0)]
+            return {out: ((1, g[r].group, p), (0, out, 0), UNITY) for out, (r, p) in enumerate(ends)
+                    if g.get(r) and g[r].group != NONE}
+        sidecar = Mod(4, items=[blob(LABEL[m], m) for m in machines] + [blob("SAMPLES", "samples")],
+                      requests=[ModReq(r, [[LABEL[m], 1, 1] for m in machines], plays=1) for r in tracks] +
+                               [ModReq(LIBRARY, [], control="SAMPLES")] * library,
+                      routes=routes, invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         # a third mod's control blob that reads the pool's figures and fills it (expander-core's test user)
         other = Mod(5, items=[user], requests=[ModReq(0, [], control="~T PUSER")],
                     invites=lambda g: {0: [(BYTES, NONE)]} if 0 in g else {})
@@ -74,13 +84,28 @@ class Track:
         shutil.copy(stereo, self.dir / "stereo.wav")
         self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5))
         self.mod, self.other = self.w.box.mods[1], self.w.box.mods[2]
-        g = self.mod.grants[0]
-        self.voice = {"dsps": g.handles(0)[0], "sampler": g.handles(1)[0]}
-        self.control = g.control
+        self.voices = [{m: self.mod.grants[r].handles(k)[0] for k, m in enumerate(machines)} for r in tracks]
+        self.voice = self.voices[0]
+        if library:
+            self.rows()
+        self.w.run(20)
+        self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of SAMPLES' grant
+
+    def rows(self):
+        self.control = self.mod.grants[LIBRARY].control
         assert self.control != NONE
         self.row(1, "/shared/Samples/mono.wav")
         self.row(2, "/shared/Samples/stereo.wav")
-        self.w.run(20)
+
+    def grant_library(self):
+        self.mod.requests.append(ModReq(LIBRARY, [], control="SAMPLES"))
+        self.w.box.ask(self.mod, self.mod.requests[-1])
+        self.w.run(100)
+        self.rows()
+
+    def release(self, req):
+        self.mod.release(req)
+        self.mod.requests = [r for r in self.mod.requests if r.req != req]
 
     def row(self, row, path):
         self.w.box.send("MSG", inst=self.control, stamp=NONE, data=bytes([*b"SR", *u14(row), *path.encode()]))
@@ -98,9 +123,11 @@ class Track:
     def trig(self, service, note=60, **locks):
         t.trig(self.w, self.voice[service], note=note, **locks)
 
-    def heard(self, start):
+    def heard(self, start, track=None):
         """(frames of silence first, then L and R as reference steps: after upstream's voice gain)"""
-        lr = [[check_refs.voice_gain(round(v * 32768)) for v in x] for x in self.w.pi.heard(self.w.port, start)]
+        outs = self.w.pi.heard(self.w.port, start)[:2]
+        outs = outs if track is None else [outs[track]]
+        lr = [[check_refs.voice_gain(round(v * 32768)) for v in x] for x in outs]
         first = next((i for i, f in enumerate(zip(*lr)) if any(f)), len(lr[0]))
         return first, [x[first:] for x in lr]
 
@@ -122,7 +149,7 @@ class Track:
 
     def sound(self):
         n = self.w.pi.inst()
-        assert t.clean(self.w.pi.stat(self.w.port)) and n["dropped"] == 0, (self.w.pi.stat(self.w.port), n)
+        assert t.clean(self.w.pi.stat(self.w.port)) and n["dropped"] == self.dropped, (self.w.pi.stat(self.w.port), n)
 
 
 def reference(service, name):
