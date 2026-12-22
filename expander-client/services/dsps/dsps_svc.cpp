@@ -12,9 +12,9 @@
 // with the runtime work 2026-12-17). A trig whose sample is not in yet waits for it, up to a second, as upstream's RAM
 // path does (ram_wait, kRamLateMs).
 //
-// Which slot: SMP names a row of Sidecar's SAMPLES pool (bank and row), and SAMPLES, the control service of every track
-// (samples/samples_svc.cpp, which has the messages), says in which pool slot that row is. The voice's side is
-// common/row_slots.h: it tells SAMPLES the row it has and the slot it plays, keeps every answer, so a row it had before
+// Which slot: SMP names a row of Sidecar's SAMPLES pool (bank and row), and LIBRARY, the control service of every track
+// (library/library_svc.cpp, which has the messages), says in which pool slot that row is. The voice's side is
+// common/row_slots.h: it tells LIBRARY the row it has and the slot it plays, keeps every answer, so a row it had before
 // plays at once, and asks again when a slot it was told no longer holds that sample (gone, or of another length).
 //
 // Parameters, as the Rytm's page: P1..P8 ENG STR BRI DMP MIX FB TUN LEV (the resonator; SAMPLER reads none of them),
@@ -100,7 +100,7 @@ struct Dsps {
   bool from_ram;            // a note plays from the pool (trigger_stream's kPathRam)
   int slot;                 // the slot it plays
   uint32_t slot_frames;     // the frames it holds
-  rows::RowSlots rs;        // SMP's row, and where each row is, as SAMPLES said
+  rows::RowSlots rs;        // SMP's row, and where each row is, as LIBRARY said
   bool wait_on, wait_off;   // ram_wait: a trig waiting for its sample, its gate closed meanwhile
   uint8_t wait_note;
   uint32_t wait_frames;
@@ -180,7 +180,7 @@ struct Dsps {
         else if (e.a == kDecParam) dec = (int)(e.b / 128);
         break;
       case EXB_EV_TRIG:
-        trig_seen = rs.ask = true;   // (SAMPLES: used now)
+        trig_seen = rs.ask = true;   // (LIBRARY: used now)
         play(e.a, (int)e.b);
         break;
       case EXB_EV_RELEASE:   // voice_note_off
@@ -203,7 +203,7 @@ struct Dsps {
     rs.select(row);
     trig_seen = false;
   }
-  void msg(int, const uint8_t* d, int n) { rs.msg(d, n); }   // SAMPLES: where a row is
+  void msg(int, const uint8_t* d, int n) { rs.msg(d, n); }   // LIBRARY: where a row is
   bool sounding() const { return live || rs.to_tell(); }
   bool render(int16_t* l, int16_t* r, bool st) {
     wait_step();

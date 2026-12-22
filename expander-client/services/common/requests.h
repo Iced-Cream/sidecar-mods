@@ -8,7 +8,7 @@ namespace req {
 constexpr int kTracks = 12;           // 0..11: the Rytm's tracks, a voice group each
 constexpr int kPlay = 12;
 constexpr int kModulation = 13;
-constexpr int kLibrary = 14;          // samples and presets: SAMPLES, until Library takes it over (D13)
+constexpr int kLibrary = 14;          // the pool lists and what is in the box pool of them (D13)
 constexpr int kDisplay = 15;
 constexpr int kSendFx = 16;           // 16, 17: send FX 1 and 2
 }  // namespace req

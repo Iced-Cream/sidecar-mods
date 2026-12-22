@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One SAMPLES for every track (services/common/requests.h, row_slots.h), under expander-runtime's C runtime and its
-simulated wire (`make pooltest`): the tracks are requests of their own, and SAMPLES' request may come after them, or be
+"""One LIBRARY for every track (services/common/requests.h, row_slots.h), under expander-runtime's C runtime and its
+simulated wire (`make pooltest`): the tracks are requests of their own, and LIBRARY's request may come after them, or be
 made again. test_samples_pool.py has the sound of one track."""
+import shutil
 import wave
 
 import pytest
@@ -23,7 +24,7 @@ def knobs(x, track, p, pre=False):
 
 
 def asks(x):
-    """The events the control core dropped: what a voice sent to a SAMPLES that is not there."""
+    """The events the control core dropped: what a voice sent to a LIBRARY that is not there."""
     return x.w.pi.inst()["dropped"] - x.dropped
 
 
@@ -54,8 +55,9 @@ def test_two_tracks_play_through_one_service(tmp_path):
 
 def test_twelve_tracks_ask_at_once(tmp_path):
     x = Track(tmp_path, tracks=range(12), machines=("sampler",))
-    for k in range(12):
-        x.row(3 + k, f"/shared/Samples/{('mono', 'mono2', 'mono3', 'stereo')[k % 4]}.wav")
+    for k in range(12):                                           # one row a file, so twelve files
+        shutil.copy(x.dir / f"{('mono', 'stereo')[k % 4 == 3]}.wav", x.dir / f"n{k}.wav")
+        x.row(3 + k, f"/shared/Samples/n{k}.wav")
     x.w.run(20)
     for k in range(12):
         knobs(x, k, [*MONO[:SMP], 3 + k, *MONO[SMP + 1:]])
@@ -65,7 +67,7 @@ def test_twelve_tracks_ask_at_once(tmp_path):
     for v in x.voices[:2]:
         t.trig(x.w, v["sampler"], note=NOTE)
     x.w.run(560)
-    for track in (0, 1):                                          # mono, mono2: one content
+    for track in (0, 1):                                          # two files of one content
         late, got = x.heard(start, track)
         assert late < AT_ONCE
         matches(got, reference("sampler", "one_mix0"), 0)
