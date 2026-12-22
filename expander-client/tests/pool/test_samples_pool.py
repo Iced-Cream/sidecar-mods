@@ -86,7 +86,7 @@ class Track:
         other = Mod(5, items=[user], requests=[ModReq(0, [], control="~T PUSER")],
                     invites=lambda g: {0: [(BYTES, NONE)]} if 0 in g else {})
         self.dir = tmp_path / "Expander" / "shared" / "Samples"
-        self.dir.mkdir(parents=True)
+        self.dir.mkdir(parents=True, exist_ok=True)
         mono, stereo = check_refs.fixtures()
         for n in ("mono", "mono2", "mono3"):
             shutil.copy(mono, self.dir / f"{n}.wav")

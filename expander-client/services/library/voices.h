@@ -94,26 +94,31 @@ struct Voices {
     for (int k = 0; r && k < kVoices; ++k) n += v[k].on && v[k].sel == r;
     return n;
   }
+  // a WANT for a whole sample: its length. The file's hash (null not known) goes with it, so that one content is loaded once
+  static constexpr int kWantBytes = 14 + 37 + pools::kPath;
+  static int want_msg(uint8_t m[kWantBytes], uint32_t tag, const char* path, uint64_t size, const uint8_t* sha) {
+    int n = 14;
+    memset(m, 0, 14 + 37);
+    m[0] = WANT, put14(m + 1, tag);
+    m[3] = sha ? 2 : 0, put5(m + 4, (uint32_t)size);
+    if (sha) {
+      for (int k = 0; k < 256; ++k) m[n + k / 7] |= (uint8_t)((sha[k / 8] >> (k % 8) & 1) << (k % 7));
+      n += 37;
+    }
+    memcpy(m + n, path, strlen(path));
+    return n + (int)strlen(path);
+  }
   void want(int r) {
     Row& w = row[r];
     const char* path = file(r);
     if (!path) return;
     const pools::Entry& e = list->e[pools::kSamples][code_of(r)];
-    // the whole sample; its hash when the file is known to have it, so that one content is loaded once
     const bool sha = e.has_sha && (e.st == card::kExact || e.st == card::kMoved);
     const int h = list->idx->find(path);
     const uint64_t size = h < 0 || list->idx->f[h].size == ~0ull ? 0 : list->idx->f[h].size;
-    uint8_t m[14 + 37 + pools::kPath] = {WANT};
-    int n = 14;
+    uint8_t m[kWantBytes];
     bool ok = true;
-    put14(m + 1, (uint32_t)r);        // the tag: the row
-    m[3] = sha ? 2 : 0, put5(m + 4, (uint32_t)size);
-    if (sha) {
-      for (int k = 0; k < 256; ++k) m[n + k / 7] |= (uint8_t)((e.sha[k / 8] >> (k % 8) & 1) << (k % 7));
-      n += 37;
-    }
-    memcpy(m + n, path, strlen(path));
-    send(m, n + (int)strlen(path), &ok);
+    send(m, want_msg(m, (uint32_t)r, path, size, sha ? e.sha : nullptr), &ok);   // the tag: the row
     w.due = !ok;
     if (w.st == kNone) w.st = kLoading;
   }

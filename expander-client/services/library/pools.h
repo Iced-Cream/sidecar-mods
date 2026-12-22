@@ -10,7 +10,7 @@
 //           list: nothing of the list plays from it, is edited or is written over.
 //   files   are known by the sha256 of their bytes, as upstream, once the card's index (index.h) has it, and by their
 //           path until then, "/shared/Samples/kick.wav". A row whose file moved takes the new path at once.
-//   members of an instrument are not kept: they are read from its .sfz when it is loaded (not here yet).
+//   members of an instrument are not in the list, only how many they are: instruments.h has them.
 #pragma once
 #include <stdint.h>
 
@@ -23,7 +23,7 @@ enum List : int { kSamples = 0, kTables = 1, kInstr = 2, kLists = 3 };
 enum Type : uint8_t { kEmpty = 0, kOff, kSample, kInput, kBuiltin, kInstrument };
 enum Result : int {   // upstream's, the ones there is a use for
   kOk = 0, kExisting, kErrOff, kErrBuiltin, kErrType, kErrFull, kErrLocked, kErrPath, kErrRow, kErrUsed, kErrPlaying,
-  kErrEmpty
+  kErrEmpty, kPending, kErrBusy   // an instrument's: its .sfz is read first; too many are
 };
 enum Confirm : int { kAsk = 0, kConfirmed = 1, kForced = 2 };
 constexpr int kBanks = 8, kRows = 128, kCodes = kBanks * kRows;
@@ -40,7 +40,7 @@ struct Entry {
   uint8_t type, id;       // id: an input's or a built-in's
   uint8_t st;             // a file's card::State
   uint8_t ch;             // a file's channels, frames and rate as the pool found them, 0 not known
-  uint32_t frames, rate;
+  uint32_t frames, rate;  // (an instrument's frames: its samples)
   uint64_t size;          // the file's, 0 not known
   uint8_t sha[32];
   bool has_sha;
@@ -75,6 +75,7 @@ struct Pools {
   void (*moved)(void* ctx, int list, int code);
   int (*users)(void* ctx, int list, int code);   // the voices that have the row
   void (*refound)(void* ctx, int list, int code);   // its file is there again, or elsewhere: the same content
+  bool (*read_sfz)(void* ctx, int code, int bank, const char* path, int confirm, bool take);   // instruments.h; read_done() then
   bool (*fill)(void* ctx, int list, int bank, const char* folder);   // fill.h
   void* ctx;
   card::Index* idx;
@@ -95,6 +96,10 @@ struct Pools {
   void seen(int list, int c, uint64_t now);
   void info(int list, int c, uint32_t frames, uint32_t rate, int ch);   // what BOX POOL read in the file
 
+  // An instrument's .sfz was read (Instruments::read): into its row as upstream does then, with a line in the log
+  void read_done(int code, int bank, const char* path, int confirm, bool take, bool playing, bool good, int regions, int samples,
+                 const char* why);
+  void members(int list, int c, int n);   // its samples, as its .sfz has them now
   int set_file(int list, int c, const char* path, int* out, int confirm, bool playing);
   int add_file(int list, int bank, const char* path, int* out, bool playing);
   int add_take(int list, const char* path, int* out, bool playing);
@@ -118,6 +123,7 @@ struct Pools {
   int check(int list, int c) const;
   int guard(int list, int c, int confirm, bool playing) const;
   void put(int list, int c, const Entry& n);
+  int place(int list, int c, const char* path, int samples, int* out, int confirm, bool playing);
   void mark(int list, int c);
   bool read(int list, int half, const uint8_t* d, int n);
   void lock(int list, const char* why);

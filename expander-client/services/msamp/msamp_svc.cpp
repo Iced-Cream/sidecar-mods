@@ -4,16 +4,15 @@
 // sidecar-firmware ace19d7 core/msamp/msamp.cpp's trig, play_key, start_region, release_voice and render core. msamp.h and
 // sfz.h have what the parameters and a region's numbers do.
 //
-// What is not here is the control service's (WP5.2): the .sfz and .elmulti readers, the INSTRUMENTS list, the loading. It
-// sends an instrument as numbers and pool slots, once every sample of it is in expander-core's box pool, whole, and
-// keeps them there until it takes the instrument back. It also lets the voice read the pool (exb_pool_from), as LIBRARY
-// does for the voices that ask it for a row; without that every region is silent. A trig whose instrument is not here yet waits up to 250 ms
-// (kLateMs). Nothing streams: upstream's head, its loop part and its stream ring are ways to play a sample that is not
-// whole in RAM, and give the same frames (streaming from the pool is WP5.2's too).
+// What is not here is LIBRARY's (../library/instruments.h): the .sfz and .elmulti readers, the INSTRUMENTS list, the
+// loading. It sends an instrument as numbers and pool slots, once every sample of it is in expander-core's box pool, whole,
+// and keeps them there until it takes the instrument back. It also lets the voice read the pool (exb_pool_from); without
+// that every region is silent. A trig whose instrument is not here yet waits up to 250 ms (kLate). Nothing streams: upstream's head, its loop part and its stream ring are ways to play a sample that is not
+// whole in RAM, and give the same frames (streaming from the pool is WP5.2's, not here yet).
 //
 // Parameters P1..P16: INST VEL LEV RTRG ATK DEC SUS REL TUN FIN STRT LOOP CHD INV SPR VOI; OUT ST (16).
 //
-// Messages (numbers little endian; row is INST's: bank * 127 + 1..127). From the control service:
+// Messages (numbers little endian; row is INST's: bank * 127 + 1..127). From LIBRARY:
 //   'M' 'B' u16 row, u16 regions, u16 samples      an instrument begins (1024 and 512 at most, as upstream)
 //   'M' 'S' u16 row, u16 first, u16 count, count x 14 bytes
 //           samples: u16 pool slot (0x3FFF: missing, its regions are silent), u32 frames, u32 loop start, u32 loop end
@@ -25,11 +24,14 @@
 //           pitch_keytrack, u16 seq_length, u16 seq_position, u16 0, u32 offset, end, loop_start, loop_end (0xFFFFFFFF
 //           unset), f32 tune, volume, amplitude, pan, width, position, amp_veltrack, lorand, hirand, attack, hold, decay,
 //           sustain, release
-//   'M' 'E' u16 row                                it is whole: the row's trigs play it from here
+//   'M' 'E' u16 row                                it is whole: the row's trigs play it from here. (When a part of
+//                                                  it is missing the voice drops it and asks again)
 //   'M' 'X' u16 row                                it is taken back (its samples may leave the pool)
-// To the control instance:
+//   'M' 'A' u16 row, u8 state                      the answer to 'M' 'W': 0 no instrument in the row, 1 on its way, 2 here
+//   'S' 'N'                                        a new LIBRARY: the voice's instruments no longer count
+// To LIBRARY:
 //   'M' 'W' u16 row, u8 here                       the row INST has (0 none) and whether its instrument is here: at each new
-//                                                  row, and at a trig that waits
+//                                                  row, and at a trig that waits; again every kAskAgain chunks until 'M' 'A'
 // The voice keeps eight instruments (kSlots, as upstream) in its wanted memory, two in the least.
 #include <new>
 #include <math.h>
@@ -74,6 +76,7 @@ struct Instrument {
   int row;                                // 0 free
   bool ready;                             // 'M' 'E' came
   int nregions, nsamples;
+  int parts;                              // regions and samples still to come
   uint32_t used;
   Region region[kRegions];
   Sample sample[kSamples];
@@ -128,6 +131,7 @@ struct Multi {
   int cur;                                // its instrument, -1 not here
   int next;                               // the one being sent, -1 none
   bool ask;                               // a 'M' 'W' to send
+  int wait;                               // chunks until it is sent again, 0 answered
   uint32_t use_n, order_n, rnd;
   uint8_t key_vel[128];                   // each key's last velocity (release regions)
   Note note[kNotes];
@@ -158,7 +162,14 @@ struct Multi {
   }
   Instrument* sending(int r) { return next >= 0 && r && inst[next].row == r ? &inst[next] : nullptr; }
   void msg(int, const uint8_t* d, int n) {
+    if (!n) return (void)(ask = row != 0);   // one the runtime had no room for: LIBRARY sends what is not here
+    if (n == 2 && d[0] == 'S' && d[1] == 'N') {
+      for (int k = 0; k < slots; ++k) inst[k].row = 0;
+      cur = next = -1, ask = row != 0;
+      return;
+    }
     if (n < 4 || d[0] != 'M') return;
+    if (d[1] == 'A' && (int)le16(d + 2) == row) wait = 0;
     const int r = (int)le16(d + 2);
     if (r < 1 || r > rows::kRows) return;
     switch (d[1]) {
@@ -173,7 +184,7 @@ struct Multi {
         }
         Instrument& x = inst[next = b];
         x.row = r, x.ready = false;
-        x.nregions = (int)le16(d + 4), x.nsamples = (int)le16(d + 6);
+        x.nregions = (int)le16(d + 4), x.nsamples = (int)le16(d + 6), x.parts = x.nregions + x.nsamples;
         for (int k = 0; k < x.nregions; ++k) x.region[k].hikey = 0, x.region[k].lokey = 1, x.seq[k] = 0;   // (not sent: no key)
         for (int k = 0; k < x.nsamples; ++k) x.sample[k].frames = 0;
         break;
@@ -188,11 +199,16 @@ struct Multi {
         for (int k = 0; k < count; ++k)
           if (smp) x->sample[first + k] = sample_of(d + 8 + k * size);
           else x->region[first + k] = region_of(d + 8 + k * size);
+        x->parts -= count;
         break;
       }
       case 'E': {
         Instrument* x = sending(r);
-        if (!x) return;
+        if (!x || x->parts) {
+          if (x) x->row = 0, next = -1;
+          if (r == row && cur < 0) ask = true;
+          return;
+        }
         const int old = find(r);
         if (old >= 0) inst[old].row = 0;
         x->ready = true, x->used = ++use_n;
@@ -375,12 +391,13 @@ struct Multi {
     trig_seen = false;
   }
   void tell() {   // what the runtime has no room for waits for the next chunk
+    if (wait && !--wait) ask = true;
     if (!ask) return;
     const uint8_t m[5] = {'M', 'W', (uint8_t)row, (uint8_t)(row >> 8), cur >= 0};
-    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 5, 0) == 0) ask = false;
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 5, 0) == 0) ask = false, wait = svc::kAskAgain;
   }
   bool sounding() const {
-    if (pend || ask || head.g != 1.0f) return true;
+    if (pend || ask || wait || head.g != 1.0f) return true;
     for (const Note& n : note)
       if (!n.free()) return true;
     return false;

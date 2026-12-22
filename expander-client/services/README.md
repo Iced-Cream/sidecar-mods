@@ -76,7 +76,7 @@ holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `str
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
   the box pool, LIBRARY says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
-- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, with MULTISAMPLE). Until then two things differ from
+- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, not done yet). Until then two things differ from
   0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
   the whole file; and a first trig of a sample not loaded yet waits for the whole load (dropped after 1 s), where
   upstream's ONE and LOOP stream at once. `exb_sample` is not used: the pool does its job.
@@ -93,12 +93,11 @@ is the control service's (WP5.2), which these messages are the seam to:
 |---|---|---|
 | GRANULAR | `'G' 'K'` what a SRC row is (a file, a live source, PAD, BELLS) | - |
 | CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'A'` an audition; `'C' 'L'` LAZY on or off | `'C' 'R'` a row without a map; `'C' 'T'` a LAZY tap |
-| MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back | `'M' 'W'` the row it has, and whether its instrument is here |
+| MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back; `'M' 'A'` LIBRARY's answer | `'M' 'W'` the row it has, and whether its instrument is here |
 | LIVE IN | - | `'L' 'S'` input level, gate, guard |
 
 GRANULAR and CHOP also speak LIBRARY's messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
-gets pool slots with its instrument, so its sender must load and pin those samples and let the voice read the pool
-(`exb_pool_from`).
+gets its instrument from LIBRARY too, regions and pool slots, and drops one that did not come whole and asks again.
 
 Where they differ from 0.5.3:
 
@@ -106,7 +105,8 @@ Where they differ from 0.5.3:
   all voices are not here.
 - **GRANULAR's files** play their first 2^22 frames, as upstream's.
 - **CHOP without a map** plays GRID 16 at once, as upstream, and asks for the row's map meanwhile.
-- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'`.
+- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'` (see LIBRARY's
+  instruments below for what that changes).
 - **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
   With an empty chain the two are the same to the bit; with one, the limiter does not see what the chain adds.
 - **LIVE IN's input** is a route from the box's AUDIO IN, 12 frames late (`latency`). Upstream's round trip measure
@@ -145,10 +145,10 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
 - **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
 - **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
-- **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's and CHOP's voices. WAVETABLE and MULTISAMPLE do not say their row
-  to this service yet, so their lists' rows are never "in use". A machine that rests in its track's group still counts.
+- **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's, CHOP's and MULTISAMPLE's voices. WAVETABLE does not say its row
+  to this service yet, so WAVETABLES' rows are never "in use". A machine that rests in its track's group still counts.
 - **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
-  files, instruments' samples, slice maps, table levels, presets, bundles, the recorder and the sampler.
+  files, slice maps, table levels, presets, bundles, the recorder and the sampler.
 
 **The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
 with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
@@ -171,7 +171,7 @@ the command `pool=`, whose answer goes to the runtime's log, where upstream's pa
 
 - **An answer is written a bite a step**, 16 rows or 128 codes, and sent when it is whole: a full bank is up to 48 KB.
 - **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
-- **Not told**: the project's name, an instrument's members.
+- **Not told**: the project's name.
 - **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
 
 **The page's Files section** (`files_page.h`; upstream's `fsweb.cpp`): `GET /fs/ls`, `POST /fs/del`, `/fs/mv` and `/fs/mkdir`,
@@ -189,6 +189,28 @@ answered with upstream's codes and words. Upload and download go past this servi
   later.
 - **An upload's content is known once it is hashed**, so the same content under a second name can get a second row when it
   is added within that moment. Upstream hashes while it receives.
+
+**Instruments** (`instruments.cpp`; upstream's `core/msamp/msamp.cpp`, its loading half, and `pools.cpp`'s `start_sfz`): an
+edit of INSTRUMENTS answers READING, and the row is set once its .sfz or .elmulti is read, with a line in the log ("SET", or
+why not); nine can wait, then BUSY. When a MULTISAMPLE voice has the row, its samples are loaded and pinned, and every voice
+that has it gets the regions as numbers. Upstream's own readers run, a bite a step (`../upstream/core/msamp`).
+
+- **Whole, not streamed**: a voice hears of an instrument once all its samples are in the pool, so the first trig after a row
+  is chosen can come too early (it waits 250 ms, as upstream) where upstream streams at once. Every sample stays pinned
+  whole, where upstream keeps the heads: an instrument larger than the pool does not play whole. A sample there is no room
+  for is left out, its regions are silent, and the log says how many.
+- **Room** for eight instruments of 1024 regions and 512 samples. The one no voice has had for the longest makes room, as
+  upstream. A text of more than 256 KB is refused, as upstream.
+- **Held for ten seconds** after the last voice leaves the row, then its samples may go from the pool.
+- **Its members** (the samples by content, so one that moved is found) are kept once for each .sfz, `library/sfz/` in the
+  mod's folder for this box, by the .sfz's own sha256. Upstream has them in the project's list. They are learned while the
+  transport stands, after the instrument was loaded once with the card's index ready.
+- **A missing sample** is looked for again when the card's index changes.
+- **A sample's own loop** (a WAV's `smpl` chunk) is read by this service, because the pool does not tell it.
+- **Step times** with 1024 regions, 512 samples and 15,500 files on the card, the least of six host runs for each step: 13 us
+  at most while it reads and loads, 24 us for the one step that sets the row; times three, 39 and 72 us estimated for a
+  Pi 4. The whole step, with the lists' and the page's part, reached 50 us (150 us estimated, more than the 100 a control
+  service should take) in two single steps: that one, and the answer to `pool`, which counts all rows. Not measured on a Pi.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
@@ -217,7 +239,8 @@ browser.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
-made again, a track that goes, JUNO's knobs; `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
+made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+`../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.
 
@@ -397,9 +420,8 @@ the expander runtime itself (`test_runtime.py`): notes start on modulated values
 - **A playing sample must stay in place**: the engine reads the slot each block, and a trig with another pointer
   starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
   too), or the note stops.
-- **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's. Until it sends
-  them, GRANULAR plays files, PAD, BELLS and live sources at upstream's template rows, CHOP plays GRID 16, and MULTISAMPLE
-  is silent. None of the four is wired into the client yet.
+- **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's; slice maps are
+  not there yet, so CHOP plays GRID 16. None of the four is wired into the client yet.
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's

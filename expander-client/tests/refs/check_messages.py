@@ -138,8 +138,11 @@ def multi(lines, trigs=(0,), **kw):
     return run("msamp", POOL + lines + sc.report(0, mp) + [ln for f in trigs for ln in sc.report(f, mp, 60)], **kw)
 
 
-ref, sent = multi(sc.instrument(1, smp, one))
+heard = ["msg 100 4d41010002"]                                    # LIBRARY's answer, 'M' 'A'
+ref, sent = multi(sc.instrument(1, smp, one) + heard)
 check("MULTISAMPLE: it says its row and that the instrument is here", sent == [b"MW\x01\x00\x01"] and first(ref) is not None)
+y, sent = multi(sc.instrument(1, smp, one))
+check("MULTISAMPLE: ... every 50 ms until it is answered", y == ref and set(sent) == {b"MW\x01\x00\x01"} and 9 <= len(sent) <= 11)
 y, sent = multi(sc.instrument(1, smp, one, at=3000))
 check("MULTISAMPLE: a trig waits for its instrument", first(y) is not None and 3000 - A.block < first(y) < 3030 and b"MW\x01\x00\x00" in sent)
 y, _ = multi(sc.instrument(1, smp, one, at=12100))
@@ -148,6 +151,13 @@ y, _ = multi(sc.instrument(1, [(0x3FFF, 0, sc.UNSET, sc.UNSET)], one))
 check("MULTISAMPLE: a missing sample is silent", first(y) is None)
 y, _ = multi(sc.instrument(1, smp, one) + ["msg 6000 4d580100"], (0, 9000))
 check("MULTISAMPLE: an instrument taken back plays no new trig", y == ref)
+part = [ln for ln in sc.instrument(1, smp, one) if not ln.startswith("msg 0 4d53")]
+y, sent = multi(part + heard)
+check("MULTISAMPLE: one that comes without its samples is not played, and asked for again", first(y) is None and
+      b"MW\x01\x00\x00" in sent)
+y, sent = multi(sc.instrument(1, smp, one) + heard + ["msg 6000 534e"], (0, 9000))
+check("MULTISAMPLE: a new LIBRARY's word makes it forget its instruments and ask", y == ref and sent[0][4:] == b"\x01" and
+      set(sent[1:]) == {b"MW\x01\x00\x00"})
 others = [ln for row in range(2, 8) for ln in sc.instrument(row, smp, one)]
 check("MULTISAMPLE: the instrument it has stays when others come", multi(sc.instrument(1, smp, one) + others)[0] == ref)
 check("MULTISAMPLE: the least memory plays the same", multi(["least"] + sc.instrument(1, smp, one))[0] == ref)
