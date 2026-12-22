@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// tests/refs/run_service.c - runs one machine render service the way the expander runtime loads it, for the
+// tests/refs/run_service.c - runs one render service the way the expander runtime loads it, for the
 // reference check (check_refs.py). The file is read, placed and started by the runtime's own loader (expander-runtime
 // runtime/exb_read.c, exb_load.c); its imports are this program's: the C memory and math functions of the C library
 // it is linked with (glibc, as the reference renders' build), exb_alloc out of the instance's memory, and exb_core
@@ -16,17 +16,23 @@
 //   reset F              at F: EXB_EV_RESET
 //   msg F HEX            at F: EXB_EV_MSG with these bytes
 //   stress               call the service's stress() after make(), before the first block
+//   ftz                  for timings on x86-64: denormal numbers count as 0. They cost that processor over ten times a normal
+//                        sum, which the expander's cores do not know, and would pass for a service's dearest state
 //   least                the instance gets the memory the header needs, not what it wants
+//   alloc N ADDR         make()'s exb_alloc number N (from 0) gives memory at ADDR: for a plugin that seeds its noise by
+//                        where its state lies
 //   pool SLOT FILE       the sample pool's slot SLOT holds FILE (a 16-bit WAV), wholly resident (exb_pool_pcm)
 //   in PORT FILE CH      input port PORT is channel CH of FILE (a float32 WAV at the stream's rate, from stream frame 0;
 //                        silence after its end and on the ports no line names)
+//   in PORT FILE         the same, FILE raw float32, one channel (the effects' cases)
 //   in FILE              every input port at once: raw float32 frames, one value a port
 //   clock STATE TEMPO    exb_clock(): STATE (0 stop, 1 play, 2 pause) from frame 0 at TEMPO tenths of a BPM, a mark
 //                        each sixteenth; without this line the box has sent nothing (all zero)
 //   clock F STATE STARTS TEMPO STEP   the same call by hand, from frame F on: the starts so far, and the sixteenth that
 //                        falls on F
+//   clock F TEMPO STATE STEP   the same with each line a start (the effects' cases)
 //   view ID              print view ID's text lines after the run (stdout)
-// OUT gets every frame as float32 L, R.
+// OUT gets every frame of every output, interleaved, float32 (a machine: L, R).
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
@@ -35,6 +41,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#ifdef __SSE__
+#include <xmmintrin.h>
+#endif
 
 #include "exb_load.h"
 #include "plat.h"
@@ -54,15 +63,23 @@ int plat_guard_call(void (*fn)(void*), void* arg, uint64_t* pc) { (void)pc, fn(a
 static uint8_t* heap;
 static uint64_t heap_left;
 static int in_make;
+static int alloc_n, fixed_n = -1;       // (the "alloc" line)
+static unsigned long long fixed_at;
 static void* my_alloc(size_t n) {
   uint64_t take = ((uint64_t)n + 15u) & ~(uint64_t)15u;
   if (!in_make || take > heap_left) return 0;
+  if (alloc_n++ == fixed_n) {
+    void* at = mmap((void*)fixed_at, take, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (at != (void*)fixed_at) return fprintf(stderr, "run_service: no memory at %llx\n", fixed_at), (void*)0;
+    heap_left -= take;
+    return at;
+  }
   void* p = heap;
   heap += take, heap_left -= take;
   return p;
 }
-static int in_process;
-static int my_core(void) { return in_process ? 1 : -1; }
+static _Thread_local int in_process;    // the render core a process() call runs on, 0 outside one
+static int my_core(void) { return in_process ? in_process : -1; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
 static int my_part(int req, int part, int* first, int* count) { (void)req, (void)part, *first = 900, *count = 1; return 0; }
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
@@ -124,7 +141,8 @@ static const int16_t* my_pool_pcm(int slot, struct exb_pool_info* info) {
   return pool[slot].pcm;
 }
 // The input ports: float32 WAVs, each port one of a file's channels
-#define IN_PORTS 16
+#define IN_PORTS 32
+#define OUT_PORTS 32
 static struct { const float* x; uint32_t ch, frames; } input[IN_PORTS];
 static int input_load(int port, const char* path, uint32_t c) {
   static struct { char path[600]; float* x; uint32_t ch, frames; } had[4];   // (a file read once for all its ports)
@@ -156,11 +174,11 @@ static int input_load(int port, const char* path, uint32_t c) {
   input[port].x = had[k].x + c, input[port].ch = had[k].ch, input[port].frames = had[k].frames;
   return 0;
 }
-static int input_raw(const char* path, uint32_t ports) {
+static int input_raw(int first, uint32_t ports, const char* path) {
   uint32_t len;
-  uint8_t* b = ports <= IN_PORTS ? read_file(path, &len) : 0;
+  uint8_t* b = first >= 0 && first + ports <= IN_PORTS ? read_file(path, &len) : 0;
   if (!b) return -1;
-  for (uint32_t c = 0; c < ports; ++c) input[c].x = (const float*)(const void*)b + c, input[c].ch = ports, input[c].frames = len / (4 * ports);
+  for (uint32_t c = 0; c < ports; ++c) input[first + c].x = (const float*)(const void*)b + c, input[first + c].ch = ports, input[first + c].frames = len / (4 * ports);
   return 0;
 }
 // The box's transport ("clock STATE TEMPO"): a start at frame 0, a mark every sixteenth
@@ -203,6 +221,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   if (hash == exb_hash("exb_alloc") || hash == exb_hash("_Znwm") || hash == exb_hash("_Znam")) return (exb_fn)my_alloc;
   if (hash == exb_hash("exb_core")) return (exb_fn)my_core;
+  if (hash == exb_hash("__cxa_pure_virtual")) return (exb_fn)abort;
   if (hash == exb_hash("exb_log")) return (exb_fn)my_log;
   if (hash == exb_hash("exb_part")) return (exb_fn)my_part;     // the service's control instance: handle 900
   if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
@@ -238,6 +257,8 @@ int main(int argc, char** argv) {
   if ((r = exb_start(&c, &pc))) return fprintf(stderr, "run_service: exb_start %d\n", r), 1;
   const struct exb_render* rd = c.render;
   if (!rd) return fprintf(stderr, "run_service: not a render blob\n"), 1;
+  const uint32_t nout = x.h.out_count;
+  if (nout > OUT_PORTS) return fprintf(stderr, "run_service: %u output ports\n", nout), 1;
 
   // the case
   FILE* cf = fopen(argv[2], "r");
@@ -257,22 +278,34 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "block")) sscanf(line, "%*s %u", &block);
     else if (!strcmp(w, "stress")) stress = 1;
     else if (!strcmp(w, "least")) least = 1;
+    else if (!strcmp(w, "ftz")) {
+#ifdef __SSE__
+      _mm_setcsr(_mm_getcsr() | 0x8040u);   // flush to zero, denormals are zero
+#endif
+    }
+    else if (!strcmp(w, "alloc")) {
+      if (sscanf(line, "%*s %d %llx", &fixed_n, &fixed_at) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
+    }
     else if (!strcmp(w, "pool")) {   // pool SLOT FILE: a resident slot
       int slot;
       char path[600];
       if (sscanf(line, "%*s %d %599s", &slot, path) != 2 || pool_load(slot, path)) return fprintf(stderr, "run_service: bad pool line: %s", line), 2;
     }
-    else if (!strcmp(w, "in")) {   // in PORT FILE CH, or in FILE
+    else if (!strcmp(w, "in")) {   // in PORT FILE CH, in PORT FILE, or in FILE
       int port;
+      const char* bad = "run_service: bad in line: %s";
       char path[600];
       if (sscanf(line, "%*s %d %599s %u", &port, path, &a) == 3) {
-        if (input_load(port, path, a)) return fprintf(stderr, "run_service: bad in line: %s", line), 2;
-      } else if (sscanf(line, "%*s %599s", path) != 1 || input_raw(path, x.h.in_count)) return fprintf(stderr, "run_service: bad in line: %s", line), 2;
+        if (input_load(port, path, a)) return fprintf(stderr, bad, line), 2;
+      } else if (sscanf(line, "%*s %d %599s", &port, path) == 2) {
+        if (input_raw(port, 1, path)) return fprintf(stderr, bad, line), 2;
+      } else if (sscanf(line, "%*s %599s", path) != 1 || input_raw(0, x.h.in_count, path)) return fprintf(stderr, bad, line), 2;
     }
     else if (!strcmp(w, "clock") && nck < MAXCK && sscanf(line, "%*s %llu %u %u %u %u", &cks[nck].frame, &cks[nck].state, &cks[nck].starts, &cks[nck].tempo, &cks[nck].step) == 5) ++nck;
     else if (!strcmp(w, "view") && nview < MAXVIEW && sscanf(line, "%*s %i", &views[nview]) == 1) ++nview;
     else if (!strcmp(w, "clock")) {
-      if (sscanf(line, "%*s %u %u", &clk_state, &clk_tempo) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
+      if (nck < MAXCK && sscanf(line, "%*s %llu %u %u %u", &cks[nck].frame, &cks[nck].tempo, &cks[nck].state, &cks[nck].step) == 4) cks[nck].starts = (unsigned)nck + 1, ++nck;
+      else if (sscanf(line, "%*s %u %u", &clk_state, &clk_tempo) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
     }
     else if (!strcmp(w, "param") && (r = sscanf(line, "%*s %llu %u %u %u", &f, &a, &b, &n)) >= 3) e->frame = f, e->type = EXB_EV_PARAM, e->a = (uint16_t)a, e->b = b, e->n = r == 4 ? n : b, ++nev;
     else if (!strcmp(w, "trig") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_TRIG, e->a = (uint16_t)a, e->b = b, ++nev;
@@ -307,7 +340,7 @@ int main(int argc, char** argv) {
   memset(imem, 0, ib);
   heap = imem, heap_left = ib;
   struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = 0, .count = 1, .shared = shared, .mem = imem, .mem_bytes = ib, .shared_bytes = sb};
-  in_make = 1;
+  in_make = 1, alloc_n = 0;
   void* inst = rd->make(&m);
   in_make = 0;
   if (!inst) return fprintf(stderr, "run_service: make refused\n"), 1;
@@ -322,8 +355,9 @@ int main(int argc, char** argv) {
   const struct exb_param* pt = (const struct exb_param*)x.params;
   for (int k = 0; k < np; ++k) param[k] = pt[k].def;
   FILE* out = fopen(argv[3], "wb");
-  float* lr = malloc(sizeof(float) * 2 * block);
-  float* o[2] = {malloc(sizeof(float) * block), malloc(sizeof(float) * block)};
+  float* il = malloc(sizeof(float) * (nout ? nout : 1) * block);
+  float* o[OUT_PORTS];
+  for (uint32_t c = 0; c < nout; ++c) o[c] = malloc(sizeof(float) * block);
   float* in[IN_PORTS];
   for (int c = 0; c < IN_PORTS; ++c) in[c] = calloc(block, sizeof(float));
   if (x.h.in_count > IN_PORTS) return fprintf(stderr, "run_service: %u input ports\n", x.h.in_count), 1;
@@ -340,7 +374,7 @@ int main(int argc, char** argv) {
       if (e->type == EXB_EV_PARAM && e->a < np) param[e->a] = (float)e->b;
       ++k;
     }
-    memset(o[0], 0, sizeof(float) * block), memset(o[1], 0, sizeof(float) * block);
+    for (uint32_t c = 0; c < nout; ++c) memset(o[c], 0, sizeof(float) * block);
     for (int c = 0; c < x.h.in_count; ++c)
       for (uint32_t s = 0; s < fr; ++s) in[c][s] = at + s < input[c].frames ? input[c].x[(at + s) * input[c].ch] : 0.0f;
     clk_now = at, clk_end = at + fr;
@@ -354,9 +388,10 @@ int main(int argc, char** argv) {
     uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000u + (uint64_t)t1.tv_nsec - (uint64_t)t0.tv_nsec;
     total_ns += ns;
     if (ns > worst_ns) worst_ns = ns;
-    for (uint32_t s = 0; s < fr; ++s) lr[2 * s] = o[0][s], lr[2 * s + 1] = o[1][s];
+    for (uint32_t s = 0; s < fr; ++s)
+      for (uint32_t c = 0; c < nout; ++c) il[s * nout + c] = o[c][s];
     uint32_t keep = at + fr > frames ? (uint32_t)(frames - at) : fr;
-    fwrite(lr, sizeof(float), 2 * keep, out);
+    fwrite(il, sizeof(float), (size_t)nout * keep, out);
   }
   fclose(out);
   for (int k = 0; k < nview; ++k) {

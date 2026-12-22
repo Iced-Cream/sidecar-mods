@@ -9,7 +9,8 @@
 //   sends are only counted), --over US (with --time: each step over that)
 // CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
 //   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
-//   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT
+//   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT,
+//   H midi usba|usbc STATUS D1 D2 a message for the USB MIDI ports
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
@@ -89,10 +90,20 @@ static int my_lock(int inst, int index, int value, int delay) {
   if (value == EXB_UNLOCK && !was) return 0;
   return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? box_param[t][index] : value, 0, 0, delay);
 }
+static int ports;
 static int my_tell(const void* d, int n) {
+  if (!ports && n && *(const uint8_t*)d == 0x4F) return -1;
   printf("%lld tell", (long long)frame);
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
   return printf("\n"), 0;
+}
+// MIDI out: 7E every USB-A device, 7F the computer. While `ports 0`, it and the Rytm's MIDI OUT (a tell of 4F) take nothing
+static int ports = 1;
+static int my_midi(int dst, int status, int d1, int d2) {
+  if (!ports) return -1;
+  if (dst != 0x7E && dst != 0x7F) return printf("%lld bad midi %d\n", (long long)frame, dst), -1;
+  if (pi > 0) return ++sends, 0;
+  return printf("%lld midi %s %02x %02x %02x\n", (long long)frame, dst == 0x7E ? "usba" : "usbc", status, d1, d2), 0;
 }
 static uint64_t ns(void) {
   struct timespec t;
@@ -134,7 +145,8 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   (void)ctx;
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_core", (exb_fn)my_core}, {"exb_log", (exb_fn)my_log}, {"exb_part", (exb_fn)my_part},
-    {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
+    {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_midi_out", (exb_fn)my_midi},
+    {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
@@ -198,6 +210,7 @@ int main(int argc, char** argv) {
   // the case
   static struct { int64_t at; char s[300]; } cmds[8192];
   int ncmds = 0, len = 16, speed = 2;
+  int on_midi = 0;             // the tracks on the MIDI machine
   int64_t frames = 480000;
   double bpm = 125, period = 5760;
   for (int t = 0; t < TRACKS; ++t) {
@@ -212,6 +225,7 @@ int main(int argc, char** argv) {
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
     else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8;
+    else if (sscanf(l, "midi %d %d", &t, &v) == 2) vb[t - 1] = v, on_midi |= 1 << (t - 1);
     else if (sscanf(l, "voices %d %d", &t, &v) == 2) granted[t - 1] = v;
     else if (sscanf(l, "scale %d %d", &t, &v) == 2) len = t, speed = v;
     else if (sscanf(l, "stamplead %d", &t) == 1) stamp_lead = t;
@@ -228,7 +242,8 @@ int main(int argc, char** argv) {
 
   uint8_t b[256] = {0x33, 1};
   for (int t = 0; t < TRACKS; ++t) b[2 + t] = (uint8_t)vb[t];
-  msg(b, 14);
+  b[14] = (uint8_t)(on_midi >> 7), b[15] = on_midi & 127;
+  msg(b, on_midi ? 16 : 14);
   live.pattern = (uint16_t)item_of(0);
   event(EXB_EV_PROJECT, 0, 0);
   int playing = 0, at = 0, steps = 0;
@@ -288,9 +303,12 @@ int main(int argc, char** argv) {
         if ((recs_ready = p)) event(EXB_EV_PROJECT, 0, 0);
       } else if (sscanf(s, "lead %d", &p) == 1) {
         clk.lead = (uint32_t)p, event(EXB_EV_CLOCK, 0, 0);
-      } else {
+      } else if (sscanf(s, "ports %d", &p) == 1) {
+        ports = p;
+      } else {                 // a message's bytes: a 2D's, or after `raw` all of them
         uint8_t d[64] = {0x2D, 1};
         int z = 2, o = 0;
+        if (!strncmp(s, "raw ", 4)) s += 4, z = 0;
         for (unsigned h; z < 64 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
         msg(d, z);
       }

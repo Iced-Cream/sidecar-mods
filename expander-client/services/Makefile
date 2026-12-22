@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Sidecar services: one render EXB per machine (port plan WP1.1), built from upstream's engines
-# (../upstream/engines, unchanged) and the port's own glue here, and the Play control service (WP3.2a, play/).
+# The Sidecar services: one render EXB per machine (port plan WP1.1) and the insert, send FX and master effects (WP4.1),
+# built from upstream's engines (../upstream, unchanged) and the port's own glue here, and the control services, Play among
+# them (WP3.2a, play/).
 #   make                      the services for AArch64 (the expander) into build/aarch64/, and for the host (x86-64)
 #                             into build/host/
 #   make test                 the reference check (../tests/refs): every service against the reference renders,
-#                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
+#                             under qemu-user (REFS, FX_REFS, FX_MORE: the folders of the renders, see
+#                             ../tests/refs/README.md)
 #   make test-play            the Play service against upstream's sequencer (../tests/play)
 #   make test-display         the Display service against upstream's touchscreen app (../tests/display)
 # Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
@@ -14,6 +16,8 @@ EXPANDER_RUNTIME ?= ../../../expander-runtime
 RT := $(abspath $(EXPANDER_RUNTIME))
 ENG := ../upstream/engines
 OV := build/rt
+# TONE3000's NAM A2-Lite engine, for AMP
+NAM := ../upstream/third_party/nam/embedded/engines/cortex-a76/a2lite
 AARCH64_CXX ?= aarch64-linux-gnu-g++
 AARCH64_CC ?= aarch64-linux-gnu-gcc
 HOST_CXX ?= g++
@@ -23,7 +27,7 @@ QEMU ?= qemu-aarch64-static
 # As upstream's core build (core/Makefile CXXFLAGS / CFLAGS: -O2 -ffp-contract=fast -fPIC, ENG_FLAGS -DTEST), so the
 # float code contracts the same way; then what a blob needs (blob/exb.h: no C++ library, no exceptions, no RTTI).
 COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-asynchronous-unwind-tables \
-  -fno-stack-protector -fno-builtin-rand -w
+  -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-rand -w
 CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 CFLAGS := $(COMMON) -std=c99
 INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
@@ -33,10 +37,12 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
+# The machine services, then the effect services (WP4.1) and the track's last stage (WP4.3)
 MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
+EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
 # the control parts: no reference renders (samples: ../tests/pool, play: ../tests/play)
 CONTROLS := samples play
-SERVICES := $(MACHINES) $(CONTROLS)
+SERVICES := $(MACHINES) $(EFFECTS) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
@@ -65,10 +71,34 @@ samples_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp)
+  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
+# The effects: upstream's DSP is header code (../upstream/core/fx), the glue in fx/. -DSVC_AMP=n: AMP with n captures
+# playing at once; -DSVC_SENDS: the send FX's TYPEs on the insert slots; SVC_NAME the blob's label
+FXINC := -Ifx -I../upstream/core -I$(NAM)
+FX_GLUE := fx/amp_svc.cpp fx/sends.cpp
+insert_SRC := insert/insert_svc.cpp $(FX_GLUE)
+insert_FLAGS := $(FXINC) -DSVC_NAME='"INSERT"'
+insertamp_SRC := $(insert_SRC)
+insertamp_FLAGS := $(FXINC) -DSVC_NAME='"INSERT AMP"' -DSVC_AMP=2
+insertamp_CSRC := $(NAM)/nam_a2lite.c
+insertbus_SRC := $(insert_SRC)
+insertbus_FLAGS := $(FXINC) -DSVC_NAME='"INSERT BUS"' -DSVC_BUS -DSVC_SENDS
+sendfx_SRC := sendfx/sendfx_svc.cpp $(FX_GLUE)
+sendfx_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX"' -DSVC_SENDFX
+sendfxins_SRC := $(sendfx_SRC)
+sendfxins_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX INS"' -DSVC_SENDFX -DSVC_SENDS
+master_SRC := master/master_svc.cpp $(FX_GLUE)
+master_FLAGS := $(FXINC) -DSVC_NAME='"MASTER"'
+masteramp_SRC := $(master_SRC)
+masteramp_FLAGS := $(FXINC) -DSVC_NAME='"MASTER AMP"' -DSVC_AMP=2
+masteramp_CSRC := $(NAM)/nam_a2lite.c
+masterfx_SRC := $(master_SRC)
+masterfx_FLAGS := $(FXINC) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
+masterfx_CSRC := $(NAM)/nam_a2lite.c
+trackout_SRC := trackout/trackout_svc.cpp
 
 all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
@@ -82,12 +112,12 @@ $(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py common/a
 	touch $@
 
 define service
-$(1)_AOBJ := $$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))
-$(1)_HOBJ := $$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
+$(1)_AOBJ := $$(patsubst $(NAM)/%.c,build/aarch64/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC)))
+$(1)_HOBJ := $$(patsubst $(NAM)/%.c,build/host/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC)))
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
 	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
@@ -138,6 +168,15 @@ endef
 $(eval $(call display,aarch64,$(AARCH64_CC) -mno-outline-atomics,$(AARCH64_CXX) -mno-outline-atomics))
 $(eval $(call display,host,$(HOST_CC),$(HOST_CXX)))
 
+# NAM: the block upstream compiles it for (core/fx/amp.cpp), and its largest piece (ins::kChunk)
+NAMFLAGS := -DNAM_A2LITE_MAX_BUFFER_SIZE=16 -DNAM_A2LITE_BLOCK_HINT=12
+build/aarch64/obj/nam/%.o: $(NAM)/%.c $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(AARCH64_CC) $(CFLAGS) $(NAMFLAGS) -c -o $@ $<
+build/host/obj/nam/%.o: $(NAM)/%.c $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(CFLAGS) $(NAMFLAGS) -c -o $@ $<
+
 build/%.exb: build/%.elf
 	python3 $(OV)/tools/exbpack.py $< $@
 
@@ -180,10 +219,13 @@ test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build
 	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
 
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
+FX_REFS ?= /mnt/project-files/sidecar-0.5.3-refs/renders
+FX_MORE ?= /mnt/project-files/wp4.1/refs
 test: all build/aarch64/run_service
 	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
 	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
+	python3 ../tests/refs/check_fx.py --refs $(FX_REFS) --more $(FX_MORE) --qemu $(QEMU) --build build $(EFFECTS)
 
 # Play against upstream's sequencer (../tests/play/README.md)
 test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
