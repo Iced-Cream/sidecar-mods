@@ -273,9 +273,9 @@ def refusing():
     log = run("frames 1500000\n" + TAKE + CHANGED + "309000 rytm quiet 1\n310000 edit song=replay\n312000 edit song=confirm\n")
     check("a Rytm that does not answer: nothing written", not of(log, "set") and said(log, "nothing written"), log[-8:])
     # FILL and SONG keep out of each other's way
-    fill = "raw 63 01 01 00 00 01 00 00 00 01 00 00 00 05 00"
+    fill = "raw 65 01 01 00 00 01 00 00 00 01 00 00 00 05 00"
     log = run("frames 700000\n480 rytm trigs 0 1 1 5\n" + TAKE + "300000 pattern 0 127\n310000 edit song=replay\n312000 edit song=confirm\n312500 " + fill + "\n")
-    check("no FILL while a replay is being set up", [w[5] for w in of(log, "tell") if w[2] == "63"] == ["02"], [w for w in of(log, "tell") if w[2] == "63"])
+    check("no FILL while a replay is being set up", [w[5] for w in of(log, "tell") if w[2] == "65"] == ["02"], [w for w in of(log, "tell") if w[2] == "65"])
     log = run("frames 200000\n480 rytm trigs 0 1 1 5\n4800 " + fill + "\n4900 edit song=arm\n")
     check("no arming while a FILL writes", said(log, "a FILL is writing the pattern: not armed"), log)
     # a pattern the take does not play is not in the backup: the replay reaching it ends the undo

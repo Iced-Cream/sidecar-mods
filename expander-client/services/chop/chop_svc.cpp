@@ -16,7 +16,7 @@
 //
 // Parameters P1..P16: SRC SLC TUNE MRPH SEED NBR VEL LEV STUT SLEN TAPE TTIM ATK DEC DIR LOOP; OUT ST (16); LANE (17).
 //
-// Messages: SAMPLES' (samples/samples_svc.cpp), and, from the control service (numbers little endian, row as SRC's:
+// Messages: LIBRARY's (library/library_svc.cpp), and, from the control service (numbers little endian, row as SRC's:
 // bank * 127 + 1..127):
 //   'C' 'B' u16 row, u8 slices, u8 alts, u32 frames, u8 voice, alts x (u16 pool slot, u32 frames)
 //                                 a map begins: its sample's frames; voice: NEIGHBOUR CHANCE's draw is this voice's
@@ -424,7 +424,7 @@ struct Chop {
         else if (e.a == kLane) lane = e.b >= 8192;
         break;
       case EXB_EV_TRIG:
-        trig_seen = rs.ask = true;   // (SAMPLES: used now)
+        trig_seen = rs.ask = true;   // (LIBRARY: used now)
         report();
         hit(e.a, (int)e.b);
         break;
@@ -672,7 +672,7 @@ struct Chop {
     }
     float a[kN] = {0}, b[kN] = {0};
     players(a, st ? b : nullptr);
-    rs.held = rows::kNoSlot;   // the slot it plays, for SAMPLES' pin: the newest note's
+    rs.held = rows::kNoSlot;   // the slot it plays, for LIBRARY's pin: the newest note's
     uint32_t o = 0;
     for (const Note& n : note)
       if (!n.free() && n.order >= o && n.r.src.slot < rows::kNoSlot) o = n.order, rs.held = n.r.src.slot;

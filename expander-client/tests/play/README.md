@@ -16,6 +16,12 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
   the card (`run_play`'s `--card`).
 - `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its file.
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page and NOTE EDIT with upstream's,
+  pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
+  differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
+  millisecond, and the key mask while the page is closed.
+  Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
+  whose characters have different widths.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -27,6 +33,13 @@ Linux patch (WP0.1), its whole core linked as its tests link it, with the notes 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/play_oracle CXX=g++ CC=gcc
     python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the golden logs again
     python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random patterns
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the pictures again
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random keys and turns
+
+A random run of the page that differs is run once more with its pictures 20 ms later: Play takes a message off the page up
+to 10 ms after upstream does, and a picture can fall between the two.
+What still differs, a few pixels at the left edge in about one run in 300, is upstream reading a lane it never set:
+`../../upstream/patches/seq-page-lanes.patch` in the checkout makes both the same.
 
 A random pattern draws its tempo, tracks, lengths, speeds, swing, walks, notes, locks, slides, conditions, ratchets,
 order commands, random notes and key, then edits, mutes and FILL while it plays. Pattern switches and the track
@@ -56,7 +69,12 @@ line a command, `FRAME COMMAND`:
 | `midi ST D1 D2`, `nrpn CH M L V14` | the Rytm's own MIDI, as the runtime brings it |
 | `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
 | `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
-| `raw` and hex bytes | a message, whole |
+| `page TRACK`, `select TRACK` | the page opened, the track selected on the box |
+| `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
+| `shot NAME` | a picture of the page, with its LEDs and keys |
+| `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
 | hex bytes | a 2D message's body |
 
-The oracle takes `edit`, the transport, the patterns and hex bytes; the rest are `run_play`'s only.
+A line that starts with `+N` is N frames after the one before.
+
+The oracle takes `edit`, the transport, the patterns, `knob`, the page's commands and hex bytes; the rest are `run_play`'s only.

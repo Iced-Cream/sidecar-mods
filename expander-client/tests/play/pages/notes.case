@@ -1,0 +1,65 @@
+# The roll: a poly track's notes, the pattern's settings, the pages of a long track, a track with no steps, a plain track
+machine 1 0x48
+machine 2 0x4a
+machine 5 0x09
+machine 6 0x7f
+frames 960000
+9600 edit seq=track:1:on
++0 edit seq=step:1:1:60:100
++0 edit seq=step:1:1:64:90
++0 edit seq=step:1:1:67:80
++0 edit seq=step:1:5:62:127
++0 edit seq=step:1:9:65:40
++0 edit seq=step:1:17:70:100
++0 edit seq=lock:1:5:1:90
++0 edit seq=cond:1:9:12
++0 edit seq=len:1:40
++4800 page 1
++9600 shot open
++4800 turn 0 1            # the settings' encoders
++4800 shot enc_a
++4800 turn 1 3
++4800 shot enc_b
++4800 turn 1 -5
++4800 shot enc_b_down     # (the hint how to turn the track off)
++19200 shot hint_over
++4800 turn 2 2
++4800 shot enc_c
++4800 turn 3 4
++4800 shot enc_d
++4800 turn 4 1
++4800 shot enc_e
++4800 turn 6 3
++4800 shot enc_g
++4800 turn 7 1
++4800 shot enc_h
++168000 shot hint_gone
++4800 key 84 1            # PAGE held: the trig keys are the pages
++4800 shot page_held
++4800 tap 1
++4800 key 84 0
++4800 shot page_2
++4800 tap 84
++4800 shot page_tap
++4800 tap 40
++4800 shot left
++4800 tap 41
++4800 shot right
++4800 tap 3               # a trig key: a note put, and taken off again
++4800 shot tap_on
++4800 tap 3
++4800 shot tap_off
++4800 tap 33              # FLTR and the others with no trig held
++4800 shot fltr
++4800 select 2            # a Sidecar machine that is no poly track, one of another service, an analog one
++4800 shot plain
++4800 tap 0
++4800 shot plain_trig
++4800 select 5
++4800 shot juno
++4800 select 6
++4800 shot analog
++4800 select 1
++4800 shot back
++4800 tap 45              # NO: out
++9600 shot closed

@@ -25,3 +25,14 @@ jobs:
       - run: python tools/hash_expect.py --check
       - name: New files carry an SPDX licence line
         run: python expander-client/tools/check_spdx.py
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the bundle's stamp is the last commit of the page's sources
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The web page's tests, then its bundle
+        run: make -C expander-client/web test all

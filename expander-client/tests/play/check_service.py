@@ -329,13 +329,13 @@ ALL, EMPTY, LOCKED = range(3)
 
 def fill(at, job, track=2, values=(), p=11, fine=0, vel=0, order=UP, trigs=ALL, every=1, offset=0, seed=0):
     v = [x if isinstance(x, tuple) else (x, 0) for x in values]
-    return raw(at, 0x63, 1, job, *([] if job == UNDO else
+    return raw(at, 0x65, 1, job, *([] if job == UNDO else
                [track - 1, vel, 0 if vel else p - 1, fine, order, trigs, every, offset, seed >> 7, seed & 127, *[b for x in v for b in x]]))
 
 
 def results(log):
     """[(state, undo left, text)] of the jobs' ends"""
-    return [(b[2], b[3], bytes(b[4:]).decode()) for _, b in tells(log, "63") if b[2]]
+    return [(b[2], b[3], bytes(b[4:]).decode()) for _, b in tells(log, "65") if b[2]]
 
 
 def pattern(log, n=-1):
@@ -366,8 +366,8 @@ def fills():
     check("FILL: a track's trigs within its length get the values in order, with their banks, as the Rytm's own locks",
           b[0] == {"lock 2 11": ["1:3.16", "5:4.16", "9:5.16", "13:3.16"]}, b)
     check("... every other byte of the pattern stays, and it is written once, by its number", a[1] == b[1] and writes(log) == ["0"], (a, b, writes(log)))
-    check("... the mod hears that it runs, then what it did", [x[2] for x in ((b[1], b[2], bytes(b[4:]).decode()) for _, b in tells(log, "63"))] ==
-          ["FILLING..", "FILLED 4: FN+NO UNDO"] and results(log) == [(1, 1, "FILLED 4: FN+NO UNDO")], tells(log, "63"))
+    check("... the mod hears that it runs, then what it did", [x[2] for x in ((b[1], b[2], bytes(b[4:]).decode()) for _, b in tells(log, "65"))] ==
+          ["FILLING..", "FILLED 4: FN+NO UNDO"] and results(log) == [(1, 1, "FILLED 4: FN+NO UNDO")], tells(log, "65"))
     log = run(FILL_HEAD + fill(4800, VALUES, values=[10, 20, 30, 40, 50], p=1, order=SPRD) + fill(48000, VALUES, 3, [7], p=1, every=2, offset=1) +
               "90000 rytm show 0\n" + fill(96000, CLEAR, p=1, every=2) + "140000 rytm show 0\n" + fill(144000, UNDO) + "190000 rytm show 0\n")
     both = {"lock 2 1": ["1:10", "5:20", "9:40", "13:50"], "lock 3 1": ["2:7", "4:7"]}

@@ -2,7 +2,8 @@
 
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
-instances, the chords and the pads, the MIDI machine, FILL and SONG. It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
+instances, the chords and the pads, the MIDI machine, FILL, SONG, and the SEQ page with NOTE EDIT (WP6.1). It is one
+EXB (`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
 make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
@@ -22,6 +23,11 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `fill.cpp` | FILL: what upstream's page does around the patch and the writer: a job, its result, the undo |
 | `../../upstream/core/song/`, `project_key.*` | SONG's take, its file, the recorder, the replay and the restore, with one patch (`../../upstream/UPSTREAM.md`) |
 | `song.cpp` | in place of `core/song/song.cpp`: the engine around them, with the runtime's clock, dumps and card |
+| `../../upstream/core/ui/` | upstream's SEQ page and NOTE EDIT as they are drawn, its canvas, widgets and CC0 fonts; one patch |
+| `seq_page.h` | the page's half of upstream's `seq.cpp`: keys, encoders, questions, NOTE EDIT, undo, the LEDs. `seq.cpp` includes it at its end |
+| `page.h`, `page_draw.cpp` | the copy of what the page shows, and `draw()`, which runs upstream's page over that copy |
+| `page_svc.cpp` | in place of `core/ui/remote.cpp`: opening and closing, which keys the page takes, when it is drawn |
+| `labels.cpp` | the names of P1..P16 on the lock pages, a machine at a time |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
 | `play_svc.cpp` | the runtime's side: events, clock, how much a step does, wakes |
 | `shim/`, `libc.cpp` | what upstream's files include, and the few C library calls they make |
@@ -80,7 +86,7 @@ From the mod:
 | `43` | `<track> <P1..P16, two bytes each>` | those words, when they change |
 | `11` | `<track>` | the end of a `04` or `44` |
 | `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
-| `63` | `<1 fill, 2 clear, 3 undo> <track> <0 a lock, 1 VELOCITY> <P - 1> <1 with a bank> <ORDER> <TRIGS> <EVERY> <OFFSET> <SEED, two bytes>`, then `<value> <bank x 16>` each | FILL, with the numbers of `seq/lockfill.h` and the values FROM .. TO in order, 1024 at most; an undo is its first byte alone. Answered with `63 01 <job> <0 runs, 1 done, 2 not done> <1 an undo is left> <text>` |
+| `65` | `<1 fill, 2 clear, 3 undo> <track> <0 a lock, 1 VELOCITY> <P - 1> <1 with a bank> <ORDER> <TRIGS> <EVERY> <OFFSET> <SEED, two bytes>`, then `<value> <bank x 16>` each | FILL, with the numbers of `seq/lockfill.h` and the values FROM .. TO in order, 1024 at most; an undo is its first byte alone. Answered with `65 01 <job> <0 runs, 1 done, 2 not done> <1 an undo is left> <text>` |
 | `64` | `01 <text>` | the project's name, for SONG's folder; without it, `_default` |
 | `64` | `02 <24 sends> <12 knobs> <route>` | the send FX as the box has them, on every change |
 | `64` | `04` | asks for SONG's state again |
@@ -103,12 +109,42 @@ mod makes a note route from the box to Play.
 
 The box side does not send these yet: today's client mod plays its tracks without Play.
 
+## The SEQ page and NOTE EDIT
+
+Drawn through the runtime's SCREEN, 128 x 64 pixels of one bit. `draw()` runs beside the sequencer's step and can be set
+aside at any instruction, so it never looks at the pattern: the step copies what the page shows when that has changed,
+and `draw()` works on the newest whole copy.
+
+| from the mod | bytes | what |
+|---|---|---|
+| `30` | `<10 + track>` | open that track's page |
+| `49` | `02 <track>` | the track selected on the box; the page follows a new one |
+| `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31` |
+| `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
+| `2D` | `08 <on> <track>` | SEQ mode, upstream's |
+| `63` | `<first character> <gap> <glyph>...` | the font's glyphs, in as many messages as it takes, once after Play starts: `../common/rytm_font.h` |
+
+To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
+
+- **Open, the page has its keys from the runtime** (`exb_keys`), not from messages. It names them by the profile's KEY
+  entries and takes the trigs, UP, DOWN, YES and DATA's push only while they mean something on the page, as upstream.
+  FUNC goes to the page and to the Rytm.
+- **The words are in the Rytm's own font** once the mod has sent it (`63`, decided 2026-12-22). Upstream sends the Rytm the
+  words and the Rytm draws them; SCREEN carries pixels only. The mod has the Rytm's text routine draw each character into
+  a bitmap of its own and sends what it finds. Play keeps the glyphs in memory only, and until it has them all the words
+  are in the CC0 3x5 font. The places are upstream's; how the Rytm rounds a centred text is taken to be as upstream's
+  preview does, not checked against a Rytm.
+- **LATENCY** (knob F) shows the clock's lead and does not turn: the runtime has it (decided 2026-12-21).
+- **A pattern still being read** takes no edits.
+- **Lock pages of the send FX and of the INSERT chain** show the knobs of a slot that is off: Play does not know what those
+  services are set to.
+
 ## Step locks
 
 Play says lock and unlock (`exb_lock`), and the runtime keeps the lock in force, between the box's value and the
 modulation (decided 2026-12-21). A knob turned under a lock is heard when the lock ends. This needs an expander-runtime
 with `exb_lock` (main from 2026-12-21). FILL and SONG need one with `exb_box_midi`
-(expander-runtime PR 107), and SONG one with the file jobs and `exb_file_append` (PRs 108 and 109). SONG's memory is
+(expander-runtime PR 107), and SONG one with the file jobs and `exb_file_append` (PR 109). SONG's memory is
 5 MB of the instance.
 
 ## Time a step takes
@@ -122,12 +158,14 @@ with `exb_lock` (main from 2026-12-21). FILL and SONG need one with `exb_box_mid
 | four full tracks | 10 us | 30 us | 55 us | 96 to 158 us (PLAY) |
 | four full tracks on the MIDI machine | 8 us | 35 us | 66 us | 108 us |
 | SONG: a take, its replay and undo, and a take of 65536 events read | 3 us | 18 us | 20 us | 141 us (the first step) |
+| four full tracks, the SEQ page open: locks turned, then all 256 notes in NOTE EDIT | 8 us | 28 us | 71 us | 140 to 160 us |
 
 A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
-is 100 us a step. The worst ones are PLAY, which can go over it with four such tracks, and reading a full page's record. A step begins no new block of
-notes after 55 us and no record after 15. The step that takes a pattern dump, patches it and writes it back is 50 to 80 us,
-and it happens only while the Rytm is stopped. SONG's
-worst after the first step are the replay's CONFIRM and UNDO, 80 to 100 us, with the Rytm stopped. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
+is 100 us a step. The worst ones are PLAY, which can go over it with four such tracks, reading or writing a full page's record, and a
+NOTE EDIT turn over everything in such a track. A step begins no new block of
+notes after 55 us and no record after 15. The step that takes a pattern dump, patches it and writes it back
+is 50 to 80 us, and it happens only while the Rytm is stopped. SONG's worst after the first step are the
+replay's CONFIRM and UNDO, 80 to 100 us, with the Rytm stopped. Twenty edit lines sent in one millisecond take 90 to 210 us, which only the test
 cases do.
 
 ## Not here
@@ -144,7 +182,8 @@ cases do.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
-- **The SEQ page, NOTE EDIT and the LEDs** are WP6.1's, and MIDI keyboards on the Pi are not read.
+- **The box's half of the SEQ page**: today's client mod does not open it, send SEQ mode or the font, or show its LEDs.
+- **MIDI keyboards on the Pi** are not read.
 - **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
   and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).
 - **Arpeggiator UPDN on a step with more than 17 notes** plays as UP: upstream writes past a buffer there

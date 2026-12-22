@@ -11,8 +11,12 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `core/fx/` | the effects' DSP, part of the row above: `insert.h` (the INSERT chains), `send_fx.h` with `cloudseed_fx.h`, `rings_fx.h`, `tape_fx.h`, `halo_fx.h`, `stutter_fx.h` (the send FX), `sat_fx.h` (SAT), `limiter.h` (the master's), `knob_labels.h` | `ace19d7` | GPL-2.0-or-later; the MIT parts in them (Cloud Seed, Rings and others) are named in `core/fx/THIRD_PARTY_LICENSES.txt` |
 | `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
+| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts, without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
+| `lvgl/` | lvgl/lvgl, the sources those pages reach and their headers (the list is in `tools/sync_upstream.sh`) | `c016f72` (9.4.0, the commit `pi/ui/fetch-lvgl.sh` pins) | MIT (`LICENCE.txt`) |
 | `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
 | `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
+| `core/ui/` | the SEQ page's drawing, the canvas, the widgets, part of `core/` above; the fonts in `core/ui/fonts/` are original glyphs | `ace19d7` | GPL-2.0-or-later; the fonts CC0 1.0 (`core/ui/fonts/LICENSE`) |
+| `web-next/`, `web/lfo.js`, `VERSION` | sidecar-firmware's web page (all of `web-next`), the LFO figures it reads from `web/`, and the release it says it is | `ace19d7` | GPL-2.0-or-later; its fonts OFL-1.1 and libraries MIT (`web-next/public/licenses/`) |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).
@@ -30,9 +34,14 @@ sidecar-firmware checkout and shows the difference against what is committed.
   the recovery of a journal goes line by line; base64 and checksums are done in smaller pieces; a take keeps an index of
   its pattern changes and transport events, so a replay does not search 65536 events in one step. Same files, same replay
   (compared with the unpatched code on 400 random takes).
+- `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
+  Upstream reads it unset for a very short note that ends just before the steps shown.
+- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing and Settings cards are the port's
+  (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
+  and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
-The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine parts of `core/voices.cpp`, written as the services
-under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,
+The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine
+parts of `core/voices.cpp`, written as the services under `services/`, the modulation layer, `services/modulation/`, around the effects `core/fx/amp.cpp`, `sidechain.h`,
 `master.cpp`, `insert.cpp`'s audio side and `pi/engine/masterfx_pi.cpp`, and after them `core/fx/out_mix.h` with
 `pi/engine/output.cpp`'s limit) names in each file the upstream file and commit it replaces; later upstream changes to it
 are carried over by hand.

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
 // side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
-// patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine), fill.cpp (FILL), song.cpp
-// (SONG). README.md has the messages.
+// patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine), fill.cpp (FILL), song.cpp (SONG),
+// page_svc.cpp (the SEQ page's keys and opening: page.h). README.md has the messages.
 #pragma once
 #include <stdint.h>
 
@@ -22,7 +22,7 @@ constexpr int kAhead = 96;                   // frames the sequencer works ahead
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 
 // What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
-enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kFillJob = 0x63, kSong = 0x64 };
+enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kSong = 0x64, kFillJob = 0x65 };
 // The 64's kinds, both ways (README.md)
 enum : uint8_t { kSongProject = 1, kSongFx = 2, kSongFxOne = 3, kSongState = 4 };
 
@@ -37,6 +37,8 @@ int on(int vi);                                 // the track whose notes voice v
 int part(int r, int* first);                 // track r's instances now
 int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
 int playing(int r, int k);                   // the same, a lock over it
+const char* label(int r, int k, char* b, int cap);   // machine parameter k's name on the Rytm (labels.cpp), "" unused
+bool grain(int r);                                    // DSP SAMPLE or SAMPLER in its GRAIN mode, whose knobs have other names
 void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
 void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
 void trig_off(int r);
@@ -99,7 +101,7 @@ namespace fill {
 enum : uint8_t { kValues = 1, kClear = 2, kUndo = 3 };   // a job
 enum : uint8_t { kRunning = 0, kIsDone = 1, kNot = 2 };  // how it stands, in what the mod is told
 void reset();
-void request(const uint8_t* b, int n);          // the 63's body (README.md)
+void request(const uint8_t* b, int n);          // the 65's body (README.md)
 void answer(const uint8_t* m, int n);           // a SysEx the box sent
 void project();                                 // EXB_EV_PROJECT
 bool project_loading();                         // its records are away
@@ -153,6 +155,11 @@ bool waiting();                              // the pattern to play is still bei
 bool jobs();                                 // one piece of loading or saving; true: more to do
 bool watch();                                // a pinned track's silence is not told yet
 bool work();                                 // something plays, waits or is to be saved: wake again soon
+
+// The SEQ page (seq_page.h; seq.h has ui_key, ui_enc, view_request, selected_track, page_closed)
+void page_hello();                           // the box forgot its LEDs
+bool page_busy();                            // a time runs on the page that no event ends: wake again soon
+bool picture(uint32_t ms, bool all);         // what the page shows into page::back() (page.h); false: as before
 
 bool edit(const char* line, char* out, int cap);   // an edit line (upstream's console: seq=...)
 }  // namespace seq

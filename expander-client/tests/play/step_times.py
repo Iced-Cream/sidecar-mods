@@ -17,7 +17,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def heavy(tracks, slides=True):
+def heavy(tracks, slides=True, page=False):
     """Steps full of what a step can hold: 4 notes, 8 locks, ratchets, chances, a random walk, a fast arpeggiator."""
     out = ["bpm 187.5", "frames 960000", "machine 1 0x00", "machine 2 0x0a", "machine 9 0x14", "machine 5 0x11"]
     at = 480
@@ -44,8 +44,14 @@ def heavy(tracks, slides=True):
                 e(f"seq=cond:{t}:{s}:{60 + s % 60}")
     if tracks > 1:
         e("arp=5:mode=3,spd=5,rng=2,gate=1,swng=1")
+    if page:                # the SEQ page over it: a trig held, its lock page turned, NOTE EDIT over everything selected
+        out += ["200000 page 1"] + [f"{k + 4800} {c}" for k in range(240000, 880000, 80000) for c in ("key 0 1", "tap 31")]
+        out += [f"{k + 4848 + 960 * j} turn 1 1" for k in range(240000, 880000, 80000) for j in range(20)]
+        out += [f"{k + 28800} {c}" for k in range(240000, 880000, 80000) for c in ("key 0 0", "turn 8 1", "key 80 1", "tap 78", "key 80 0")]
+        out += [f"{k + 28848 + 960 * j} turn 4 {1 - j % 2 * 2}" for k in range(240000, 880000, 80000) for j in range(20)]
+        out += [f"{k + 52800} {c}" for k in range(240000, 880000, 80000) for c in ("key 80 1", "tap 44", "key 80 0", "tap 45", "tap 45")]
     out += ["240000 play", "330000 pattern 1 0", "480000 pattern 0 1", "600000 project", "900000 stop"]
-    return "\n".join(out) + "\n"
+    return "\n".join(sorted(out, key=lambda l: int(l.split()[0]) if l[0].isdigit() else -1)) + "\n"
 
 
 def song():
@@ -67,7 +73,8 @@ def main():
     o = a.parse_args()
     names = {os.path.splitext(os.path.basename(c))[0]: open(c).read() for c in o.cases or sorted(glob.glob(HERE + "/cases/*.case"))}
     if not o.cases:
-        names.update({"one full track": heavy(1), "four full tracks": heavy(4), "four, no slides": heavy(4, False), "SONG": song()})
+        names.update({"one full track": heavy(1), "SONG": song(), "four full tracks": heavy(4), "four, no slides": heavy(4, False), "four, the page": heavy(4, page=True)})
+        names.update({"page " + os.path.basename(c)[:-5]: open(c).read() for c in sorted(glob.glob(HERE + "/pages/*.case"))})
     print(f"us a step, this machine x {o.pi:g}, the median of {o.runs} runs each")
     for name, text in names.items():
         times = {}
