@@ -5,6 +5,7 @@
 
 #include "exb.h"
 #include "page.h"
+#include "rytm_font.h"
 #include "ui/remote.h"
 
 using namespace core;
@@ -126,6 +127,9 @@ bool from_mod(int op, const uint8_t* b, int n) {
       return true;
     case 0x32:
       if (n >= 3) seq::ui_enc(b[0], (int)b[1] - 64, b[2] != 0, open_);
+      return true;
+    case rytm_font::kOp:
+      if (rytm_font::take(b, n)) all = true;     // the page again, in it
       return true;
     default:
       return false;

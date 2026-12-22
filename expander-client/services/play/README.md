@@ -94,13 +94,18 @@ and `draw()` works on the newest whole copy.
 | `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31` |
 | `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
 | `2D` | `08 <on> <track>` | SEQ mode, upstream's |
+| `63` | `<first character> <gap> <glyph>...` | the font's glyphs, in as many messages as it takes, once after Play starts: `../common/rytm_font.h` |
 
 To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
 
 - **Open, the page has its keys from the runtime** (`exb_keys`), not from messages. It names them by the profile's KEY
   entries and takes the trigs, UP, DOWN, YES and DATA's push only while they mean something on the page, as upstream.
   FUNC goes to the page and to the Rytm.
-- **The words are in the CC0 3x5 font.** Upstream has the Rytm write them in its own font, which a service has no way to.
+- **The words are in the Rytm's own font** once the mod has sent it (`63`, decided 2026-12-22). Upstream sends the Rytm the
+  words and the Rytm draws them; SCREEN carries pixels only. The mod has the Rytm's text routine draw each character into
+  a bitmap of its own and sends what it finds. Play keeps the glyphs in memory only, and until it has them all the words
+  are in the CC0 3x5 font. The places are upstream's; how the Rytm rounds a centred text is taken to be as upstream's
+  preview does, not checked against a Rytm.
 - **LATENCY** (knob F) shows the clock's lead and does not turn: the runtime has it (decided 2026-12-21).
 - **A pattern still being read** takes no edits.
 - **Lock pages of the send FX and of the INSERT chain** show the knobs of a slot that is off: Play does not know what those
@@ -143,7 +148,7 @@ cases do.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
-- **The box's half of the SEQ page**: today's client mod does not open it, send SEQ mode or show its LEDs.
+- **The box's half of the SEQ page**: today's client mod does not open it, send SEQ mode or the font, or show its LEDs.
 - **MIDI keyboards on the Pi** are not read.
 - **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
   and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).

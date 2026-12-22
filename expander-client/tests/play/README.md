@@ -15,6 +15,8 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
   millisecond, and the key mask while the page is closed.
+  Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
+  whose characters have different widths.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -58,7 +60,7 @@ line a command, `FRAME COMMAND`:
 | `page TRACK`, `select TRACK` | the page opened, the track selected on the box |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
 | `shot NAME` | a picture of the page, with its LEDs and keys |
-| `raw` and hex bytes | a message, whole |
+| `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
 | hex bytes | a 2D message's body |
 
 A line that starts with `+N` is N frames after the one before.

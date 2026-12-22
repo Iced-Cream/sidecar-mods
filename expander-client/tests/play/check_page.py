@@ -4,7 +4,8 @@
 keys the page takes. README.md has the cases.
 
   check_page.py [--build ../../services/build] [--target host|aarch64] [CASE ...]
-      each pages/*.case through the service, against upstream's kept in pages/*.shots
+      each pages/*.case through the service, against upstream's kept in pages/*.shots, and once more with the 3x5 font sent as
+      the Rytm's own
   check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update
       those again, from upstream's code
   check_page.py --oracle ... --fuzz N [--seed S]
@@ -34,6 +35,17 @@ def shots(cmd):
     if bad:
         sys.exit(f"{cmd[-1]}: {bad[0]}")
     return [(w[2], w[3:7], bytes.fromhex(w[7])) for w in map(str.split, r.stdout.splitlines()) if w[1:2] == ["shot"]]
+
+
+def with_font(text):
+    """The case with the 3x5 font sent as the Rytm's own: nothing may look different."""
+    with open(HERE + "/../../upstream/core/ui/fonts/font3x5.h") as f:
+        cols = [int(x, 16) for l in f if l.startswith("    0x") for x in l.split("//")[0].replace(",", " ").split()]
+    glyphs = [f"03 04 {cols[k]:02x} {cols[k + 1]:02x} {cols[k + 2]:02x}" for k in range(0, len(cols), 3)]
+    font = [f"0 raw 63 01 {0x20 + k:02x} 01 " + " ".join(glyphs[k:k + 8]) for k in range(0, 64, 8)]
+    lines = text.splitlines()
+    first = next(i for i, l in enumerate(lines) if l[:1].isdigit())
+    return "\n".join(lines[:first] + font + lines[first:]) + "\n"
 
 
 def drawn(want, got):
@@ -139,7 +151,14 @@ def main():
                 for name, state, picture in shots([o.oracle, case]):
                     f.write(" ".join([name, *state, base64.b64encode(zlib.compress(picture, 9)).decode()]) + "\n")
         want = [(w[0], w[1:5], zlib.decompress(base64.b64decode(w[5]))) for w in map(str.split, open(gold))]
-        return case, want, shots(play + [case])
+        got = shots(play + [case])
+        text = open(case).read()
+        if " raw 63 " not in text and not differ(want, got):
+            with tempfile.NamedTemporaryFile("w", suffix=".case") as f:
+                f.write(with_font(text))
+                f.flush()
+                got = shots(play + [f.name])
+        return case, want, got
     failed = total = 0
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         for case, want, got in pool.map(both, cases):

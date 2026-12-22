@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -110,6 +111,39 @@ struct Cmd {
   int64_t at;
   std::string s;
 };
+// The Rytm's text drawing, for a case that has a font of its own (63: ../../services/common/rytm_font.h): each item is a
+// strip of columns, set down on upstream's pixels where the item's alignment puts it
+struct Char { int advance; std::vector<uint8_t> cols; };
+std::map<int, Char> font;
+int font_gap = 0;
+void font_glyphs(const std::vector<int>& m) {
+  font_gap = m[3];
+  int c = m[2];
+  for (size_t i = 4; i < m.size(); i += 2 + (size_t)m[i], ++c)
+    font[c] = {m[i + 1], std::vector<uint8_t>(m.begin() + (long)i + 2, m.begin() + (long)i + 2 + m[i])};
+}
+void write_words(const ui::Canvas& c, uint8_t* fb) {
+  memcpy(fb, c.fb, ui::kBytes);
+  for (const ui::TextItem& t : c.txt) {
+    std::vector<uint8_t> strip;
+    for (const char* s = t.s; *s; ++s) {
+      Char g = font.count(*s) ? font[*s] : font['?'];
+      g.cols.resize((size_t)g.advance);
+      strip.insert(strip.end(), g.cols.begin(), g.cols.end());
+    }
+    if (strip.empty()) continue;
+    strip.resize(strip.size() - (size_t)font_gap);
+    const int w = (int)strip.size(), align = t.flags & 3;
+    for (int i = 0; i < w; ++i)
+      for (int j = 0; j < 5; ++j) {
+        const int x = i + (align == 1 ? t.x - w / 2 : align == 2 ? t.x - w : t.x), y = t.y + j;
+        if (x < 0 || x > 127 || y > 63) continue;
+        uint8_t& b = fb[(7 - y / 8) + 8 * x];
+        const bool on = (strip[(size_t)i] >> j & 1) != (t.flags >> 2 & 1);
+        b = (uint8_t)(on ? b | 1 << y % 8 : b & ~(1 << y % 8));
+      }
+  }
+}
 bool key_taken(int code) { return keys.size() > 3 + (size_t)(code / 7) && (keys[3 + code / 7] >> (code % 7) & 1); }
 void shot(const std::string& name) {
   static ui::Canvas c;
@@ -119,7 +153,8 @@ void shot(const std::string& name) {
   if (!psram) psram = (rytm::SampleRamPool*)fb;
   ui::kSeqPage.draw(c, 0, 1, (uint32_t)now_ms());
   psram = ram;
-  ui::preview(c, fb);
+  if (font.empty()) ui::preview(c, fb);
+  else write_words(c, fb);
   // the keys that come and go: a trig key, YES, UP, DATA's push
   printf("%lld shot %s %d %d%d%d%d ", now_h(), name.c_str(), ui::remote_open(), key_taken(0), key_taken(0x44), key_taken(0x42), key_taken(0x78));
   for (uint8_t b : trig_leds) printf("%02x", b);
@@ -254,6 +289,10 @@ int main(int argc, char** argv) {
       } else if (w == "master") {    // the pattern's change length in sixteenths
         in >> a;
         sx(0x2D, {4, 127, len & 127, len >> 7, speed, 0, a & 127, a >> 7});
+      } else if (w == "raw") {       // a whole message: only the font's
+        std::vector<int> m;
+        for (int x; in >> std::hex >> x;) m.push_back(x);
+        if (m[0] == 0x63) font_glyphs(m);
       } else {
         std::vector<int> m;          // <hex of a 2D's body>
         for (int x; sscanf(w.c_str(), "%x", &x) == 1;) {

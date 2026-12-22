@@ -2,8 +2,8 @@
 // services/play/page_draw.cpp - draws the SEQ page with upstream's own code (../../upstream/core/ui, unchanged) from the
 // Picture the step handed over (page.h). Everything here runs in draw(), but for back() and publish().
 //
-// The text is upstream's preview of it: the same places and sizes in the 3x5 font of sidecar-firmware (CC0). On upstream's
-// page the Rytm writes the words itself, in its own font, which DRAW has no way to ask for.
+// The words are in the Rytm's own font once the mod has sent it (common/rytm_font.h), at upstream's places. Until then they
+// are upstream's preview of them, in the 3x5 font of sidecar-firmware (CC0).
 #include <string.h>
 
 #include "arp/arp.h"
@@ -14,6 +14,7 @@
 #include "machines.h"
 #include "page.h"
 #include "poly.h"
+#include "rytm_font.h"
 #include "seq/rng.h"
 #include "seq/seq.h"
 #include "ui/extra.h"
@@ -128,7 +129,7 @@ void draw(const struct exb_canvas* c) {
   take();
   // Its own limit on how often the playhead moves has been kept by the step already
   ui::seq_draw(page, 0, 1, ms += ui::kPlayheadMs);
-  ui::preview(page, seen);
+  rytm_font::preview(page, seen);
   uint8_t* rows = (uint8_t*)c->pixels;
   for (int y = 0; y < ui::kH; ++y)
     for (int x = 0; x < ui::kW; x += 8) {
