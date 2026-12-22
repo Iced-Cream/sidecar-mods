@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/play/play_svc.cpp - the Play control service (port plan WP3.2a): the runtime's side of it. Events in, the
+// clock, how much a step may do and when the next one comes. README.md has the messages.
+//
+// Upstream runs its sequencer in the audio program, a block of notes at each block it renders. Here the render
+// instances run on their own cores and take events for a frame ahead, so Play stays kAhead frames before their next
+// block: each step makes the blocks that are missing and sleeps. A step that comes late costs nothing until it is later
+// than kAhead.
+#include "exb_desc.h"
+#include "hooks.h"
+#include "midim/midim.h"
+#include "page.h"
+#include "play.h"
+#include "ui/remote.h"
+
+using namespace core;
+
+namespace {
+constexpr uint32_t kStepUs = 55;         // of a step's 100: no new piece of work is begun after this
+constexpr uint32_t kJobUs = 15;          // ... and no record after this: packing a full page is the longest piece there is
+constexpr uint32_t kPlayUs = 1000;       // the next step while something plays: each pass of the control core
+constexpr uint32_t kWatchUs = 10000;     // ... while a tail is watched
+constexpr int64_t kLost = 4800;          // 100 ms behind: the time in between is not made up for
+constexpr uint32_t kFromBox = 0x7D;      // an EXB_EV_MIDI's device: the box itself (the wire's NOTE_SRC_BOX)
+constexpr int kHungry = 8;               // so many steps with no time left over: a piece of SONG's all the same
+constexpr int kStampTag = 0x0A;          // the profile's STAMP entry: u16 frames, u16 lead (docs/WIRE.md)
+
+struct Inst {
+  uint32_t frames;                       // the box's block
+  void* song;                            // SONG's memory
+  bool fresh, idle;
+};
+// The blob has writable globals (upstream's sources keep their state so), so it is loaded once a box and has one
+// instance; make() may not write them, the first step does.
+int64_t now_frame, next_frame, stamp_lead;
+uint64_t step_us;                        // this step's start
+uint32_t clk_state, clk_starts, clk_step;
+uint64_t clk_frame;
+bool clk_seen;
+int hungry;                              // steps since SONG's card work had its turn
+
+bool time_left(uint32_t us) { return exb_now() - step_us < us; }
+
+void clock_now() {
+  struct exb_clock c;
+  exb_clock(&c);
+  seq::set_bpm(c.tempo / 10.0);
+  seq::set_latency_now((int)c.lead);
+  song::tempo(c.tempo);
+  bool starts = clk_seen && c.starts != clk_starts;
+  if (!clk_seen || c.state != clk_state || starts) {
+    seq::transport_to(c.state == EXB_PLAY ? seq::kPlay : c.state == EXB_PAUSE ? seq::kPause : seq::kStop, starts);
+    song::transport(c.state == EXB_PLAY ? 1 : c.state == EXB_PAUSE ? 2 : 0, starts);
+  }
+  // A mark is news when it is another than the last one; the clock still holds the last play's after a start
+  if (clk_seen ? c.step != clk_step || c.step_frame != clk_frame : c.state == EXB_PLAY) {
+    seq::mark(c.step, (int64_t)c.step_frame - stamp_lead);
+    song::mark(c.step, (int64_t)c.step_frame - stamp_lead);
+  }
+  clk_state = c.state, clk_starts = c.starts, clk_step = c.step, clk_frame = c.step_frame, clk_seen = true;
+}
+
+void from_mod(const uint8_t* d, int n) {
+  if (n < 2 || d[1] != 1) return;
+  const uint8_t* b = d + 2;
+  int nb = n - 2;
+  switch (d[0]) {
+    case 0x2D:
+      song::state(b, nb);
+      return seq::state(b, nb);
+    case 0x33:
+      return voice::machines(b, nb);
+    case 0x45: {
+      if (nb != 3) return;
+      uint8_t m[10] = {0xF0, 0x7D, 0x52, 0x54, d[0], 1, b[0], b[1], b[2], 0xF7};
+      arp::sysex(m, sizeof m);
+      return;
+    }
+    case 0x43:                           // the MIDI machine's words: <track> <P1..P16, two bytes each>
+    case 0x44: {                         // ... and a trig: <track> <note> <velocity> <0 its sequencer, 1 a pad> <P1..P16>
+      int at = d[0] == 0x44 ? 4 : 1;
+      if (nb < at + 32 || b[0] >= seq::kRytmTracks || !midi::on(b[0])) return;
+      midi::words(b[0], b + at);
+      if (d[0] == 0x44 && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
+      return midi::said(b[0], next_frame);
+    }
+    case 0x3B:
+      midi::kit_switched();
+      return arp::kit_changed();
+    case 0x35:
+      fill::link_lost();
+      midi::link_lost(false);
+      song::link_lost();
+      page::hello();
+      return seq::hello();
+    case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
+      if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)
+      if (!b[3] && seq::owns_voice(ui::remote_track_voice(b[0]))) return;   // its own trig makes no note on a track Play plays
+      return live::trig(b[0], b[1], b[2]);
+    case 0x11:
+      if (nb >= 1) live::trig_off(b[0]);
+      return;
+    case 0x10:                           // a pad's or key's note: <track> <note> <velocity, 0 off>
+      if (nb >= 3) live::note(b[0], b[2] != 0, b[1], b[2]);
+      return;
+    case kEditLine: {
+      char line[160];
+      uint8_t out[2 + 200] = {kEditLine, 1};
+      int k = nb < (int)sizeof line - 1 ? nb : (int)sizeof line - 1;
+      memcpy(line, b, (size_t)k), line[k] = 0;
+      if (!seq::edit(line, (char*)out + 2, sizeof out - 2) && !midi::command(line, (char*)out + 2, sizeof out - 2) &&
+          !song::command(line, (char*)out + 2, sizeof out - 2))
+        return;
+      tell(out, 2 + (int)strlen((char*)out + 2));
+      return;
+    }
+    case kFillJob:
+      return fill::request(b, nb);
+    case kSong:
+      return song::message(b, nb);
+    default:
+      page::from_mod(d[0], b, nb);
+      return;
+  }
+}
+
+void event(const struct exb_event& e) {
+  if (page::event(e)) return;
+  switch (e.type) {
+    case EXB_EV_MSG:
+      if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
+      return;
+    case EXB_EV_CLOCK:
+      return clock_now();
+    case EXB_EV_GRANT:
+      return voice::grants();
+    case EXB_EV_PROJECT:
+      fill::project();
+      return seq::project();
+    case EXB_EV_BOX_SYSEX:
+      fill::answer((const uint8_t*)e.data, (int)e.n);
+      return song::sysex((const uint8_t*)e.data, (int)e.n);
+    case EXB_EV_MIDI:                    // the mod's note route from the box's own port
+      if (e.b >> 24 == kFromBox) song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
+      return;
+    case EXB_EV_DONE:
+      return song::done(e.a, (int)e.b, (int)e.n);
+    case EXB_EV_LIVE: {
+      struct exb_live lv;
+      if (exb_live(&lv) == 0) seq::live_item(lv.pattern == kNoItem ? -1 : lv.pattern);
+      return;
+    }
+    case EXB_EV_RESET:
+      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true), fill::link_lost(), song::link_lost();
+      return;
+    default:
+      return;
+  }
+}
+
+void begin(void* song_mem) {
+  uint8_t p[4];
+  stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
+  clk_seen = false;
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
+  hungry = 0;
+  voice::grants(), seq::project(), clock_now();
+}
+
+uint32_t soonest(uint32_t a, uint32_t b) { return !a || (b && b < a) ? b : a; }
+
+void* make(const struct exb_make* m) {
+  Inst* i = (Inst*)exb_alloc(sizeof(Inst));
+  if (!i || !(i->song = exb_alloc(song::kBytes))) return nullptr;
+  i->frames = m->frames_max, i->fresh = true;
+  return i;
+}
+
+void step(void* inst, const struct exb_step* s) {
+  Inst* i = (Inst*)inst;
+  step_us = s->now_us, now_frame = (int64_t)s->frame, next_frame = now_frame + i->frames;
+  bool idle = i->idle;
+  if (i->fresh) i->fresh = false, idle = true, begin(i->song);
+  if (idle || (int64_t)seq::frames() < next_frame - kLost) seq::rewind();
+  voice::at(next_frame);
+  song::stepped(now_ms());
+  for (uint32_t k = 0; k < s->n_events; ++k) event(s->events[k]);
+  uint32_t ms = now_ms();
+  live::tick(ms);
+  seq::tick(ms);
+  page::tick(ms);
+  // At least one block a step, however slow it has been so far; while the pattern to play is still being read there are
+  // none to make, and a record goes first
+  if (seq::work())
+    for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
+  midi::tick(ms);
+  fill::tick(ms);
+  song::tick(ms);
+  bool jobs = true;
+  if (!seq::behind() || seq::waiting())
+    while (time_left(kJobUs) && (jobs = seq::jobs())) {}
+  if (++hungry > kHungry || time_left(kJobUs))
+    do hungry = 0;
+    while (song::idle() && time_left(kJobUs));
+  i->idle = !seq::work() && !live::open() && !midi::work();
+  if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
+  else if (!i->idle) exb_wake(kPlayUs);
+  else {
+    uint32_t us = soonest(fill::wake_us(), song::wake_us());
+    if ((seq::watch() || page::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
+    if (us) exb_wake(us);
+  }
+}
+
+void draw(void*, const struct exb_canvas* c) { page::draw(c); }   // beside the steps (page.h)
+
+const struct exb_control control = {EXB_IF, nullptr, make, step, draw, nullptr};
+}  // namespace
+
+namespace core {
+int64_t stream_next() { return next_frame; }
+int64_t stream_now() { return now_frame; }
+uint32_t now_us() { return (uint32_t)exb_now(); }
+uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
+void tell(const uint8_t* m, int n) { exb_tell(m, n); }
+void to_rytm(const uint8_t* m, int n) {
+  if (n < 1 || m[0] != 0xF0 || m[1] != 0x7D) return to_box(m, n);   // the box's own OS's (fill.cpp)
+  if (n <= 5) return;
+  int r = exb_tell(m + 4, n - 5);        // F0 7D 52 54 <cmd> ... F7: the mod's frame has its own ends
+  if (r < 0 && m[4] == midim::kDinCmd) midi::refused();
+}
+void log(const char* fmt, ...) {
+  char b[128];
+  va_list ap;
+  va_start(ap, fmt);
+  vsniprintf(b, sizeof b, fmt, ap);
+  va_end(ap);
+  exb_log(b);
+}
+}  // namespace core
+
+EXB_DESC = {.name = "PLAY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 64, .inst_bytes = 256 + song::kBytes};
+EXB_ENTRY { return &control; }

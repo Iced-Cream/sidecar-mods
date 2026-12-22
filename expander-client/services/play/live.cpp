@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/play/live.cpp - the pads' and keys' notes and the box's own trigs, for the tracks whose notes go through Play
+// (a sequenced track, one with its arpeggiator on, a chord played by hand). After upstream core/poly.cpp's midi(),
+// close_window() and pad_play() (sidecar-firmware ace19d7), with one large part gone: the mod says which track a note
+// is for, so no MIDI channel has to be matched to a voice by its timing.
+//
+// Kept from upstream: the Rytm's chromatic pads are mono, and send a displaced pad's note-off right after the next
+// note-on. An off within kStealMs of such an on is that, not a finger lifted: the note stays, and goes with its gesture.
+// Notes started within kGestureMs of each other are one chord, written back to the Rytm for the step it recorded (28).
+#include "hooks.h"
+#include "inst.h"
+#include "play.h"
+#include "poly.h"
+#include "ui/remote.h"
+#include "voices.h"
+
+extern "C" void* memset(void*, int, size_t);
+
+namespace core {
+namespace live {
+namespace {
+constexpr int kTracks = seq::kRytmTracks;
+constexpr uint8_t kSilent = 0xFF;
+struct Pads {
+  uint32_t held[4], kept[4];                // notes sounding; of these, the ones whose off was the Rytm's steal
+  uint32_t on_ms[128];
+  uint8_t plays[128];                       // the pitch note n started (PAD OCT over it), kSilent none
+  int16_t cur, prev;                        // the last note-on, the one it displaced; -1 none
+  uint32_t prev_ms, last_ms, g0;            // g0: the gesture's first note-on
+  uint32_t t0;                              // the chord window's start
+  uint8_t since, n;                         // note-ons since the track was last silent; notes[] in the window
+  uint8_t notes[poly::kMaxNotes];
+  bool open;
+};
+Pads pads[kTracks];
+
+bool bit(const uint32_t* b, int n) { return b[n >> 5] >> (n & 31) & 1; }
+bool silent(const Pads& c) { return !(c.held[0] | c.held[1] | c.held[2] | c.held[3]); }
+int voice_of(int r) { return ui::remote_track_voice(r); }
+
+// 6-OP FM and the note machines play a hand's notes together; another machine is mono under the pads unless its track
+// was given voices
+seq::PolyCfg live_cfg(int r) {
+  seq::PolyCfg c = seq::poly_of(r);
+  int m = ui::remote_track_machine(r);
+  bool chords = m == kFm || m == kMultiMachine || m == kWaveMachine || m == kGranMachine;
+  if (!chords && seq::poly_default(c)) c.voices = 1;
+  return c;
+}
+void start(int r, int n, int vel) {
+  int vi = voice_of(r), pitch = n + 12 * seq::pad_oct(vi);
+  Pads& c = pads[r];
+  c.plays[n] = kSilent;
+  if (pitch < 0 || pitch > 127) return;
+  c.plays[n] = (uint8_t)pitch;
+  voice::at(stream_next());
+  voice::track(vi, r);
+  if (!arp::live_on(vi, pitch, vel, r, n)) {
+    if (midi::on(r)) midi::live_on(r, pitch, vel, stream_next());
+    else inst::play_on(vi, pitch, vel, live_cfg(r));
+  }
+  seq::note(vi, true, pitch, vel, r);
+}
+void release(int r, int n) {
+  Pads& c = pads[r];
+  uint32_t m = ~(1u << (n & 31));
+  c.held[n >> 5] &= m, c.kept[n >> 5] &= m;
+  if (c.cur == n) c.cur = -1;
+  int vi = voice_of(r), pitch = c.plays[n];
+  if (pitch == kSilent || vi < 0) return;
+  c.plays[n] = kSilent;
+  voice::at(stream_next());
+  if (!arp::live_off(vi, r, n)) {
+    if (midi::on(r)) midi::live_off(r, pitch, stream_next());
+    else inst::play_off(vi, pitch);
+  }
+  seq::note(vi, false, pitch, 0, r);
+}
+void close_window(int r) {
+  Pads& c = pads[r];
+  c.open = false;
+  uint32_t set[4] = {c.held[0], c.held[1], c.held[2], c.held[3]};   // a pad that came late is the chord's while held
+  for (int i = 0; i < c.n; ++i) set[c.notes[i] >> 5] |= 1u << (c.notes[i] & 31);
+  c.n = 0;
+  int m = ui::remote_track_machine(r), shift = 12 * seq::pad_oct(voice_of(r)), k = 0;
+  if (m != kFm && m != kMultiMachine && m != kGranMachine) return;   // no chord words in its sound
+  uint8_t ns[16];
+  for (int n = 0; n < 128 && k < 16; ++n)
+    if (bit(set, n) && n + shift >= 0 && n + shift < 128) ns[k++] = (uint8_t)(n + shift);
+  if (k < 2) return;
+  poly::Detected d = poly::detect(ns, k);
+  uint8_t back[poly::kMaxNotes], msg[16];
+  if (d.c.chd) d.c.voi = poly::expand(d.root, d.c, back);
+  int root = d.root;
+  if (shift) root = root - shift < 36 ? 36 : root - shift > 84 ? 84 : root - shift;   // the Rytm's own octave
+  to_rytm(msg, poly::sysex_chord_write(msg, r, root, d.c));
+}
+}  // namespace
+
+void reset() {
+  memset(pads, 0, sizeof pads);
+  for (Pads& c : pads) c.cur = c.prev = -1, memset(c.plays, kSilent, sizeof c.plays);
+}
+
+void note(int r, bool on, int n, int vel) {
+  if (r < 0 || r >= kTracks || n < 0 || n > 127 || voice_of(r) < 0) return;
+  Pads& c = pads[r];
+  uint32_t ms = now_ms();
+  if (on) {
+    if (silent(c) || ms - c.last_ms > poly::kGestureMs) c.g0 = ms, c.since = 0;
+    c.prev = -1;
+    if (c.cur >= 0 && c.cur != n && ms - c.on_ms[c.cur] <= poly::kGestureMs) c.prev = c.cur, c.prev_ms = ms;
+    if (bit(c.held, n)) release(r, n);   // a pad of the chord again
+    c.cur = (int16_t)n, c.on_ms[n] = c.last_ms = ms;
+    if (c.since < 255) ++c.since;
+    c.held[n >> 5] |= 1u << (n & 31);
+    if (!c.open) c.open = true, c.t0 = ms, c.n = 0;
+    if (c.n < poly::kMaxNotes) c.notes[c.n++] = (uint8_t)n;
+    start(r, n, vel);
+    return;
+  }
+  if (n == c.prev && ms - c.prev_ms <= poly::kStealMs && bit(c.held, n)) {
+    c.kept[n >> 5] |= 1u << (n & 31), c.prev = -1;
+    return;
+  }
+  if (n == c.prev) c.prev = -1;
+  bool of_gesture = (int32_t)(c.on_ms[n] - c.g0) >= 0;
+  if (bit(c.held, n)) release(r, n);
+  for (int k = 0; k < 128; ++k)
+    if (bit(c.kept, k) && (of_gesture || (int32_t)(c.on_ms[k] - c.g0) < 0)) release(r, k);
+  if (silent(c)) {
+    if (c.since == 1 && c.open) c.n = 0;   // a lone note: a melody's, not a chord's
+    c.since = 0;
+  }
+}
+
+void trig(int r, int n, int vel) {
+  int vi = r >= 0 && r < kTracks ? voice_of(r) : -1;
+  n += vi < 0 ? 0 : 12 * seq::pad_oct(vi);
+  if (vi < 0 || n < 0 || n > 127) return;
+  voice::at(stream_next());
+  float p[16];
+  for (int k = 0; k < 16; ++k) {
+    int x = voice::playing(r, k);
+    p[k] = x < 0 ? 0 : (float)x / 128.0f;
+  }
+  voice::track(vi, r);
+  if (!arp::trig(vi, n, vel, p)) voice::trig(r, n, vel);
+}
+
+void trig_off(int r) {
+  int vi = r >= 0 && r < kTracks ? voice_of(r) : -1;
+  if (vi < 0) return;
+  voice::at(stream_next());
+  if (!arp::trig_off(vi)) voice::trig_off(r);
+}
+
+void tick(uint32_t ms) {
+  for (int r = 0; r < kTracks; ++r)
+    if (pads[r].open && (ms - pads[r].last_ms > poly::kGestureMs || ms - pads[r].t0 > 2000)) close_window(r);
+}
+bool open() {
+  for (const Pads& c : pads)
+    if (c.open) return true;
+  return false;
+}
+}  // namespace live
+}  // namespace core

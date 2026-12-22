@@ -1,0 +1,60 @@
+# The SONG page: nothing recorded, the MIDI CONFIG's how-to, a take, its replay after the question, UNDO REPLAY
+rytm
+machine 1 0x48
+bpm 125
+frames 2400000
+4800 pattern 0 127
++0 05 0 0
+9600 open 6
++9600 shot empty
++4800 tap 3               # T4: the how-to
++4800 shot how_to
++4800 tap 44
++4800 shot how_to_yes
++4800 tap 3
++4800 tap 45
++4800 shot how_to_no
++4800 tap 1               # T2, no take
++4800 shot no_take
++4800 tap 0               # T1
++48000 shot armed
++4800 tap 0
++4800 shot disarmed
++4800 tap 0
++48000 shot armed_again
+192000 play
++4800 shot rec
++4800 nrpn 1 1 3 5000
++4800 nrpn 1 1 3 5100
++4800 nrpn 1 1 4 77
++72000 shot rec_events
++4800 tap 2               # T3: a mark
++120000 shot rec_marked
++4800 key 80 1
++4800 shot func
++4800 key 80 0
++4800 stop
++96000 shot saved
++4800 tap 1
++4800 shot question
++4800 tap 45
++4800 shot question_no
++4800 tap 1
++4800 shot question_again
++4800 tap 44
++144000 shot ready
++4800 play
++72000 shot replay
++96000 shot replay_later
++48000 stop
++24000 shot replayed
++4800 shot undo_offered
++4800 tap 3
++4800 shot how_to_undo
++4800 tap 3
++4800 tap 4
++144000 shot undone
++4800 tap 4
++4800 shot undone_t5
++4800 tap 45
++9600 shot closed

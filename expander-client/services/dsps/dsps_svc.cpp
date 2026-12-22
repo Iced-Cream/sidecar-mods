@@ -9,8 +9,13 @@
 // Every sample plays through upstream's sample RAM engine, SampleModes (decided 2026-12-17): upstream's card stream
 // (StreamVoice), which it used for a sample not yet in RAM, is not ported. The sample comes from expander-core's box sample
 // pool, read as a guest (Q37): exb_pool_pcm gives a wholly resident slot's int16 frames for the current block (agreed
-// with the runtime work 2026-12-17; guest access is the runtime's WP1.4). A trig whose sample is not in yet waits for it, up to a second, as
-// upstream's RAM path does (ram_wait, kRamLateMs).
+// with the runtime work 2026-12-17). A trig whose sample is not in yet waits for it, up to a second, as upstream's RAM
+// path does (ram_wait, kRamLateMs).
+//
+// Which slot: SMP names a row of Sidecar's SAMPLES pool (bank and row), and LIBRARY, the control service of every track
+// (library/library_svc.cpp, which has the messages), says in which pool slot that row is. The voice's side is
+// common/row_slots.h: it tells LIBRARY the row it has and the slot it plays, keeps every answer, so a row it had before
+// plays at once, and asks again when a slot it was told no longer holds that sample (gone, or of another length).
 //
 // Parameters, as the Rytm's page: P1..P8 ENG STR BRI DMP MIX FB TUN LEV (the resonator; SAMPLER reads none of them),
 // P9..P16 TUN FIN SMP MOD STA END LOP LEV (SAMPLER: PLAY for MOD, LOOP for LOP). OUT ST (16), and DEC (17): the
@@ -20,6 +25,7 @@
 #include <string.h>
 
 #include "svc.h"
+#include "row_slots.h"
 #include "daisy_engine.h"
 #include "sample_modes.h"
 
@@ -38,7 +44,7 @@ namespace {
 
 using rytm::SampleModes;
 constexpr int kDecParam = 17;
-constexpr int kPool = 127;                  // pool/pool.h: rows a bank
+using rows::kNoSlot;
 constexpr int kDspsPlays = 9;               // voices.h
 enum { kPlayFwd, kPlayRev, kPlayFlp, kPlayRlp };
 constexpr uint32_t kRamLateFrames = 48000;  // kRamLateMs
@@ -48,14 +54,6 @@ inline int eng_zone(float p, int n) {   // machines.h
   v = v < 0 ? 0 : v > 127 ? 127 : v;
   int z = (v * n) >> 7;
   return z >= n ? n - 1 : z;
-}
-inline int pool_slot(float p11) {   // pool.cpp (CORE_MSAMP): the SMP word's bank and row; 0 off
-  if (!(p11 > 0)) return 0;
-  int i = (int)p11;
-  if (i > 127) i = 127;
-  int lo = (int)((p11 - (float)i) * 128.0f + 0.5f);
-  int c = (lo > 127 ? 7 : lo >> 4) * 128 + i, row = c & 127;
-  return row ? ((c >> 7) & 7) * kPool + row : 0;
 }
 float dec_coef(int v) {   // fx/out.cpp
   if (v <= 0) return 1.0f;
@@ -101,6 +99,8 @@ struct Dsps {
   bool trig, live, trig_seen;
   bool from_ram;            // a note plays from the pool (trigger_stream's kPathRam)
   int slot;                 // the slot it plays
+  uint32_t slot_frames;     // the frames it holds
+  rows::RowSlots rs;        // SMP's row, and where each row is, as LIBRARY said
   bool wait_on, wait_off;   // ram_wait: a trig waiting for its sample, its gate closed meanwhile
   uint8_t wait_note;
   uint32_t wait_frames;
@@ -115,7 +115,8 @@ struct Dsps {
     dec = 0;
     note = 48, level = 0.8f;
     trig = live = trig_seen = from_ram = wait_on = wait_off = false;
-    slot = 0;
+    slot = 0, slot_frames = 0;
+    rs.init();
     trig_note = 60;
     env_trig = env_off = r_env_trig = r_env_off = 0;
     r_env_g = 0, r_env_rel = false;
@@ -126,21 +127,20 @@ struct Dsps {
   }
   // trigger_stream's RAM path: true when it played (or nothing will), false when its sample is not in yet
   bool trigger(int n) {
-    int s = pool_slot(p[10]);
+    int s = rows::row_of(p[10]);
     if (s < 1 && kSampler) {   // SAMPLER's SMP OFF: nothing plays, nothing waits
-      eng.Stop(), from_ram = false;
+      eng.Stop(), from_ram = false, rs.held = kNoSlot;
       return true;
     }
-    struct exb_pool_info in;
-    const int16_t* pcm = s >= 1 ? exb_pool_pcm(s, &in) : nullptr;
-    if (!pcm) {
+    rows::Pcm in;
+    if (!rs.pcm(s, &in)) {
       if (from_ram) eng.Stop();
-      from_ram = false;
+      from_ram = false, rs.held = kNoSlot;
       return false;
     }
-    from_ram = true, slot = s;
+    from_ram = true, slot = rs.held = rs.slot_of[s], slot_frames = in.frames;
     trig_note = (float)n;
-    eng.Set(pcm, in.frames, in.rate, (int)in.channels);
+    eng.Set(in.data, in.frames, in.rate, in.ch);
     eng.SetFrames(-1, -1);
     eng.SetSnap(kSampler);
     float gp[8];
@@ -158,7 +158,7 @@ struct Dsps {
     ++env_trig;
     wait_on = false;
     if (!trigger(n)) {
-      if (pool_slot(p[10]) >= 1) wait_on = true, wait_off = false, wait_note = (uint8_t)n, wait_frames = 0;
+      if (rows::row_of(p[10]) >= 1) wait_on = true, wait_off = false, wait_note = (uint8_t)n, wait_frames = 0;
     }
   }
   void wait_step() {   // ram_wait_step, once a block
@@ -180,7 +180,7 @@ struct Dsps {
         else if (e.a == kDecParam) dec = (int)(e.b / 128);
         break;
       case EXB_EV_TRIG:
-        trig_seen = true;
+        trig_seen = rs.ask = true;   // (LIBRARY: used now)
         play(e.a, (int)e.b);
         break;
       case EXB_EV_RELEASE:   // voice_note_off
@@ -190,7 +190,7 @@ struct Dsps {
         break;
       case EXB_EV_RESET:   // the voice leaves the machine: ram_release
         eng.Stop();
-        from_ram = wait_on = false;
+        from_ram = wait_on = false, rs.held = kNoSlot;
         live = trig = false;
         break;
       default:
@@ -198,14 +198,17 @@ struct Dsps {
     }
   }
   void settle() {   // a 0x03 report: prepare_stream (no sample with the slot: the RAM note goes)
-    if (!trig_seen && pool_slot(p[10]) < 1 && from_ram) eng.Stop(), from_ram = false;
+    const int row = rows::row_of(p[10]);
+    if (!trig_seen && row < 1 && from_ram) eng.Stop(), from_ram = false, rs.held = kNoSlot;
+    rs.select(row);
     trig_seen = false;
   }
-  void msg(int, const uint8_t*, int) {}
-  bool sounding() const { return live; }
+  void msg(int, const uint8_t* d, int n) { rs.msg(d, n); }   // LIBRARY: where a row is
+  bool sounding() const { return live || rs.to_tell(); }
   bool render(int16_t* l, int16_t* r, bool st) {
     wait_step();
     wait_frames += svc::kBlock;
+    rs.tell();
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
@@ -216,7 +219,7 @@ struct Dsps {
     if (from_ram) {
       struct exb_pool_info info;   // the slot's frames, this block's (the pool may move them between blocks)
       const int16_t* pcm = exb_pool_pcm(slot, &info);
-      if (pcm) eng.Set(pcm, info.frames, info.rate, (int)info.channels);
+      if (pcm && info.frames == slot_frames) eng.Set(pcm, info.frames, info.rate, (int)info.channels);
       else eng.Stop();
       float gp[8];
       eng.SetLoop(pl.lpt);
@@ -284,7 +287,7 @@ int process(void* inst, const exb_block* b) { return static_cast<Inst*>(inst)->p
 // The worst state (Q32), the stress table's dearest (tests/refs/stress.py): STRCH on the stereo sample (slot 2),
 // struck hard, with RESON at full MIX (DSP SAMPLE; SAMPLER has no resonator). stress() runs outside process(), where
 // no pool slot can be read: it sets the knobs and leaves the trig waiting, so the timed blocks start it as soon as
-// slot 2 is in.
+// row 2 is in.
 void stress(void* inst) {
   Inst* x = static_cast<Inst*>(inst);
   svc::Ctx* saved = svc::cur();

@@ -1,0 +1,347 @@
+--- a/core/song/song.h
++++ b/core/song/song.h
+@@ -168,6 +168,11 @@
+   int n = 0, cap = 0;
+   uint32_t end;         // the last tick (STOP)
+   bool recovered;
++  // (the port: where the program changes, switches, PLAY and STOP are, so a replay's step need not walk 65536 events)
++  static constexpr int kMarks = 4096;
++  int marks[kMarks];
++  int nmarks;           // more than kMarks: some are not in it, and the events are walked
++  int next_switch(int from) const;   // the first kSw at from or after, -1 none
+   void clear();         // no events, no snapshot (the event memory kept)
+   bool push(const Ev& e);
+   void free();
+@@ -256,6 +261,7 @@
+ struct JsonRead {
+   const char* s = nullptr;
+   int n = 0, pos = 0, stage = 0;
++  int base = 0;           // (the port: s is a window of the file: the bytes gone before it, for err)
+   Take* t = nullptr;
+   bool ok = false, done = false;
+   char err[48];
+@@ -265,6 +271,13 @@
+ bool read_json(const char* s, int n, Take* t, char* err, int errcap);   // whole (tests)
+ // A journal (.jsonl) -> the take (its header line, then every whole event line; a cut last line dropped)
+ bool recover_journal(const char* s, int n, Take* t, char* err, int errcap);
++// (the port: the same in parts, for a journal read in pieces: its first line; each whole line after it, *last the newest
++// t, false: a line that ends the take; the end)
++bool recover_head(const char* s, int n, Take* t);
++bool recover_line(const char* s, int n, Take* t, uint32_t* last);
++void recover_end(Take* t, uint32_t last);
++// (the port: a dump's base64 the service decoded as the file came in stands in the text as "#0" .. "#5": its bytes)
++bool long_text(int k, Buf& out);
+ 
+ // ---- replay (replay.cpp; pure: the messages go to a Port)
+ struct Port {
+@@ -292,6 +305,8 @@
+   uint32_t mutes = 0;
+   int next_sw = -1;        // the next kSw to expect
+   bool pc_sent = false;
++  int pc_sw = -1;          // (the port: pc_time(pc_sw) is pc_at)
++  uint32_t pc_at = 0;
+   bool running = false;
+   static constexpr int kSwWait = 4 * kPpq;
+   uint32_t sent = 0, skipped = 0, reanchors = 0, pcs = 0;
+--- a/core/song/model.cpp
++++ b/core/song/model.cpp
+@@ -110,8 +110,17 @@
+ 
+ CORE_COLD bool dump_ok(const uint8_t* m, int n, uint8_t* id) {
+   if (n < 15 || m[0] != 0xF0 || m[1] != 0 || m[2] != 0x20 || m[3] != 0x3C || m[4] != 0x07 || m[n - 1] != 0xF7) return false;
++  // (the port: a dump is checked inside a control step of 100 us, so 64 bytes at a time; the same sum)
+   uint32_t sum = 0;
+-  for (int i = 10; i < n - 5; ++i) sum += m[i];
++  int i = 10;
++  for (; i + 64 <= n - 5; i += 64) {
++    uint64_t w[8], lanes = 0;
++    memcpy(w, m + i, 64);
++    for (uint64_t x : w) lanes += (x & 0x00FF00FF00FF00FFull) + (x >> 8 & 0x00FF00FF00FF00FFull);
++    sum += (uint32_t)((lanes & 0x0000FFFF0000FFFFull) + (lanes >> 16 & 0x0000FFFF0000FFFFull) +
++                      (((lanes & 0x0000FFFF0000FFFFull) + (lanes >> 16 & 0x0000FFFF0000FFFFull)) >> 32));
++  }
++  for (; i < n - 5; ++i) sum += m[i];
+   int ck = m[n - 5] << 7 | m[n - 4], len = m[n - 3] << 7 | m[n - 2];
+   // the sum from byte 9 or from byte 10: the Rytm leaves its object number out of it (core/seq/rytm_dump.h [measured on
+   // hardware]; with object 0 the two agree) - an answer after a switch to A02 carried 1 there [rytm-emu]
+@@ -175,17 +184,8 @@
+ }
+ 
+ // ---- Buf
+-CORE_COLD bool Buf::reserve(int c) {
+-  if (c <= cap) return true;
+-  int nc = cap ? cap : 256;
+-  while (nc < c) nc *= 2;
+-  uint8_t* q = new uint8_t[nc];
+-  if (!q) return false;
+-  if (n) memcpy(q, p, n);
+-  delete[] p;
+-  p = q, cap = nc;
+-  return true;
+-}
++// (the port: a control instance allocates in make() only, so the service gives each Buf its memory once, for good)
++CORE_COLD bool Buf::reserve(int c) { return c <= cap; }
+ CORE_COLD bool Buf::add(const void* d, int k) {
+   if (k <= 0) return true;
+   if (!reserve(n + k + 1)) return false;
+@@ -203,10 +203,7 @@
+   va_end(ap);
+   return add(b, k < (int)sizeof b ? k : (int)sizeof b - 1);
+ }
+-CORE_COLD void Buf::free() {
+-  delete[] p;
+-  p = nullptr, n = cap = 0;
+-}
++CORE_COLD void Buf::free() { n = 0; }
+ 
+ // ---- Take
+ CORE_COLD void Take::clear() {
+@@ -216,25 +213,31 @@
+   kit.clear(), pat.clear(), settings.clear(), global.clear(), kit2.clear();
+   has_fx = false;
+   memset(fx_send, 0, sizeof fx_send), memset(fx_knob, 0, sizeof fx_knob), fx_route = 0;
+-  n = 0, end = 0, recovered = false;
++  n = 0, end = 0, recovered = false, nmarks = 0;
+ }
+ CORE_COLD bool Take::push(const Ev& e) {
+-  if (n >= cap) {
+-    if (cap >= kMaxEvents) return false;
+-    int nc = cap ? cap * 2 : 1024;
+-    if (nc > kMaxEvents) nc = kMaxEvents;
+-    Ev* q = new Ev[nc];
+-    if (!q) return false;
+-    if (n) memcpy(q, ev, sizeof(Ev) * n);
+-    delete[] ev;
+-    ev = q, cap = nc;
++  if (n >= cap) return false;   // (the port: the service gave it its events, kMaxEvents)
++  if (e.type == kPc || e.type == kSw || e.type == kPlay || e.type == kStop) {
++    if (nmarks < kMarks) marks[nmarks] = n;
++    ++nmarks;
+   }
+   ev[n++] = e;
+   return true;
+ }
++CORE_COLD int Take::next_switch(int from) const {
++  if (nmarks > kMarks) {
++    for (int i = from; i < n; ++i)
++      if (ev[i].type == kSw) return i;
++    return -1;
++  }
++  int lo = 0, hi = nmarks;
++  while (lo < hi) marks[(lo + hi) / 2] < from ? lo = (lo + hi) / 2 + 1 : hi = (lo + hi) / 2;
++  for (; lo < nmarks; ++lo)
++    if (ev[marks[lo]].type == kSw) return marks[lo];
++  return -1;
++}
+ CORE_COLD void Take::free() {
+-  delete[] ev;
+-  ev = nullptr, n = cap = 0;
++  n = 0;
+   kit.free(), pat.free(), settings.free(), global.free(), kit2.free();
+ }
+ 
+--- a/core/song/json.cpp
++++ b/core/song/json.cpp
+@@ -64,7 +64,7 @@
+ 
+ // the dumps, base64, at most kB64Piece raw bytes a call (a multiple of 3: the pieces' text joins into one base64):
+ // true while there is more (UNDO REPLAY re-review N2: a 15 KB pattern X is not encoded in one control-core pass)
+-constexpr int kB64Piece = 3072;
++constexpr int kB64Piece = 1536;   // (the port: 3072 upstream)
+ bool sysex_piece(const Take& t, Buf& o, int& bi, int& off, bool& first) {
+   const Buf* d[5] = {&t.kit, &t.pat, &t.settings, &t.global, &t.kit2};
+   static const char* const kName[5] = {"kit_x", "pattern_x", "settings_x", "global_x", "kit2_x"};   // (kit2: a backup's)
+@@ -299,6 +299,7 @@
+   int l;
+   if (!x.str(&a, &l)) return false;
+   out.clear();
++  if (l == 2 && a[0] == '#') return long_text(a[1] - '0', out) || (x.bad = true, false);
+   if (!out.reserve(l / 4 * 3 + 4)) return false;
+   int k = b64_decode(a, l, out.p, out.cap);
+   if (k < 0) return x.bad = true, false;
+@@ -505,7 +506,7 @@
+ }  // namespace
+ 
+ CORE_COLD void JsonRead::begin(const char* text, int len, Take* take) {
+-  s = text, n = len, pos = 0, stage = 0, t = take, ok = false, done = false;
++  s = text, n = len, pos = 0, base = 0, stage = 0, t = take, ok = false, done = false;
+   err[0] = 0;
+   t->clear();
+ }
+@@ -514,7 +515,7 @@
+   if (done) return false;
+   Lex x{s, n, pos};
+   auto fail = [&](const char* why) {
+-    sniprintf(err, sizeof err, "%s at byte %d", why, x.p);
++    sniprintf(err, sizeof err, "%s at byte %d", why, base + x.p);
+     ok = false, done = true;
+     return false;
+   };
+@@ -566,13 +567,38 @@
+   return r.ok;
+ }
+ 
+-CORE_COLD bool recover_journal(const char* s, int n, Take* t, char* err, int errcap) {
++// (the port: upstream's one function, in parts; recover_journal is them over a whole text)
++CORE_COLD bool recover_head(const char* s, int n, Take* t) {
+   t->clear();
++  Lex x{s, n, 0};
++  bool ev = false;
++  return read_head(x, t, &ev) && !ev;
++}
++CORE_COLD bool recover_line(const char* s, int n, Take* t, uint32_t* last) {
++  Lex y{s, n, 0};
++  if (y.peek() == '[') {
++    Ev v;
++    if (!read_event(y, &v)) return false;
++    if (!t->push(v)) return false;
++    *last = v.t;
++  } else if (y.peek() == '{') {   // {"end":t}
++    bool st = false;
++    const char* k;
++    int kl;
++    while (y.key(&st, &k, &kl)) {
++      int64_t q;
++      if (is(k, kl, "end") && y.num_i(&q)) *last = (uint32_t)q;
++      else if (!y.skip()) break;
++    }
++  }
++  return true;
++}
++CORE_COLD void recover_end(Take* t, uint32_t last) { t->end = last, t->recovered = true; }
++
++CORE_COLD bool recover_journal(const char* s, int n, Take* t, char* err, int errcap) {
+   int line_end = 0;
+   while (line_end < n && s[line_end] != '\n') ++line_end;
+-  Lex x{s, line_end, 0};
+-  bool ev = false;
+-  if (!read_head(x, t, &ev) || ev) {
++  if (!recover_head(s, line_end, t)) {
+     if (err) sniprintf(err, errcap, "bad journal header");
+     return false;
+   }
+@@ -582,26 +608,10 @@
+     int e = p;
+     while (e < n && s[e] != '\n') ++e;
+     if (e >= n) break;   // a cut last line: dropped
+-    Lex y{s, e, p};
+-    if (y.peek() == '[') {
+-      Ev v;
+-      if (!read_event(y, &v)) break;
+-      if (!t->push(v)) break;
+-      last = v.t;
+-    } else if (y.peek() == '{') {   // {"end":t}
+-      bool st = false;
+-      const char* k;
+-      int kl;
+-      while (y.key(&st, &k, &kl)) {
+-        int64_t q;
+-        if (is(k, kl, "end") && y.num_i(&q)) last = (uint32_t)q;
+-        else if (!y.skip()) break;
+-      }
+-    }
++    if (!recover_line(s + p, e - p, t, &last)) break;
+     p = e + 1;
+   }
+-  t->end = last;
+-  t->recovered = true;
++  recover_end(t, last);
+   return true;
+ }
+ 
+--- a/core/song/replay.cpp
++++ b/core/song/replay.cpp
+@@ -23,6 +23,20 @@
+ }  // namespace
+ 
+ CORE_COLD uint32_t pc_time(const Take& t, int sw) {
++  if (t.nmarks <= Take::kMarks) {   // (the port: the same over the marks)
++    const Ev& s = t.ev[sw];
++    int m = 0, hi = t.nmarks;
++    while (m < hi) t.marks[(m + hi) / 2] < sw ? m = (m + hi) / 2 + 1 : hi = (m + hi) / 2;
++    int k = m - 1;
++    while (k >= 0 && t.ev[t.marks[k]].type != kSw && t.ev[t.marks[k]].type != kPlay) --k;
++    uint32_t prev = k >= 0 ? t.ev[t.marks[k]].t : 0;
++    for (int j = m - 1; j > k; --j) {
++      const Ev& e = t.ev[t.marks[j]];
++      if (e.type == kPc && e.a == s.b && t.marks[j] > 0) return e.t > prev ? e.t : prev + 1;
++    }
++    uint32_t at = s.t > 2 * kPpq ? s.t - 2 * kPpq : 0;
++    return at > prev ? at : prev + 1;
++  }
+   const Ev& s = t.ev[sw];
+   uint32_t prev = 0;
+   int from = 0;
+@@ -40,19 +54,20 @@
+ 
+ // ---- Replayer
+ CORE_COLD void Replayer::begin(const Take* t) {
+-  take = t, idx = 0, offset = 0, mutes = t ? t->mutes : 0, running = false, pc_sent = false;
++  take = t, pc_sw = -1, idx = 0, offset = 0, mutes = t ? t->mutes : 0, running = false, pc_sent = false;
+   sent = skipped = reanchors = pcs = 0;
+   ended = false;
+   int64_t stop_t = -1;
+   uint32_t last = t ? t->end : 0;   // without a recorded STOP: the take's last tick, or its last event
+-  for (int i = 0; t && i < t->n; ++i) {
+-    if (t->ev[i].type == kStop) stop_t = t->ev[i].t;
+-    if (t->ev[i].t > last) last = t->ev[i].t;
+-  }
++  for (int i = 0; t && i < t->nmarks && i < Take::kMarks; ++i)   // (the port: over the marks; a take with no STOP at the end
++    if (t->ev[t->marks[i]].type == kStop) stop_t = t->ev[t->marks[i]].t;   // of them is walked)
++  if (t && (stop_t < 0 || t->nmarks > Take::kMarks))
++    for (int i = 0; i < t->n; ++i) {
++      if (t->ev[i].type == kStop) stop_t = t->ev[i].t;
++      if (t->ev[i].t > last) last = t->ev[i].t;
++    }
+   end_t = stop_t >= 0 ? (uint32_t)stop_t : last;
+-  next_sw = -1;
+-  for (int i = 0; t && i < t->n; ++i)
+-    if (t->ev[i].type == kSw) { next_sw = i; break; }
++  next_sw = t ? t->next_switch(0) : -1;
+ }
+ 
+ CORE_COLD void Replayer::mute_to(uint32_t mask, Port& p) {
+@@ -95,7 +110,8 @@
+ CORE_COLD void Replayer::advance(uint32_t t_now, Port& p) {
+   if (!running || !take) return;
+   int64_t rec = (int64_t)t_now + offset;
+-  if (next_sw >= 0 && !pc_sent && rec >= (int64_t)pc_time(*take, next_sw)) {
++  if (next_sw >= 0 && !pc_sent && pc_sw != next_sw) pc_sw = next_sw, pc_at = pc_time(*take, next_sw);
++  if (next_sw >= 0 && !pc_sent && rec >= (int64_t)pc_at) {
+     uint8_t m[2] = {(uint8_t)(0xC0 | (((take->cfg.auto_ch ? take->cfg.auto_ch : 14) - 1) & 15)), (uint8_t)(take->ev[next_sw].b & 127)};
+     p.send(m, 2);
+     pc_sent = true;
+@@ -109,10 +125,7 @@
+       // up to kSwWait ticks (a Rytm without the 2D reports: then on, unanchored)
+       if (rec < (int64_t)e.t + kSwWait) break;
+       ++idx;
+-      int nx = -1;
+-      for (int i = idx; i < take->n; ++i)
+-        if (take->ev[i].type == kSw) { nx = i; break; }
+-      next_sw = nx, pc_sent = false;
++      next_sw = take->next_switch(idx), pc_sent = false;
+       continue;
+     }
+     send_event(e, p);
+@@ -141,10 +154,7 @@
+     ++idx;
+   }
+   if (idx == next_sw) ++idx;
+-  int nx = -1;
+-  for (int i = next_sw + 1; i < take->n; ++i)
+-    if (take->ev[i].type == kSw) { nx = i; break; }
+-  next_sw = nx, pc_sent = false;
++  next_sw = take->next_switch(next_sw + 1), pc_sent = false;
+   advance(t_now, p);
+ }
+ 
+@@ -191,8 +201,7 @@
+     all[na++] = v;
+   };
+   add(t->pattern);
+-  for (int i = 0; i < t->n; ++i)
+-    if (t->ev[i].type == kSw) add(t->ev[i].b & 127);
++  for (int i = t->next_switch(0); i >= 0; i = t->next_switch(i + 1)) add(t->ev[i].b & 127);
+   plays = na + 1;
+   partial = plays > kUndoMax;
+   nvisit = partial ? (t->pattern >= 0 && t->pattern != current ? 1 : 0) : na;

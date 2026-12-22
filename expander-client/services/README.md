@@ -1,12 +1,17 @@
-# Machine render services (port plan WP1.1)
+# Render services: the machines (port plan WP1.1) and the effects (WP4.1)
 
 Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is ported as its own EXB render service,
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
 adds is the glue that upstream's `core/voices.cpp` and the machine's own module did for one voice.
+The Play control service (WP3.2a) is described in `play/README.md`, the Display control service (WP6.2) in
+`display/README.md`.
+A control service talks to the web page with `common/web.h` (`../web/README.md`, "The channel").
 
 ```sh
 make EXPANDER_RUNTIME=<expander-runtime checkout>        # build/aarch64/*.exb and build/host/*.exb
 make test EXPANDER_RUNTIME=...                           # the reference check (../tests/refs/README.md)
+make pooltest EXPANDER_RUNTIME=... EXPANDER_CORE=...      # the sample machines on the box pool (below)
+make test-library EXPANDER_RUNTIME=... EXPANDER_CORE=...  # the pool lists (below)
 python3 ../tests/refs/stress.py                          # the stress table (after make build/host/run_service)
 python3 ../tests/refs/sizes.py                           # the sizes table
 ```
@@ -23,11 +28,16 @@ python3 ../tests/refs/sizes.py                           # the sizes table
 | WAVETABLE | core/wavetable/wavetable.cpp (built-in tables) | 24 of 24 bit exact | 8 notes, 7 unison lanes, QUANT, table B, LADDER |
 | DSP SAMPLE | `play_mono`'s DSP SAMPLE branch, `trigger_stream`'s RAM path, the dsps render | 12 of 12 bit exact (RAM) | STRCH on a stereo sample, RESON at full MIX |
 | SAMPLER | the same, SAMPLER's PLAY words, no resonator | 12 of 12 bit exact (RAM) | STRCH on a stereo sample |
+| LIVE IN | core/livein/livein.cpp `render`, `post` | 9 of 9 bit exact | MON TRIG, the gate and the limiter working |
+| GRANULAR | core/granular/granular.cpp | 16 of 16 bit exact | 64 grains (the cap) on a stereo file, ANIM, the OUT pair |
+| CHOP | core/chop/chop.cpp's hits and render, slicemap.cpp | 14 of 14 bit exact | 8 looped POLY slices, MRPH, stereo, the OUT pair |
+| MULTISAMPLE | core/msamp/msamp.cpp's notes and render | 9 of 9 bit exact | 16 looping stereo notes, the OUT pair |
 
 Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128). Parameter 16 is OUT ST. Each service
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
-DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
+DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
+the trig is the sequencer lane's, its note a slice's number).
 
 ## Sizes (AArch64, from `sizes.py`)
 
@@ -39,12 +49,19 @@ DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay).
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
 | WAVETABLE | 65 KB | 64 KB | 3 KB | 3 KB | 10.6 MB |
-| DSP SAMPLE | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
-| SAMPLER | 65 KB | 64 KB | 16 KB | 16 KB | 8 KB |
+| DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
+| GRANULAR | 21 KB | 64 KB | 13 KB | 1.0 MB | 1.1 MB |
+| CHOP | 20 KB | 64 KB | 47 KB | 47 KB | 64 KB |
+| MULTISAMPLE | 15 KB | 64 KB | 209 KB | 821 KB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
 the grain window; their instance holds the pluck's delay line. The samples themselves are the pool's, not counted.
+GRANULAR's wanted memory is its live ring (5.46 s): with the least its live sources are silent and the rest plays. Its
+shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments, as upstream; the least
+holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
 
 ## The sample services
 
@@ -53,13 +70,290 @@ the grain window; their instance holds the pluck's delay line. The samples thems
   to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
   checked against the RAM references.
 - **The samples come from expander-core's box sample pool**, read as a guest (Q37, decided 2026-12-17), through
-  `exb_pool_pcm(slot, &info)` (the call agreed with the runtime work 2026-12-17; guest access is the runtime's WP1.4,
-  not in PR 62): interleaved int16 frames plus a guard frame, valid for the current
+  `exb_pool_pcm(slot, &info)` (expander-runtime PR 71): interleaved int16 frames plus a guard frame, valid for the current
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
+- **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
+  the box pool, LIBRARY says (below). A voice keeps every answer, so a row it had
+  before plays at once, and asks again when the slot no longer holds that sample.
+- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, not done yet). Until then two things differ from
+  0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
+  the whole file; and a first trig of a sample not loaded yet waits for the whole load (dropped after 1 s), where
+  upstream's ONE and LOOP stream at once. `exb_sample` is not used: the pool does its job.
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).
+
+## GRANULAR, CHOP, MULTISAMPLE and LIVE IN
+
+Each service's head lists its messages byte for byte. What upstream's machine did beside its sound (files, lists, editors)
+is the control service's (WP5.2), which these messages are the seam to:
+
+| service | from the control service | to it |
+|---|---|---|
+| GRANULAR | `'G' 'K'` what a SRC row is (a file, a live source, PAD, BELLS) | - |
+| CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'A'` an audition; `'C' 'L'` LAZY on or off | `'C' 'R'` a row without a map; `'C' 'T'` a LAZY tap |
+| MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back; `'M' 'A'` LIBRARY's answer | `'M' 'W'` the row it has, and whether its instrument is here |
+| LIVE IN | - | `'L' 'S'` input level, gate, guard |
+
+GRANULAR and CHOP also speak LIBRARY's messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
+gets its instrument from LIBRARY too, regions and pool slots, and drops one that did not come whole and asks again.
+
+Where they differ from 0.5.3:
+
+- **GRANULAR's grain cap** is upstream's default, 64 a voice. Its console line `gr=grains:N` and its limit of 24 notes over
+  all voices are not here.
+- **GRANULAR's files** play their first 2^22 frames, as upstream's.
+- **CHOP without a map** plays GRID 16 at once, as upstream, and asks for the row's map meanwhile.
+- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'` (see LIBRARY's
+  instruments below for what that changes).
+- **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
+  With an empty chain the two are the same to the bit; with one, the limiter does not see what the chain adds.
+- **LIVE IN's input** is a route from the box's AUDIO IN, 12 frames late (`latency`). Upstream's round trip measure
+  (`livein=measure`) is not here: the box's lead is CLOCK's to measure.
+
+`make test` checks the messages too (`../tests/refs/check_messages.py`): what each service answers, late maps and
+instruments, the least memory. `make pooltest` runs the four under the runtime's C build on the real BOX POOL
+(`../tests/pool/test_sampled_machines.py`).
+
+## LIBRARY, the control part
+
+`library/` is the one control service that keeps what the project plays from the card (WP5.2's first part, WP5.1's SAMPLES
+before it), request 14 of the mod (`common/requests.h`). `library_svc.cpp`'s head has every message.
+
+**The pool lists** (`pools.cpp`; upstream's `core/lib/pools.cpp`): SAMPLES, WAVETABLES and INSTRUMENTS, eight banks of 127
+rows each, with upstream's template, guards (a row in use asks, one playing wants the transport stopped), the list of rows
+seen playing, and one level of undo. The page and the mod edit them with upstream's console words:
+
+| Words after `pool=smp:` (or `wt:`, `inst:`) | |
+|---|---|
+| `set:A010:/Samples/kick.wav`, `replace:A010:<path>`, `:yes` after it to take a row in use | a file in a row |
+| `add:B:<path>`, `take:<path>` | in the bank's first free row; in the bank last shown |
+| `fill:B:/Samples/Drums` | the folder's files into the bank's empty rows, by name (SAMPLES and WAVETABLES) |
+| `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
+| `accept:A010` | a CHANGED row takes its file's new content |
+| `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
+
+- **Kept in the project's records**, so a pool goes with the Rytm's own save, reload and copy of a project; 0.5.3 has files
+  on the card. Half a bank a record, written by the edit that changed it. A record of a newer version, or a damaged one,
+  locks its list: nothing plays from it and it is not written over.
+- **A file is its content** (sha256), as in 0.5.3: one that moved is found again and its row takes the new path, one content
+  under two names is one row, and a path that names nothing is refused. The card's index (below) says where a content is.
+  A row's state is upstream's word: EXACT, MOVED, CHANGED (other content under its name: `accept`), MISSING, UNVERIFIED
+  (a file is there, its content not read yet) or PENDING (the card is not read yet).
+- **0.5.3's folders are in the shared folder** (D10): `/Samples/kick.wav` in a line is `/shared/Samples/kick.wav`, and both
+  are taken. A path has at most 120 characters with `/shared`, the runtime's limit; upstream's has 159.
+- **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
+- **A 0.5.3 card's folders** move into the shared folder at the first start (`EXB_JOB_ADOPT`, D10).
+- **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's, CHOP's and MULTISAMPLE's voices. WAVETABLE does not say its row
+  to this service yet, so WAVETABLES' rows are never "in use". A machine that rests in its track's group still counts.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), 0.5.3's own pool
+  files, slice maps, table levels, presets, bundles, the recorder and the sampler.
+
+**The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
+with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
+expander-runtime PR 112), a step only takes in a few entries.
+
+- **Read once an instance starts**, after a 0.5.3 card's folders have moved, and again a second after the page put a file
+  there or on `lib=rescan`. `lib` says how far it is. A computer's changes to the card show at the next start or rescan.
+- **Hashed one file at a time**: what a row needs first, the rest only while the transport stands.
+- **Kept on the card**, `library/000` to `127` in the mod's folder for this box, 128 files each, so a start hashes only what
+  is new or whose size or time is another. Two contents of one length written within the same two seconds (FAT's step) look
+  alike, unless the page put the second.
+- **Room** for 16384 files and 1024 folders (upstream: 400000 files), about 3 MB. A name of 99 characters or more, or a
+  path of more than 120, is left out. While anything is left out, a path the index does not know is taken, UNVERIFIED.
+- **Step times**, 16384 files, the least of eight host runs: 5.5 us at worst while it reads the card, 3.5 us while it
+  hashes, 6 us for the rows. Times three is an estimate for a Pi 4 (18 us); not measured on one.
+- **The page may write to the shared folder** (`exb_web_folder`), what its mod may change there.
+
+**The page's Pool section** (`pool_page.h`, over `common/web.h`): `GET /pool` as upstream's `poolweb.cpp` answers it, and
+the command `pool=`, whose answer goes to the runtime's log, where upstream's page waits for it.
+
+- **An answer is written a bite a step**, 16 rows or 128 codes, and sent when it is whole: a full bank is up to 48 KB.
+- **The RAM line** shows BOX POOL's figures as of the question before (the page asks every 2 s).
+- **Not told**: the project's name.
+- **A line of the log has 159 characters.** Every answer about a path that is taken fits; a longer one is cut in its middle.
+
+**The page's Files section** (`files_page.h`; upstream's `fsweb.cpp`): `GET /fs/ls`, `POST /fs/del`, `/fs/mv` and `/fs/mkdir`,
+answered with upstream's codes and words. Upload and download go past this service, to the runtime (`../web/src/files.ts`).
+
+- **The page's "/" is the shared folder**; the mods' private folders in it are not there. A folder shows 1024 entries at
+  most (upstream: 256), in up to 160 KB.
+- **Only what Sidecar wrote, or may change, is renamed or deleted** (D10): a file a computer put there is refused in words.
+  Upstream changes any.
+- **A folder is deleted only when it is empty**, as upstream; hidden files count.
+- **Filling a bank** from a folder of 16384 files takes 4100 steps of 20 us at most on a host (60 us estimated for a Pi 4), after
+  the files' contents are known.
+- **A new folder** is made by writing a file into it that goes again: the runtime has no call for an empty one.
+- **After a rename** a file's row keeps its content at once; a folder's files are found by reading the card again, a second
+  later.
+- **An upload's content is known once it is hashed**, so the same content under a second name can get a second row when it
+  is added within that moment. Upstream hashes while it receives.
+
+**Instruments** (`instruments.cpp`; upstream's `core/msamp/msamp.cpp`, its loading half, and `pools.cpp`'s `start_sfz`): an
+edit of INSTRUMENTS answers READING, and the row is set once its .sfz or .elmulti is read, with a line in the log ("SET", or
+why not); nine can wait, then BUSY. When a MULTISAMPLE voice has the row, its samples are loaded and pinned, and every voice
+that has it gets the regions as numbers. Upstream's own readers run, a bite a step (`../upstream/core/msamp`).
+
+- **Whole, not streamed**: a voice hears of an instrument once all its samples are in the pool, so the first trig after a row
+  is chosen can come too early (it waits 250 ms, as upstream) where upstream streams at once. Every sample stays pinned
+  whole, where upstream keeps the heads: an instrument larger than the pool does not play whole. A sample there is no room
+  for is left out, its regions are silent, and the log says how many.
+- **Room** for eight instruments of 1024 regions and 512 samples. The one no voice has had for the longest makes room, as
+  upstream. A text of more than 256 KB is refused, as upstream.
+- **Held for ten seconds** after the last voice leaves the row, then its samples may go from the pool.
+- **Its members** (the samples by content, so one that moved is found) are kept once for each .sfz, `library/sfz/` in the
+  mod's folder for this box, by the .sfz's own sha256. Upstream has them in the project's list. They are learned while the
+  transport stands, after the instrument was loaded once with the card's index ready.
+- **A missing sample** is looked for again when the card's index changes.
+- **A sample's own loop** (a WAV's `smpl` chunk) is read by this service, because the pool does not tell it.
+- **Step times** with 1024 regions, 512 samples and 15,500 files on the card, the least of six host runs for each step: 13 us
+  at most while it reads and loads, 24 us for the one step that sets the row; times three, 39 and 72 us estimated for a
+  Pi 4. The whole step, with the lists' and the page's part, reached 50 us (150 us estimated, more than the 100 a control
+  service should take) in two single steps: that one, and the answer to `pool`, which counts all rows. Not measured on a Pi.
+
+**The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
+voices their slots.
+
+- **Loads** when a voice first has a row (its knob, or a trig's own value), as upstream; nothing up front.
+- **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
+- **A file that could not be read** is tried again when a voice next asks for its row.
+- **One instance for the mod** (decided 2026-12-21). A voice names it by its request number (`EXB_CONTROL_OF`), which needs
+  expander-runtime with PR 98. It has room for 64 voices: four sample machines on each of the twelve tracks, and 16 more.
+- **Asked until answered.** LIBRARY may be granted after a voice, and what is sent to it before is lost without a word. So a
+  voice says its row and slot again every 50 ms until LIBRARY has answered for the row (`common/row_slots.h`).
+- **Made again**, it says so to the voices of all tracks (`'S' 'N'`), and each that has a row or plays a slot tells it
+  both, so its samples are loaded and pinned anew.
+- **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
+  control service of another request's grant.
+- **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
+  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
+- **Not wired into the client yet**: its request, the INVITE below, and the six knobs.
+- The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
+
+`make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
+page (`../tests/library/README.md`). The pool lists' longest steps (a record or the template read, an edit, with two full
+lists) take about 14 us each on a PC, so about 42 us on a Pi 4 by the host x 3 rule, of the 100 a control service may take;
+a bite of the page's bank takes 6 us on a PC. Not measured on a Pi. `make -C ../web browser` has the Pool section in a
+browser.
+
+`make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
+under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
+made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+`../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
+before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
+"no underrun" says the order of things is right, not that a Pi keeps up.
+
+## Blocks a service is not called for
+
+A silent instance is skipped and a voice group's resting member is not called, while the stream's frames go on.
+`common/svc.h` starts its 12-frame grid again after such a gap (found 2026-12-21; before, every event came late by the
+time missed, in every machine here). A note still sounding when its machine is put to rest goes on from there when the
+machine is chosen again; upstream ends it as the voice leaves the machine. Open.
+
+## The effects (WP4.1)
+
+Upstream's effect code runs unchanged (`../upstream/core/fx`: the insert chains, the send FX, the limiter). What is here is
+what stood around it: the values arrive as parameters, the key bus is an input port, AMP's captures come as messages, and
+the globals upstream's headers expect point at the running instance (`fx/host.h`). There are three sources, built eight
+ways, because the runtime charges a request by its `stress()`: AMP and the send TYPEs on insert slots are dear, so only a
+kit that uses them asks for the build that has them (D1 e).
+
+| service | asked for | what it is |
+|---|---|---|
+| INSERT | one a track with an insert (D1 g) | slots A and B, SIDECHAIN, POST EQ, upstream's soft limiter; mono, or stereo with OUT ST |
+| INSERT AMP | instead, where a slot is AMP | the same with AMP |
+| INSERT BUS | bus B3's chain | stereo, with the send TYPEs (CHORUS .. HALO) and their MIX, no AMP, no limiter |
+| SEND FX | one a send FX slot | the nine send FX, ROUTE, BASE / WIDTH, and the return's own insert slots and sidechain (bus B1 / B2) |
+| SEND FX INS | instead, where the return has a send TYPE | the same with the send TYPEs on those slots |
+| MASTER | the master FX | four slots, two sidechains, POST EQ, LEV, bypass, PRE moved onto POST, SRC MIX (the stems), the limiter |
+| MASTER AMP | instead, where a slot is AMP | the same with AMP: two captures, or one L/R pair |
+| MASTER FX | instead, where a slot is a send TYPE | the same with AMP and the send TYPEs |
+
+Ports and parameters are listed at the head of each source. The pieces that matter to whoever sends to them:
+
+- **Order**: INSERT takes a machine's row as it leaves the machine service. Upstream's kVoiceGain (0.35) comes after the
+  chain: TRACK OUT applies it.
+- **Values** are upstream's knobs, 0..127, as they play. A TYPE's default knobs, an LFO's offset and a lock are the sender's.
+- **Sidechain**: the box routes the source into KEY and sends its trigs as TRIG events (on MASTER, note 0 is M1's and 1 is
+  M2's). SRC only tells the stage whether trigs come: AINL, AINR and AINLR have none, so a level onset starts PUMP.
+- **AMP**: the control service sends a capture's 1,871 weights and then says which slot plays them (`fx/amp_svc.h`). The
+  capture is warmed up a block at a time and plays 0.13 s later, over upstream's 10 ms crossfade.
+- **Send FX on PRE** stay in phase: SEND FX adds no delay and keeps the polarity, as 0.5.3.
+- **Latency**: 0, but MASTER's limiter delays POST by its 48 frames while the chain or SRC MIX is in (the header says 48).
+  Upstream's master also waits 96 frames for another core; that is gone.
+- **Limits**: each SEND FX limits its own return, where upstream limits the two together. The PRE and POST limits after the
+  mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
+- **All Sound Off** is the one-byte message `01`.
+- Not here: the voices' sends (the box return's parameters) and user send FX (WP8).
+
+`make test` checks them against upstream 0.5.3 (`../tests/refs/README.md`):
+
+| service | references | stress() (Q32) | stress / costliest candidate |
+|---|---|---|---|
+| INSERT | 31 of 31 bit exact | SAT on both slots, DUCK with its key band, POST EQ, stereo | 0.97 |
+| INSERT AMP | 26 of 26: 25 bit exact, 1 in tolerance | AMP on both slots and a third capture warming up, DUCK, POST EQ, stereo | 1.56 |
+| INSERT BUS | 8 of 8 bit exact | CLOUD on both slots, DUCK, POST EQ | 1.09 |
+| SEND FX | 26 of 26 bit exact | CLOUD, SAT on both return slots, DUCK, the return's EQ | 1.03 |
+| SEND FX INS | 20 of 20 bit exact | CLOUD, CLOUD on both return slots, DUCK, the return's EQ | 1.06 |
+| MASTER | 27 of 27: 18 bit exact, 9 in tolerance | SAT on four slots, both DUCKs, POST EQ, SRC MIX, the limiter | 0.95 |
+| MASTER AMP | 20 of 20: 18 bit exact, 2 in tolerance | AMP x2 and a third warming up, SAT x2, the rest as MASTER | 1.50 |
+| MASTER FX | 26 of 26: 24 bit exact, 2 in tolerance | AMP x2 and a third warming up, CLOUD x2, the rest as MASTER | 1.41 |
+
+The last column is `stress.py`'s, from host timings. The AMP builds are above 1 because a candidate plays two captures,
+while `stress()` also has the third engine that a change of capture runs; the runtime has to have room for that.
+
+| service | EXB file | image + bss | instance |
+|---|---|---|---|
+| INSERT | 29 KB | 64 KB | 92 KB |
+| INSERT AMP | 52 KB | 64 KB | 373 KB |
+| INSERT BUS | 77 KB | 128 KB | 5.7 MB |
+| SEND FX | 86 KB | 128 KB | 5.7 MB |
+| SEND FX INS | 89 KB | 128 KB | 11.3 MB |
+| MASTER | 35 KB | 64 KB | 157 KB |
+| MASTER AMP | 58 KB | 64 KB | 437 KB |
+| MASTER FX | 106 KB | 128 KB | 11.6 MB |
+
+An instance with a send FX in it holds upstream's `SendFx` whole (5.6 MB: STUTTER's 2 MB ring, two CLOUDs, two SPACEs).
+
+## TRACK OUT, a track's last stage (WP4.3)
+
+`trackout/` is one small service a Sidecar track, after its machine or INSERT. It holds what upstream does to a voice
+between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit on the track's own channel. The box side
+(the OUT choice, the values in the kit, the page) is not written yet; this is what it is built against.
+
+| port | | |
+|---|---|---|
+| in 0, 1 | IN L, IN R | the machine or INSERT. Route both, also for a mono track (they send R = L) |
+| out 0 | TRK | OUT = TRK: to the track's own channel. Mono, the voice gain (0.35), upstream's -12 dBFS soft limit. LEV, PAN and WID are not in it |
+| out 1, 2 | OUT L, OUT R | OUT = PRE or POST: to the box return's PRE or POST pair, which trims and limits the sum |
+| out 3 | FEED | with OUT L/R only: to the box return's STEM input of this track, in the place of the Rytm's silent stem. The half sum x LEV |
+
+| parameter | default | value | plays |
+|---|---|---|---|
+| 0 LEV | 12800 | 0..127 x 128 | 100 is unity |
+| 1 PAN | 8192 | 0..127 x 128 | 64 is the centre. A balance when L and R differ, else equal power with the centre at unity |
+| 2 WID | 8192 | 0..127 x 128 | 0 mono, 64 as rendered, 127 twice the side |
+
+- **All outputs play all the time.** A change of OUT is only routes: re-aim, and the runtime's ramp takes the place of
+  upstream's 8 ms crossfade. The machine's and INSERT's OUT ST goes with it: 0 on TRK, 1 on PRE and POST.
+- **Values are x 128**, like a machine's P1..P16 and unlike the other effects' plain 0..127, so MODULATION's LFOs and MORPH
+  move them with `exb_mod_scale` as they move a machine's. Values between two of upstream's steps play.
+- **The voice gain is here and nowhere else.** A track routed past this service plays 9 dB too loud: use a route gain of
+  2867 (0.35) if it has to. So its routes must not carry the INSERT flag, which would pass the input through at full
+  level. Request it with the voice, at the voice's shed rank.
+- **The mute gate** is the core's route gain. Give it the route of FEED as well.
+- **DEC** stays in the DSP SAMPLE and SAMPLER services (parameter 17). Upstream runs it inside the machine, from the trig
+  and ahead of the inserts; here it would need the trigs and would sit after them.
+- **As upstream**, a LEV move glides over 3 ms in OUT L/R but steps in FEED. Whether a pair is real stereo is read from the
+  sound, and silence keeps the last answer, so PAN's law does not flip in a tail.
+- **Differs**: upstream rounds a voice to int16 after the gain, this keeps the float.
+
+`make test` checks it against 0.5.3: WP0.1's 13 renders that hold a track output (sums of up to eight voices; the check adds the
+tracks up and applies the box return's trim and limit) and 9 new ones, 22 of 22 within upstream's rounding (2 steps of 32768
+for one track; half a step a track, times its gain, for the sums). EXB 3 KB, image 64 KB, instance under 1 KB, latency 0.
+`stress()` runs the limiter's knee on every sample with the matrix gliding: 3.1 times the costliest candidate, whose
+sound seldom reaches the knee.
 
 ## Coupling: where upstream's shared state went
 
@@ -73,12 +367,49 @@ the grain window; their instance holds the pluck's delay line. The samples thems
   service: a poly track's notes become instances of the voice group (WP1.4). 6-OP FM's chord notes stay inside the
   FM instance (its wanted memory), as poly.cpp plays them on the voice.
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
-  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes back to the control instance with `exb_send`.
+  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through LIBRARY to the mod (above).
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
-- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's: they reach a service as PARAM events.
-  A PARAM move without a trig in the same block is upstream's 0x03 report (`settle()`).
+- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's (MODULATION, below): the runtime puts them
+  on each value, and a PARAM event carries what plays in `b` and the box's own value in `n`. JUNO's knob sync goes by
+  `n`, so an LFO on a knob is not taken for a turn of it. A PARAM move without a trig in the same block is upstream's 0x03
+  report (`settle()`).
 - **Timing**: upstream renders 12-frame blocks and a report lands between two. `svc::Runner` keeps that grid inside
   the runtime's block, so an event lands at most 11 frames late, as upstream.
+
+## MODULATION, a control service (port plan WP3.2b)
+
+`modulation/` is upstream's modulation layer as one control blob: the 26 LFOs (`lfo.h`, two a Rytm track and two for FX)
+and the kit's twelve scenes with the MORPH fader between two of them (`scene.h`). It replaces sidecar-firmware ace19d7
+`core/lfo.cpp`, `core/mod/mod.cpp`, `core/mod/scene.cpp` and the readers and writers of `core/mod/kinds.cpp`; the
+arithmetic is carried over, the way it reaches a voice is not.
+
+Upstream passes every report through the layer, which keeps each target's base and writes base + offset into the voice.
+Here the runtime does that (`exb_mod_scale`, decided 2026-12-21, expander-runtime PR 85): once a millisecond the service
+says by which scale and offset a parameter is moved, and the runtime puts them on each value as it arrives. A note
+starts on its modulated value, a step lock stays the base, and the service hears of neither. The table of scales and
+offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
+
+- **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
+  tracks and every machine of theirs). The sequencer's and arpeggiator's settings are kept in a kit and move nothing, as
+  in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
+  2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
+  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
+  sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
+  services exist. A send that is a route's gain is not a parameter, so it needs another way.
+- **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
+- **Idle**, with no LFO aimed and no scene on the fader, it asks for no wake.
+- **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
+  its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
+  its first frame.
+- **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
+  (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
+  LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
+- **Not here yet**: MIDI learn, the XY pad and the Rytm's own parameters;
+  reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
+
+`make test-modulation` runs 15 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
+the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 
 ## Open points
 
@@ -89,8 +420,8 @@ the grain window; their instance holds the pluck's delay line. The samples thems
 - **A playing sample must stay in place**: the engine reads the slot each block, and a trig with another pointer
   starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
   too), or the note stops.
-- **The sample services are parked** (decided 2026-12-17) until the box pool and guest access exist; GRANULAR,
-  CHOP, MULTISAMPLE and LIVE IN wait with them.
+- **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's; slice maps are
+  not there yet, so CHOP plays GRID 16. None of the four is wired into the client yet.
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's

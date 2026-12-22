@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/play/shim/ui/remote.h - upstream core/ui/remote.h: what the Rytm's 33 said of its tracks (voice.cpp), and the
+// page on the box's screen (page_svc.cpp).
+#pragma once
+namespace core {
+namespace ui {
+struct Page;
+int remote_track_voice(int r);     // the voice 0..7 of Rytm track r, -1 not known
+int remote_track_machine(int r);   // its machine (machines.h), 0x7F not a Sidecar one, -1 not reported yet
+bool remote_track_smpl(int r);     // DSP SAMPLE's byte, and its instances are SAMPLER's service
+int remote_track_param(int r, int k);   // its machine parameter k as the box holds it, 0..127
+bool remote_open();                // a page of Play's is on top
+bool remote_seq();                 // ... and it is the SEQ page
+void remote_request(bool open);    // the box is asked to open or close it
+void remote_show_seq();            // the SEQ page, over another page of Play's too
+}  // namespace ui
+}  // namespace core

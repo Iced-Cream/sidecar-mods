@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Sidecar machine render services (port plan WP1.1): one EXB per machine, built from upstream's engines
-# (../upstream/engines, unchanged) and the port's own glue here.
+# The Sidecar services: one render EXB per machine (port plan WP1.1) and the insert, send FX and master effects (WP4.1),
+# built from upstream's engines (../upstream, unchanged) and the port's own glue here, and the control services, Play among
+# them (WP3.2a, play/).
 #   make                      the services for AArch64 (the expander) into build/aarch64/, and for the host (x86-64)
 #                             into build/host/
 #   make test                 the reference check (../tests/refs): every service against the reference renders,
-#                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
+#                             under qemu-user (REFS, FX_REFS, FX_MORE: the folders of the renders, see
+#                             ../tests/refs/README.md)
+#   make test-play            the Play service against upstream's sequencer (../tests/play)
+#   make test-display         the Display service against upstream's touchscreen app (../tests/display)
+#   make test-library         the Library service's pool lists against upstream's (../tests/library)
 # Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
 # tools/exbpack.py; aarch64-linux-gnu-g++ (the reference renders were made with that compiler, g++ 13, and the same
 # float flags); qemu-aarch64(-static) for the test.
@@ -12,6 +17,8 @@ EXPANDER_RUNTIME ?= ../../../expander-runtime
 RT := $(abspath $(EXPANDER_RUNTIME))
 ENG := ../upstream/engines
 OV := build/rt
+# TONE3000's NAM A2-Lite engine, for AMP
+NAM := ../upstream/third_party/nam/embedded/engines/cortex-a76/a2lite
 AARCH64_CXX ?= aarch64-linux-gnu-g++
 AARCH64_CC ?= aarch64-linux-gnu-gcc
 HOST_CXX ?= g++
@@ -21,7 +28,7 @@ QEMU ?= qemu-aarch64-static
 # As upstream's core build (core/Makefile CXXFLAGS / CFLAGS: -O2 -ffp-contract=fast -fPIC, ENG_FLAGS -DTEST), so the
 # float code contracts the same way; then what a blob needs (blob/exb.h: no C++ library, no exceptions, no RTTI).
 COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-asynchronous-unwind-tables \
-  -fno-stack-protector -fno-builtin-rand -w
+  -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-rand -w
 CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 CFLAGS := $(COMMON) -std=c99
 INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
@@ -31,7 +38,16 @@ LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/
 PLAITS_ENG := $(filter-out %/stmlib/utils/random.cc,$(shell find $(ENG)/Plaits/plaits $(ENG)/Plaits/stmlib -name '*.cc' | sort))
 COMMON_SRC := common/svc.cpp
 
-SERVICES := plaits juno daisy fm md wavetable dsps sampler
+# The machine services, then the effect services (WP4.1) and the track's last stage (WP4.3)
+MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
+EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
+# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play)
+CONTROLS := library play
+SERVICES := $(MACHINES) $(EFFECTS) $(CONTROLS)
+# control services with no glue from common/ (modulation: ../tests/modulation)
+PLAIN := modulation
+modulation_SRC := modulation/modulation_svc.cpp
+modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -44,10 +60,51 @@ dsps_SRC := dsps/dsps_svc.cpp $(DAISY_ENG)
 dsps_FLAGS := -DRYTM_RENDER_CORES=16
 sampler_SRC := $(dsps_SRC)
 sampler_FLAGS := -DRYTM_RENDER_CORES=16 -DSVC_SAMPLER
+livein_SRC := livein/livein_svc.cpp
+granular_SRC := granular/granular_svc.cpp
+chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
+# (the slice map's file and edit code is the control service's: what no call reaches is left out)
+chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
+msamp_SRC := msamp/msamp_svc.cpp
+library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp \
+  library/sfz_engine.cpp library/libc.cpp play/libc.cpp
+# (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
+library_FLAGS := -U_FORTIFY_SOURCE
+# Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
+# before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
+play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
+  seq/xcmd.cpp seq/lockfill.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp ui/canvas.cpp ui/widgets.cpp)
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
+play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
+# The effects: upstream's DSP is header code (../upstream/core/fx), the glue in fx/. -DSVC_AMP=n: AMP with n captures
+# playing at once; -DSVC_SENDS: the send FX's TYPEs on the insert slots; SVC_NAME the blob's label
+FXINC := -Ifx -I../upstream/core -I$(NAM)
+FX_GLUE := fx/amp_svc.cpp fx/sends.cpp
+insert_SRC := insert/insert_svc.cpp $(FX_GLUE)
+insert_FLAGS := $(FXINC) -DSVC_NAME='"INSERT"'
+insertamp_SRC := $(insert_SRC)
+insertamp_FLAGS := $(FXINC) -DSVC_NAME='"INSERT AMP"' -DSVC_AMP=2
+insertamp_CSRC := $(NAM)/nam_a2lite.c
+insertbus_SRC := $(insert_SRC)
+insertbus_FLAGS := $(FXINC) -DSVC_NAME='"INSERT BUS"' -DSVC_BUS -DSVC_SENDS
+sendfx_SRC := sendfx/sendfx_svc.cpp $(FX_GLUE)
+sendfx_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX"' -DSVC_SENDFX
+sendfxins_SRC := $(sendfx_SRC)
+sendfxins_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX INS"' -DSVC_SENDFX -DSVC_SENDS
+master_SRC := master/master_svc.cpp $(FX_GLUE)
+master_FLAGS := $(FXINC) -DSVC_NAME='"MASTER"'
+masteramp_SRC := $(master_SRC)
+masteramp_FLAGS := $(FXINC) -DSVC_NAME='"MASTER AMP"' -DSVC_AMP=2
+masteramp_CSRC := $(NAM)/nam_a2lite.c
+masterfx_SRC := $(master_SRC)
+masterfx_FLAGS := $(FXINC) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
+masterfx_CSRC := $(NAM)/nam_a2lite.c
+trackout_SRC := trackout/trackout_svc.cpp
 
-all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
+all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -59,16 +116,28 @@ $(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py common/a
 	touch $@
 
 define service
-$(1)_AOBJ := $$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))
-$(1)_HOBJ := $$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+$(1)_AOBJ := $$(patsubst $(NAM)/%.c,build/aarch64/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC)))
+$(1)_HOBJ := $$(patsubst $(NAM)/%.c,build/host/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC)))
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h)
+	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $$($(1)_AFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/*)   # (sfz_engine.cpp includes them)
+build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp ../upstream/core/ui/page_song.cpp   # (included)
+
+define plain
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
+	@mkdir -p build/aarch64
+	$(AARCH64_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+endef
+$(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
@@ -76,6 +145,43 @@ build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 build/host/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(CFLAGS) $(CINC) -c -o $@ $<
+
+# Display: upstream's touchscreen pages and the part of LVGL they use, as C with what no call reaches left out, under
+# the port's service. display_test is the same with the hooks of ../tests/display.
+UI := ../upstream/pi/ui
+LVGL := ../upstream/lvgl
+DISPLAY_C := $(sort $(wildcard $(UI)/*.c $(UI)/fonts/*.c) $(shell find $(LVGL) -name '*.c'))
+DISPLAY_CXX := display/display_svc.cpp display/screen.cpp display/libc.cpp
+DISPLAY_DEPS := $(wildcard display/*.h) common/display_feed.h common/requests.h $(OV)/stamp
+DISPLAY_FLAGS := $(COMMON) -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -DLV_CONF_INCLUDE_SIMPLE -Idisplay -Icommon \
+  -I$(UI) -I$(LVGL) -I$(OV)/blob
+# (upstream's pages have a typedef key_t, which glibc's headers have too)
+DISPLAY_CFLAGS := $(DISPLAY_FLAGS) -std=gnu99 -D__key_t_defined
+DISPLAY_LINK := $(DISPLAY_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics $(LDFLAGS) -Wl,--gc-sections
+define display
+build/$(1)/obj/display/%.o: ../upstream/%.c display/lv_conf.h
+	@mkdir -p $$(dir $$@)
+	$(2) $(DISPLAY_CFLAGS) -c -o $$@ $$<
+build/$(1)/obj/display/hooks.o: ../tests/display/hooks.c display/lv_conf.h
+	@mkdir -p $$(dir $$@)
+	$(2) $(DISPLAY_CFLAGS) -c -o $$@ $$<
+$(1)_DISPLAY_O := $(patsubst ../upstream/%.c,build/$(1)/obj/display/%.o,$(DISPLAY_C))
+build/$(1)/display.elf: $$($(1)_DISPLAY_O) $(DISPLAY_CXX) $(DISPLAY_DEPS)
+	$(3) $(DISPLAY_LINK) -o $$@ $(DISPLAY_CXX) $$($(1)_DISPLAY_O)
+build/$(1)/display_test.elf: $$($(1)_DISPLAY_O) build/$(1)/obj/display/hooks.o $(DISPLAY_CXX) $(DISPLAY_DEPS)
+	$(3) $(DISPLAY_LINK) -DDISPLAY_TEST -o $$@ $(DISPLAY_CXX) $$($(1)_DISPLAY_O) build/$(1)/obj/display/hooks.o
+endef
+$(eval $(call display,aarch64,$(AARCH64_CC) -mno-outline-atomics,$(AARCH64_CXX) -mno-outline-atomics))
+$(eval $(call display,host,$(HOST_CC),$(HOST_CXX)))
+
+# NAM: the block upstream compiles it for (core/fx/amp.cpp), and its largest piece (ins::kChunk)
+NAMFLAGS := -DNAM_A2LITE_MAX_BUFFER_SIZE=16 -DNAM_A2LITE_BLOCK_HINT=12
+build/aarch64/obj/nam/%.o: $(NAM)/%.c $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(AARCH64_CC) $(CFLAGS) $(NAMFLAGS) -c -o $@ $<
+build/host/obj/nam/%.o: $(NAM)/%.c $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(CFLAGS) $(NAMFLAGS) -c -o $@ $<
 
 build/%.exb: build/%.elf
 	python3 $(OV)/tools/exbpack.py $< $@
@@ -98,8 +204,76 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	$(HOST_CC) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) \
 	  $(OV)/runtime/exb_names.c -lm
 
-REFS ?= /mnt/project-files/wp1.1/seeded-refs
-test: all build/aarch64/run_service
-	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(SERVICES)
+# The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h $(LOADER) $(OV)/stamp
+	@mkdir -p $(dir $@) $(OV)/runtime
+	cd $(OV) && python3 tools/exb.py write
+	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
+	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 
-.PHONY: all sizes test
+# MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
+RUNMOD = -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED
+build/aarch64/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service
+	$(AARCH64_CC) -O2 -static $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+build/host/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service
+	@mkdir -p build/host
+	$(HOST_CC) -O2 $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+MODREFS ?= /mnt/project-files/wp3.2b/refs
+test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb
+	python3 ../tests/modulation/check.py --refs $(MODREFS) --qemu $(QEMU) --build build
+	MODULATION_EXB=$(abspath build/host/modulation.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
+
+REFS ?= /mnt/project-files/wp1.1/seeded-refs
+FX_REFS ?= /mnt/project-files/sidecar-0.5.3-refs/renders
+FX_MORE ?= /mnt/project-files/wp4.1/refs
+test: all build/aarch64/run_service
+	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
+	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
+	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
+	python3 ../tests/refs/check_fx.py --refs $(FX_REFS) --more $(FX_MORE) --qemu $(QEMU) --build build $(EFFECTS)
+
+# Play against upstream's sequencer (../tests/play/README.md)
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
+	python3 ../tests/play/check_play.py
+	python3 ../tests/play/check_play.py --target aarch64
+	python3 ../tests/play/check_service.py
+	python3 ../tests/play/check_song.py
+	python3 ../tests/play/check_song.py --target aarch64
+	PLAY_EXB=$(abspath build/host/play.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/play ../tests/play/test_runtime.py
+	python3 ../tests/play/check_page.py
+	python3 ../tests/play/check_page.py --target aarch64
+
+# Display: its pages beside upstream's (SIDECAR_FIRMWARE: a sidecar-firmware checkout at the commit of
+# ../upstream/UPSTREAM.md), then on the runtime (../tests/display/README.md)
+SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
+TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
+  FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb)
+	+$(TWIN) fetch
+	+$(TWIN) OUT=$(abspath build/host/twin)
+	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
+	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
+	DISPLAY_EXB=$(abspath build/host/display.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py
+
+.PHONY: all sizes test test-play test-modulation test-display
+
+# The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
+# (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
+EXPANDER_CORE ?= ../../../expander-core
+pooltest: $(foreach s,juno dsps sampler granular chop msamp livein library,build/host/$(s).exb)
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
+	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
+	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
+	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
+
+# LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
+test-library: build/host/library.exb build/host/granular.exb build/host/msamp.exb
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
+	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
+	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
+	  python3 -m pytest -q $(abspath ../tests/library) $(PYTEST_ARGS)
+
+.PHONY: pooltest test-library

@@ -1,0 +1,30 @@
+# four tracks, lengths, micro offsets, conditions, chances: the planner's every-step work
+bpm 125
+frames 480000
+machine 1 0x00
+machine 2 0x4A
+machine 5 0x09
+machine 9 0x14
+480 edit seq=seed:hold:7
+480 edit seq=track:1:on
+480 edit seq=track:2:on
+480 edit seq=track:5:on
+480 edit seq=step:1:1:48:100
+480 edit seq=step:1:5:50:90
+480 edit seq=step:1:9:55:127
+480 edit seq=step:1:11:55:60
+480 edit seq=step:2:3:60:100
+480 edit seq=step:2:3:64:100
+480 edit seq=step:2:3:67:100
+480 edit seq=step:2:16:67:100
+480 edit seq=step:5:2:40:80
+480 edit seq=step:5:7:43:80
+480 edit seq=cond:5:7:10
+480 edit seq=cond:1:11:93
+480 edit seq=len:5:7
+480 edit seq=swing:1:62
+480 edit seq=lock:1:5:3:100
+480 edit seq=lock:1:9:3:20
+480 edit seq=lock:1:9:7:20
+4800 play
+400800 stop

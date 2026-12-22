@@ -1,0 +1,81 @@
+--- a/core/seq/rytm_dump.cpp
++++ b/core/seq/rytm_dump.cpp
+@@ -19,20 +19,49 @@
+   return (int)sizeof kReq;
+ }
+ 
++// (the port: a dump is taken and made inside a control step of 100 us, so eight bytes at a time; the same result)
++namespace {
++inline uint64_t load8(const uint8_t* p) {   // the first byte on top
++  uint64_t x;
++  memcpy(&x, p, 8);
++  return __builtin_bswap64(x);
++}
++inline void store8(uint8_t* p, uint64_t x) {
++  x = __builtin_bswap64(x);
++  memcpy(p, &x, 8);
++}
++uint32_t sum7(const uint8_t* m, int from, int to) {
++  uint32_t sum = 0;
++  int i = from;
++  constexpr uint64_t kOdd = 0x00FF00FF00FF00FFull;
++  for (; i + 8 <= to; i += 8) {
++    uint64_t x = load8(m + i);
++    sum += (uint32_t)(((x & kOdd) + (x >> 8 & kOdd)) * 0x0001000100010001ull >> 48);
++  }
++  for (; i < to; ++i) sum += m[i];
++  return sum;
++}
++}  // namespace
++
+ CORE_COLD bool parse(const uint8_t* m, int n, uint8_t* record, int* pattern) { return parse_id(m, n, kHead[6], record, pattern); }
+ 
+ CORE_COLD bool parse_id(const uint8_t* m, int n, uint8_t id, uint8_t* record, int* pattern) {
+   if (n != kAnswer || memcmp(m, kHead, 6) || m[6] != id || memcmp(m + 7, kHead + 7, 2) || m[n - 1] != 0xF7) return false;
+   int pat = m[9];   // (record may be m itself: everything read before it is written)
+-  uint32_t sum = 0;
+-  for (int i = 10; i < n - 5; ++i) sum += m[i];   // the pattern number not in it [measured, a real Rytm MKII]
++  uint32_t sum = sum7(m, 10, n - 5);   // the pattern number not in it [measured, a real Rytm MKII]
+   if ((int)((m[n - 5] << 7) | m[n - 4]) != (int)(sum & 0x3FFF)) return false;
+   if ((m[n - 3] << 7 | m[n - 2]) != n - 10) return false;
+   // 7-bit groups of 8 from byte 10 (a byte of the next 7 bytes' top bits, the first's in bit 6, then those 7): the
+   // record's 4-byte header is the first group's first 4 [measured, rytm-emu 0.5.0 FILL: grouped from byte 15 instead,
+   // as before, the record past the header was misread - the lock slots at +0x2091 came out as noise]
+-  int k = 0;
+-  for (int i = 10; i < n - 5; i += 8) {
++  int k = 0, i = 10;
++  for (; i + 8 <= n - 5 && k + 8 <= kRecord; i += 8, k += 7) {   // (the eighth byte stored is written again next)
++    uint64_t x = load8(m + i);
++    if (x & 0x8080808080808080ull) return false;
++    uint64_t tops = (x >> 56) * 0x0002040810204080ull & 0x0080808080808080ull;
++    store8(record + k, (x << 8) | tops << 8);
++  }
++  for (; i < n - 5; i += 8) {
+     uint8_t hi = m[i];
+     for (int j = 1; j < 8 && i + j < n - 5; ++j) {
+       if (k >= kRecord) return false;
+@@ -46,7 +75,13 @@
+ 
+ CORE_COLD void repack(uint8_t* m, const uint8_t* record) {
+   int k = 0;   // (the same groups as parse: from byte 10, the record's header first)
+-  for (int i = 10; i < kAnswer - 5; i += 8) {
++  int i = 10;
++  for (; k + 8 <= kRecord; i += 8, k += 7) {
++    uint64_t x = load8(record + k) >> 8;
++    uint64_t hi = (x >> 7 & 0x0001010101010101ull) * 0x0102040810204000ull >> 56 & 0x7F;
++    store8(m + i, hi << 56 | (x & 0x007F7F7F7F7F7F7Full));
++  }
++  for (; i < kAnswer - 5; i += 8) {
+     uint8_t hi = 0;
+     for (int j = 1; j < 8 && i + j < kAnswer - 5; ++j) {
+       uint8_t b = record[k++];
+@@ -55,8 +90,7 @@
+     }
+     m[i] = hi;
+   }
+-  uint32_t sum = 0;
+-  for (int i = 10; i < kAnswer - 5; ++i) sum += m[i];
++  uint32_t sum = sum7(m, 10, kAnswer - 5);
+   m[kAnswer - 5] = (uint8_t)(sum >> 7 & 0x7F), m[kAnswer - 4] = (uint8_t)(sum & 0x7F);
+ }
+ 

@@ -1,0 +1,345 @@
+diff --git a/web-next/index.html b/web-next/index.html
+index 6524776..639ff5a 100644
+--- a/web-next/index.html
++++ b/web-next/index.html
+@@ -8,6 +8,7 @@
+ </head>
+ <body>
+ <div id="app"></div>
++<script src="/_x/sign.js"></script>
+ <script type="module" src="/src/main.ts"></script>
+ </body>
+ </html>
+diff --git a/web-next/src/App.vue b/web-next/src/App.vue
+index b23ecbe..ea1a955 100644
+--- a/web-next/src/App.vue
++++ b/web-next/src/App.vue
+@@ -12,6 +12,7 @@ import { notify } from "./lib/notify";
+ import { boxName } from "./lib/tiles";
+ import type { Status } from "./lib/protocol";
+ import { routes } from "./router";
++import { served, takes } from "./expander/app";
+ import { provideSidecar } from "./lib/useSidecar";
+ import { usePrefs } from "./lib/usePrefs";
+ import { transportText } from "./lib/status";
+@@ -19,7 +20,7 @@ import { WEB_BUILD, buildNote } from "./lib/build";
+ 
+ usePrefs();
+ const { state, paired, levels, status, seqpos, hello } = provideSidecar();
+-const tabs = routes.filter((r) => r.meta?.title); // the pages (not the catch-all)
++const tabs = computed(() => routes.filter((r) => r.meta?.title && served(r.path))); // the pages (not the catch-all)
+ const masterLevel = computed(() => (levels.value ? Math.max(...levels.value.master) : 0));
+ const conn = computed(() =>
+   state.value === "open" ? (paired.value ? "Live" : "Live, not paired") : state.value === "connecting" ? "Connecting…" : state.value === "incompatible" ? "Incompatible" : "Offline",
+@@ -66,7 +67,7 @@ watch(boxOn, (now, before) => {
+   else notify.warn(`${b} not seen`, "Check its USB cable to the Pi.", "box");
+ });
+ watch(paired, (now, before) => {
+-  if (before && !now && state.value === "open") notify.warn("This browser is no longer paired", "Pair it again in Settings to change things.", "pair");
++  if (before && !now && state.value === "open") notify.warn("This browser is no longer paired", "Pair it again on Home to change things.", "pair");
+ });
+ </script>
+ 
+@@ -85,7 +86,7 @@ watch(paired, (now, before) => {
+           <span class="lamp" :class="{ on: state === 'open' }" aria-hidden="true" />
+           <span>{{ conn }}</span>
+         </p>
+-        <LagButton compact />
++        <LagButton v-if="takes('lagnow')" compact />
+       </div>
+     </div>
+   </header>
+diff --git a/web-next/src/lib/useSidecar.ts b/web-next/src/lib/useSidecar.ts
+index 55c59f0..509ff7f 100644
+--- a/web-next/src/lib/useSidecar.ts
++++ b/web-next/src/lib/useSidecar.ts
+@@ -3,7 +3,8 @@
+ import { inject, onScopeDispose, provide, ref, shallowRef, type InjectionKey, type Ref, type ShallowRef } from "vue";
+ import { SidecarClient, type ClientState } from "./client";
+ import { Api } from "./api";
+-import { Pairing } from "./pairing";
++import { host } from "../expander/app";
++import { Pairing } from "../expander/pairing";
+ import type { Hello, Levels, Status } from "./protocol";
+ import type { SeqPos } from "./seq";
+ 
+@@ -36,11 +37,12 @@ export interface Sidecar {
+ const KEY: InjectionKey<Sidecar> = Symbol.for("sidecar"); // the same across hot updates: a new copy of this module finds App's connection
+ 
+ export function provideSidecar(url = wsUrl()): Sidecar {
+-  const pairing = new Pairing();
++  const pairing = new Pairing(host);
+   // the session token is reused across reconnects (each resume makes a new session on the Sidecar, which keeps a
+   // limited number); a fresh one only when the Sidecar refused it
+   const client = new SidecarClient({
+     url,
++    socket: () => host.connection(),
+     getToken: async () => pairing.current ?? (await pairing.resume().catch(() => null)),
+     refreshToken: () => pairing.resume().catch(() => null),
+   });
+@@ -57,7 +59,7 @@ export function provideSidecar(url = wsUrl()): Sidecar {
+     gate: ref(""),
+     trusted,
+     // with no token the header still goes (NO_TOKEN): on the USB-C cable the Sidecar wants it, another site cannot send it
+-    api: new Api({ token: () => pairing.current, onPairLost: () => void client.authenticate().catch(() => false) }),
++    api: new Api({ fetchFn: host.http, token: () => pairing.current, onPairLost: () => void client.authenticate().catch(() => false) }),
+     pairing,
+     async cmd(c: string) {
+       await client.command(c);
+diff --git a/web-next/src/main.ts b/web-next/src/main.ts
+index 0913c00..a1bc60b 100644
+--- a/web-next/src/main.ts
++++ b/web-next/src/main.ts
+@@ -1,3 +1,4 @@
++import "./expander/app";
+ import { createApp } from "vue";
+ import "./styles/base.css";
+ import App from "./App.vue";
+diff --git a/web-next/src/pages/Home.vue b/web-next/src/pages/Home.vue
+index 1ba0b97..980c599 100644
+--- a/web-next/src/pages/Home.vue
++++ b/web-next/src/pages/Home.vue
+@@ -15,13 +15,15 @@ import { LogBuffer, type LogPush } from "../lib/logbuf";
+ import { STATS_LINE, boxName, shortBoxName } from "../lib/tiles";
+ import { TEMP, pills as healthPills, pushSample, readEngine, readOb, readPower, readUsbC } from "../lib/health";
+ import { useSidecar } from "../lib/useSidecar";
++import PairCard from "../expander/PairCard.vue";
++import { takesAny } from "../expander/app";
+ import { REC_STATES, hms } from "../lib/rec";
+-import { boxes as boxList, has } from "../lib/box";
++import { boxes as boxList } from "../lib/box";
+ import { uptimeText } from "../lib/status";
+ 
+ const props = withDefaults(defineProps<{ view?: "overview" | "tracks" | "log" }>(), { view: "overview" });
+ 
+-const { client, state, hello, paired, status, pair, api, cmd } = useSidecar();
++const { client, state, hello, paired, status, cmd } = useSidecar();
+ const st = computed(() => status.value as Record<string, any> | null);
+ 
+ // the log: its pushes into lines; the stats lines feed the tiles
+@@ -89,28 +91,6 @@ const src = computed(() => {
+ });
+ const ROLE: Record<string, string> = { host: "in use", waiting: "waiting", listening: "listening", spare: "spare", other: "other" };
+ 
+-// pairing
+-const code = ref("");
+-const pairMsg = ref("");
+-async function doPair() {
+-  pairMsg.value = "";
+-  try {
+-    await pair(code.value);
+-    code.value = "";
+-    pairMsg.value = paired.value ? "Paired." : "Paired, but the Sidecar did not take the token yet.";
+-  } catch (e) {
+-    pairMsg.value = (e as Error).message;
+-  }
+-}
+-async function showCode() {
+-  try {
+-    const r = await api.post<{ shown?: boolean; wait?: number }>("/pair/show");
+-    pairMsg.value = r.shown ? `The code is on the ${box.value}'s screen now.` : `Try again in ${r.wait ?? 10} s.`;
+-  } catch (e) {
+-    pairMsg.value = (e as Error).message;
+-  }
+-}
+-
+ // the console line
+ const line = ref("");
+ const lineMsg = ref("");
+@@ -128,16 +108,7 @@ async function send() {
+ </script>
+ 
+ <template>
+-  <Card v-if="!paired && state === 'open'" label="Pair this browser" tone="warm">
+-    <p>Changes need the pairing code. It is on the {{ box }}'s screen and the Sidecar's screen.</p>
+-    <form class="row" @submit.prevent="doPair">
+-      <label for="code">Pairing code</label>
+-      <input id="code" v-model="code" inputmode="numeric" autocomplete="off" maxlength="9" />
+-      <button type="submit" :disabled="code.replace(/\s/g, '').length !== 8">Pair</button>
+-      <button v-if="has(status, 'remoteui')" type="button" @click="showCode">Show it on the {{ box }}</button>
+-    </form>
+-    <p v-if="pairMsg" role="status">{{ pairMsg }}</p>
+-  </Card>
++  <PairCard v-if="!paired && state === 'open'" :box="box" />
+ 
+   <template v-if="view === 'overview'">
+   <section class="health" aria-labelledby="health-h">
+@@ -150,12 +121,12 @@ async function send() {
+       </li>
+     </ul>
+     <p class="meta">
+-      <template v-if="status">{{ status.host }}.local · up <span class="tnum">{{ uptimeText(status.uptime) }}</span></template>
++      <template v-if="status">{{ status.host }} · up <span class="tnum">{{ uptimeText(status.uptime) }}</span></template>
+       <template v-if="hello"> · Sidecar {{ hello.version }}</template>
+     </p>
+   </section>
+ 
+-  <Card label="Engine">
++  <Card v-if="eng.busiest !== null || fifo || st?.underruns !== undefined" label="Engine">
+     <div class="grid engine">
+       <StatTile id="cpu" class="cpu" label="CPU" :value="pct(eng.busiest)" unit="% busiest" :warn="blockWarn || (eng.busiest ?? 0) >= 90"
+         :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, 'core 0 (system) from the 10 s idle line'] : []">
+@@ -194,13 +165,13 @@ async function send() {
+     </div>
+   </Card>
+ 
+-  <Card label="Connections">
++  <Card v-if="ob || usbc || rec" label="Connections">
+     <div class="grid">
+-      <StatTile v-if="ob" id="box" :label="box" :detail="ob.streaming ? `Overbridge streaming · link ${ob.link}` : `no Overbridge stream · link ${ob.link}`"
++      <StatTile v-if="ob" id="box" :label="box" :detail="ob.streaming ? 'sound to and from the Expander' : 'no sound link'"
+         :warn="ob.bad" :more="ob.rate !== null ? [`IN ${ob.rate}/s`, `gap ${ob.gap}`, `lost ${ob.lost}`] : []">
+         <template #big><span class="word" :class="{ dim: !boxOn }">{{ boxOn ? "Connected" : "Not seen" }}</span></template>
+         <p class="tags">
+-          <span class="tag" :class="{ on: st?.streaming }">{{ st?.streaming ? "✓" : "–" }} Overbridge</span>
++          <span class="tag" :class="{ on: st?.streaming }">{{ st?.streaming ? "✓" : "–" }} USB audio</span>
+           <span class="tag" :class="{ on: st?.rytmMidi }">{{ st?.rytmMidi ? "✓" : "–" }} USB MIDI</span>
+         </p>
+       </StatTile>
+@@ -223,7 +194,7 @@ async function send() {
+     </ul>
+   </Card>
+ 
+-  <Card label="System">
++  <Card v-if="temp !== null || power || web" label="System">
+     <div class="grid">
+       <StatTile v-if="temp !== null" id="temp" label="Temperature" :value="String(temp)" unit="°C" :warn="tempHot"
+         :detail="(st?.clockLow ?? 0) > 0 ? `clock lowered to ${st?.clockLow} MHz` : `SoC · warning at ${TEMP.warn} °C`">
+@@ -268,12 +239,12 @@ async function send() {
+     <button v-if="shown.length > 6" type="button" class="sm toggle" aria-controls="log" :aria-expanded="wholeLog" @click="wholeLog = !wholeLog">
+       {{ wholeLog ? "Show the last lines only" : `Show the whole log (${shown.length} lines)` }}
+     </button>
+-    <form class="row" @submit.prevent="send">
++    <form v-if="takesAny" class="row" @submit.prevent="send">
+       <label for="console">Console</label>
+       <input id="console" v-model="line" class="grow" autocomplete="off" spellcheck="false" placeholder="notes=1" :disabled="!paired" />
+       <button type="submit" :disabled="!paired || !line.trim()">Send</button>
+     </form>
+-    <p v-if="!paired" class="small">The console needs the pairing.</p>
++    <p v-if="takesAny && !paired" class="small">The console needs the pairing.</p>
+     <p v-if="lineMsg" role="status" class="warm">{{ lineMsg }}</p>
+   </Card>
+ </template>
+diff --git a/web-next/src/router.ts b/web-next/src/router.ts
+index 83259fb..dafa8cf 100644
+--- a/web-next/src/router.ts
++++ b/web-next/src/router.ts
+@@ -1,6 +1,7 @@
+ // web-next/src/router.ts - the app's pages. Hash history: the Pi serves /next/ as static files and needs no
+ // fallback route for /next/mix etc.
+ import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
++import { served } from "./expander/app";
+ import Home from "./pages/Home.vue";
+ 
+ // a page of sections (ui/SubPage.vue): /<page> opens its first section, each section its own URL (/library/pool);
+@@ -13,7 +14,7 @@ function sections(path: string, name: string, title: string, list: Section[]): R
+     name,
+     component: SubPage,
+     meta: { title },
+-    redirect: `${path}/${list[0].path}`,
++    redirect: () => `${path}/${(list.find((c) => served(`${path}/${c.path}`)) ?? list[0]).path}`,
+     children: list.map((c) => ({ path: c.path, component: c.component!, meta: { title: c.title, needs: c.needs } })),
+   };
+ }
+@@ -60,14 +61,13 @@ export const routes: RouteRecordRaw[] = [
+   sections("/settings", "settings", "Settings", [
+     { path: "look", title: "Look", component: () => import("./pages/settings/LookCard.vue") },
+     { path: "audio", title: "Audio", component: () => import("./pages/settings/AudioCard.vue") },
+-    { path: "usb", title: "USB-C", component: () => import("./pages/settings/UsbCard.vue") },
+     { path: "display", title: "Display", component: () => import("./pages/settings/DisplayCard.vue") },
+-    { path: "storage", title: "Storage", component: () => import("./pages/settings/StorageCard.vue") },
+-    { path: "wifi", title: "Wi-Fi", component: () => import("./pages/settings/WifiCard.vue") },
+-    { path: "access", title: "Access", component: () => import("./pages/settings/AccessCard.vue") },
+-    { path: "bridge", title: "MIDI bridge", component: () => import("./pages/settings/BridgeCard.vue") },
+-    { path: "update", title: "Update", component: () => import("./pages/settings/UpdateCard.vue") },
+-    { path: "about", title: "About", component: () => import("./pages/settings/AboutCard.vue") },
++    { path: "pi", title: "Expander", component: () => import("./expander/PiCard.vue") },
++    { path: "storage", title: "Storage", component: () => import("./expander/StorageCard.vue") },
++    { path: "wifi", title: "Wi-Fi", component: () => import("./expander/WifiCard.vue") },
++    { path: "access", title: "Access", component: () => import("./expander/AccessCard.vue") },
++    { path: "update", title: "Update", component: () => import("./expander/UpdateCard.vue") },
++    { path: "about", title: "About", component: () => import("./expander/AboutCard.vue") },
+   ]),
+   { path: "/:rest(.*)*", redirect: "/" },
+ ];
+diff --git a/web-next/src/ui/SubPage.vue b/web-next/src/ui/SubPage.vue
+index bb05749..eb82183 100644
+--- a/web-next/src/ui/SubPage.vue
++++ b/web-next/src/ui/SubPage.vue
+@@ -6,6 +6,7 @@ import { computed } from "vue";
+ import { useRoute } from "vue-router";
+ import { has, type Feat } from "../lib/box";
+ import { useSidecar } from "../lib/useSidecar";
++import { served } from "../expander/app";
+ 
+ const route = useRoute();
+ const { status } = useSidecar();
+@@ -14,11 +15,12 @@ const tabs = computed(() =>
+   (parent.value?.children ?? [])
+     .filter((c) => c.meta?.title && (!c.meta.needs || has(status.value, c.meta.needs as Feat)))
+     // "/" + "" is "/", "/" + "log" is "/log" (Home's sections), "/mix" + "master" is "/mix/master"
+-    .map((c) => ({ to: `${parent.value.path.replace(/\/$/, "")}/${c.path}` || "/", title: String(c.meta!.title) })),
++    .map((c) => ({ to: `${parent.value.path.replace(/\/$/, "")}/${c.path}` || "/", title: String(c.meta!.title) }))
++    .filter((t) => served(t.to)),
+ );
+ const missing = computed(() => {
+   const n = route.meta.needs as Feat | undefined;
+-  return !!n && !!status.value && !has(status.value, n);
++  return !served(route.path) || (!!n && !!status.value && !has(status.value, n));
+ });
+ </script>
+ 
+@@ -27,7 +29,7 @@ const missing = computed(() => {
+   <nav class="sub" :aria-label="`${parent?.meta.title} sections`">
+     <router-link v-for="t in tabs" :key="t.to" :to="t.to" class="subtab">{{ t.title }}</router-link>
+   </nav>
+-  <p v-if="missing" class="card">This Sidecar's build has no {{ route.meta.title }}.</p>
++  <p v-if="missing" class="card">{{ route.meta.title }} is not here: no part of Sidecar that is running serves it.</p>
+   <router-view v-else />
+ </template>
+ 
+diff --git a/web-next/vite.config.ts b/web-next/vite.config.ts
+index 90ee061..73c5435 100644
+--- a/web-next/vite.config.ts
++++ b/web-next/vite.config.ts
+@@ -1,34 +1,31 @@
+ // web-next/vite.config.ts - the dev server proxies the Sidecar's API to the mock (npm run mock) or, with
+ // SIDECAR=http://<address>, to a real Sidecar. The Sidecar refuses a WebSocket from another origin (docs/web-ws.md
+ // "Auth"), so the proxy presents the target's own origin. base "/next/": where the Pi would serve the build.
+-import { execSync } from "node:child_process";
+ import { readFileSync } from "node:fs";
+ import { defineConfig } from "vite";
+ import vue from "@vitejs/plugin-vue";
+ 
+ // the build's stamp (src/lib/build.ts): the release it belongs to (../VERSION, as the kernel's) and its commit, so the
+ // page can say when the Sidecar runs another release
+-const git = (a: string) => { try { return execSync(`git ${a}`, { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } };
+ const WEB_BUILD = {
+   version: readFileSync(new URL("../VERSION", import.meta.url), "utf8").trim(),
+-  commit: git("rev-parse --short=7 HEAD") || "unknown",
+-  dirty: git("status --porcelain -- .") !== "",
++  commit: process.env.WEB_COMMIT || "unknown",
++  dirty: process.env.WEB_DIRTY === "1",
+ };
+ 
+-const target = process.env.SIDECAR || "http://127.0.0.1:8787";
++const target = process.env.SIDECAR || "http://127.0.0.1:8100";
+ 
+ export default defineConfig({
+-  base: "/next/",
++  base: "/",
+   plugins: [vue()],
+   define: { __WEB_BUILD__: JSON.stringify(WEB_BUILD) },
+   server: {
+     // web/lfo.js (the LFO logic the old page and the Mini's page share) lives one level up
+     fs: { allow: [".."] },
+     proxy: {
+-      "/ws": { target, ws: true, changeOrigin: true, headers: { Origin: target } },
+-      // every HTTP endpoint of the Sidecar (pi/engine/web.cpp), with its origin (several need the same-origin check)
++      // the runtime's endpoints on the page's port (expander-runtime docs/WEB.md), with that port's own origin
+       ...Object.fromEntries(
+-        ["/status", "/health", "/log", "/pair", "/time", "/wifi", "/midibridge", "/um", "/lists", "/pool", "/presets", "/bundle", "/usb", "/fs", "/blackbox", "/cmd", "/update"].map((p) => [
++        ["/_x", "/api"].map((p) => [
+           p,
+           { target, changeOrigin: true, headers: { Origin: target, Referer: `${target}/` } },
+         ]),

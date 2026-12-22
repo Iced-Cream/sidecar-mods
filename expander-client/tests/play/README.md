@@ -1,0 +1,81 @@
+# Checks of the Play service
+
+Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer and arpeggiator play.
+
+    make -C ../../services test-play EXPANDER_RUNTIME=<expander-runtime checkout>
+
+- `check_play.py` runs each case in `cases/` through the service (`run_play.c`, on the runtime's own loader) and compares
+  the notes and the locked parameters with upstream's, kept in `golden/`. The same note must start and end on the same
+  block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
+  `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
+- `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
+  recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
+  dumps (`rytm.h`). Its MIDI machine checks expect the bytes upstream's own test does
+  (`core/tests/test_midim.cpp`).
+- `check_song.py` has SONG: recording, a power cut at each stage, a card that fails or is late, the replay, the undo, what
+  is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
+  the card (`run_play`'s `--card`).
+- `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its file.
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT and the SONG page with upstream's,
+  pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
+  differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
+  millisecond, and the key mask while the page is closed.
+  Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
+  whose characters have different widths.
+- `rytm.h` is that stand-in for the Rytm. The oracle has it too, for the pages whose content comes from the Rytm's answers.
+- `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
+
+## The oracle
+
+The golden logs and the random patterns come from upstream's own code: sidecar-firmware `ace19d7` with the project's
+Linux patch (WP0.1), its whole core linked as its tests link it, with the notes caught on the way to the machines
+(`oracle.cpp`).
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/play_oracle CXX=g++ CC=gcc
+    python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the golden logs again
+    python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random patterns
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the pictures again
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random keys and turns
+
+A random run of the page that differs is run once more with its pictures 20 ms later: Play takes a message off the page up
+to 10 ms after upstream does, and a picture can fall between the two.
+What still differs, a few pixels at the left edge in about one run in 300, is upstream reading a lane it never set:
+`../../upstream/patches/seq-page-lanes.patch` in the checkout makes both the same.
+
+A random pattern draws its tempo, tracks, lengths, speeds, swing, walks, notes, locks, slides, conditions, ratchets,
+order commands, random notes and key, then edits, mutes and FILL while it plays. Pattern switches and the track
+arpeggiators are in the fixed cases only. No ratchet goes over more than two octaves: with UPDN that crashes upstream.
+
+## A case
+
+Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
+TRACK VOICE` (it plays the MIDI machine), `voices
+TRACK N` (instances granted, 8 unless said), `rytm` (a page case: the oracle's Rytm answers, and there is a card), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
+line a command, `FRAME COMMAND`:
+
+| command | |
+|---|---|
+| `edit LINE` | an edit line, as upstream's console takes it |
+| `play`, `play 1`, `stop`, `pause` | the box's transport (`play 1` continues) |
+| `pattern NOW NEXT` | the pattern and the queued one (127 none) |
+| `switch TO` | the queued pattern starts |
+| `master N` | the pattern's change length, in sixteenths |
+| `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
+| `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
+| `ports 0/1` | the MIDI ports and the way to the Rytm's MIDI OUT refuse, or take, what comes |
+| `rytm trigs PATTERN TRACK STEP...`, `rytm vel PATTERN TRACK STEP VALUE` | the Rytm's own pattern: trigs put in it, or a velocity edited (with its DIRTY) |
+| `rytm show PATTERN` | its locks and velocities into the log |
+| `rytm late MS`, `quiet 0/1`, `deaf 0/1`, `garble N`, `refuse N`, `gives PATTERN` | it answers that late, not at all, takes no write, spoils the next N, the port refuses the next N messages, another client's dump |
+| `rytm state 0/1`, `global 0/1`, `own P SEED`, `links P KIT`, `at P` | for SONG: the working kit and pattern into the log, whether its MIDI CONFIG sends, a pattern's content, the kit it has, the pattern it is on |
+| `midi ST D1 D2`, `nrpn CH M L V14` | the Rytm's own MIDI, as the runtime brings it |
+| `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
+| `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
+| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG), the track selected on the box |
+| `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
+| `shot NAME` | a picture of the page that shows, with its LEDs and keys |
+| `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
+| hex bytes | a 2D message's body |
+
+A line that starts with `+N` is N frames after the one before.
+
+The oracle takes `edit`, the transport, the patterns, `knob`, `rytm`, `midi`, `nrpn`, the page's commands and hex bytes; the rest are `run_play`'s only.

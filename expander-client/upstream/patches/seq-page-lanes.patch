@@ -1,0 +1,10 @@
+--- a/core/ui/page_seq.cpp
++++ b/core/ui/page_seq.cpp
+@@ -114,6 +114,7 @@
+     return;
+   }
+   int lane_of[128];
++  for (int& l : lane_of) l = -1;   // (the port: a short note just before the page is in none, and was looked up below)
+   int nd = 0;
+   for (int p = lo; p <= hi; ++p) lane_of[p] = used[p >> 5] >> (p & 31) & 1 ? nd++ : -1;
+   int rh, nl;
