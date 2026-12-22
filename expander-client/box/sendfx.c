@@ -4,8 +4,8 @@
  * Replaces, for the expander, sidecar-mods a24720d mods/0025-sendfx-report (the kit words and their reports),
  * mods/0029-sendfx-ui (the pages) and mods/0030-fx-in (the FX return on AUDIO IN). What is where:
  *
- *   - AMPLITUDE 2 (AMP pressed again): SFX1 and SFX2, the track's sends, in the sound's index 0 as 0.5.3 kept them, so a
- *     0.5.3 sound keeps its sends. expander-core reads them there and sends them to BOX RETURN; nothing here does.
+ *   - AMPLITUDE 2 (AMP pressed again), SFX1 and SFX2, the tracks' sends: expander-core's (box/ar2/sends.c), shown because
+ *     this mod says that it has send FX (xr_send_fx).
  *   - SEND FX 1 and 2 (on the FX track, behind DELAY and REVERB): TYPE, ROUT, P2..P5, BASE and WID, one set a slot, as
  *     kit fields of core-ar2's storage. P2..P5 are lockable parameters of the FX track.
  *   - One render service a slot that is not OFF (services: SEND FX), its input the slot's bus of BOX RETURN, its outputs
@@ -252,6 +252,7 @@ void sfx_tick(void *ctrl) {
   int s, any = 0;
   (void)ctrl;
   if (!sc_decl.on) return;
+  xr_send_fx(sc_decl.place);                            /* the core shows AMPLITUDE 2 */
   for (s = 0; s < SFX_SLOTS; s++) {
     struct xl_req *r = &sc_reqs[SFX_REQ + s];
     if (sfx_plays(kit, s)) {
@@ -314,77 +315,16 @@ void sfx_block(void) {
   }
 }
 
-/* --- the sends: the sound's index 0, SFX1 in bits 8..14 and SFX2 in bits 1..7 --------------------------------------
- * Both share one word and one lock, as in 0.5.3: a lock holds the pair, and clearing it clears both. */
-static int sfx_half(int word, int k) { return k ? word >> 1 & 0x7f : word >> 8 & 0x7f; }
-static int sfx_merge(int word, int k, int v) {
-  v = v < 0 ? 0 : v > 127 ? 127 : v;
-  return k ? (word & 0x7f00) | v << 1 : v << 8 | (word & 0xfe);
-}
-#ifndef SC_HOST
-/* stock's locks of the current pattern, found as core-ar2 finds them (lockroom.c, trackedit.c, rows.c; OS 1.74) */
-#define APP ((unsigned (*)(void))0x4017fa0au)
-#define CURRENT_PATTERN ((unsigned (*)(unsigned))0x400af0acu)
-#define TRACK_REC ((unsigned (*)(unsigned, int))0x400ab29eu)
-#define LOCK_SET ((int (*)(unsigned, int, int, int, int))0x400c058cu)   /* (track record, step, code, value, fine) */
-#define SOUND_SET(t) ((void *)(*(volatile uint32_t *)0x419f28a8u + 0x1240u + 0x1cu * (unsigned)(t)))
-#define TRACK_LOCKS 5674
-#define STEP_LOCKS 88
-static const volatile uint8_t *sfx_locks(int track, unsigned *rec) {    /* the track's step records; code 0 comes first */
-  unsigned obj, at;
-  *rec = TRACK_REC(CURRENT_PATTERN(APP()), track);
-  if (!*rec || !(obj = *(unsigned *)(*rec + 0x2c))) return 0;
-  at = (*(unsigned (**)(unsigned))(*(unsigned *)obj + 0x28))(obj);
-  return at ? (const volatile uint8_t *)(at + TRACK_LOCKS * (unsigned)track) : 0;
-}
-static int sfx_record(int track) {                      /* the parameter id behind the sound's index 0 */
-  void *set = SOUND_SET(track);
-  return (*(int (**)(void *, int))(*(uint8_t **)set + 0x4c))(set, 0);
-}
-/* the sends' word as the track's knobs have it now. Not the live kit's copy: stock writes a turn there up to half a second
-   later, so a fast turn would start again from the old value at each step. */
-static int sfx_knob_word(int track) {
-  void *set = SOUND_SET(track);
-  int id = sfx_record(track);
-  return id > 0 ? (*(int (**)(void *, int))(*(uint8_t **)set + 0x28))(set, id) : -1;
-}
-static int sfx_lock_word(int track, int step) {         /* the step's lock, -1 for none */
-  unsigned rec;
-  const volatile uint8_t *l = sfx_locks(track, &rec);
-  if (!l) return -1;
-  l += STEP_LOCKS * step;
-  return l[0] & 0x80 ? -1 : l[0] << 8 | l[1];
-}
-static int sfx_lock_put(int track, int step, int word) {
-  unsigned rec;
-  const volatile uint8_t *l = sfx_locks(track, &rec);
-  int k, id = sfx_record(track);
-  if (!l) return 0;
-  for (k = 0; k < 64 && l[STEP_LOCKS * k] & 0x80; k++) {}
-  if (k == 64 && id > 0 && core_lock_room(track, id, 0) < 1) return 0;   /* the track's first takes two rows */
-  return LOCK_SET(rec, step, 0, word, 1);
-}
-static int sfx_lock_drop(int track, int step) {
-  void *set = SOUND_SET(track);
-  int id = sfx_record(track);
-  return id > 0 ? (*(int (**)(void *, int, int))(*(uint8_t **)set + 0x44))(set, id, step) : 0;
-}
-#endif
-static int sfx_send_word(void) {                        /* the current track's sends, -1 for none */
-  int t = core_current_track(), w = t >= 0 && t < 12 ? sfx_knob_word(t) : -1;
-  return w < 0 ? -1 : w & 0x7ffe;
-}
-
 /* --- the knobs ---------------------------------------------------------------------------------------------------- */
 CORE_KNOBS;
-#define SFX_KNOBS 18
-enum { K_SEND = 0, K_KIT = 2, K_LOCK = 10 };            /* SFX1 SFX2; TYPE ROUT BASE WID a slot; P2..P5 a slot */
-struct sfx_knob { uint8_t s, f; };                      /* the slot (or send) and its field */
+#define SFX_KNOBS 16
+enum { K_KIT = 0, K_LOCK = 8 };                         /* TYPE ROUT BASE WID a slot; P2..P5 a slot */
+struct sfx_knob { uint8_t s, f; };                      /* the slot and its field */
 static struct sfx_knob sfx_knob(int32_t id) {
   int k = id - CORE_KNOB(0);
-  struct sfx_knob r = { (uint8_t)(k & 1), F_COUNT };    /* F_COUNT: a send */
+  struct sfx_knob r;
   if (k >= K_LOCK) { r.s = (uint8_t)((k - K_LOCK) / SFX_P); r.f = (uint8_t)(F_P2 + (k - K_LOCK) % SFX_P); }
-  else if (k >= K_KIT) { r.s = (uint8_t)((k - K_KIT) / 4); r.f = (uint8_t)((k - K_KIT) % 4); }
+  else { r.s = (uint8_t)((k - K_KIT) / 4); r.f = (uint8_t)((k - K_KIT) % 4); }
   return r;
 }
 
@@ -392,14 +332,14 @@ static struct sfx_knob sfx_knob(int32_t id) {
 static int sfx_show(struct sfx_knob k, int type, int v) {
   const struct sfx_type *t = sfx_type_of(type);
   if (k.f == F_TYPE) v = sfx_type_pos(sfx_id(v));
-  else if (k.f >= F_P2 && k.f < F_COUNT && sfx_steps(t, k.f - F_P2)) v = sfx_step_of(t, k.f - F_P2, v);
+  else if (k.f >= F_P2 && sfx_steps(t, k.f - F_P2)) v = sfx_step_of(t, k.f - F_P2, v);
   return v << 8;
 }
 static int sfx_top(struct sfx_knob k, int type) {       /* the knob's last value */
   int n;
   if (k.f == F_TYPE) return sfx_type_n(type) - 1;
   if (k.f == F_ROUT) return 1;
-  n = k.f >= F_P2 && k.f < F_COUNT ? sfx_steps(sfx_type_of(type), k.f - F_P2) : 0;
+  n = k.f >= F_P2 ? sfx_steps(sfx_type_of(type), k.f - F_P2) : 0;
   return n ? n - 1 : 127;
 }
 static int sfx_unshow(struct sfx_knob k, int type, int v) {
@@ -407,7 +347,7 @@ static int sfx_unshow(struct sfx_knob k, int type, int v) {
   int top = sfx_top(k, type);
   v = v < 0 ? 0 : v > top ? top : v;
   if (k.f == F_TYPE) return sfx_code(sfx_type_at(type, v));
-  return k.f >= F_P2 && k.f < F_COUNT && sfx_steps(t, k.f - F_P2) ? sfx_step_value(t, k.f - F_P2, v) : v;
+  return k.f >= F_P2 && sfx_steps(t, k.f - F_P2) ? sfx_step_value(t, k.f - F_P2, v) : v;
 }
 static int sfx_type_now(int s) {
   void *kit = core_current_kit_item();
@@ -418,10 +358,7 @@ static int sfx_get(int32_t id, int32_t *value) {
   struct sfx_knob k = sfx_knob(id);
   void *kit = core_current_kit_item();
   *value = 0;
-  if (k.f == F_COUNT) {
-    int w = sfx_send_word();
-    if (w >= 0) *value = sfx_half(w, k.s) << 8;
-  } else if (kit) *value = sfx_show(k, sfx_kit_type(kit, k.s), (int)SFX_GET(sfx_field[k.s][k.f], kit));
+  if (kit) *value = sfx_show(k, sfx_kit_type(kit, k.s), (int)SFX_GET(sfx_field[k.s][k.f], kit));
   return 1;
 }
 
@@ -437,11 +374,6 @@ static int sfx_delta(void *view, int32_t id, int32_t delta, int32_t func) {
   steps = acc / 256;
   acc -= steps * 256;
   if (!steps || !kit) return 1;
-  if (k.f == F_COUNT) {
-    int w = sfx_send_word(), t = core_current_track();
-    if (w >= 0) core_param_set(t, 0, sfx_merge(w, k.s, sfx_half(w, k.s) + steps), 0);
-    return 1;
-  }
   sfx_get(id, &v);
   SFX_SET(sfx_field[k.s][k.f], kit, sfx_unshow(k, sfx_kit_type(kit, k.s), (v >> 8) + steps));
   return 1;
@@ -460,7 +392,7 @@ static int sfx_text(struct core_text *t) {
   char *b = t->buf;
   if (v < 0) v = 0;
   if (k.f == F_ROUT) return sc_put(b, v ? "POST" : "PRE");
-  if (k.f == F_COUNT || k.f == F_BASE || k.f == F_WID) return sc_num(b, 0, v > 127 ? 127 : v, 1);
+  if (k.f == F_BASE || k.f == F_WID) return sc_num(b, 0, v > 127 ? 127 : v, 1);
   type = sfx_type_now(k.s);
   if (k.f == F_TYPE) {
     int id = sfx_type_at(type, v), at = sfx_listed(id);
@@ -480,10 +412,9 @@ static int sfx_text(struct core_text *t) {
 }
 const struct core_param sfx_params = { CORE_KNOB(0), CORE_KNOB(SFX_KNOBS - 1), sfx_get, sfx_delta, sfx_text };
 
-/* how each knob looks now: P2..P5 follow the slot's TYPE. Looks, as 0029's: 60 AMP DEL (a send), 41 SMP's number, which
+/* how each knob looks now: P2..P5 follow the slot's TYPE. Looks, as 0029's: 41 SMP's number, which
    draws the value's text in the dial's place and turns by step, 81 the stock PRE / POST, 45 the stock OFF / ON, 410 a
    plain dial. The FX LFO's list (core_face_dst) keeps the parameters' fixed names. */
-#define LOOK_SEND 60
 #define LOOK_TEXT 41
 #define LOOK_ROUTE 81
 #define LOOK_SWITCH 45
@@ -491,7 +422,6 @@ const struct core_param sfx_params = { CORE_KNOB(0), CORE_KNOB(SFX_KNOBS - 1), s
 static const char *const sfx_long[SFX_SLOTS] = { "Send FX 1", "Send FX 2" };
 static const struct core_knob_face *sfx_face(int32_t id, void *sound) {
   static struct core_knob_face face[SFX_KNOBS];
-  static const char *const send[2] = { "SFX1", "SFX2" };
   static const char *const fixed[F_P2] = { "TYPE", "ROUT", "BASE", "WID" };
   struct sfx_knob k = sfx_knob(id);
   struct core_knob_face *f = &face[id - CORE_KNOB(0)];
@@ -499,12 +429,6 @@ static const struct core_knob_face *sfx_face(int32_t id, void *sound) {
   (void)sound;
   if (core_face_dst) return 0;
   f->name = sfx_long[k.s];
-  if (k.f == F_COUNT) {
-    f->label = send[k.s];
-    f->look = LOOK_SEND;
-    f->max = 127 << 8;
-    return f;
-  }
   type = sfx_type_now(k.s);
   n = sfx_top(k, type);
   f->max = n << 8;
@@ -520,19 +444,17 @@ static const struct core_knob_face *sfx_face(int32_t id, void *sound) {
 }
 const struct core_knob_faces sfx_faces = { CORE_KNOB(0), CORE_KNOB(SFX_KNOBS - 1), sfx_face };
 
-/* the pages: a second press of AMP on a drum track, of DELAY and of REVERB on the FX track. Fixed page ids,
-   because the +Drive's linker gives none out; a flashed mod's "pages" start at 12 and keep clear of them. */
-#define SFX_PAGE_ID 100                                 /* ..102 */
-const struct core_page sfx_page_amp = { SFX_PAGE_ID, "AMPLITUDE 2", { CORE_KNOB(K_SEND), CORE_KNOB(K_SEND + 1) } };
+/* the pages: a second press of DELAY and of REVERB on the FX track. Fixed page ids, because the +Drive's linker gives
+   none out; a flashed mod's "pages" start at 12 and keep clear of them. 100 is expander-core's AMPLITUDE 2. */
+#define SFX_PAGE_ID 101                                 /* and 102 */
 #define SFX_PAGE(sym, s, title) \
-  const struct core_page sym = { SFX_PAGE_ID + 1 + (s), title, { CORE_KNOB(K_KIT + 4 * (s)), CORE_KNOB(K_KIT + 4 * (s) + 1), \
+  const struct core_page sym = { SFX_PAGE_ID + (s), title, { CORE_KNOB(K_KIT + 4 * (s)), CORE_KNOB(K_KIT + 4 * (s) + 1), \
     CORE_KNOB(K_LOCK + 4 * (s)), CORE_KNOB(K_LOCK + 4 * (s) + 1), CORE_KNOB(K_LOCK + 4 * (s) + 2), \
     CORE_KNOB(K_LOCK + 4 * (s) + 3), CORE_KNOB(K_KIT + 4 * (s) + 2), CORE_KNOB(K_KIT + 4 * (s) + 3) } }
 SFX_PAGE(sfx_page_1, 0, "SEND FX 1");
 SFX_PAGE(sfx_page_2, 1, "SEND FX 2");
-const struct core_view_page sfx_view_amp = { CORE_VIEW_AMP, SFX_PAGE_ID, 0 };
-const struct core_view_page sfx_view_1 = { CORE_VIEW_DELAY, SFX_PAGE_ID + 1, 0 };
-const struct core_view_page sfx_view_2 = { CORE_VIEW_REVERB, SFX_PAGE_ID + 2, 0 };
+const struct core_view_page sfx_view_1 = { CORE_VIEW_DELAY, SFX_PAGE_ID, 0 };
+const struct core_view_page sfx_view_2 = { CORE_VIEW_REVERB, SFX_PAGE_ID + 1, 0 };
 
 /* --- locks -------------------------------------------------------------------------------------------------------- */
 
@@ -555,36 +477,9 @@ static int32_t sfx_scale_unshow(int32_t id, int32_t dial) {
 const struct core_param_scale sfx_scale = { CORE_KNOB(K_LOCK), CORE_KNOB(SFX_KNOBS - 1), sfx_scale_show,
                                             sfx_scale_unshow, 0 };
 
-/* The sends lock in stock's own row of the sound's index 0, where 0.5.3 has them and BOX RETURN's levels come from.
-   TYPE, ROUT, BASE and WID take no lock, as in 0.5.3. */
-static int sfx_is_send(int32_t id, int32_t track) { return id < CORE_KNOB(K_KIT) && track >= 0 && track < 12; }
-static int sfx_lock_get(int32_t id, int32_t track, int32_t step) {
-  int w = sfx_is_send(id, track) ? sfx_lock_word(track, step) : -1;
-  return w < 0 ? -1 : sfx_half(w, sfx_knob(id).s) << 8;
-}
-static int sfx_lock_set(int32_t id, int32_t track, int32_t step, int32_t value) {
-  int w;
-  if (!sfx_is_send(id, track)) return 0;
-  if ((w = sfx_lock_word(track, step)) < 0 && (w = sfx_send_word()) < 0) return 0;
-  return sfx_lock_put(track, step, sfx_merge(w, sfx_knob(id).s, value >> 8));
-}
-static int sfx_lock_turn(int32_t id, int32_t track, int32_t step, int32_t delta) {
-  int w, v;
-  if (!sfx_is_send(id, track)) return -1;
-  if (step & CORE_LOCK_RECORDING) {                     /* the sound took the turn: its whole word, both sends */
-    if ((w = sfx_send_word()) >= 0) sfx_lock_put(track, step & 0xff, w);
-    return w < 0 ? -1 : sfx_half(w, sfx_knob(id).s) << 8;
-  }
-  if ((w = sfx_lock_word(track, step)) < 0 && (w = sfx_send_word()) < 0) return -1;
-  v = sfx_half(w, sfx_knob(id).s) + (delta > 0 ? (delta + 255) >> 8 : -((255 - delta) >> 8));
-  v = v < 0 ? 0 : v > 127 ? 127 : v;
-  return sfx_lock_set(id, track, step, v << 8) ? v << 8 : -1;
-}
-static int sfx_lock_clear(int32_t id, int32_t track, int32_t step) {
-  return sfx_is_send(id, track) ? sfx_lock_drop(track, step) : 0;
-}
-const struct core_param_lock sfx_locks_own = { CORE_KNOB(0), CORE_KNOB(K_LOCK - 1), sfx_lock_get, sfx_lock_turn,
-                                               sfx_lock_set, sfx_lock_clear, 0, 0 };
+/* TYPE, ROUT, BASE and WID take no lock, as in 0.5.3. An entry with no functions, so that core answers for them: without
+   it stock's lock routines would get ids they have no record for. */
+const struct core_param_lock sfx_locks_own = { CORE_KNOB(0), CORE_KNOB(K_LOCK - 1), 0, 0, 0, 0, 0, 0 };
 
 /* --- 0.5.3's kits and patterns ------------------------------------------------------------------------------------
  * 0.5.3 kept TYPE and P1 (ROUT) in two of stock's unused FX words and P2..P5 in the stored kit's spare bytes, a value in
