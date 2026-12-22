@@ -24,7 +24,14 @@ struct ExtraPage {   // (each page fills it by position)
   uint16_t (*enc_tid)(int e);
   bool updown;
 };
-extern const ExtraPage kSeqPage, kSongPage;
+extern const ExtraPage kSeqPage, kSongPage, kFillPage;
+// The FILL page: opened on a track (-1 the one selected on the box), forgotten, and its state
+void fill_page_open(int track);
+void fill_page_reset();
+struct FillView { bool on; int track, target, ntargets, from, to, order, trigs, every, offset, seed; bool undo; const char* note; };
+FillView fill_page_view();
+bool fill_command(const char* p, char* out, int cap);          // (upstream's console line: not taken here)
+bool fill_batch(int t, int kind, int* first, int* last);       // the rows of the track's last quick load, if known
 // NOTE EDIT's roll: the first lane shown (of n) for `visible` lanes, from w0 (the frame before), and the last frame's
 int ne_window(int w0, int visible, int n, int focus, int margin = 1);
 struct NeRoll {

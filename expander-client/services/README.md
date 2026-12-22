@@ -226,6 +226,8 @@ voices their slots.
   both, so its samples are loaded and pinned anew.
 - **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
   control service of another request's grant.
+- **Play has the rows' names from it** for the FILL page (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
+  a list changed (`'P' 'S'`), again until its queue takes it.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
   with the voice's handle. The mod sets the six knobs; the client does not do that yet.
 - **Not wired into the client yet**: its request, the INVITE below, and the six knobs.

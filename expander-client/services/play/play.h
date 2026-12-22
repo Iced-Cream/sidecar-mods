@@ -2,7 +2,7 @@
 // services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
 // side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
 // patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine), fill.cpp (FILL), song.cpp (SONG),
-// page_svc.cpp (the SEQ page's keys and opening: page.h). README.md has the messages.
+// page_svc.cpp (the pages' keys and opening: page.h). README.md has the messages.
 #pragma once
 #include <stdint.h>
 

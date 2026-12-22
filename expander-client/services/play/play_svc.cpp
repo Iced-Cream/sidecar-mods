@@ -130,10 +130,12 @@ void event(const struct exb_event& e) {
   switch (e.type) {
     case EXB_EV_MSG:
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
+      else pools::message((const uint8_t*)e.data, (int)e.n);
       return;
     case EXB_EV_CLOCK:
       return clock_now();
     case EXB_EV_GRANT:
+      pools::grants();
       return voice::grants();
     case EXB_EV_PROJECT:
       fill::project();
@@ -164,6 +166,7 @@ void begin(void* song_mem) {
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = false;
   midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
+  pools::reset(), pools::grants();
   hungry = 0;
   voice::grants(), seq::project(), clock_now();
 }
@@ -196,6 +199,7 @@ void step(void* inst, const struct exb_step* s) {
     for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
   midi::tick(ms);
   fill::tick(ms);
+  pools::tick(ms);
   song::tick(ms);
   bool jobs = true;
   if (!seq::behind() || seq::waiting())
@@ -208,7 +212,7 @@ void step(void* inst, const struct exb_step* s) {
   else if (!i->idle) exb_wake(kPlayUs);
   else {
     uint32_t us = soonest(fill::wake_us(), song::wake_us());
-    if ((seq::watch() || page::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
+    if ((seq::watch() || page::busy() || pools::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
     if (us) exb_wake(us);
   }
 }

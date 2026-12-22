@@ -2,10 +2,11 @@
 // services/play/fill.cpp - FILL (upstream docs/FILL.md): values put on a track's trigs as the Rytm's own p-locks, by reading
 // its pattern as a stock dump, changing it and writing it back. The patch (core/seq/lockfill) and the writer with its
 // guards (core/seq/patwrite) are upstream's; this is what core/ui/page_fill.cpp (sidecar-firmware ace19d7) does around
-// them: a job's patch, its result as text, the one undo. Which targets a machine has and which values FROM .. TO are is
-// the sender's to say: they come from the pool and preset lists, which are not Play's.
+// them, for a sender that says itself what the target and the values are (65): a job's patch, its result as text, the one
+// undo. The page is fill_page.cpp's; the writer, the project's number and the way to the box are here for both.
 #include "exb.h"
 #include "hooks.h"
+#include "page.h"
 #include "play.h"
 #include "pool/pool.h"
 #include "seq/lockfill.h"
@@ -17,7 +18,7 @@ extern "C" void* memcpy(void*, const void*, size_t);
 // The writer's buffers (upstream takes them from the heap the first time): the blob's own, since a control instance
 // may only allocate in make(). They are never given back.
 namespace {
-alignas(16) uint8_t arena[3 * core::rytm_dump::kAnswer + 3 * core::rytm_dump::kRecord + 6 * 16];
+alignas(16) uint8_t arena[4 * core::rytm_dump::kAnswer + 4 * core::rytm_dump::kRecord + 8 * 16];   // (and the last record's)
 size_t arena_used;
 }  // namespace
 void* operator new[](size_t n) {
@@ -167,15 +168,20 @@ void request(const uint8_t* b, int n) {
   start(r);
 }
 
+static void poll() {                       // whose job it was sees its end before another can begin
+  if (R.job && !patwrite::busy() && patwrite::jobs() != seen) ended();
+  page::fill_poll();
+}
 void answer(const uint8_t* m, int n) {
-  if (R.job) patwrite::message(m, n);
+  rytm_dump::message(m, n);              // the page counts on the last pattern read
+  patwrite::message(m, n);
+  poll();
 }
 
 bool project_loading() { return project_id(), leaving; }
 
-void project() {                         // the new project's records are in (a change too quick to be seen leaving counts)
-  if (!leaving) ++project_n;
-  leaving = false;
+void project() {                         // the new project's records are in: what began while they were away was the old one's
+  ++project_n, leaving = false;
 }
 
 void link_lost() {                       // the box starts over: what it says next names its pattern
@@ -184,12 +190,12 @@ void link_lost() {                       // the box starts over: what it says ne
 }
 
 void tick(uint32_t ms) {
-  if (R.job) patwrite::tick(ms);
+  patwrite::tick(ms);
   if (out_ready) send();
-  if (R.job && !patwrite::busy() && patwrite::jobs() != seen) ended();
+  poll();
 }
 
-uint32_t wake_us() { return out_ready ? 1000 : R.job ? 10000 : 0; }
+uint32_t wake_us() { return out_ready ? 1000 : patwrite::busy() ? 10000 : 0; }
 
 void reset() {
   R = Request(), undo = lf::Saved(), nout = 0, out_ready = leaving = false;

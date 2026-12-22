@@ -14,7 +14,7 @@ using namespace core;
 namespace {
 constexpr int kKeyEntry = 0x07;              // the profile's KEY entries, a key each: u8 code, then its name (docs/WIRE.md)
 constexpr int kKeys = 128;
-enum : int { kNo = 0x45, kFunc = 0x80 };     // upstream's codes (the OS's)
+enum : int { kRight = 0x41, kUp = 0x42, kNo = 0x45, kFunc = 0x80 };   // upstream's codes (the OS's)
 constexpr uint8_t kTrigLeds = 0x34;          // to the mod: the trig keys' LEDs
 constexpr int kCodeSong = 6;                 // a page by its key's code: UP + T6 (upstream's ui/page_keys.h)
 
@@ -30,7 +30,7 @@ const Name kNames[] = {
 
 int keys_read = 0;                           // how many of the profile's keys are read, kKeys: all
 uint8_t code_of[kKeys];                      // the profile's key -> upstream's code, 0xFF not the page's
-bool open_ = false, all = false, func = false;
+bool open_ = false, all = false, func = false, up = false;
 const ui::ExtraPage* over = nullptr;         // the page that shows, or is asked for; null the SEQ page, whose keys are seq's
 uint8_t lit[16];                             // the LEDs a page other than SEQ has set
 bool lit_on = false;
@@ -59,7 +59,8 @@ int find(const char* s) {
 
 // The keys the page takes now. YES, UP and DOWN are the box's own but while the page asks for them (seq.h); so are the
 // trig keys and DATA on a track that is no poly track. FUNC works on both sides. Another page names its trig keys, and
-// has the rest but FUNC and DATA
+// has the rest: of the encoders' pushes those it turns (all nine if it says none), and FUNC only if it is FILL
+bool turns(int e) { return !over->encs || over->encs >> e & 1; }
 void mask() {
   if (over) {
     const int t = over->trigs_now ? over->trigs_now() : 0;
@@ -67,7 +68,7 @@ void mask() {
     uint8_t m[kKeys / 8] = {};
     for (int k = 0; k < kKeys; ++k) {
       const int c = code_of[k];
-      if (c != 0xFF && (c < 0x10 ? t >> c & 1 : c != kFunc)) m[k >> 3] |= (uint8_t)(1u << (k & 7));
+      if (c != 0xFF && (c < 0x10 ? t >> c & 1 : c >= 0x70 && c <= 0x78 ? turns(c - 0x70) : c != kFunc || over == &ui::kFillPage)) m[k >> 3] |= (uint8_t)(1u << (k & 7));
     }
     if (exb_keys(m, sizeof m, 1) == 0) wanted = t | 1 << 16;
     return;
@@ -106,6 +107,13 @@ void show(const ui::ExtraPage* x) {
   }
   ui::remote_request(true);
 }
+// UP + RIGHT on an open page is FILL, as it is on the box's own screen (49 01 16). FILL's own closes it: it is told of UP,
+// which may have gone down before it opened
+bool up_right() {
+  if (!up) return false;
+  if (over == &ui::kFillPage) return over->key(kUp), false;
+  return page::open_fill(), true;
+}
 void leds() {
   uint8_t b[3 + 16] = {kTrigLeds, 1, 1};
   if (!over->leds_now || !over->leds_now(b + 3) || (lit_on && !memcmp(lit, b + 3, 16))) return;
@@ -114,9 +122,12 @@ void leds() {
 
 void key(int code, bool down) {
   if (code == kFunc) func = down;
+  if (open_ && code == kUp) up = down;
+  if (open_ && down && code == kRight && up_right()) return;
   const ui::ExtraPage* x = open_ ? over : nullptr;
   const bool own = x && down && code < 16 && x->trigs_now && (x->trigs_now() >> code & 1);
   if (!own && seq::ui_key(code, down, open_ && !x)) return;
+  if (x && !down && x->key_up) x->key_up(code);
   if (x && down && x->key(code)) return;
   if (open_ && down && code == kNo) ui::remote_request(false);   // NO that the page has no use for: out
 }
@@ -127,6 +138,8 @@ namespace ui {
 bool remote_open() { return open_; }
 bool remote_seq() { return open_ && !over; }
 void remote_show_seq() { show(nullptr); }
+void remote_show_page(const char*) { show(&kFillPage); }
+int remote_selected_track(uint32_t*) { return selected; }
 void remote_request(bool open) {
   if (open != open_) exb_page(open);
 }
@@ -134,20 +147,21 @@ void remote_request(bool open) {
 
 namespace page {
 void begin() {
-  open_ = func = lit_on = false, over = nullptr, wanted = selected = -1;
+  open_ = func = up = lit_on = false, over = nullptr, wanted = selected = -1;
   memset(code_of, 0xFF, sizeof code_of), keys_read = 0;
+  fill_reset();
 }
 bool event(const struct exb_event& e) {
   switch (e.type) {
     case EXB_EV_PAGE:
       if (e.b && !open_) open_ = all = true;
-      if (!e.b && open_) open_ = func = false, leds_off(), seq::page_closed();   // covered or closed: what is held is let go
+      if (!e.b && open_) open_ = func = up = false, leds_off(), seq::page_closed();   // covered or closed: what is held is let go
       return true;
     case EXB_EV_KEY:
       if (open_ && e.a < kKeys && code_of[e.a] != 0xFF) key(code_of[e.a], e.b != 0);
       return true;
     case EXB_EV_ENCODER:
-      if (open_ && !seq::ui_enc(e.a, (int)(int32_t)e.b, func, !over) && over) over->enc(e.a, (int)(int32_t)e.b, func);
+      if (open_ && !seq::ui_enc(e.a, (int)(int32_t)e.b, func, !over) && over && turns(e.a)) over->enc(e.a, (int)(int32_t)e.b, func);
       return true;
     default:
       return false;
@@ -162,6 +176,7 @@ bool from_mod(int op, const uint8_t* b, int n) {
       return true;
     case 0x49:
       if (n >= 2 && b[0] == 1 && b[1] == kCodeSong) song::show(), show(&ui::kSongPage);
+      if (n >= 2 && b[0] == 1 && b[1] == ui::kPageFill) open_fill();
       if (n >= 2 && b[0] == 2 && b[1] < seq::kRytmTracks && b[1] != selected) seq::selected_track(selected = b[1]);
       return true;
     case 0x31:
@@ -185,7 +200,7 @@ void tick(uint32_t ms) {
   if (keys_read < kKeys) read_keys();
   else mask();
   if (open_ && over) leds();
-  if (!open_ || !(over ? song_picture(ms, all) : seq::picture(ms, all))) return;
+  if (!open_ || !(!over ? seq::picture(ms, all) : over == &ui::kFillPage ? fill_picture(ms, all) : song_picture(ms, all))) return;
   all = false;
   publish();
   exb_page_dirty();

@@ -131,6 +131,7 @@ void draw(const struct exb_canvas* c) {
   // (and so on every page: a second goes by between two pictures)
   ms += 1000;
   if (front().which == kSong) draw_song(page, ms);
+  else if (front().which == kFill) draw_fill(page, ms);
   else ui::seq_draw(page, 0, 1, ms);
   rytm_font::preview(page, seen);
   uint8_t* rows = (uint8_t*)c->pixels;
