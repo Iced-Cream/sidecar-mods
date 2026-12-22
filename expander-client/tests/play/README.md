@@ -15,8 +15,9 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
 - `check_song.py` has SONG: recording, a power cut at each stage, a card that fails or is late, the replay, the undo, what
   is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
   the card (`run_play`'s `--card`).
-- `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its file.
-- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT and the SONG page with upstream's,
+- `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its
+  file, and the FILL page beside the real Library, whose rows it names.
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT, the SONG page and the FILL page with upstream's,
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
   millisecond, and the key mask while the page is closed.
@@ -39,7 +40,9 @@ Linux patch (WP0.1), its whole core linked as its tests link it, with the notes 
 
 A random run of the page that differs is run once more with its pictures 20 ms later: Play takes a message off the page up
 to 10 ms after upstream does, and a picture can fall between the two.
-What still differs, a few pixels at the left edge in about one run in 300, is upstream reading a lane it never set:
+Every third random run is of the FILL page. In about one of 100 of those a single picture differs in its bottom line: the
+note about a job is gone one picture earlier than upstream's, 2.5 s after the job's end.
+What else still differs, a few pixels at the left edge in about one run in 300, is upstream reading a lane it never set:
 `../../upstream/patches/seq-page-lanes.patch` in the checkout makes both the same.
 
 A random pattern draws its tempo, tracks, lengths, speeds, swing, walks, notes, locks, slides, conditions, ratchets,
@@ -48,7 +51,8 @@ arpeggiators are in the fixed cases only. No ratchet goes over more than two oct
 
 ## A case
 
-Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
+Lines before the first command: `row LIST ROW NAME` (a row of the pool, LIST
+`smp`, `wt` or `inst`, ROW as `A001`, NAME without spaces; with one, Library answers), `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
 TRACK VOICE` (it plays the MIDI machine), `voices
 TRACK N` (instances granted, 8 unless said), `rytm` (a page case: the oracle's Rytm answers, and there is a card), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
 line a command, `FRAME COMMAND`:
@@ -70,7 +74,8 @@ line a command, `FRAME COMMAND`:
 | `midi ST D1 D2`, `nrpn CH M L V14` | the Rytm's own MIDI, as the runtime brings it |
 | `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
 | `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
-| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG), the track selected on the box |
+| `row LIST ROW NAME` | that row changes, and Library says so; `-` as NAME empties it |
+| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL), the track selected on the box |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
 | `shot NAME` | a picture of the page that shows, with its LEDs and keys |
 | `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |

@@ -66,13 +66,47 @@ static void* my_alloc(size_t n) {
 }
 static int my_core(void) { return -1; }
 static void my_log(const char* s) { printf("%lld log %s\n", (long long)frame, s); }
+// Library (../../services/library/library_svc.cpp) as far as FILL's page asks it: the three POOL lists' rows, the template's
+// and the case's
+#define LIBRARY 14
+static struct { uint8_t type; char name[40]; } rows[3][1024];
+static int library;                          // the case has rows
+static struct { uint8_t b[240]; int n; } said[8];   // its messages, for the next step
+static int nsaid;
+static void set_row(int l, int c, int type, const char* name) {
+  rows[l][c].type = (uint8_t)type, snprintf(rows[l][c].name, sizeof rows[l][c].name, "%s", name);
+}
+static void set_up_rows(void) {
+  static const char* const smp[12] = {"IN", "MAIN", "BD", "SD", "RS-CP", "BT", "LT", "MT-HT", "CH-OH", "CY-CB", "PAD", "BELLS"};
+  static const char* const wt[6] = {"BASIC", "PWM", "VOCAL", "ORGAN", "FM", "SYNC"};
+  for (int k = 0; k < 6; ++k) set_row(1, 1 + k, 4, wt[k]);
+  for (int k = 0; k < 12; ++k) set_row(0, 7 * 128 + 1 + k, k < 10 ? 3 : 4, smp[k]);
+}
+static int row_code(const char* s) { return (s[0] - 'A') * 128 + atoi(s + 1); }   // "A001"
+static int list_of(const char* s) { return s[0] == 's' ? 0 : s[0] == 'w' ? 1 : 2; }
+static void ask_library(const uint8_t* d, int n) {
+  if (n != 5 || d[0] != 'P' || d[1] != 'N' || d[2] > 2 || nsaid == 8) { printf("%lld bad message to Library\n", (long long)frame); return; }
+  int c = d[3] | d[4] << 7, k = 7;
+  uint8_t* m = said[nsaid].b;
+  memcpy(m, d, 5);
+  for (; c < 1024; ++c) {
+    int z = (int)strlen(rows[d[2]][c].name);
+    if (!rows[d[2]][c].type) continue;
+    if (k + 4 + z > 240) break;
+    m[k] = c & 127, m[k + 1] = (uint8_t)(c >> 7), m[k + 2] = rows[d[2]][c].type, m[k + 3] = (uint8_t)z;
+    memcpy(m + k + 4, rows[d[2]][c].name, (size_t)z), k += 4 + z;
+  }
+  if (c == 1024) c = 0x3FFF;
+  m[5] = c & 127, m[6] = (uint8_t)(c >> 7), said[nsaid++].n = k;
+}
 static int my_part(int req, int part, int* first, int* count) {
+  if (req == LIBRARY && part == -1 && library) return *first = 100 * LIBRARY, *count = 1, 0;
   if (part || req < 0 || req >= TRACKS || !granted[req]) return -1;
   return *first = 100 * req, *count = granted[req], 0;
 }
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
-  (void)data, (void)n;
   int t = inst / 100, k = inst % 100;
+  if (library && inst == 100 * LIBRARY && type == EXB_EV_MSG) return ask_library(data, n), 0;
   if (inst < 0 || t >= TRACKS || k >= granted[t] || delay < 0 || delay > 4096) return printf("%lld bad send %d %d %d\n", (long long)frame, inst, type, delay), -1;
   int64_t at = next_frame() + delay;
   if (at < last_at[t][k]) at = last_at[t][k];   // an instance's queue is in order
@@ -344,11 +378,14 @@ int main(int argc, char** argv) {
   }
   char l[800];
   long long last = 0;
+  set_up_rows();
   while (fgets(l, sizeof l, cf)) {
     l[strcspn(l, "#\r\n")] = 0;
     long long at;
     int k = 0, t, v;
-    if (sscanf(l, "frames %lld", &at) == 1) frames = at;
+    char lt[8], rt[8], nm[40];
+    if (sscanf(l, "row %7s %7s %39s", lt, rt, nm) == 3) library = 1, set_row(list_of(lt), row_code(rt), 2, nm);
+    else if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
     else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8, sampler[t - 1] = strstr(l, "sampler") != 0;
     else if (sscanf(l, "midi %d %d", &t, &v) == 2) vb[t - 1] = v, on_midi |= 1 << (t - 1);
@@ -393,7 +430,13 @@ int main(int argc, char** argv) {
       struct exb_canvas cv = {128, 64, 16, EXB_PIX_BITS(1), canvas};
       page_dirty = 0, c.control->draw(inst, &cv);
     }
-    char own[64];
+    for (int k = 0; k < nsaid; ++k) {
+      memcpy(ev_bytes[nev], said[k].b, (size_t)said[k].n);
+      struct exb_event* e = event(EXB_EV_MSG, 100 * LIBRARY, 0);
+      e->data = ev_bytes[nev - 1], e->n = (uint32_t)said[k].n;
+    }
+    nsaid = 0;
+    char own[64], lt[8], rt[8], nm[40];
     if (box_stop) {
       box_stop = 0;
       if (ntodo < 32) snprintf(todo[ntodo++].s, 64, "stop");
@@ -483,6 +526,9 @@ int main(int argc, char** argv) {
         clk.lead = (uint32_t)p, event(EXB_EV_CLOCK, 0, 0);
       } else if (sscanf(s, "ports %d", &p) == 1) {
         ports = p;
+      } else if (sscanf(s, "row %7s %7s %39s", lt, rt, nm) == 3) {   // set, or `-`: emptied
+        set_row(list_of(lt), row_code(rt), nm[0] == '-' ? 0 : 2, nm[0] == '-' ? "" : nm);
+        if (nsaid < 8) memcpy(said[nsaid].b, "PS", 2), said[nsaid].b[2] = (uint8_t)(1 << list_of(lt)), said[nsaid++].n = 3;
       } else if (!strncmp(s, "rytm ", 5)) {
         rytm_command(s + 5);
       } else if (sscanf(s, "midi %x %d %d", &p, &q, &v) >= 2) {   // the Rytm's own, by the mod's note route
