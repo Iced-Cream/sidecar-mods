@@ -10,6 +10,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `core/` | sidecar-firmware `core/`, the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
 | `plugins/` | sidecar-firmware `plugins/`: `sc_acid`, `mist`, `ufx_bbd`, and its test plugins `v2_test` and `api3_test` | `ace19d7` | MIT; `mist` with Beads and stmlib, MIT (`LICENSE.beads`, `NOTICE`) |
+| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts, without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
+| `lvgl/` | lvgl/lvgl, the sources those pages reach and their headers (the list is in `tools/sync_upstream.sh`) | `c016f72` (9.4.0, the commit `pi/ui/fetch-lvgl.sh` pins) | MIT (`LICENCE.txt`) |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).

@@ -6,6 +6,7 @@
 #   make test                 the reference check (../tests/refs): every service against the reference renders,
 #                             under qemu-user (REFS=<folder of the renders>, see ../tests/refs/README.md)
 #   make test-play            the Play service against upstream's sequencer (../tests/play)
+#   make test-display         the Display service against upstream's touchscreen app (../tests/display)
 # Needs: an expander-runtime checkout (EXPANDER_RUNTIME, default ../../../expander-runtime) for blob/ and
 # tools/exbpack.py; aarch64-linux-gnu-g++ (the reference renders were made with that compiler, g++ 13, and the same
 # float flags); qemu-aarch64(-static) for the test.
@@ -69,7 +70,7 @@ play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POL
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
-all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb) $(PLAIN:%=build/aarch64/%.exb) $(PLAIN:%=build/host/%.exb)
+all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -108,6 +109,34 @@ build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 build/host/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(CFLAGS) $(CINC) -c -o $@ $<
+
+# Display: upstream's touchscreen pages and the part of LVGL they use, as C with what no call reaches left out, under
+# the port's service. display_test is the same with the hooks of ../tests/display.
+UI := ../upstream/pi/ui
+LVGL := ../upstream/lvgl
+DISPLAY_C := $(sort $(wildcard $(UI)/*.c $(UI)/fonts/*.c) $(shell find $(LVGL) -name '*.c'))
+DISPLAY_CXX := display/display_svc.cpp display/screen.cpp display/libc.cpp
+DISPLAY_DEPS := $(wildcard display/*.h) common/display_feed.h common/requests.h $(OV)/stamp
+DISPLAY_FLAGS := $(COMMON) -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -DLV_CONF_INCLUDE_SIMPLE -Idisplay -Icommon \
+  -I$(UI) -I$(LVGL) -I$(OV)/blob
+# (upstream's pages have a typedef key_t, which glibc's headers have too)
+DISPLAY_CFLAGS := $(DISPLAY_FLAGS) -std=gnu99 -D__key_t_defined
+DISPLAY_LINK := $(DISPLAY_FLAGS) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics $(LDFLAGS) -Wl,--gc-sections
+define display
+build/$(1)/obj/display/%.o: ../upstream/%.c display/lv_conf.h
+	@mkdir -p $$(dir $$@)
+	$(2) $(DISPLAY_CFLAGS) -c -o $$@ $$<
+build/$(1)/obj/display/hooks.o: ../tests/display/hooks.c display/lv_conf.h
+	@mkdir -p $$(dir $$@)
+	$(2) $(DISPLAY_CFLAGS) -c -o $$@ $$<
+$(1)_DISPLAY_O := $(patsubst ../upstream/%.c,build/$(1)/obj/display/%.o,$(DISPLAY_C))
+build/$(1)/display.elf: $$($(1)_DISPLAY_O) $(DISPLAY_CXX) $(DISPLAY_DEPS)
+	$(3) $(DISPLAY_LINK) -o $$@ $(DISPLAY_CXX) $$($(1)_DISPLAY_O)
+build/$(1)/display_test.elf: $$($(1)_DISPLAY_O) build/$(1)/obj/display/hooks.o $(DISPLAY_CXX) $(DISPLAY_DEPS)
+	$(3) $(DISPLAY_LINK) -DDISPLAY_TEST -o $$@ $(DISPLAY_CXX) $$($(1)_DISPLAY_O) build/$(1)/obj/display/hooks.o
+endef
+$(eval $(call display,aarch64,$(AARCH64_CC) -mno-outline-atomics,$(AARCH64_CXX) -mno-outline-atomics))
+$(eval $(call display,host,$(HOST_CC),$(HOST_CXX)))
 
 build/%.exb: build/%.elf
 	python3 $(OV)/tools/exbpack.py $< $@
@@ -162,7 +191,20 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
 
-.PHONY: all sizes test test-play test-modulation
+# Display: its pages beside upstream's (SIDECAR_FIRMWARE: a sidecar-firmware checkout at the commit of
+# ../upstream/UPSTREAM.md), then on the runtime (../tests/display/README.md)
+SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
+TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
+  FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb)
+	+$(TWIN) fetch
+	+$(TWIN) OUT=$(abspath build/host/twin)
+	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
+	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
+	DISPLAY_EXB=$(abspath build/host/display.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py
+
+.PHONY: all sizes test test-play test-modulation test-display
 
 # The sample machines and SAMPLES on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps

@@ -7,6 +7,9 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
+#   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and remote
+#   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
+#                      those include with services/display/lv_conf.h (asked of gcc -MM)
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
 # (setup_engines.sh writes BSD's `sed -i ''`: a wrapper on PATH that drops the '' is made here).
@@ -16,6 +19,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 DEST=$HERE/upstream
 CORE=(
   machines.h
+  sidecar_features.h ui/page_keys.h
   platform.h
   md/md.h md/md.cpp
   engines/stream_voice.h
@@ -27,6 +31,26 @@ CORE=(
   chop/slicemap.h chop/slicemap.cpp
 )
 PLUGINS=(sc_acid mist v2_test api3_test ufx_bbd)
+# src/*.c of LVGL, without the .c: what the pages' calls reach (a missing one is an undefined symbol when Display links)
+LVGL=(
+  core/lv_group core/lv_obj core/lv_obj_class core/lv_obj_draw core/lv_obj_event core/lv_obj_pos core/lv_obj_scroll
+  core/lv_obj_style core/lv_obj_style_gen core/lv_obj_tree core/lv_refr display/lv_display
+  draw/convert/lv_draw_buf_convert draw/lv_draw draw/lv_draw_arc draw/lv_draw_buf draw/lv_draw_image
+  draw/lv_draw_label draw/lv_draw_line draw/lv_draw_mask draw/lv_draw_rect draw/lv_image_decoder
+  draw/sw/blend/lv_draw_sw_blend draw/sw/blend/lv_draw_sw_blend_to_argb8888 draw/sw/blend/lv_draw_sw_blend_to_rgb565
+  draw/sw/lv_draw_sw draw/sw/lv_draw_sw_arc draw/sw/lv_draw_sw_border draw/sw/lv_draw_sw_box_shadow
+  draw/sw/lv_draw_sw_fill draw/sw/lv_draw_sw_grad draw/sw/lv_draw_sw_img draw/sw/lv_draw_sw_letter
+  draw/sw/lv_draw_sw_line draw/sw/lv_draw_sw_mask draw/sw/lv_draw_sw_mask_rect draw/sw/lv_draw_sw_transform
+  draw/sw/lv_draw_sw_triangle font/lv_font font/lv_font_fmt_txt indev/lv_indev indev/lv_indev_scroll
+  layouts/lv_layout libs/bin_decoder/lv_bin_decoder lv_init misc/cache/class/lv_cache_lru_rb
+  misc/cache/instance/lv_image_cache misc/cache/instance/lv_image_header_cache misc/cache/lv_cache
+  misc/cache/lv_cache_entry misc/lv_anim misc/lv_anim_timeline misc/lv_area misc/lv_array misc/lv_async
+  misc/lv_circle_buf misc/lv_color misc/lv_color_op misc/lv_event misc/lv_fs misc/lv_iter misc/lv_ll misc/lv_math
+  misc/lv_palette misc/lv_rb misc/lv_style misc/lv_style_gen misc/lv_text misc/lv_timer misc/lv_utils osal/lv_os
+  stdlib/builtin/lv_mem_core_builtin stdlib/builtin/lv_sprintf_builtin stdlib/builtin/lv_string_builtin
+  stdlib/builtin/lv_tlsf stdlib/lv_mem themes/default/lv_theme_default themes/lv_theme tick/lv_tick
+  widgets/label/lv_label
+)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if sed --version >/dev/null 2>&1; then   # GNU sed: take BSD's `-i ''`
@@ -50,6 +74,18 @@ for f in "${CORE[@]}"; do
 done
 rm -rf "$DEST/sdk" "$DEST/plugins"
 git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
+rm -rf "$DEST/pi" "$DEST/lvgl"
+mkdir -p "$DEST/pi/ui/fonts" "$DEST/lvgl"
+cp "$SF"/pi/ui/*.[ch] "$DEST/pi/ui/"
+(cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h seq_touch.h)
+cp "$SF"/pi/ui/fonts/*.c "$SF/licenses/OFL-Arimo.txt" "$DEST/pi/ui/fonts/"
+"$SF/pi/ui/fetch-lvgl.sh" "$tmp"
+(cd "$tmp/lvgl-src"
+ { printf '%s\n' LICENCE.txt "${LVGL[@]/%/.c}" | sed '/^LICENCE/!s,^,src/,'
+   printf 'src/%s.c\n' "${LVGL[@]}" | cat - <(ls "$DEST"/pi/ui/*.c) |
+     xargs gcc -MM -DLV_CONF_INCLUDE_SIMPLE -I"$HERE/services/display" -I. | tr -s ' \\' '\n' | grep '\.h$' |
+     xargs realpath --relative-to=. | grep -v '^\.\.'
+ } | sort -u | tar -cT - ) | tar -x -C "$DEST/lvgl"
 for p in "$DEST"/patches/*.patch; do patch -s -d "$DEST" -p1 < "$p"; done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
