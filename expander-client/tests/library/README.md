@@ -8,14 +8,15 @@ box pool, is checked by sound in `../pool`.
 - `test_pools_053.py` runs scripts of random edits (`golden/*.txt`) through the service on the expander runtime and
   compares every answer and the lists after them with what upstream 0.5.3's own `core/lib/pools.cpp` answered.
 - `test_library.py` has what is the port's own: records, projects, saves and reloads, a newer record, the messages, the
-  page, what a GRANULAR hears of its row, the card's index (files that move, change, come and go, its own files), the page's Files section, a 0.5.3 card's folders.
+  page, instruments (READING, BUSY, the samples of a MULTISAMPLE's row, their contents kept), what a GRANULAR hears of its row, the card's index (files that move, change, come and go, its own files), the page's Files section, a 0.5.3 card's folders.
+
+- `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
+  Library's, which stops every few characters, and compares samples, regions and counts.
 
 What the comparison leaves out, because it differs on purpose:
 
-- a row's members
 - how many times it was seen playing (whether it was is compared): a voice here says its row when it changes and until it is
   answered, not at every report
-- the answer to an instrument's edit: upstream reads the .sfz first and says READING, then sets the row as here
 
 ## The oracle
 
