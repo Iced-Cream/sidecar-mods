@@ -1,0 +1,83 @@
+# NOTE EDIT: the highlight over every note, the selection, the values, deleting and its undo
+machine 1 0x48
+machine 2 0x4a
+frames 1440000
+9600 edit seq=track:1:on
++0 edit seq=len:1:32
++0 edit seq=step:1:1:60:100
++0 edit seq=step:1:1:64:90
++0 edit seq=step:1:1:67:80
++0 edit seq=step:1:5:62:100
++0 edit seq=step:1:9:65:100
++0 edit seq=step:1:17:70:100
++4800 page 1
++9600 turn 8 1
++4800 shot entered
++4800 turn 8 1
++4800 shot next
++4800 turn 8 3
++4800 shot far
++4800 turn 8 1
++4800 shot page_2
++4800 key 80 1
++4800 shot func
++4800 turn 8 -1
++4800 shot func_back
++4800 key 80 0
++4800 turn 8 -9
++4800 shot first
++4800 tap 78              # DATA's push: selected
++4800 shot selected
++4800 turn 8 2
++4800 tap 78
++4800 shot two_selected
++4800 turn 4 -11          # VEL of the selection
++4800 shot vel
++4800 turn 2 6            # LEN
++4800 shot len
++4800 turn 1 4            # NUDG
++4800 shot nudge
++4800 turn 3 2            # PTCH
++4800 shot pitch
++60000 turn 0 1           # POS
++4800 shot pos
++4800 turn 0 30
++4800 shot pos_far
++4800 key 80 1
++4800 tap 44              # FUNC + YES: undone
++4800 key 80 0
++4800 shot undone
++4800 key 80 1
++4800 tap 44
++4800 key 80 0
++4800 shot undone_2
++4800 key 80 1
++4800 tap 78              # FUNC + push: all, none
++4800 key 80 0
++4800 shot func_push
++4800 key 8 1
++4800 shot held
++4800 turn 8 1
++4800 shot held_turned
++4800 key 8 0
++4800 shot held_let_go
++4800 tap 45
++9600 shot no_1
++4800 turn 8 1
++4800 key 80 1
++4800 tap 45              # FUNC + NO: deleted
++4800 key 80 0
++4800 shot deleted
++4800 key 80 1
++4800 tap 44
++4800 key 80 0
++4800 shot delete_undone
++4800 tap 30
++4800 shot trig
++4800 turn 8 1
++4800 shot again
++4800 edit seq=clear:1
++4800 shot cleared
++4800 tap 45
++100000 tap 45
++4800 shot left

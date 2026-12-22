@@ -6,9 +6,11 @@
 // CASE is described in README.md. LOG, a line an event, H the host frame of the render block it is for:
 //   H on V NOTE VEL    a note started on voice V, H off V NOTE   its end, H param V K VALUE   parameter K (0..127.99) moved,
 //   H base V K VALUE   where the machine itself holds it, if not at 64
+//   H shot NAME OPEN KEYS LEDS PAGELEDS PICTURE   the SEQ page (check_page.py)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -21,8 +23,12 @@
 #include "hooks.h"
 #include "inst.h"
 #include "machines.h"
+#include "md/md.h"
 #include "pool/pool.h"
 #include "seq/seq.h"
+#include "ui/extra.h"
+#include "ui/remote.h"
+#include "ui/ui.h"
 #include "voices.h"
 
 using namespace core;
@@ -59,7 +65,27 @@ void CAT(__wrap_, SEQ_OFF)(int vi, int note) {
 
 namespace {
 uint64_t g_us = 1000000;
-void out(const uint8_t*, int) {}
+// The Rytm's side of the page: what the last messages set, and its answer to being asked to open or close
+int asked = -1;                          // 3A: 1 open, 0 close
+std::vector<uint8_t> trig_leds, page_leds, keys;
+void out(const uint8_t* m, int n) {
+  if (n < 8) return;
+  std::vector<uint8_t> b(m + 6, m + n - 1);
+  if (m[4] == 0x34) trig_leds = b[0] ? std::vector<uint8_t>(b.begin() + 1, b.end()) : std::vector<uint8_t>();
+  if (m[4] == 0x2F) page_leds = b;
+  if (m[4] == 0x37) keys = b;
+  if (m[4] == 0x3A && b.size() >= 2) asked = b[1];
+}
+struct Kept { int track, pattern; seq::Track t; };
+std::vector<Kept> kept;                  // the undo history, as the Pi's touch editor keeps it
+void undo_save(int r, int p, const seq::Track& t) { kept.push_back({r, p, t}); }
+bool undo_take(int r, int p, seq::Track& t) {
+  for (size_t i = kept.size(); i-- > 0;)
+    if (kept[i].track == r && kept[i].pattern == p) return t = kept[i].t, kept.erase(kept.begin() + (long)i), true;
+  return false;
+}
+void undo_clear() { kept.clear(); }
+const seq::UndoHooks kUndo = {undo_save, undo_take, undo_clear};
 void sx(uint8_t cmd, std::vector<int> body) {
   std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, cmd, 1};
   for (int b : body) m.push_back((uint8_t)b);
@@ -85,6 +111,64 @@ struct Cmd {
   int64_t at;
   std::string s;
 };
+// The Rytm's text drawing, for a case that has a font of its own (63: ../../services/common/rytm_font.h): each item is a
+// strip of columns, set down on upstream's pixels where the item's alignment puts it
+struct Char { int advance; std::vector<uint8_t> cols; };
+std::map<int, Char> font;
+int font_gap = 0;
+void font_glyphs(const std::vector<int>& m) {
+  font_gap = m[3];
+  int c = m[2];
+  for (size_t i = 4; i < m.size(); i += 2 + (size_t)m[i], ++c)
+    font[c] = {m[i + 1], std::vector<uint8_t>(m.begin() + (long)i + 2, m.begin() + (long)i + 2 + m[i])};
+}
+void write_words(const ui::Canvas& c, uint8_t* fb) {
+  memcpy(fb, c.fb, ui::kBytes);
+  for (const ui::TextItem& t : c.txt) {
+    std::vector<uint8_t> strip;
+    for (const char* s = t.s; *s; ++s) {
+      Char g = font.count(*s) ? font[*s] : font['?'];
+      g.cols.resize((size_t)g.advance);
+      strip.insert(strip.end(), g.cols.begin(), g.cols.end());
+    }
+    if (strip.empty()) continue;
+    strip.resize(strip.size() - (size_t)font_gap);
+    const int w = (int)strip.size(), align = t.flags & 3;
+    for (int i = 0; i < w; ++i)
+      for (int j = 0; j < 5; ++j) {
+        const int x = i + (align == 1 ? t.x - w / 2 : align == 2 ? t.x - w : t.x), y = t.y + j;
+        if (x < 0 || x > 127 || y > 63) continue;
+        uint8_t& b = fb[(7 - y / 8) + 8 * x];
+        const bool on = (strip[(size_t)i] >> j & 1) != (t.flags >> 2 & 1);
+        b = (uint8_t)(on ? b | 1 << y % 8 : b & ~(1 << y % 8));
+      }
+  }
+}
+bool key_taken(int code) { return keys.size() > 3 + (size_t)(code / 7) && (keys[3 + code / 7] >> (code % 7) & 1); }
+void shot(const std::string& name) {
+  static ui::Canvas c;
+  uint8_t fb[ui::kBytes];
+  // The names a page gives DSP SAMPLE's knobs ask only whether there is sample RAM, as there is on the Pi
+  rytm::SampleRamPool* const ram = psram;
+  if (!psram) psram = (rytm::SampleRamPool*)fb;
+  ui::kSeqPage.draw(c, 0, 1, (uint32_t)now_ms());
+  psram = ram;
+  if (font.empty()) ui::preview(c, fb);
+  else write_words(c, fb);
+  // the keys that come and go: a trig key, YES, UP, DATA's push
+  printf("%lld shot %s %d %d%d%d%d ", now_h(), name.c_str(), ui::remote_open(), key_taken(0), key_taken(0x44), key_taken(0x42), key_taken(0x78));
+  for (uint8_t b : trig_leds) printf("%02x", b);
+  printf("- ");
+  for (uint8_t b : page_leds) printf("%02x", b);
+  printf("- ");
+  for (int y = 0; y < ui::kH; ++y)
+    for (int x = 0; x < ui::kW; x += 8) {
+      int b = 0;
+      for (int k = 0; k < 8; ++k) b = b << 1 | (fb[(7 - y / 8) + 8 * (x + k)] >> (y % 8) & 1);
+      printf("%02x", b);
+    }
+  printf("\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -93,7 +177,9 @@ int main(int argc, char** argv) {
   std::vector<Cmd> cmds;
   int64_t frames = 480000;
   double period = 5760, bpm = 125;
-  int vb[12], len = 16, speed = 2;
+  int vb[12], rytm[12] = {}, len = 16, speed = 2;
+  long long last = 0;
+  bool func = false;
   for (int& x : vb) x = 0x7F;
   char l[400];
   while (fgets(l, sizeof l, f)) {
@@ -102,9 +188,10 @@ int main(int argc, char** argv) {
     int n = 0, t, x;
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
-    else if (sscanf(l, "machine %d %i", &t, &x) == 2) vb[t - 1] = x;
+    else if (sscanf(l, "machine %d %i", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = strstr(l, "sampler") ? kRytmSampler : 0;
+    else if (sscanf(l, "midi %d %d", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = kRytmMidi;
     else if (sscanf(l, "scale %d %d", &t, &x) == 2) len = t, speed = x;
-    else if (sscanf(l, "%lld %n", &at, &n) == 1 && n) cmds.push_back({at, l + n});
+    else if (sscanf(l, "%lld %n", &at, &n) == 1 && n) cmds.push_back({last = l[0] == '+' ? last + at : at, l + n});
   }
   char tmpl[] = "/tmp/play_oracle_XXXXXX";
   if (!mkdtemp(tmpl) || system(("mkdir -p '" + std::string(tmpl) + "/Samples'").c_str())) return 2;
@@ -112,17 +199,28 @@ int main(int argc, char** argv) {
   hooks.to_rytm = out;
   host_fake_time(true, g_us);
   if (!engine_begin()) return 2;
+  seq::set_undo_hooks(&kUndo);
+  ui::remote_rytm_040(true);             // (the Rytm's side as 0.5.3 ships it: DSP SAMPLE's knob A is SMP)
   const uint8_t proj[] = {0xF0, 0x7D, 0x52, 0x54, 0x10, 'O', 'R', 'A', 'C', 'L', 'E', 0xF7};
   engine_sysex(proj, sizeof proj);
   settle();
+  int knob[12][16];
+  auto sound = [&](int r) {              // the track's sound as the Rytm reports it: MD and SAMPLER by the tag, too
+    std::vector<int> m;
+    for (int k = 0; k < 16; ++k) with(m, {knob[r][k], 0});
+    const int tag = (vb[r] & 0x78) == kMd ? md::kLayoutTag : rytm[r] == kRytmSampler ? kSmplTag : 0;
+    if (tag) with(m, {tag >> 7, tag & 127});
+    std::vector<uint8_t> x = {0xF0, 0x7D, 0x52, 0x54, 0x03, (uint8_t)vb[r]};
+    x.insert(x.end(), m.begin(), m.end()), x.push_back(0xF7);
+    engine_sysex(x.data(), (int)x.size());
+  };
+  for (auto& r : knob)
+    for (int& x : r) x = 64;
   for (int r = 0; r < 12; ++r)
-    if (vb[r] != 0x7F) {
-      std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, 0x03, (uint8_t)vb[r]};
-      for (int k = 0; k < 16; ++k) m.push_back(64), m.push_back(0);
-      m.push_back(0xF7);
-      engine_sysex(m.data(), (int)m.size());
-    }
-  sx(0x33, std::vector<int>(vb, vb + 12));
+    if (vb[r] != 0x7F) sound(r);
+  std::vector<int> all = {0, 12};
+  for (int r = 0; r < 12; ++r) with(all, {rytm[r], vb[r]});
+  sx(0x33, all);
   int tb = (int)(bpm * 120 + 0.5);
   sx(0x2D, {7, tb >> 14, tb >> 7 & 127, tb & 127});
   edit("seq=lat:386");
@@ -165,9 +263,36 @@ int main(int argc, char** argv) {
         std::vector<int> m = {3, pat, a};
         with(m, blk4(h)), sx(0x2D, m);
         pat = a, base = k;
+      } else if (w == "page") {      // <track> its SEQ page opened, 0 the page closed
+        in >> a;
+        if (a) sx(0x30, {0x0F + a, 1, 0});
+        else trig_leds.clear(), func = false, sx(0x30, {0, 0, 0});   // (closed: the box lights its own keys, and none is held)
+      } else if (w == "knob") {      // <track> <P1..P16> <0..127>
+        int x = 64;
+        in >> a >> b >> x;
+        knob[a - 1][b - 1] = x, sound(a - 1), sx(0x2A, {a - 1, b - 1, 1, x, 0});
+      } else if (w == "select") {    // the box's selected track
+        in >> a;
+        sx(0x49, {2, a - 1, 0, 'X', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+      } else if (w == "key" || w == "tap") {
+        in >> std::hex >> a >> std::dec, b = 1;
+        if (w == "key") in >> b;
+        if (a == 0x80) func = b != 0;
+        sx(0x31, {a >> 7, a & 127, b});
+        if (w == "tap") sx(0x31, {a >> 7, a & 127, 0}), func &= a != 0x80;
+      } else if (w == "turn") {
+        in >> a >> b;
+        sx(0x32, {a, b + 64, func});
+      } else if (w == "shot") {
+        in >> w;
+        shot(w);
       } else if (w == "master") {    // the pattern's change length in sixteenths
         in >> a;
         sx(0x2D, {4, 127, len & 127, len >> 7, speed, 0, a & 127, a >> 7});
+      } else if (w == "raw") {       // a whole message: only the font's
+        std::vector<int> m;
+        for (int x; in >> std::hex >> x;) m.push_back(x);
+        if (m[0] == 0x63) font_glyphs(m);
       } else {
         std::vector<int> m;          // <hex of a 2D's body>
         for (int x; sscanf(w.c_str(), "%x", &x) == 1;) {
@@ -188,6 +313,8 @@ int main(int argc, char** argv) {
       }
     }
     if (h % 48 == 0) seq::tick(now_ms());
+    if (h % 48 == 0) ui::remote_tick((uint32_t)now_ms());
+    if (int to = asked; to >= 0) asked = -1, trig_leds.clear(), func &= to != 0, sx(0x30, {0, to, 0});
     if (h % 480 == 0) idle_save(), seq::idle();
     seq::pre_block();
     for (int vi = 0; vi < kVoices; ++vi)

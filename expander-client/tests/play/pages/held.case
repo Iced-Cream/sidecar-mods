@@ -1,0 +1,99 @@
+# A trig held: its notes on the keyboard, its values, the TRIG pages with a step and without
+machine 1 0x48
+machine 2 0x4a
+frames 960000
+9600 edit seq=track:1:on
++0 edit seq=step:1:1:60:100
++0 edit seq=step:1:1:64:90
++0 edit seq=step:1:1:67:80
++0 edit seq=step:1:5:62:127
++0 edit seq=lock:1:5:3:40
++4800 page 1
++9600 key 0 1
++4800 shot chord
++4800 turn 0 2
++4800 shot chord_a
++4800 turn 1 -7
++4800 shot chord_b
++4800 turn 2 3
++4800 shot chord_c
++4800 turn 3 2
++4800 shot chord_d
++4800 turn 4 5
++4800 shot chord_e
++4800 turn 5 3
++4800 shot chord_f
++4800 turn 6 2
++4800 shot chord_g
++4800 turn 7 1
++4800 shot chord_h
++4800 key 4 1
++4800 shot two_steps
++4800 key 4 0
++4800 key 0 0
++4800 shot let_go
++4800 key 7 1             # an empty step
++30000 shot empty
++4800 turn 1 4
++4800 shot empty_turned
++4800 key 7 0
++4800 key 4 1
++4800 tap 30              # TRIG: the step's pages
++4800 shot trig_step
++4800 turn 4 9
++4800 turn 5 -4
++4800 turn 6 3
++4800 turn 7 1
++4800 shot trig_step_turned
++4800 turn 0 -60
++0 turn 0 -60
++4800 shot trig_step_random
++4800 tap 30
++4800 shot rtrg_step
++4800 turn 0 2
++4800 turn 1 5
++4800 turn 2 1
++4800 turn 3 -6
++4800 turn 4 3
++4800 turn 5 1
++4800 turn 6 -20
++4800 shot rtrg_step_turned
++4800 tap 30
++4800 shot fx_step
++4800 turn 0 2
++4800 turn 1 7
++4800 turn 2 5
++4800 turn 3 -3
++4800 shot fx_step_turned
++4800 tap 30
++4800 shot trig_round
++4800 key 4 0
++4800 shot trig_let_go
++4800 tap 30
++4800 shot track_1
++4800 turn 0 2
++4800 turn 1 -9
++4800 turn 2 2
++4800 turn 3 8
++4800 turn 4 1
++4800 turn 5 1
++4800 turn 6 3
++4800 shot track_1_turned
++4800 tap 30
++4800 shot track_2
++4800 turn 0 3
++4800 turn 1 2
++4800 turn 2 1
++4800 shot track_2_turned
++4800 tap 30
++4800 shot track_3
++4800 turn 0 4
++4800 turn 1 1
++4800 turn 2 2
++4800 turn 3 1
++4800 turn 4 1
++4800 turn 5 1
++4800 turn 6 1
++4800 shot track_3_turned
++4800 tap 30
++4800 shot track_out

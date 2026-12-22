@@ -1,0 +1,39 @@
+# The playhead, FOLLOW, the LEDs, live recording; PLAY and STOP; the Rytm's seq mode (08), which opens the page
+machine 1 0x48
+machine 2 0x4a
+bpm 125
+frames 1440000
+9600 edit seq=track:1:on
++0 edit seq=track:2:on
++0 edit seq=len:1:32
++0 edit seq=step:1:1:60:100
++0 edit seq=step:1:5:62:100
++0 edit seq=step:1:20:65:100
++0 edit seq=step:2:3:48:100
++0 edit seq=swing:2:60
++9600 page 1
+96000 play
+150720 shot step_10
+202560 shot step_19
+248640 shot step_27
++4800 turn 4 1            # FOLLOW (not F: LATENCY is not turned here)
+300000 shot turned
+310000 page 0
+330000 shot closed
+340000 8 1 1
+360000 shot seq_mode
+400000 shot seq_mode_later
++4800 key 3 1
++4800 shot seq_held
++4800 key 3 0
+450000 stop
++9600 shot stopped
++9600 8 0 1
++24000 shot seq_mode_off
++4800 8 1 0
++960 8 0 0
++24000 shot blip
++4800 8 1 0
++24000 shot again
++4800 tap 45
++9600 shot no
