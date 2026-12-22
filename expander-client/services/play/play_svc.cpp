@@ -92,6 +92,7 @@ void from_mod(const uint8_t* d, int n) {
       midi::link_lost(false);
       song::link_lost();
       page::hello();
+      live::hello();
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
       if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)

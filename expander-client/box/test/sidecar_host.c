@@ -44,6 +44,19 @@ static void fxin_mix(int32_t *to, const int32_t *delay, const int32_t *reverb, i
     to[CORE_OB_WORDS * (k >> 1) + (k & 1)] = sc_sat(d + 2 * r);
   }
 }
+/* play.c's: stock's own RAM and tables, the tracks' effective words, the pattern's bytes, and the arpeggiator's field in
+ * two bytes of the sound the tests leave alone */
+static uint8_t sc_solo[2], sc_owner[8] = { 12, 12, 12, 12, 12, 12, 12, 12 }, sc_pattern[86016];
+static uint16_t sc_vel[12], sc_words[13][42];
+#define PL_SOLOS sc_solo
+#define PL_OWNER(v) sc_owner[v]
+#define PL_VEL sc_vel
+#define PL_DEC_40 0x12345u
+#define PL_ATK_0 0x54321u
+#define PL_WORDS(t) sc_words[t]
+#define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
+#define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
+#define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -185,3 +198,55 @@ void sc_fxin(int32_t gd_pre, int32_t gr_pre, int32_t gd_post, int32_t gr_post, c
   memcpy(sc_reverb, r, sizeof sc_reverb);
   sfx_ob_send(frames, 32);
 }
+
+/* --- play.c: the clock, the patterns and the Rytm's MIDI OUT as the test sets them ------------------------------------- */
+static int sc_now = -1, sc_next = -1, sc_shown, sc_step[13], sc_din_n;
+static uint8_t sc_din_b[64];
+int core_pattern_now(void) { return sc_now; }
+int core_pattern_next(void) { return sc_next; }
+int core_current_pattern(void) { return sc_shown; }
+int core_track_speed(int t) { (void)t; return 2; }
+int core_track_step(int t) { return sc_step[t]; }
+void *core_pattern_item(int p) { return (char *)core_current_pattern_item() + (p - sc_shown); }
+int core_midi_din_try_send(int len, const unsigned char *msg) {
+  if (sc_din_n + len > (int)sizeof sc_din_b) return 0;
+  memcpy(sc_din_b + sc_din_n, msg, (size_t)len);
+  sc_din_n += len;
+  return 1;
+}
+int sc_din(int k) { return k < sc_din_n ? sc_din_b[k] : -1; }
+void fc_live(int kit, int pattern, int sounds);
+void sc_patterns(int now, int next, int shown) { sc_now = now; sc_next = next; sc_shown = shown; fc_live(0, shown, 1); }
+/* a tick of the clock: the tracks at a step (steps), each now at step `step` */
+void sc_clock(unsigned steps, int step) {
+  int t;
+  for (t = 0; t < 13; t++) if (steps >> t & 1) sc_step[t] = step;
+  if (steps) pl_step(steps, steps);
+  pl_clock();
+}
+void sc_block(uint16_t *words, int lfo) {               /* a block: stock's words, its LFO's move, what stock then plays */
+  int k;
+  memcpy(sc_words, words, sizeof sc_words);
+  pl_words(1);
+  for (k = 0; k < 13 * 42; k++) sc_words[k / 42][k % 42] = (uint16_t)(sc_words[k / 42][k % 42] + lfo);
+  pl_words(0);
+  memcpy(words, sc_words, sizeof sc_words);
+}
+void sc_frame(uint32_t *frame) { pl_frame(frame); }
+void sc_voice(int v, int t, int vel) { sc_owner[v] = (uint8_t)t; if (t < 12) sc_vel[t] = (uint16_t)vel; }
+int sc_velocity(int t) { return sc_vel[t]; }
+uint8_t *sc_pattern_bytes(void) { return sc_pattern; }
+void sc_solos(int m) { sc_solo[0] = (uint8_t)(m >> 8); sc_solo[1] = (uint8_t)m; }
+void sc_mode(int mode, int on) { pl_mode((uint32_t)mode, 0, (uint32_t)on); }
+void sc_fill(int down) {
+  uint32_t ev[6] = { 0, 0, 0, PL_FILL_KEY, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  pl_key(0, ev);
+}
+int sc_clip(int pre, int kind, int op, int track, int undo) {
+  struct core_clip c = { (uint8_t)kind, (uint8_t)op, (uint8_t)track, 0xff, (uint8_t)undo, 0 };
+  return pl_clip((uint32_t)pre, &c);
+}
+int sc_play(int what) {
+  return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
+}
+int sc_track_voices(int t) { return sc_xr.voices[t]; }

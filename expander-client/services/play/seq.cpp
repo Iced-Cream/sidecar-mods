@@ -1694,6 +1694,7 @@ bool jobs() {
   return false;
 }
 void hello(int) { hello_due = true, mask_sent = pin_sent = -1, page_hello(); }
+uint16_t pins() { return pins_now(); }
 bool watch() { return pins_now() && silent_sent != pins_now(); }
 bool work() {
   return transport == kPlay || nev || slide_any || job || hold || sav_pending || cur_saving || tracks_dirty ||

@@ -8,7 +8,7 @@ from pathlib import Path
 
 NAMES = [("plaits.exb", "PLAITS"), ("juno.exb", "JUNO"), ("daisy.exb", "DAISYSP"), ("fm.exb", "6-OP FM"),
          ("md.exb", "MD"), ("wavetable.exb", "WAVETABLE"),
-         ("sendfx.exb", "SEND FX")]
+         ("sendfx.exb", "SEND FX"), ("play.exb", "PLAY")]
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)

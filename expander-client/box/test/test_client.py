@@ -21,19 +21,21 @@ from sim.codec import Codec  # noqa: E402
 from sim.link import Link, Sim  # noqa: E402
 from sim.pi import Pi  # noqa: E402
 
-Pi._on_transport = Pi._on_clock = Pi._on_param = Pi._on_msg = lambda self, port, s, m: None
+Pi._on_transport = Pi._on_clock = Pi._on_param = Pi._on_msg = Pi._on_trig = lambda self, port, s, m: None
 Pi._on_rec_get = Pi._on_rec_put = lambda self, port, s, m: None
 
 CODEC = Codec()
 NONE14 = 0x3FFF
 RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
+PLAY_REQ = 12
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
-ITEMS = LABELS + ["SEND FX", "BOX RETURN"]   # the machines' services, the send FX's, and the core's own
+ITEMS = LABELS + ["SEND FX", "PLAY", "BOX RETURN"]   # the machines' services, the send FX's, Play, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
 BLOBS += [make_blob("render", ins=3, outs=4, cost=2, size=2700, salt=6),
+          make_blob("control", cost=2, size=2900, salt=8),
           make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)]
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
@@ -87,6 +89,7 @@ class Box:
         if self.n % 5 == 0:
             self.lib.fc_tick()
             self.lib.sfx_tick(None)                   # ev_tick
+            self.lib.pl_tick(None)
 
     def of(self, name, since=0):
         """the messages of that name, without the core's own requests and routes (owner 1)"""
@@ -172,7 +175,7 @@ def test_other_knobs_keep_the_looks_text(w, machine, k):
     assert w.lib.sc_text(machine, k, 64 << 8) is None
 
 def test_nothing_is_asked_until_a_track_plays_a_sidecar_machine(w):
-    assert not [m for m in w.box.of("REQUEST")]
+    assert {m.req for m in w.box.of("REQUEST")} == {PLAY_REQ}       # Play runs from the start: it knows the patterns
     assert all(w.lib.sc_req(t, 0) & 1 == 0 for t in range(12))   # XL_REQ_ON cleared by the core at boot
 
 
@@ -191,7 +194,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     assert w.lib.sc_route(track, 0) & RS_UP
     assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, 4 + unit)   # into the voice's input
     assert w.lib.sc_route(track, 5) == 0                         # TRK: no hold
-    others = [m for m in w.box.of("REQUEST") if m.req != track]
+    others = [m for m in w.box.of("REQUEST") if m.req not in (track, PLAY_REQ)]
     assert not others                                            # no other track asked
 
 

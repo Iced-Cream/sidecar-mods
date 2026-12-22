@@ -65,6 +65,7 @@ bool from_mod(int op, const uint8_t* b, int n);
 void tick(uint32_t ms);
 bool busy();                                 // wake again soon
 void hello();                                // the box forgot its LEDs
+int selected_track();                        // the track selected on the box, -1 not said
 uint32_t steps();                            // counts the ticks
 
 // ---- song_page.cpp

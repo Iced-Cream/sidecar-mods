@@ -8,7 +8,8 @@ reads the payload with `core_payload` or `dl_payload_read`).
 
 The skeleton (machines, P1..P8, looks, 0.5.3's sounds and patterns) passed its emulator gates. The send FX (WP4.2) are
 host-tested against expander-runtime's model runtime, flashed and +Drive, and compiled for the Rytm; their elemod build
-and emulator gate have not run yet, and no unit run has.
+and emulator gate have not run yet, and no unit run has. Play's side (WP3.2a) is host-tested the same way, with the test in
+the service's place; neither an emulator nor a unit has run it.
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -18,7 +19,8 @@ and emulator gate have not run yet, and no unit run has.
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17 |
 | Routes | `sidecar.c` | One per track, the group into the voice's own input (TRK), aimed by the core at each grant; no hold |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
-| Items | `items.toml` | The six machines' render services and SEND FX (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
+| Items | `items.toml` | The six machines' render services, SEND FX and Play (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -26,8 +28,8 @@ and emulator gate have not run yet, and no unit run has.
 
 What 0021 did that is now expander-core's: the report and its USB MIDI sending, the voice byte (the voice route
 says which voice), `!NAME` marks, parameter write-back, track mute, quiet until hello (the core's bypass). The lag fix
-of 0.5.3 is kept by construction: `xr_engine` returns at once for a track with no granted member, and nothing of this
-mod runs per block.
+of 0.5.3 is kept by construction: `xr_engine` returns at once for a track with no granted member, and what this
+mod runs per block (`play.c`'s locks and pins, `sendfx.c`) returns at once while Play has none.
 
 ## The send FX (`sendfx.c`)
 
@@ -89,6 +91,32 @@ It is off at boot and whenever the session closes, so a service asks again after
 - 0030's mix report (host-link 50), and any service that asks for the FX return.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
+## Play (`play.c`)
+
+For the expander it replaces the Rytm's half of upstream's sequencer link (0026's seq link and analog pin, 0021's trig
+reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.9.0 (`xr_mod`'s `trig` and `voices`,
+`msg_now`). `services/play/README.md` has the messages.
+
+Play is a control service, asked for from the start as request 12, rank 4. Until it answers, and whenever it goes, the
+tracks play as without it.
+
+| What | How |
+| --- | --- |
+| What the box is doing | compared 20 times a second, sent when it changed, all of it again after a hello |
+| A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
+| Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
+| Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
+| The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
+| Locks of the Rytm's own 42 sound words | laid on the words each block, on the block they are due; words 1 to 8 before the LFO, the rest with its move kept |
+| Arpeggiator | in the sound (`sc_arp`), read from 0.5.3's place in a sound it saved |
+
+**Differences from 0.5.3**
+- A page copied, pasted, cleared or undone on a track longer than 16 steps does not reach Play's steps: core-ar2 does not
+  say which page. The same edit of a whole track or pattern does.
+
+**Not there yet**: opening Play's pages, their keys, LEDs and font; the MIDI machine; a played chord written back into the
+trig (`28`), which needs 6-OP FM's chord words; the note route that gives SONG the Rytm's knobs.
+
 ## Not in the skeleton
 
 - **PRE and POST outs**: routes from a track's group to expander-core's BOX RETURN service (WP2.4, expander-core
@@ -97,8 +125,7 @@ It is off at boot and whenever the session closes, so a service asks again after
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine,
-  poly tracks (WP1.4's group plays N).
+- **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -111,7 +138,7 @@ It is off at boot and whenever the session closes, so a service asks again after
     python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.38> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
-The full payload is about 1.1 MB (the six services); the hash-only elemod carries none of it.
+The full payload is about 1.1 MB (the six machines' services), plus SEND FX and Play; the hash-only elemod carries none of it.
 
 ## Test (cloud or PC)
 
@@ -119,7 +146,8 @@ The full payload is about 1.1 MB (the six services); the hash-only elemod carrie
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
-Checked 2026-12-22 with expander-core branch box-return-want, expander-runtime e23edd5 and core-ar2 0.38 (elekloader fork
-branch core-ar2-ob-send-event): 172 passed. The emulator gate of the same day (expander-runtime 231a0f8) passed flashed and
-on +Drive, a 0.5.3 project's move to both included. Not run on a unit: PRE and POST sides (the emulator crosses them for
-stock's own reverb too) and every sound.
+Checked 2026-12-22 with expander-core branch track-trigs-to-mod (0.9.0), expander-runtime e23edd5 and core-ar2 0.38
+(elekloader fork branch core-ar2-ob-send-event): 216 passed. The runtime Play itself needs is newer (its README). Before
+Play was added, the emulator gate of the same day (expander-runtime 231a0f8) passed flashed and on +Drive, a 0.5.3
+project's move to both included. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's own reverb
+too) and every sound.

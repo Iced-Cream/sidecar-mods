@@ -179,6 +179,7 @@ bool from_mod(int op, const uint8_t* b, int n) {
 }
 uint32_t steps() { return ticks; }
 void hello() { lit_on = false; }
+int selected_track() { return selected; }
 void tick(uint32_t ms) {
   ++ticks;
   if (keys_read < kKeys) read_keys();

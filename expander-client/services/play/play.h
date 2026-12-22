@@ -22,7 +22,7 @@ constexpr int kAhead = 96;                   // frames the sequencer works ahead
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 
 // What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
-enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kSong = 0x64, kFillJob = 0x65 };
+enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kSong = 0x64, kFillJob = 0x65, kTrackVoices = 0x66 };
 // The 64's kinds, both ways (README.md)
 enum : uint8_t { kSongProject = 1, kSongFx = 2, kSongFxOne = 3, kSongState = 4 };
 
@@ -140,6 +140,7 @@ void trig(int r, int note, int vel);            // the box's 04 for a track whos
 void trig_off(int r);
 void tick(uint32_t ms);
 bool open();                                    // a chord window waits for its end
+void hello();                                   // the mod forgot how many instances each track plays (66)
 }  // namespace live
 
 namespace seq {
@@ -153,6 +154,7 @@ void project();                              // the project changed: every recor
 void rewind();                               // the clock back to the stream's next block, when nothing sounds
 bool behind();                               // frames() is short of the horizon
 bool waiting();                              // the pattern to play is still being read
+uint16_t pins();                             // the tracks whose notes are Play's
 bool jobs();                                 // one piece of loading or saving; true: more to do
 bool watch();                                // a pinned track's silence is not told yet
 bool work();                                 // something plays, waits or is to be saved: wake again soon

@@ -1,10 +1,10 @@
 {
- "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c and box/sendfx.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/sendfx.c and box/play.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
  "id": "sidecar",
  "title": "Sidecar",
  "category": "Expander",
  "license": "GPL-3.0-or-later",
- "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. Two send FX a kit: AMPLITUDE 2 behind AMP sets each track's sends, SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; the pages that edit it are not here yet. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
  "device": "analog-rytm-mk2",
  "os": "1.74",
  "sources": [
@@ -34,6 +34,46 @@
   {
    "event": "ev_ob_send",
    "fn": "sfx_ob_send"
+  },
+  {
+   "event": "ev_tick",
+   "fn": "pl_tick"
+  },
+  {
+   "event": "ev_seq_step",
+   "fn": "pl_step"
+  },
+  {
+   "event": "ev_seq_tick",
+   "fn": "pl_clock"
+  },
+  {
+   "event": "ev_param_block",
+   "fn": "pl_words"
+  },
+  {
+   "event": "ev_analog_frame",
+   "fn": "pl_frame"
+  },
+  {
+   "event": "ev_live_rec",
+   "fn": "pl_live_rec"
+  },
+  {
+   "event": "ev_mode",
+   "fn": "pl_mode"
+  },
+  {
+   "event": "ev_kit",
+   "fn": "pl_kit"
+  },
+  {
+   "event": "ev_key",
+   "fn": "pl_key"
+  },
+  {
+   "event": "ev_clip",
+   "fn": "pl_clip"
   }
  ],
  "storage": [
@@ -41,6 +81,11 @@
    "sym": "sc_conv",
    "scope": "sound",
    "bits": 1
+  },
+  {
+   "sym": "sc_arp",
+   "scope": "sound",
+   "bits": 10
   },
   {
    "sym": "sfx1_type",
