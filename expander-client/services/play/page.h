@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/play/page.h - the SEQ page through SCREEN (docs/BLOBS.md "SCREEN pages" of expander-runtime).
+// services/play/page.h - Play's pages through SCREEN (docs/BLOBS.md "SCREEN pages" of expander-runtime).
 //
 // Upstream draws the page and changes the pattern in one thread. Here draw() runs beside step(), and is set aside at any
 // instruction, so it never looks at the sequencer: the step copies what the page shows into a Picture when that has
-// changed (seq.cpp picture()), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by
+// changed (seq.cpp picture(), song_page.cpp's), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by
 // one exchange each, so neither side ever waits.
 #pragma once
 #include "inst_alloc.h"
 #include "play.h"
+#include "song/song.h"
 
 struct exb_event;
 struct exb_canvas;
 
 namespace core {
+namespace ui {
+class Canvas;
+}
 namespace page {
 struct Lock {                                // encoder e of the lock page shown
   int param;                                 // -1 none
@@ -23,7 +27,12 @@ struct Range {
   bool on;
   int lo, hi;
 };
+enum Which : uint8_t { kSeq, kSong };       // the page
 struct Picture {
+  Which which;
+  song::Status song;                         // the SONG page: its state, and the MIDI CONFIG's how-to instead
+  int song_question;
+  // the SEQ page
   seq::View w;                               // its pointers are the step's: has_track and has_msg say what is here
   bool has_track, has_msg;
   char msg[28];
@@ -45,7 +54,9 @@ struct Picture {
 // ---- page_draw.cpp
 Picture& back();                             // the step's own, to be filled
 void publish();                              // and handed over
+const Picture& front();                      // draw()'s own, the newest
 void draw(const struct exb_canvas* c);
+void draw_song(ui::Canvas& c, uint32_t ms);  // song_draw.cpp
 
 // ---- page_svc.cpp
 void begin();
@@ -53,5 +64,10 @@ bool event(const struct exb_event& e);       // true: it was the page's
 bool from_mod(int op, const uint8_t* b, int n);
 void tick(uint32_t ms);
 bool busy();                                 // wake again soon
+void hello();                                // the box forgot its LEDs
+uint32_t steps();                            // counts the ticks
+
+// ---- song_page.cpp
+bool song_picture(uint32_t ms, bool all);    // as seq::picture
 }  // namespace page
 }  // namespace core

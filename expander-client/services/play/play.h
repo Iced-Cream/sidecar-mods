@@ -129,6 +129,7 @@ void tick(uint32_t ms);
 bool idle();                                    // a piece of card work; true: more at once
 uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
 bool command(const char* line, char* out, int cap);   // upstream's console line "song"
+void show();                                    // its page is asked for
 }  // namespace song
 
 // ---- live.cpp

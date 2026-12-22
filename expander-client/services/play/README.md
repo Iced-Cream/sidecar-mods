@@ -2,7 +2,7 @@
 
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
-instances, the chords and the pads, the MIDI machine, FILL, SONG, and the SEQ page with NOTE EDIT (WP6.1). It is one
+instances, the chords and the pads, the MIDI machine, FILL, SONG, and the pages of the sequencer (with NOTE EDIT) and of SONG (WP6.1). It is one
 EXB (`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
@@ -23,10 +23,11 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `fill.cpp` | FILL: what upstream's page does around the patch and the writer: a job, its result, the undo |
 | `../../upstream/core/song/`, `project_key.*` | SONG's take, its file, the recorder, the replay and the restore, with one patch (`../../upstream/UPSTREAM.md`) |
 | `song.cpp` | in place of `core/song/song.cpp`: the engine around them, with the runtime's clock, dumps and card |
-| `../../upstream/core/ui/` | upstream's SEQ page and NOTE EDIT as they are drawn, its canvas, widgets and CC0 fonts; one patch |
+| `../../upstream/core/ui/` | upstream's SEQ page, NOTE EDIT and SONG page as they are drawn, its canvas, widgets and CC0 fonts; one patch |
 | `seq_page.h` | the page's half of upstream's `seq.cpp`: keys, encoders, questions, NOTE EDIT, undo, the LEDs. `seq.cpp` includes it at its end |
 | `page.h`, `page_draw.cpp` | the copy of what the page shows, and `draw()`, which runs upstream's page over that copy |
-| `page_svc.cpp` | in place of `core/ui/remote.cpp`: opening and closing, which keys the page takes, when it is drawn |
+| `song_page.cpp`, `song_draw.cpp` | the SONG page: its keys, LEDs and copy in the step, and its picture in `draw()` |
+| `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
 | `labels.cpp` | the names of P1..P16 on the lock pages, a machine at a time |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
 | `play_svc.cpp` | the runtime's side: events, clock, how much a step does, wakes |
@@ -109,7 +110,7 @@ mod makes a note route from the box to Play.
 
 The box side does not send these yet: today's client mod plays its tracks without Play.
 
-## The SEQ page and NOTE EDIT
+## The pages: SEQ with NOTE EDIT, and SONG
 
 Drawn through the runtime's SCREEN, 128 x 64 pixels of one bit. `draw()` runs beside the sequencer's step and can be set
 aside at any instruction, so it never looks at the pattern: the step copies what the page shows when that has changed,
@@ -118,6 +119,7 @@ and `draw()` works on the newest whole copy.
 | from the mod | bytes | what |
 |---|---|---|
 | `30` | `<10 + track>` | open that track's page |
+| `49` | `01 06` | open the SONG page (upstream's code of its key, UP + T6), over the SEQ page too |
 | `49` | `02 <track>` | the track selected on the box; the page follows a new one |
 | `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31` |
 | `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
@@ -134,6 +136,11 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   a bitmap of its own and sends what it finds. Play keeps the glyphs in memory only, and until it has them all the words
   are in the CC0 3x5 font. The places are upstream's; how the Rytm rounds a centred text is taken to be as upstream's
   preview does, not checked against a Rytm.
+- **The SONG page** is upstream's: T1 ARM or DISARM, T2 REPLAY (YES restores and arms it, NO cancels) or replay off, T3
+  MARK, T4 the MIDI CONFIG's how-to, T5 UNDO REPLAY while it is offered. It takes T1 to T4 or T5 and all the page keys, and
+  the rest of the trig keys stay the Rytm's. While a take runs it moves about once a second, as upstream's. NO leaves it.
+  LEFT, RIGHT, DOWN and PAGE do nothing on it yet: they step through Sidecar's pages, which other services draw, so that
+  belongs to the mod's MENU navigation (port plan D4).
 - **LATENCY** (knob F) shows the clock's lead and does not turn: the runtime has it (decided 2026-12-21).
 - **A pattern still being read** takes no edits.
 - **Lock pages of the send FX and of the INSERT chain** show the knobs of a slot that is off: Play does not know what those
@@ -170,7 +177,7 @@ cases do.
 
 ## Not here
 
-- **SONG's page** and its lanes on the Display are for WP6.1 and the Display. The commands and the state message do all of it.
+- **SONG's lanes** on the Display: Play does not send them yet.
 - **FILL's page**, with its lists of targets and values, is WP6.1's. The samples a fill names are not loaded ahead, as
   upstream does after one: that is the Library's.
 - **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's
@@ -182,7 +189,7 @@ cases do.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
-- **The box's half of the SEQ page**: today's client mod does not open it, send SEQ mode or the font, or show its LEDs.
+- **The box's half of the pages**: today's client mod does not open them, send SEQ mode or the font, or show their LEDs.
 - **MIDI keyboards on the Pi** are not read.
 - **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
   and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).

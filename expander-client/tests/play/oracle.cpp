@@ -25,7 +25,10 @@
 #include "machines.h"
 #include "md/md.h"
 #include "pool/pool.h"
+#include "seq/patwrite.h"
+#include "seq/rytm_dump.h"
 #include "seq/seq.h"
+#include "song/song.h"
 #include "ui/extra.h"
 #include "ui/remote.h"
 #include "ui/ui.h"
@@ -33,6 +36,8 @@
 
 using namespace core;
 
+static int64_t frame;                    // rytm.h's time
+#include "rytm.h"
 namespace {
 long long now_h() { return (long long)seq::frames(); }
 }  // namespace
@@ -68,7 +73,21 @@ uint64_t g_us = 1000000;
 // The Rytm's side of the page: what the last messages set, and its answer to being asked to open or close
 int asked = -1;                          // 3A: 1 open, 0 close
 std::vector<uint8_t> trig_leds, page_leds, keys;
+bool rytm_there = false;                 // the case has a `rytm` line: rytm.h answers
+void from_rytm(const uint8_t* m, int n) {
+  for (int i = 0; i < n; ++i) rytm_dump::byte(m[i]), patwrite::byte(m[i]), song::byte(m[i]);
+}
 void out(const uint8_t* m, int n) {
+  static std::vector<uint8_t> stock;     // a stock SysEx comes in pieces
+  if (n && (!stock.empty() || m[0] != 0xF0 || (n > 1 && m[1] == 0))) {
+    if (!rytm_there) return;
+    stock.insert(stock.end(), m, m + n);
+    if (stock[0] == 0xF0 && stock.back() != 0xF7) return;
+    std::vector<uint8_t> whole;
+    whole.swap(stock);
+    if (whole.back() == 0xF7 || whole[0] != 0xF0) box_midi(whole.data(), (int)whole.size());
+    return;
+  }
   if (n < 8) return;
   std::vector<uint8_t> b(m + 6, m + n - 1);
   if (m[4] == 0x34) trig_leds = b[0] ? std::vector<uint8_t>(b.begin() + 1, b.end()) : std::vector<uint8_t>();
@@ -91,6 +110,8 @@ void sx(uint8_t cmd, std::vector<int> body) {
   for (int b : body) m.push_back((uint8_t)b);
   m.push_back(0xF7);
   engine_sysex(m.data(), (int)m.size());
+  if (rytm_there)                        // (SONG hears the Rytm's whole stream)
+    for (uint8_t b : m) song::byte(b);
 }
 std::vector<int> blk4(int64_t frame) {
   uint32_t b = (uint32_t)(frame / 32) & ((1u << 28) - 1);
@@ -151,7 +172,9 @@ void shot(const std::string& name) {
   // The names a page gives DSP SAMPLE's knobs ask only whether there is sample RAM, as there is on the Pi
   rytm::SampleRamPool* const ram = psram;
   if (!psram) psram = (rytm::SampleRamPool*)fb;
-  ui::kSeqPage.draw(c, 0, 1, (uint32_t)now_ms());
+  const char* title = ui::remote_page_title();
+  const ui::ExtraPage& page = title && !strcmp(title, "SONG") ? ui::kSongPage : ui::kSeqPage;
+  page.draw(c, 0, 1, (uint32_t)now_ms());
   psram = ram;
   if (font.empty()) ui::preview(c, fb);
   else write_words(c, fb);
@@ -188,6 +211,7 @@ int main(int argc, char** argv) {
     int n = 0, t, x;
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
+    else if (!strcmp(l, "rytm")) rytm_there = true;
     else if (sscanf(l, "machine %d %i", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = strstr(l, "sampler") ? kRytmSampler : 0;
     else if (sscanf(l, "midi %d %d", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = kRytmMidi;
     else if (sscanf(l, "scale %d %d", &t, &x) == 2) len = t, speed = x;
@@ -204,6 +228,7 @@ int main(int argc, char** argv) {
   const uint8_t proj[] = {0xF0, 0x7D, 0x52, 0x54, 0x10, 'O', 'R', 'A', 'C', 'L', 'E', 0xF7};
   engine_sysex(proj, sizeof proj);
   settle();
+  set_up_song(), set_up_patterns();
   int knob[12][16];
   auto sound = [&](int r) {              // the track's sound as the Rytm reports it: MD and SAMPLER by the tag, too
     std::vector<int> m;
@@ -234,8 +259,14 @@ int main(int argc, char** argv) {
   double mult = seq::speed_mult(speed);
   while (now_h() < frames) {
     int64_t h = now_h();
-    for (; c < cmds.size() && cmds[c].at <= h; ++c) {
-      std::istringstream in(cmds[c].s);
+    frame = h;
+    std::vector<std::string> now;
+    if (box_stop) box_stop = 0, now.push_back("stop");
+    for (int i = 0; i < ntodo; ++i) now.push_back(todo[i].s);
+    ntodo = 0;
+    for (; c < cmds.size() && cmds[c].at <= h; ++c) now.push_back(cmds[c].s);
+    for (const std::string& cmd : now) {
+      std::istringstream in(cmd);
       std::string w;
       in >> w;
       int a = 0, b = 0;
@@ -271,6 +302,25 @@ int main(int argc, char** argv) {
         int x = 64;
         in >> a >> b >> x;
         knob[a - 1][b - 1] = x, sound(a - 1), sx(0x2A, {a - 1, b - 1, 1, x, 0});
+      } else if (w == "open") {      // <page> by its keys' code (upstream's ui/page_keys.h)
+        in >> a;
+        sx(0x49, {1, a});
+      } else if (w == "rytm") {
+        std::getline(in, w);
+        rytm_command(w.c_str() + 1);
+      } else if (w == "midi") {      // the Rytm's own channel messages
+        uint8_t m[3];
+        int q = 0;
+        in >> std::hex >> a >> std::dec >> b >> q;
+        m[0] = (uint8_t)a, m[1] = (uint8_t)b, m[2] = (uint8_t)q;
+        from_rytm(m, (a & 0xE0) == 0xC0 ? 2 : 3);
+      } else if (w == "nrpn") {
+        int q = 0, x = 0;
+        in >> a >> b >> q >> x;
+        const uint8_t st = (uint8_t)(0xB0 | (a - 1));
+        const uint8_t m[] = {st, 99, (uint8_t)b, st, 98, (uint8_t)q, st, 6, (uint8_t)(x >> 7), st, 38, (uint8_t)(x & 127)};
+        from_rytm(m, sizeof m);
+      } else if (w == "name" || w == "fx") {   // (Play's: upstream has its own project and send FX)
       } else if (w == "select") {    // the box's selected track
         in >> a;
         sx(0x49, {2, a - 1, 0, 'X', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
@@ -302,6 +352,23 @@ int main(int argc, char** argv) {
         sx(0x2D, m);
       }
     }
+    if (!rytm_there) nanswers = xanswers = 0;
+    for (int i = 0; i < nanswers;) {
+      if (answers[i].at > h) { ++i; continue; }
+      static uint8_t d[DUMP];
+      const int n = answers[i].n;
+      memmove(answers + i, answers + i + 1, (size_t)(--nanswers - i) * sizeof *answers);
+      if (n < 0) sx(0x2D, {11, 0});
+      else dump_of(n, d), from_rytm(d, DUMP);
+    }
+    for (int i = 0; i < xanswers;) {
+      if (xq[i].at > h) { ++i; continue; }
+      static uint8_t d[XPAT + 15];
+      const int id = xq[i].id;
+      memmove(xq + i, xq + i + 1, (size_t)(--xanswers - i) * sizeof *xq);
+      from_rytm(d, x_dump(id, d));
+    }
+    ::playing = playing;
     if (playing) {
       int64_t tf = t0 + (int64_t)(k * period / mult + 0.5);
       if (tf <= h) {
@@ -309,13 +376,16 @@ int main(int argc, char** argv) {
         m.push_back(12);
         for (int r = 0; r < 12; ++r) with(m, {r, (int)((k - base) % len), len, speed});
         sx(0x2C, m);
+        if (xnext >= 0 && (k - base) % 16 == 0) snprintf(todo[ntodo++].s, 64, "switch %d", xnext), xnow = xnext, xnext = -1;
         ++k;
       }
     }
     if (h % 48 == 0) seq::tick(now_ms());
     if (h % 48 == 0) ui::remote_tick((uint32_t)now_ms());
     if (int to = asked; to >= 0) asked = -1, trig_leds.clear(), func &= to != 0, sx(0x30, {0, to, 0});
+    if (h % 48 == 0 && rytm_there) song::tick((uint32_t)now_ms());
     if (h % 480 == 0) idle_save(), seq::idle();
+    if (h % 48 == 0 && rytm_there) idle_save();
     seq::pre_block();
     for (int vi = 0; vi < kVoices; ++vi)
       for (int q = 0; q < 16; ++q)

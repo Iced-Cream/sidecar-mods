@@ -116,7 +116,7 @@ int seqopen_track = -2;         // what the Rytm reported, not applied yet: a tr
 uint32_t seqopen_ms = 0;
 int npages_of(int len) { return (len + kStepsPerPage - 1) / kStepsPerPage; }
 int ui_track() { return seqmode && seqmode_track >= 0 ? seqmode_track : ui.track; }
-bool seq_shown() { return ui::remote_open(); }
+bool seq_shown() { return ui::remote_seq(); }
 void ne_leave();
 void ne_cover_outside();
 void start_empty(int r);
@@ -1360,7 +1360,7 @@ bool ui_key(int code, bool down, bool shown) {
     if (down) {
       if (shown && !ui.held) ne_leave();   // U1: TRIG leaves NOTE EDIT (on to DEFAULTS, as from the notes); a trig held:
                                            // its step pages as before, NOTE EDIT again at the next hold
-      if (!shown) ui.tv = kTvNotes, ui.sv = kSvNotes, ui::remote_request(true);
+      if (!shown) ui.tv = kTvNotes, ui.sv = kSvNotes, ui::remote_show_seq();
       else if (ui.held) ui.sv = ui.lockpg >= 0 ? kSvTrig : (ui.sv + 1) % kSvPages;
       else ui.tv = (ui.tv + 1) % kTvPages, ui.sv = ui.tv == kTvNotes ? kSvNotes : ui.sv ? ui.sv : kSvTrig;
       ui.lockpg = -1, ui.touched = -1, ui.cond_e = -1, ui.push_down = 0, ui.msg_ms = 0;
@@ -1378,7 +1378,7 @@ bool ui_key(int code, bool down, bool shown) {
       ui.lockpg = lp, ui.touched = -1, ui.cond_e = -1, ui.push_down = 0, ui.msg_ms = 0;
       for (int k = 0; k < 16; ++k)
         if (ui.held >> k & 1) ui.held_used[k] = true;   // no tap toggle at the release
-      if (!shown) ui::remote_request(true);
+      if (!shown) ui::remote_show_seq();
     }
     return true;
   }
@@ -1893,7 +1893,7 @@ void page_tick(uint32_t ms) {
       seqmode = true, seqmode_track = w;
       ui.track = w;
       if (!ui::remote_open()) we_opened = true;
-      ui::remote_request(true);
+      ui::remote_show_seq();
     }
   }
   // a lock page's encoder held kLongPushMs: its COND (or back to its value), at once while it is still held
@@ -1908,9 +1908,12 @@ void page_tick(uint32_t ms) {
   const Track* t = track_of(*cur, r);
   int ps = play_step_of(r, t);
   if (ui.follow && ps >= 0 && !ui.held && !ui.page_held && !ui.ne) ui.page = ps / kStepsPerPage;   // (NOTE EDIT: the highlight's)
-  // The trig keys' LEDs (34): the poly track's on its page and in seq mode, else the Rytm's own
-  const bool open = ui::remote_open();
-  if (open ? shown_poly() : seqmode) {
+  // The trig keys' LEDs (34): the poly track's on its page and in seq mode, else the Rytm's own; another page's are
+  // page_svc.cpp's
+  const bool open = seq_shown();
+  if (ui::remote_open() && !open) {
+    ui.leds_sent = false;
+  } else if (open ? shown_poly() : seqmode) {
     uint8_t b[17] = {1};
     leds(b + 1);
     if ((!ui.leds_sent || memcmp(b + 1, ui.leds, 16)) && ms - ui.leds_ms >= 10) {
@@ -1980,7 +1983,7 @@ bool picture(uint32_t ms, bool all) {
   if (!all && key == pic_key) return false;
   pic_key = key;
   page::Picture& p = page::back();
-  p.w = w;
+  p.which = page::kSeq, p.w = w;
   if (w.t) memcpy(&p.track, w.t, sizeof p.track);
   sniprintf(p.msg, sizeof p.msg, "%s", w.msg ? w.msg : "");
   p.has_track = w.t != nullptr, p.has_msg = w.msg != nullptr;
