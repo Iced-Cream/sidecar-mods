@@ -27,6 +27,7 @@ CORE=(
   seq/lockfill.h seq/lockfill.cpp seq/patwrite.h seq/patwrite.cpp seq/rytm_dump.h seq/rytm_dump.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
   midim/midim.h midim/midim.cpp
+  song/song.h song/model.cpp song/json.cpp song/replay.cpp project_key.h project_key.cpp
   mod/target.h
   chop/slicemap.h chop/slicemap.cpp
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h

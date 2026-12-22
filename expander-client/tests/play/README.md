@@ -12,6 +12,10 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
   dumps in `run_play.c`. Its MIDI machine checks expect the bytes upstream's own test does
   (`core/tests/test_midim.cpp`).
+- `check_song.py` has SONG: recording, a power cut at each stage, a card that fails or is late, the replay, the undo, what
+  is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
+  the card (`run_play`'s `--card`).
+- `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its file.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -48,6 +52,10 @@ line a command, `FRAME COMMAND`:
 | `rytm trigs PATTERN TRACK STEP...`, `rytm vel PATTERN TRACK STEP VALUE` | the Rytm's own pattern: trigs put in it, or a velocity edited (with its DIRTY) |
 | `rytm show PATTERN` | its locks and velocities into the log |
 | `rytm late MS`, `quiet 0/1`, `deaf 0/1`, `garble N`, `refuse N`, `gives PATTERN` | it answers that late, not at all, takes no write, spoils the next N, the port refuses the next N messages, another client's dump |
+| `rytm state 0/1`, `global 0/1`, `own P SEED`, `links P KIT`, `at P` | for SONG: the working kit and pattern into the log, whether its MIDI CONFIG sends, a pattern's content, the kit it has, the pattern it is on |
+| `midi ST D1 D2`, `nrpn CH M L V14` | the Rytm's own MIDI, as the runtime brings it |
+| `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
+| `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
 | `raw` and hex bytes | a message, whole |
 | hex bytes | a 2D message's body |
 

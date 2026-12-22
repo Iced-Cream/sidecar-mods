@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
 // side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
-// patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine). README.md has the messages.
+// patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine), fill.cpp (FILL), song.cpp
+// (SONG). README.md has the messages.
 #pragma once
 #include <stdint.h>
 
@@ -21,7 +22,9 @@ constexpr int kAhead = 96;                   // frames the sequencer works ahead
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 
 // What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
-enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kFillJob = 0x63 };
+enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kFillJob = 0x63, kSong = 0x64 };
+// The 64's kinds, both ways (README.md)
+enum : uint8_t { kSongProject = 1, kSongFx = 2, kSongFxOne = 3, kSongState = 4 };
 
 // ---- voice.cpp
 namespace voice {
@@ -99,11 +102,32 @@ void reset();
 void request(const uint8_t* b, int n);          // the 63's body (README.md)
 void answer(const uint8_t* m, int n);           // a SysEx the box sent
 void project();                                 // EXB_EV_PROJECT
+bool project_loading();                         // its records are away
 void link_lost();
 void tick(uint32_t ms);
 uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
 }  // namespace fill
 void to_box(const uint8_t* m, int n);           // a stock SysEx for the box's own OS, whole or a piece of one
+
+// ---- song.cpp: SONG (upstream's song.h has the take, the replay and the undo)
+namespace song {
+constexpr size_t kBytes = 5u << 20;             // its memory, out of the instance's
+void begin(void* mem);                          // the first step: everything from the start
+void stepped(uint32_t ms);                      // a step begins
+void transport(int state, bool fresh);          // 0 stop, 1 play, 2 pause
+void mark(int64_t s16, int64_t f);              // as seq's
+void tempo(uint32_t tenths);
+void state(const uint8_t* a, int n);            // a 2D's body
+void midi(int status, int d1, int d2);          // the Rytm's own channel messages (a note route's)
+void sysex(const uint8_t* m, int n);
+void message(const uint8_t* b, int n);          // the 64's body
+void done(int h, int code, int n);              // EXB_EV_DONE
+void link_lost();
+void tick(uint32_t ms);
+bool idle();                                    // a piece of card work; true: more at once
+uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
+bool command(const char* line, char* out, int cap);   // upstream's console line "song"
+}  // namespace song
 
 // ---- live.cpp
 namespace live {

@@ -23,6 +23,11 @@ char* strchr(const char* s, int c) {
     if (!*s) return nullptr;
   }
 }
+void* memchr(const void* s, int c, size_t n) {
+  for (const uint8_t* p = (const uint8_t*)s; n; --n, ++p)
+    if (*p == (uint8_t)c) return (void*)p;
+  return nullptr;
+}
 int atoi(const char* s) {
   while (*s == ' ' || *s == '\t') ++s;
   bool neg = *s == '-';
