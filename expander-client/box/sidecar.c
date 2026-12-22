@@ -86,12 +86,18 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 
 /* --- the link: one voice-group request and one voice route per track, then the send FX's ----------------------- */
 
+/* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play, 13 Modulation, 14 Library, 15 Display (the control
+   services, not asked for yet), 16 and 17 the send FX */
+#define SC_REQ_LATER { .control = XL_NONE, .g_group = XW_NONE14 }
+
 static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */
 static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
 #define SC_REQ(t) { .rank = SC_RANK_TRACK + (t), .control = XL_NONE, .parts = sc_parts[t], .g_count = sc_count[t], \
                     .g_first = sc_first[t], .g_group = XW_NONE14 }
 static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_REQ(3), SC_REQ(4), SC_REQ(5),
-                                            SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11), SFX_REQ_INIT(0), SFX_REQ_INIT(1) };
+                                            SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11),
+                                            SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER, SC_REQ_LATER,
+                                            SFX_REQ_INIT(0), SFX_REQ_INIT(1) };
 static struct xl_route sc_routes[SC_NROUTES];           /* the core fills the tracks': group to the voice's input (TRK) */
 
 static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */

@@ -192,7 +192,7 @@ def test_a_type_brings_its_service_box_return_and_the_routes(w, slot):
     inst = play(w, slot, CHORUS)
     ret = w.lib.sc_ret_inst()                                     # with no track on a Sidecar machine
     assert inst != NONE14 and ret != NONE14
-    req = [m for m in w.box.of("REQUEST") if m.req == 12 + slot][-1]
+    req = [m for m in w.box.of("REQUEST") if m.req == 16 + slot][-1]
     assert (req.rank, req.parts, req.least) == (8 + slot, 1, [1])
     assert not text(w, slot, TYPE).startswith("!")
     got = routes(w)
@@ -210,7 +210,7 @@ def test_off_keeps_the_service_a_second_for_its_fade_then_lets_it_go(w):
     assert params(w, inst, mark)[-1].value[0] == 0                # it was told OFF
     w.sim.run(2000)
     assert w.lib.sc_sfx(0, 0) == NONE14
-    assert [m.req for m in w.box.of("RELEASE", mark)] == [12]
+    assert [m.req for m in w.box.of("RELEASE", mark)] == [16]
     assert not routes(w)
     assert w.lib.sc_ret_inst() == NONE14
 

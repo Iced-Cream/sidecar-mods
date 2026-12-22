@@ -160,7 +160,7 @@ static int sfx_plays(void *kit, int s) {
 #define SFX_CH_FX 2
 #define SFX_CH_STEM 2
 
-#define SFX_REQ XR_TRACKS                               /* requests 12 and 13, after the tracks' */
+#define SFX_REQ 16                                      /* requests 16 and 17 (sidecar.c has the numbers) */
 #define SFX_ROUTE XR_TRACKS                             /* routes 12..: 5 a slot, then the 8 stems into STUTTER's */
 #define SFX_SLOT_ROUTES 5
 #define SFX_NROUTES (SFX_SLOTS * SFX_SLOT_ROUTES + 8)
@@ -272,8 +272,8 @@ void sfx_tick(void *ctrl) {
 }
 
 /* ev_render_out (audio interrupt, 1500 a second; after the block took its trigs): the values that play, as the service's
-   eight parameters, whenever one changes, a slot at most every 8 blocks. P2..P5 come from core with the trig's lock, the scene, the performances and
-   the FX LFO in them. */
+   eight parameters, whenever one changes, a slot at most every 8 blocks. P2..P5 come from core with the trig's lock, the
+   scene, the performances and the FX LFO in them. */
 #define SFX_LOOK 4                                      /* blocks between looks */
 #define SFX_GAP 8
 void sfx_block(void);
