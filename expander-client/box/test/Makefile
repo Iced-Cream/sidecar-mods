@@ -23,7 +23,7 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../play.c ../play_pages.c host/items.h
+build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../play.c ../play_pages.c ../midi.c host/items.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 

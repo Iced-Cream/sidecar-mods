@@ -21,6 +21,7 @@ the service's place; neither an emulator nor a unit has run it.
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
+| The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Items | `items.toml` | The six machines' render services, SEND FX and Play (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
@@ -115,7 +116,7 @@ tracks play as without it.
 - A page copied, pasted, cleared or undone on a track longer than 16 steps does not reach Play's steps: core-ar2 does not
   say which page. The same edit of a whole track or pattern does.
 
-**Not there yet**: the MIDI machine; a played chord written back into the trig (`28`), which needs 6-OP FM's chord words.
+**Not there yet**: a played chord written back into the trig (`28`), which needs 6-OP FM's chord words.
 
 ## Play's pages (`play_pages.c`)
 
@@ -153,7 +154,7 @@ and mutes.
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8), the MIDI machine.
+- **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8).
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -167,6 +168,21 @@ and mutes.
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
 The full payload is about 1.1 MB (the six machines' services), plus SEND FX and Play; the hash-only elemod carries none of it.
+
+## The MIDI machine (`midi.c`)
+
+Machine 50, as in 0.5.3: the track sends its trigs and controllers in place of playing. It has no instance on the
+expander. Its audio block sends Play the trigs with their sixteen values (`44`), the values when one changes (`43`, at most
+one in 16 blocks a voice, the newest value always goes) and the releases (`11`); Play sends the MIDI, and hands back what goes
+out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (`10`), as on the other machines. `33` tells
+Play which tracks are on it. Without Play the track is silent.
+
+The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in the
+same sound words as 0.5.3. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
+
+**Not there yet**: PROG and PB on the device. Stock has no parameter record behind them for this machine.
+
+A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
 ## Test (cloud or PC)
 

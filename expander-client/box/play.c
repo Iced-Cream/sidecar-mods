@@ -55,6 +55,9 @@ static int sc_voice_byte(int track);    /* sidecar.c: what the 33 says of a trac
 static void pp_tick(int again);
 static void pp_gone(void);
 static int pp_msg(const uint8_t *b, int n);
+/* midi.c: the tracks on the MIDI machine */
+static unsigned mi_tracks(void);
+static void mi_told(int again);
 
 static struct {
   volatile uint16_t inst;               /* Play's instance, XW_NONE14 while there is none */
@@ -81,7 +84,7 @@ static struct {
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
-  uint8_t machines[1 + 14], pattern[1 + 9], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
+  uint8_t machines[1 + 16], pattern[1 + 9], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
       fill[1 + 4], sel[1 + 4], arp[12][1 + 5], name[1 + 19], fx[1 + 40];
 } pl_was;
 
@@ -445,11 +448,13 @@ static int pl_say_sound(void) {
   void *pat = core_current_pattern_item();
   uint8_t m[20];
   const char *name = core_project_name();
-  unsigned arp = 0;
-  int t, n;
+  unsigned arp = 0, midi = mi_tracks();
+  int t, n, again = !pl_was.machines[0];
   m[0] = 0x33; m[1] = 1;
   for (t = 0; t < 12; t++) m[2 + t] = (uint8_t)sc_voice_byte(t);
-  if (!pl_say(pl_was.machines, m, 14)) return 0;
+  m[14] = pl_hi(midi); m[15] = pl_lo(midi);
+  if (!pl_say(pl_was.machines, m, 16)) return 0;
+  mi_told(again);
   if (pl.kit) {
     m[0] = 0x3b;
     if (!pl_send(m, 2)) return 0;
