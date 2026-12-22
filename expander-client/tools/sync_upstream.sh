@@ -23,6 +23,7 @@ CORE=(
   wavetable/tables.h wavetable/tables.cpp
   seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
+  midim/midim.h midim/midim.cpp
   mod/target.h
   chop/slicemap.h chop/slicemap.cpp
 )

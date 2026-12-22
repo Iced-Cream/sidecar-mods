@@ -88,6 +88,7 @@ int transport = kStop;
 void set_transport(int t) {
   if (t == transport) return;
   transport = t;
+  if (t != kPlay) midi::stop();    // the MIDI machine: what the sequencers hold ends here, whatever 11s come
   if (t != kPlay) arp::stop();     // the arpeggiator: a trig's and the sequencer's notes end, keys run on free
 }
 double bpm = 0;

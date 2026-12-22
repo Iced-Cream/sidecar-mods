@@ -2,7 +2,7 @@
 
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
-instances, the chords and the pads. It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
+instances, the chords and the pads, and the MIDI machine. It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
 make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
@@ -13,11 +13,12 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 
 | file | what |
 |---|---|
-| `../../upstream/core/seq/`, `arp/`, `poly.h`, `inst_alloc.*` | upstream's model of a pattern and its file, the edit commands, the clock follower, conditions, chords, ratchets, the arpeggiator, the note allocator; unchanged but for the file's checksum (`../../upstream/UPSTREAM.md`) |
+| `../../upstream/core/seq/`, `arp/`, `midim/`, `poly.h`, `inst_alloc.*` | upstream's model of a pattern and its file, the edit commands, the clock follower, conditions, chords, ratchets, the arpeggiator, the note allocator, the MIDI machine (`midim/`); unchanged but for the file's checksum (`../../upstream/UPSTREAM.md`) |
 | `seq.cpp` | upstream's `core/seq/seq.cpp`: planner, switches, locks, slides, live recording, edits, kept close to it |
 | `voice.cpp` | in place of `core/inst.cpp`: a track's notes and locks to its render instances |
 | `store.cpp` | in place of the pattern files on the card: a pattern as records of the mod |
 | `live.cpp` | pads and trigs: arpeggiator, live recording, held chords and their write-back to the Rytm |
+| `midi.cpp` | the MIDI machine's side of that: which track's words a voice has, and when each message goes |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
 | `play_svc.cpp` | the runtime's side: events, clock, how much a step does, wakes |
 | `shim/`, `libc.cpp` | what upstream's files include, and the few C library calls they make |
@@ -40,6 +41,11 @@ Where it works differently from upstream, on purpose:
   (decided 2026-12-22): tracks 0 to 11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17. With one
   instance granted, a track is mono.
 
+- **The MIDI machine** renders nothing: its notes and values are messages (upstream's `docs/MIDI-MACHINE.md`). Those for
+  the computer and for USB-A go through the runtime's NOTES (`exb_midi_out`), which also drops a note that comes straight
+  back; those for the Rytm's MIDI OUT go to the mod (`4F`). `exb_midi_out` has no time in it, so a note planned ahead
+  waits here for its block and goes out in the 1 ms step that reaches it, as early before the sound as upstream's.
+
 ## Messages
 
 All are `<op> 01 <bytes>`, seven bits a byte; an item or a 14-bit number is two, high then low.
@@ -51,19 +57,22 @@ From the mod:
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
 | `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern starts at that sixteenth of the old one |
 | `2D` | `04`, `05`, `06`, `0A`, `0C`, `0D` | scale, mutes, live REC, a trig edit, FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
-| `33` | a byte a track | what each track plays: upstream's voice byte, `7F` none |
+| `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
 | `45` | `<track> <hi> <lo>` | upstream's arpeggiator code |
 | `3B` | | another kit |
 | `35` | | hello: Play sends its state again |
 | `04` | `<track> <note> <velocity> <0 the box's sequencer, 1 a pad>` | a trig the box did not send to the instances itself |
-| `11` | `<track>` | its end |
+| `44` | `<track> <note> <velocity> <0 or 1, as 04's> <P1..P16, two bytes each>` | a trig of a track on the MIDI machine, with its words as the box has them; in place of the `04` |
+| `43` | `<track> <P1..P16, two bytes each>` | those words, when they change |
+| `11` | `<track>` | the end of a `04` or `44` |
 | `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>` |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
 Rytm's trig), `45` (an arpeggiator edit), each as upstream's; `61 01 <pattern>` (the pattern has edits and no item: name
 it with a `2D 02`); `62 01 <track> <word> <on> <value> <frames>` (a lock of one of the Rytm's own sound words, due that
-many frames from now).
+many frames from now); `4F 01 <status & 7F> <data> [<data>]` (a channel message for the Rytm's MIDI OUT, upstream's `4F`).
+A `4F` the runtime refuses is a loss: a second later the note-offs of the last minutes go again, as upstream's do.
 
 The box side does not send these yet: today's client mod plays its tracks without Play.
 
@@ -82,6 +91,7 @@ with `exb_lock` (main from 2026-12-21).
 | the three test cases' patterns | 2 us | 5 us | 17 us | 63 us |
 | one full track | 3 us | 13 us | 47 us | 67 us |
 | four full tracks | 10 us | 30 us | 55 us | 96 to 122 us (PLAY) |
+| four full tracks on the MIDI machine | 8 us | 35 us | 66 us | 108 us |
 
 A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
 is 100 us a step. The worst ones are PLAY, which can go over it with four such tracks, and reading a full page's record. A step begins no new block of
@@ -90,8 +100,12 @@ cases do.
 
 ## Not here
 
-- **A second part of WP3.2a**: the MIDI machine, FILL's and SONG's writes to the Rytm. They need messages of the box side
-  for the Rytm's pattern and kit dumps that do not exist yet.
+- **FILL's and SONG's writes to the Rytm** (the rest of WP3.2a). They need the Rytm's pattern and kit dumps, which nothing
+  carries here yet.
+- **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's
+  realtime bytes on.
+- **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has
+  none. Its locks work.
 - **Locks of the send FX and of the INSERT chain** are kept in the pattern and not applied: those services come with WP4.
 - **UNISON** plays one instance a note: the machine services take no detune or pan yet.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
