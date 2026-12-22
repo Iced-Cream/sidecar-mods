@@ -3,7 +3,8 @@
 Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is ported as its own EXB render service,
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
 adds is the glue that upstream's `core/voices.cpp` and the machine's own module did for one voice.
-The Play control service (WP3.2a) is described in `play/README.md`.
+The Play control service (WP3.2a) is described in `play/README.md`, the Display control service (WP6.2) in
+`display/README.md`.
 A control service talks to the web page with `common/web.h` (`../web/README.md`, "The channel").
 
 ```sh
