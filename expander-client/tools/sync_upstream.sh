@@ -6,7 +6,7 @@
 # The checkout must be at the commit UPSTREAM.md names (or a newer one you mean to take: update UPSTREAM.md with it).
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
-#   upstream/core/     the core files listed in CORE below, unchanged
+#   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
 #   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 # Needs network the first time (the setup scripts clone eurorack, DaisySP and amy at pinned commits), and GNU sed
@@ -22,8 +22,10 @@ CORE=(
   engines/stream_voice.h
   simd.h
   wavetable/tables.h wavetable/tables.cpp
+  seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
+  arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
+  mod/target.h
   chop/slicemap.h chop/slicemap.cpp
-  seq/rng.h
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
   fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt
 )
@@ -58,6 +60,7 @@ for f in "${NAM_FILES[@]}"; do
 done
 rm -rf "$DEST/sdk" "$DEST/plugins"
 git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
+for p in "$DEST"/patches/*.patch; do patch -s -d "$DEST" -p1 < "$p"; done
 echo "upstream at $(git -C "$SF" rev-parse --short HEAD); changes against the committed copy:"
 git -C "$HERE" status --short -- upstream | head -50
 git -C "$HERE" diff --stat -- upstream | tail -1

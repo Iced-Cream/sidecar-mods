@@ -501,8 +501,8 @@ struct Gran {
         if (here) pend = false, trig(pend_note, pend_vel);
         else if ((pend_frames += kN) > kLate) pend = false;
       }
-      rs.tell();
     }
+    if (!stressing) rs.tell();
     float out[kN] = {0}, outr[kN] = {0};
     cloud(out, st ? outr : nullptr, in);
     if (st) svc::soft_rows2(out, outr, l, r, kN);

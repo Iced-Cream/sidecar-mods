@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The reference logs are part of the test (the repo leaves *.log files out)
+!golden/*.log

@@ -3,6 +3,7 @@
 Each of upstream Sidecar 0.5.3's built-in machines (sidecar-firmware ace19d7) is ported as its own EXB render service,
 one per machine (D1 = B, decided 2026-12-16). The engines are upstream's, unchanged, in `../upstream/`. What a service
 adds is the glue that upstream's `core/voices.cpp` and the machine's own module did for one voice.
+The Play control service (WP3.2a) is described in `play/README.md`.
 
 ```sh
 make EXPANDER_RUNTIME=<expander-runtime checkout>        # build/aarch64/*.exb and build/host/*.exb
@@ -70,7 +71,7 @@ holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `str
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
-  the box pool, the request's control instance says (SAMPLES, below). A voice keeps every answer, so a row it had
+  the box pool, SAMPLES says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
 - **Not streamed** (decided 2026-12-21: streaming is WP5.2's, with MULTISAMPLE). Until then two things differ from
   0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
@@ -114,20 +115,29 @@ instruments, the least memory. `make pooltest` runs the four under the runtime's
 
 ## SAMPLES, the control part
 
-`samples/samples_svc.cpp` (WP5.1) is the control blob of a request with sample machines in it. It asks BOX POOL
+`samples/samples_svc.cpp` (WP5.1) is one control service for the sample machines of every track. It asks BOX POOL
 (expander-core `services/boxpool`) to load, pin and unpin, and tells the voices their slots; its head has the messages.
 
 - **Loads** when a voice first has a row (its knob, or a trig's own value), as upstream; nothing up front.
 - **Pins** the slot a voice plays, as upstream, and the row it has selected, so its next trig finds it.
 - **Rows** come from the mod for now (`'S' 'R' row path`). The library, the pool lists, pages and presets are WP5.2's.
-- **One instance a request.** A voice can only write to its own request's control instance, and the client has a
-  request a track. One a track is more than the runtime admits (100 us each until it charges a measured step), and
-  D13's split (decided 2026-12-21) has one Library service for the whole mod: its voices must be able to write to it,
-  which is a runtime change. JUNO's knob sync needs the same. Not wired into the client yet.
+- **One instance for the mod**, in a request of its own that the library control service takes over (D13's split, decided
+  2026-12-21). A voice names it by its request number (`common/requests.h`, `EXB_CONTROL_OF`), which needs
+  expander-runtime with PR 98. It has room for 64 voices: four sample machines on each of the twelve tracks, and 16 more.
+- **Asked until answered.** SAMPLES may be granted after a voice, and what is sent to it before is lost without a word. So a
+  voice says its row and slot again every 50 ms until SAMPLES has answered for the row (`common/row_slots.h`).
+- **Made again**, it says so to the voices of all tracks (`'S' 'N'`), and each that has a row or plays a slot tells it
+  both, so its samples are loaded and pinned anew. The mod has to send the rows' files again.
+- **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
+  control service of another request's grant.
+- **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
+  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
+- **Not wired into the client yet**: its request, the INVITE below, the rows' files and the six knobs.
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, SAMPLES and BOX POOL
-under the runtime's C build (`../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
+under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
+made again, a track that goes, JUNO's knobs; `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.
 
@@ -254,12 +264,49 @@ sound seldom reaches the knee.
   service: a poly track's notes become instances of the voice group (WP1.4). 6-OP FM's chord notes stay inside the
   FM instance (its wanted memory), as poly.cpp plays them on the voice.
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
-  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes back to the control instance with `exb_send`.
+  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through SAMPLES to the mod (above).
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
-- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's: they reach a service as PARAM events.
-  A PARAM move without a trig in the same block is upstream's 0x03 report (`settle()`).
+- **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's (MODULATION, below): the runtime puts them
+  on each value, and a PARAM event carries what plays in `b` and the box's own value in `n`. JUNO's knob sync goes by
+  `n`, so an LFO on a knob is not taken for a turn of it. A PARAM move without a trig in the same block is upstream's 0x03
+  report (`settle()`).
 - **Timing**: upstream renders 12-frame blocks and a report lands between two. `svc::Runner` keeps that grid inside
   the runtime's block, so an event lands at most 11 frames late, as upstream.
+
+## MODULATION, a control service (port plan WP3.2b)
+
+`modulation/` is upstream's modulation layer as one control blob: the 26 LFOs (`lfo.h`, two a Rytm track and two for FX)
+and the kit's twelve scenes with the MORPH fader between two of them (`scene.h`). It replaces sidecar-firmware ace19d7
+`core/lfo.cpp`, `core/mod/mod.cpp`, `core/mod/scene.cpp` and the readers and writers of `core/mod/kinds.cpp`; the
+arithmetic is carried over, the way it reaches a voice is not.
+
+Upstream passes every report through the layer, which keeps each target's base and writes base + offset into the voice.
+Here the runtime does that (`exb_mod_scale`, decided 2026-12-21, expander-runtime PR 85): once a millisecond the service
+says by which scale and offset a parameter is moved, and the runtime puts them on each value as it arrives. A note
+starts on its modulated value, a step lock stays the base, and the service hears of neither. The table of scales and
+offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
+
+- **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
+  tracks and every machine of theirs). The sequencer's and arpeggiator's settings are kept in a kit and move nothing, as
+  in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
+  2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
+  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
+  sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
+  services exist. A send that is a route's gain is not a parameter, so it needs another way.
+- **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
+- **Idle**, with no LFO aimed and no scene on the fader, it asks for no wake.
+- **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
+  its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
+  its first frame.
+- **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
+  (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
+  LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
+- **Not here yet**: MIDI learn, the XY pad and the Rytm's own parameters;
+  reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
+
+`make test-modulation` runs 15 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
+the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 
 ## Open points
 

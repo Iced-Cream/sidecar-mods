@@ -1,0 +1,29 @@
+# the arpeggiator on the sequencer's notes, its modes and speeds, and arp locks
+bpm 125
+frames 900000
+machine 1 0x00
+machine 2 0x12
+machine 9 0x14
+480 edit seq=seed:3
+480 edit seq=track:1:on
+480 edit seq=track:2:on
+480 edit seq=track:9:on
+480 edit arp=1:mode=1,spd=3,rng=1,gate=1,swng=0
+480 edit arp=9:mode=3,spd=5,rng=2,gate=0,swng=1
+480 edit seq=step:1:1:48:100
+480 edit seq=step:1:1:52:100
+480 edit seq=step:1:1:55:100
+480 edit seq=step:1:9:50:90
+480 edit seq=step:9:3:70:33
+480 edit seq=step:9:3:74:35
+480 edit seq=rtrg:9:3:off
+480 edit seq=step:2:5:40:80
+480 edit seq=step:2:5:47:80
+480 edit seq=alock:2:5:0:3
+480 edit seq=alock:2:5:1:4
+480 edit seq=alock:1:9:0:0
+6144 play
+300000 edit arp=1:mode=2,spd=4,rng=2,gate=2,swng=0
+450000 edit arp=9:mode=0,spd=3,rng=1,gate=1,swng=0
+600000 edit arp=9:mode=5,spd=2,rng=0,gate=1,swng=2
+800640 stop

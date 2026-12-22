@@ -9,7 +9,8 @@
 // CASE, a text file, one item a line:
 //   frames N             how many frames to render (default 48000)
 //   block N              frames per process() call (default 14, the Rytm's)
-//   param F K V          at stream frame F: EXB_EV_PARAM, parameter K, value V (0..16383)
+//   param F K V [B]      at stream frame F: EXB_EV_PARAM, parameter K, value V (0..16383); B the value before any
+//                        modulation (default V)
 //   trig F NOTE VEL      at F: EXB_EV_TRIG
 //   release F NOTE       at F: EXB_EV_RELEASE
 //   reset F              at F: EXB_EV_RESET
@@ -282,7 +283,7 @@ int main(int argc, char** argv) {
       if (nck < MAXCK && sscanf(line, "%*s %llu %u %u %u", &cks[nck].frame, &cks[nck].tempo, &cks[nck].state, &cks[nck].step) == 4) cks[nck].starts = (unsigned)nck + 1, ++nck;
       else if (sscanf(line, "%*s %u %u", &clk_state, &clk_tempo) != 2) return fprintf(stderr, "run_service: bad line: %s", line), 2;
     }
-    else if (!strcmp(w, "param") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_PARAM, e->a = (uint16_t)a, e->b = b, ++nev;
+    else if (!strcmp(w, "param") && (r = sscanf(line, "%*s %llu %u %u %u", &f, &a, &b, &n)) >= 3) e->frame = f, e->type = EXB_EV_PARAM, e->a = (uint16_t)a, e->b = b, e->n = r == 4 ? n : b, ++nev;
     else if (!strcmp(w, "trig") && sscanf(line, "%*s %llu %u %u", &f, &a, &b) == 3) e->frame = f, e->type = EXB_EV_TRIG, e->a = (uint16_t)a, e->b = b, ++nev;
     else if (!strcmp(w, "release") && sscanf(line, "%*s %llu %u", &f, &a) == 2) e->frame = f, e->type = EXB_EV_RELEASE, e->a = (uint16_t)a, ++nev;
     else if (!strcmp(w, "reset") && sscanf(line, "%*s %llu", &f) == 1) e->frame = f, e->type = EXB_EV_RESET, ++nev;
