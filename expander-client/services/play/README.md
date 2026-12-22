@@ -37,8 +37,8 @@ Where it works differently from upstream, on purpose:
   cannot read locks the pattern: it is not played and never written over.
 - **One pattern has up to four poly tracks**, as upstream. Records of a fifth are left as they are and logged.
 - **Instances.** Track t's notes go to the instances of part 0 of the mod's request t. The mod's requests
-  (decided 2026-12-22): tracks 0 to 11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17. With one instance granted, a
-  track is mono.
+  (decided 2026-12-22): tracks 0 to 11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17. With one
+  instance granted, a track is mono.
 
 ## Messages
 

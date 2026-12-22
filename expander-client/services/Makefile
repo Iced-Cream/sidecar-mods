@@ -36,6 +36,10 @@ MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop 
 # the control parts: no reference renders (samples: ../tests/pool, play: ../tests/play)
 CONTROLS := samples play
 SERVICES := $(MACHINES) $(CONTROLS)
+# control services with no glue from common/ (modulation: ../tests/modulation)
+PLAIN := modulation
+modulation_SRC := modulation/modulation_svc.cpp
+modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -65,7 +69,7 @@ play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POL
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
-all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb)
+all: $(SERVICES:%=build/aarch64/%.exb) $(SERVICES:%=build/host/%.exb) $(PLAIN:%=build/aarch64/%.exb) $(PLAIN:%=build/host/%.exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -87,6 +91,16 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+
+define plain
+build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
+	@mkdir -p build/aarch64
+	$(AARCH64_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+endef
+$(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
@@ -123,10 +137,24 @@ build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c $(LOADER) $
 	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
 	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 
+# MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
+RUNMOD = -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED
+build/aarch64/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service
+	$(AARCH64_CC) -O2 -static $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+build/host/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service
+	@mkdir -p build/host
+	$(HOST_CC) -O2 $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+MODREFS ?= /mnt/project-files/wp3.2b/refs
+test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb
+	python3 ../tests/modulation/check.py --refs $(MODREFS) --qemu $(QEMU) --build build
+	MODULATION_EXB=$(abspath build/host/modulation.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
+
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 test: all build/aarch64/run_service
 	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
 	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
+	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
 
 # Play against upstream's sequencer (../tests/play/README.md)
 test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
@@ -134,7 +162,7 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
 
-.PHONY: all sizes test test-play
+.PHONY: all sizes test test-play test-modulation
 
 # The sample machines and SAMPLES on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
