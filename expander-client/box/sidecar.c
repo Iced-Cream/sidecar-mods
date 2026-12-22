@@ -79,6 +79,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 
 #include "sendfx.c"
 #include "play.c"
+#include "play_pages.c"
 
 /* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down,
    then send FX, then the master. The voice groups take 16 + track, the send FX 8 and 9 (sendfx.c); 0..7 are left for
@@ -129,7 +130,8 @@ static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, 
 static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb = &sc_cbs, .reqs = sc_reqs,
                                 .routes = sc_routes, .nroutes = SC_NROUTES, .nreqs = SC_NREQS };
 
-struct xb_decl sc_decl = { &sc_mod, sc_items, SC_ITEMS_COUNT, SC_PAYLOAD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+struct xb_decl sc_decl = { &sc_mod, sc_items, SC_ITEMS_COUNT, SC_PAYLOAD, 0, 0, 0,
+  pl_page_want, 0, 0, sizeof pl_keys / sizeof *pl_keys, pl_keys, 0, 0 };   /* Play's page and its shortcuts */
 
 /* --- the machines ------------------------------------------------------------------------------------------------
  * Upstream's P1..P8 are the services' parameters 0..7 (services/README.md). core-ar2 shows sound index 9 (its

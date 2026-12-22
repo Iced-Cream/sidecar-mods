@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,10 @@ PROFILE = make_profile(CODEC.spec, "RYTM TEST",
                             *[(0, 0, 0, 0xFF, n) for n in ("BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB")]),
                        outs=((0, 0, 0, "MAIN L"), (0, 0, 0, "MAIN R"), (0, 0, 0, "FX L"), (0, 0, 0, "FX R"),
                              *[(0, 0, 0, f"V{v} IN") for v in range(8)]))
+# the Rytm's keys by name: the OS's codes, in the order of the profile's
+KEYS = {k["name"]: k["stock"] for k in
+        tomllib.loads((Path(os.environ["EXPANDER_CORE"]) / "box" / "ar2" / "profile.toml").read_text())["key"]}
+Pi._on_page_top = Pi._on_page_input = Pi._on_note_route = lambda self, port, s, m: None   # not in the model runtime
 _n = [0]
 
 
@@ -61,6 +66,7 @@ class Box:
         self.sim, self.link, self.sent = sim, link, []
         self._cb = SEND(lambda p, n: self._out(bytes(p[:n])))
         lib.fc_on_send(self._cb)
+        lib.fc_keys(bytes(KEYS.values()), len(KEYS))
         lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
         payload, at = b"", []
         for b in BLOBS:

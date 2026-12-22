@@ -1,5 +1,5 @@
 {
- "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/sendfx.c and box/play.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/sendfx.c, box/play.c and box/play_pages.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
  "id": "sidecar",
  "title": "Sidecar",
  "category": "Expander",
@@ -69,7 +69,17 @@
   },
   {
    "event": "ev_key",
-   "fn": "pl_key"
+   "fn": "pl_key",
+   "order": 4
+  },
+  {
+   "event": "ev_enc",
+   "fn": "pl_enc",
+   "order": 4
+  },
+  {
+   "event": "ev_leds",
+   "fn": "pl_leds"
   },
   {
    "event": "ev_clip",

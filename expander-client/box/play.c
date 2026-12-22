@@ -16,6 +16,8 @@
  * From Play, taken as they come in (pl_msg_now): the tracks it plays and their pins (2E), their silence (46), locks of
  * the Rytm's own sound words (62) and MIDI OUT (4F). The rest at the next pass (pl_msg).
  *
+ * Its pages, with their keys and LEDs, are play_pages.c.
+ *
  * While Play is not granted, or the link is down, the tracks play as without it: the core sends their trigs.
  */
 #include <analog-rytm-mk2/seq.h>
@@ -49,6 +51,10 @@ STORE_FIELD(sc_arp);
 
 extern struct xr_mod sc_xr;
 static int sc_voice_byte(int track);    /* sidecar.c: what the 33 says of a track */
+/* play_pages.c: Play's pages, their keys and LEDs, the font and SONG's note route */
+static void pp_tick(int again);
+static void pp_gone(void);
+static int pp_msg(const uint8_t *b, int n);
 
 static struct {
   volatile uint16_t inst;               /* Play's instance, XW_NONE14 while there is none */
@@ -308,15 +314,6 @@ void pl_kit(int32_t kit, int32_t how) {
   (void)kit;
   if (how == CORE_KIT_SELECTED || how == CORE_KIT_RELOADED) pl.kit = 1;
 }
-int32_t pl_key(void *brain, void *ev);  /* FILL held: stock keeps the key */
-int32_t pl_key(void *brain, void *ev) {
-  const uint32_t *e = (const uint32_t *)ev;
-  (void)brain;
-  if (e[3] != PL_FILL_KEY) return 0;
-  if (e[4] & KEY_RELEASE) pl.fill = 0;
-  else if (e[4] & KEY_PRESS) pl.fill = 1;
-  return 0;
-}
 
 /* The trig edits (2D 0A), upstream's numbers. A page's edit names no page in core's report: it is said when the track has
    only one. */
@@ -474,7 +471,7 @@ static int pl_say_sound(void) {
 void pl_tick(void *ctrl);
 void pl_tick(void *ctrl) {
   static const uint8_t hello[2] = { 0x35, 1 };
-  int p, t, sel = core_current_track(), mode;
+  int p, t, sel = core_current_track(), mode, again = pl.again;
   unsigned mutes, solos;
   (void)ctrl;
   if (!sc_decl.on || pl.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
@@ -485,12 +482,13 @@ void pl_tick(void *ctrl) {
     pl.wait = CORE_TICK_HZ;
   }
   if (!pl.on) return;
-  if (pl.again) {
+  if (again) {
     uint8_t *w = (uint8_t *)&pl_was;
     unsigned k;
     pl.again = 0;
     for (k = 0; k < sizeof pl_was; k++) w[k] = 0;
   }
+  pp_tick(again);
   if (pl.name_due) {                    /* its GIVEN goes out before the 2D 02 names it, as the box layer's LIVE */
     if (!pl.name_wait) {
       if (pl.name_due - 1 != core_current_pattern()) core_ext_handle(STORE_PATTERN, core_pattern_item(pl.name_due - 1), 1);
@@ -534,12 +532,14 @@ static void pl_grant(void) {
   uint16_t inst = r->st & XL_REQ_GRANTED ? r->g_control : XW_NONE14;
   if (inst == pl.inst && (r->g_flags & 1)) return;
   pl_gone();
+  pp_gone();
   pl.inst = inst;
   pl.hello = 1;
 }
 static void pl_live(void) { pl.hello = 1; }             /* after a replay: Play started its box side over */
 static void pl_closed(int fresh) {
   pl_gone();
+  pp_gone();
   pl.hello = 1;
   if (fresh) pl.inst = XW_NONE14;
 }
@@ -604,6 +604,7 @@ static int pl_msg(uint16_t inst, const uint8_t *packed, int len) {
     }
     break;
   default:
+    pp_msg(b, n);
     break;
   }
   return 1;
