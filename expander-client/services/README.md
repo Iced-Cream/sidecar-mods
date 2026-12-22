@@ -320,7 +320,7 @@ An instance with a send FX in it holds upstream's `SendFx` whole (5.6 MB: STUTTE
 
 `trackout/` is one small service a Sidecar track, after its machine or INSERT. It holds what upstream does to a voice
 between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit on the track's own channel. The box side
-(the OUT choice, the values in the kit, the page) is not written yet; this is what it is built against.
+(the OUT choice, the values in the kit, the page) is `box/trackout.c`; this is what it is built against.
 
 | port | | |
 |---|---|---|
