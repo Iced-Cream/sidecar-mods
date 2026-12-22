@@ -209,6 +209,17 @@ CORE_COLD void byte(uint8_t b) {
   if (consumer) consumer(rec, kRecord, p);
 }
 
+CORE_COLD void message(const uint8_t* m, int n) {
+  int p = -1;
+  if (n != kAnswer || memcmp(m, kHead, sizeof kHead)) return;
+  alloc();
+  if (!parse(m, n, buf, &p)) { ++st.bad; return; }
+  memcpy(rec, buf, kRecord);
+  rec_pattern = p, ++gen, ++st.answers;
+  waiting = false, retried = false;
+  if (consumer) consumer(rec, kRecord, p);
+}
+
 CORE_COLD void tick(uint32_t ms) {
   if (waiting && ms - sent_ms > kTimeoutMs) {   // lost: once more, then wait for the next trigger
     waiting = false;

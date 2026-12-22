@@ -15,7 +15,10 @@
 //                                  (docs: ../README.md) -> 'P' 'A' its answer, "pool: smp A010 ...: SET"
 //     'P' 'G' list u14 code        what a row holds -> 'P' 'G' list, u14 code, type (pools.h Type), state (card::State),
 //                                  voices that have it, 1 when seen playing, its name
-//   to the mod:
+//     'P' 'N' list u14 code        the names of a list from this row on -> 'P' 'N' list, u14 code, u14 where the next
+//                                  piece starts (0x3FFF: this was the last), then each row before that that holds
+//                                  something: u14 code, type, its name's length, its name
+//   to the mod and to Play:
 //     'P' 'S' lists                the lists that changed, a bit each: rows shown are to be asked for again
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -64,6 +67,7 @@ using rows::kFromMod;
 using rows::put14;
 
 constexpr int kLogLine = 159;        // the runtime's log: the characters of a line
+constexpr int kNames = 240;          // a piece of a list's names, bytes
 constexpr uint32_t kSendUs = 2000;   // what the page has no room for yet: tried again
 
 struct Library {
@@ -74,6 +78,7 @@ struct Library {
   voices::Voices vs;
   inst::Instruments ins;          // the INSTRUMENTS rows' samples and regions
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
+  uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
   web::Page web;
   pool_page::PoolPage pool;
@@ -106,7 +111,23 @@ struct Library {
       const int k = (int)strlen(e.name);
       memcpy(m + 9, e.name, (size_t)k);
       answer(who, m, 9 + k);
+    } else if (d[1] == 'N' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
+      names(who, d[2], (int)get14(d + 3));
     }
+  }
+  void names(uint16_t who, int l, int from) {
+    uint8_t m[kNames] = {'P', 'N', (uint8_t)l};
+    int k = 7, c = from;
+    for (; c < pools::kCodes; ++c) {
+      const pools::Entry& e = lists.e[l][c];
+      if (e.type <= pools::kOff) continue;
+      const int z = (int)strlen(e.name);
+      if (k + 4 + z > kNames) break;
+      put14(m + k, (uint32_t)c), m[k + 2] = e.type, m[k + 3] = (uint8_t)z;
+      memcpy(m + k + 4, e.name, (size_t)z), k += 4 + z;
+    }
+    put14(m + 3, (uint32_t)from), put14(m + 5, c < pools::kCodes ? (uint32_t)c : 0x3FFF);
+    answer(who, m, k);
   }
   void page(const web::Msg& m) {
     if (m.kind == web::kQuery) {
@@ -140,9 +161,12 @@ struct Library {
   }
   void changes() {   // once a step, however much an edit changed
     const uint32_t c = lists.ready() ? lists.take_changed() : 0;
-    if (!c) return;
     const uint8_t m[3] = {'P', 'S', (uint8_t)c};
-    exb_tell(m, sizeof m);
+    if (c) exb_tell(m, sizeof m);
+    if (!(untold |= c)) return;
+    const uint8_t p[3] = {'P', 'S', (uint8_t)untold};
+    int play, count;
+    if (exb_part(req::kPlay, -1, &play, &count) != 0 || exb_send(play, EXB_EV_MSG, 0, 0, p, sizeof p, 0) == 0) untold = 0;
   }
   void step(const struct exb_step* s) {
     vs.start();
@@ -189,7 +213,7 @@ struct Library {
     const uint32_t d = ins.due(now);
     if (d < at) at = d;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
-    else if ((web.busy() || pool.waiting() || files.waiting()) && at > kSendUs) at = kSendUs;
+    else if ((web.busy() || pool.waiting() || files.waiting() || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
@@ -225,7 +249,7 @@ void* make(const struct exb_make*) {
   x->ins.init(&x->lists, &x->idx, &x->vs);
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
-  x->adopt = -1, x->adopted = false;
+  x->adopt = -1, x->adopted = false, x->untold = 0;
   return x;
 }
 void step(void* inst, const struct exb_step* s) { static_cast<Library*>(inst)->step(s); }

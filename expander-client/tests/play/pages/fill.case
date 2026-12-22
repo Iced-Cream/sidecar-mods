@@ -1,0 +1,104 @@
+# The FILL page: a DSP SAMPLE track's pool rows, every value turned, a fill, its undo, a clear, what refuses
+rytm
+machine 1 0x20
+row smp A001 KICK
+row smp A002 SNARE
+row smp A005 A_LONG_SAMPLE_NAME_120BPM
+row smp A127 HAT
+row smp B003 TOM
+row smp C001 CLAP
+row smp C010 RIM
+bpm 125
+frames 2400000
+0 rytm trigs 0 1 1 5 9 13 15
+0 rytm vel 0 1 3 90
+4800 pattern 0 127
+9600 open 16                # no track selected on the box yet
++9600 shot no_track
++4800 tap 44
++4800 shot no_track_yes
++4800 tap 45
++9600 shot left
++4800 select 1
++4800 open 16
++9600 shot opened
++4800 turn 0 1              # TARGET: a small list, slow to move
++4800 shot target_1
++4800 turn 0 6
++9600 shot target_2
++120000 shot target_rest
++4800 tap 40
++4800 shot left_key
++24000 turn 1 1             # FROM
++4800 shot from_1
++14400 turn 1 6
++4800 shot from_2
++14400 turn 1 24
++4800 shot from_fast
++14400 turn 2 -6            # TO
++4800 shot to_1
++4800 key 80 1
++4800 shot func
++24000 turn 1 6
++4800 shot from_bank
++14400 turn 2 6
++4800 shot to_bank
++4800 key 80 0
++24000 turn 3 6             # ORDER
++4800 shot order
++24000 turn 4 6             # TRIGS
++4800 shot trigs
++24000 turn 5 6             # EVERY
++4800 shot every
++24000 turn 6 6             # OFFSET
++4800 shot offset
++24000 turn 7 6             # SEED
++4800 shot seed
++4800 key 80 1
++24000 turn 7 -6
++4800 shot seed_100
++4800 key 80 0
++24000 turn 5 -6
++24000 turn 4 -6
++24000 turn 3 -6
++96000 shot before
++4800 tap 44                # YES
++240 shot filling
++48000 shot filled
++4800 rytm show 0
++4800 tap 43
++4800 shot counted
++4800 key 80 1
++4800 tap 45                # FUNC + NO
++48000 key 80 0
++4800 shot undone
++4800 tap 43
++4800 shot counted_undone
++4800 key 80 1
++4800 tap 45
++4800 shot nothing_to_undo
++4800 tap 44                # FUNC + YES: nothing there
++48000 shot nothing_to_clear
++4800 key 80 0
++4800 tap 41                # RIGHT: VELOCITY
++4800 shot velocity
++4800 tap 44
++48000 shot velocity_filled
++4800 rytm show 0
++4800 key 80 1
++4800 tap 44
++48000 key 80 0
++4800 shot velocity_cleared
++4800 pattern 2 127
++4800 key 80 1
++4800 tap 45
++4800 key 80 0
++4800 shot undo_expired
++4800 tap 44                # no trigs in pattern 3
++48000 shot no_trigs
++4800 play
++9600 tap 44
++9600 shot stop_to_fill
++4800 stop
++9600 tap 45
++9600 shot closed

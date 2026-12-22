@@ -67,6 +67,7 @@ void pattern_changed(int pattern);                  // seq: 2D 02's active patte
 int active_pattern();                               // the last 2D 02's active pattern (0..127), -1 none seen yet
 void forget_pattern();                              // seq: a Rytm hello (it rebooted): -1 until the resync's 2D 02
 void byte(uint8_t b);                               // the Rytm -> host MIDI stream, every byte (realtime ones ignored)
+void message(const uint8_t* m, int n);              // (the port: the same, a whole SysEx at a time)
 void tick(uint32_t ms);                             // the control loop: sends the request when due, times out
 // The last good record (null: none yet), its pattern and a count that moves with every new one.
 const uint8_t* record(int* pattern, uint32_t* gen);
