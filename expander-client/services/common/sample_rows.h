@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/common/sample_rows.h - what the sample machines (dsps/) and SAMPLES (samples/) say to each other, by
-// EXB_EV_MSG in 7-bit bytes: samples/samples_svc.cpp's head has the messages.
+// services/common/sample_rows.h - what the sample machines (dsps/) and LIBRARY (library/) say to each other, by
+// EXB_EV_MSG in 7-bit bytes: library/library_svc.cpp's head has the messages.
 #pragma once
 #include <stdint.h>
 

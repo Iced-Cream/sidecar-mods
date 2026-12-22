@@ -22,7 +22,7 @@
 // Parameters P1..P16: SRC POS SPRY SIZE DENS PRND REV WIN ATK REL HOLD ANIM CHD INV SPR VOI; OUT ST (16); WID (17), the
 // OUT page's width of a PRE / POST pair (upstream out::control.wid: 64 is SPRY's own spread).
 //
-// Messages: SAMPLES' (samples/samples_svc.cpp), and to a voice:
+// Messages: LIBRARY's (library/library_svc.cpp), and to a voice:
 //   'G' 'K' u14 row, u8 kind     what the row is: 0 a file, 1..10 live source 1..10, 11 PAD, 12 BELLS, 13 nothing
 #include <new>
 #include <math.h>
@@ -315,7 +315,7 @@ struct Gran {
         else if (e.a == kWidParam) wid = (float)(int)(e.b / 128);
         break;
       case EXB_EV_TRIG:
-        trig_seen = seen = rs.ask = true;   // (SAMPLES: used now)
+        trig_seen = seen = rs.ask = true;   // (LIBRARY: used now)
         set_knobs();
         if (!select() && !silent(k.src)) pend = true, pend_note = (uint8_t)e.a, pend_vel = (uint8_t)e.b, pend_frames = 0;
         else trig(e.a, (int)e.b);
@@ -343,7 +343,7 @@ struct Gran {
       return;
     }
     const int row = rs.msg(d, n);
-    if (row && rs.slot_of[row] != rows::kNoSlot) kind[row] = kFile;   // (SAMPLES has a file there)
+    if (row && rs.slot_of[row] != rows::kNoSlot) kind[row] = kFile;   // (LIBRARY has a file there)
   }
   bool sounding() const {
     if (ngrains || pend || rs.to_tell() || head.g != 1.0f || (sel.live() && ring)) return true;

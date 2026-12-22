@@ -85,7 +85,7 @@ _FIX = None
 
 
 def sample_rows():
-    """The two samples in the pool stand-in, and what SAMPLES (services/samples) tells a voice of them: SMP row 1 (mono)
+    """The two samples in the pool stand-in, and what LIBRARY (services/library) tells a voice of them: SMP row 1 (mono)
     is pool slot 3, row 2 (stereo) slot 4."""
     out = []
     for row, slot, path in zip((1, 2), (3, 4), fixtures()):
