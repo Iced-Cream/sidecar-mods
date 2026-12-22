@@ -390,11 +390,12 @@ starts on its modulated value, a step lock stays the base, and the service hears
 offsets, the messages, the record keys and where each target is are at the top of `modulation_svc.cpp`.
 
 - **Targets**: a voice's P1..P16 (V1..V8, upstream's ids, so 0.5.3's kits keep their meaning: a voice is both its Rytm
-  tracks and every machine of theirs). The sequencer's and arpeggiator's settings are kept in a kit and move nothing, as
-  in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
+  tracks and every machine of theirs), and its LEV, PAN and WID (O1..O8), on the TRACK OUT of each of its tracks. The
+  steps between two whole values play there too, where 0.5.3 rounds them. The sequencer's and arpeggiator's settings are
+  kept in a kit and move nothing, as in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
   2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
   (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
-  sends, inserts, buses, master, outs and the Rytm's own parameters are kept in a kit and move nothing until their
+  sends, inserts, buses, master and the Rytm's own parameters are kept in a kit and move nothing until their
   services exist. A send that is a route's gain is not a parameter, so it needs another way.
 - **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes), or the project's for a kit with none of its own.
 - **Idle**, with no LFO aimed and no scene on the fader, it asks for no wake.
@@ -407,7 +408,7 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **Not here yet**: MIDI learn, the XY pad and the Rytm's own parameters;
   reading 0.5.3's LFO and scene files (the library's); the pages; the client mod's request 13 for it.
 
-`make test-modulation` runs 15 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 16 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, then runs the service on
 the expander runtime itself (`test_runtime.py`): notes start on modulated values, step locks are kept.
 

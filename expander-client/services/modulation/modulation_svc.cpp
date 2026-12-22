@@ -16,13 +16,14 @@
 //   ... only B                 base + (b - base) x f                    scale 1 - f   offset b x f
 //   ... a stepped parameter    one side whole, switched at half way     scale 0 or 1  offset the side's value
 //   a held edit (EDIT H)       the edit, until the fader moves          scale 0       offset the edit
+//   ... of LEV, PAN, WID       the knob itself, which the box sends     scale 1       offset 0
 //
 // The LFOs' offsets add to MORPH's. Whether a parameter is stepped is its service's own table (EXB_MOD_STEP), read with
 // exb_param_info, where upstream asked its pages (ui::remote_is_list).
 //
 // Where a target is (target.h's ids, upstream's): a voice's V1..V8 are the members of its Rytm tracks' requests, every
-// machine of them; T and R (the sequencer's and the arpeggiator's settings) are parameters of the Play service's control
-// instance, track x 16 + 0..7 and + 8..12. The others (send FX, sends, inserts, buses, master, outs, the Rytm's own
+// machine of them; O1..O8 (LEV, PAN, WID) are its tracks' TRACK OUT instances; T and R (the sequencer's
+// and the arpeggiator's settings) are parameters of the Play service's control instance, track x 16 + 0..7 and + 8..12. The others (send FX, sends, inserts, buses, master, the Rytm's own
 // parameters) are kept in a kit and move nothing until their services exist.
 //
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
@@ -87,6 +88,7 @@ struct Mod {
   int hi;                                       // one past the highest entry in use
   uint8_t at[kKinds << 11];                     // a target's entry + 1
   Group g[kTracks][kParts];
+  int out[kTracks];                             // each track's TRACK OUT instance, -1 none
   int play;                                     // the Play service's instance, -1 none
   uint32_t play_steps[kTracks];
   int look, cursor;                             // the request looked up next; the entry applied next
@@ -109,6 +111,7 @@ struct Mod {
     rate = r, play = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
       for (Group& x : t) x.first = -1;
+    for (int& x : out) x = -1;
   }
   static uint32_t ms(const exb_step* s) { return (uint32_t)(s->now_us / 1000); }
 
@@ -156,10 +159,13 @@ struct Mod {
         if (first != x.first && first >= 0) x.steps = steps_of(first, 0, kVoiceParams);
         x.first = first, x.count = n;
       }
+      int first = -1, n = 0;
+      out[r] = exb_part(req::kTrackOut + r, 0, &first, &n) == 0 && n > 0 ? first : -1;
     }
     for (int i = 0; i < hi; ++i) {
       const Kind k = kind_of(e[i].t);
-      if (r == kTracks ? k == kSeq || k == kArp : k == kV && index_of(e[i].t) == kTrackVoice[r]) e[i].dirty = true;
+      if (r == kTracks ? k == kSeq || k == kArp
+                       : (k == kV || k == kOut) && index_of(e[i].t) == kTrackVoice[r]) e[i].dirty = true;
     }
   }
   int put(int inst, int p, const Ent& x, bool step) {
@@ -174,6 +180,9 @@ struct Mod {
         if (kTrackVoice[t] == i)
           for (const Group& y : g[t])
             for (int n = 0; n < y.count; ++n) calls += put(y.first + n, p, x, y.steps >> p & 1);
+    } else if (k == kOut) {                     // LEV PAN WID: a voice's two tracks have an instance each
+      for (int t = 0; t < kTracks; ++t)
+        if (kTrackVoice[t] == i && out[t] >= 0) calls += put(out[t], p, x, false);
     } else if ((k == kSeq || k == kArp) && play >= 0) {
       const int q = (k == kArp ? 8 : 0) + p;
       calls += put(play, i * 16 + q, x, play_steps[i] >> q & 1);
@@ -186,7 +195,8 @@ struct Mod {
   void work_out(Ent& x, float f) {
     const float off = x.off * 128.0f, a = x.a, b = x.b;
     float s = 1.0f, o = 0.0f, ss = 1.0f, so = 0.0f;
-    if (x.held) {
+    if (x.held && kind_of(x.t) == kOut) {       // the edit is the knob itself, which the box sends: the base plays
+    } else if (x.held) {
       s = ss = 0.0f, o = so = x.manual;
     } else if (x.morph) {
       if (x.a >= 0 && x.b >= 0) s = 0.0f, o = a + (b - a) * f;
