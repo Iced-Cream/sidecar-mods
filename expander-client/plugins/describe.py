@@ -132,6 +132,27 @@ def version(m):
     return a << 10 | b << 5 | c
 
 
+def type_labels(m, knobs, d):
+    """Labels that follow a list knob (upstream's docs/plugins.md, "type_labels"; tools/rmp_pack.py checks them in full):
+    which knob, which other knob picks its list (0: none), how many names each list has, the knobs that change their
+    labels, and one set of labels a name of all the lists together, a label being its short name in 5 columns, then its long."""
+    tl = m.get("type_labels")
+    if tl is None:
+        d("TYPE_SETS", 0)
+        return
+    knob, follows, ps, sets = tl["knob"], tl.get("follows", 0), tl["params"], tl["sets"]
+    lists = tl["lists"] if follows else [knobs[knob]["names"]]
+    if len(sets) != sum(len(x) for x in lists) or any(len(x) != len(ps) for x in sets) or not 1 <= len(ps) <= 8 or len(lists) > 16:
+        raise Refused("type_labels: a set for each name of the lists, a label for each of 1 to 8 knobs")
+    text = lambda e: "" if e is None else f"{fit(e[1], 4, 'type_labels')!s:<5}{fit(e[0], 27, 'type_labels')}"
+    names = [n for x in lists for n in x]
+    d("TYPE_SETS", len(sets)), d("TYPE_KNOB", knob), d("TYPE_FOLLOWS", follows), d("TYPE_LISTS", len(lists)), d("TYPE_PARAMS_N", len(ps))
+    d("TYPE_PARAMS", cstr(" ".join(map(str, ps))))
+    d("TYPE_COUNTS", "{" + ", ".join(str(len(x)) for x in lists) + "}")
+    d("TYPE_NAMES", "{" + ", ".join(cstr(fit(n, 32, "type_labels")) for n in names) + "}")
+    d("TYPE_LABELS", "{" + ", ".join(cstr(text(e)) for x in sets for e in x) + "}")
+
+
 def header(t, m, stress):
     knobs = {k["p"]: k for k in m.get("knobs", [])}
     out = ["// written by describe.py: what the shim is compiled for", "#pragma once"]
@@ -142,6 +163,7 @@ def header(t, m, stress):
     d("INFO", "{" + ", ".join(cstr(str(s)[:32]) for s in (
         m["name"], m.get("short", ""), m["id"], m.get("version", ""), m.get("licence", ""), m.get("page2", ""),
         m.get("page2_title", ""), m.get("preset_ext", ""))) + "}")
+    d("INFO2", "{" + ", ".join(cstr(m.get(k, v)) for k, v in (("max_voices", 1), ("pitch", "note"), ("compatible_from", m.get("version", "")))) + "}")
     for k in ("api", "v3", "state_bytes", "shared_min", "shared_want", "voice_min", "voice_want", "latency", "load_entry"):
         d(k.upper(), t[k])
     d("EFFECT", int(t["kind"] == EFFECT))
@@ -178,6 +200,7 @@ def header(t, m, stress):
     d("PRESET_KNOBS", f"0x{preset:x}")
     d("NAMES", "{" + ", ".join(cstr(n) for n in names or [""]) + "}")
     d("N_NAMES", len(names))
+    type_labels(m, knobs, d)
 
     worst = [knobs[p].get("default", 64) if p in knobs else 64 for p in range(1, 17)]
     for p, v in stress.get("p", {}).items():

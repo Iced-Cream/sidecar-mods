@@ -6,7 +6,8 @@
 //
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
-// services are one voice an instance too. UNISON plays one instance a note: the services take no detune or pan yet.
+// services are one voice an instance too. UNISON plays one instance a note: the services take no detune or pan yet. A
+// track on the MIDI machine has no instances: its notes are midi.cpp's.
 #include "exb.h"
 #include "inst.h"
 #include "nmach.h"
@@ -53,6 +54,7 @@ void lock_now(int r, int k) {
 }
 void release_track(int r) {
   Tk& t = tk[r];
+  if (midi::on(r)) return midi::trig_off(r, frame), midi::play_off(r, -1, frame);
   if (t.mono >= 0) send(t.first, EXB_EV_RELEASE, t.mono, 0), t.mono = -1, t.last_ms = now_ms();
   for (int l = 0; l < t.a.lanes; ++l)
     if (t.a.lane[l].held) {
@@ -89,7 +91,7 @@ namespace nm {
 int of(int vi) {
   for (int r = 0; r < kTracks; ++r) {
     int m = ui::remote_track_voice(r) == vi ? ui::remote_track_machine(r) : 0;
-    if (m == kMultiMachine || m == kWaveMachine || m == kGranMachine) return m;
+    if (m == kMultiMachine || m == kWaveMachine || m == kGranMachine || m == kMidiMachine) return m;
   }
   return 0;
 }
@@ -106,11 +108,22 @@ void grants() {
   for (int r = 0; r < kTracks; ++r) look(r);
 }
 void machines(const uint8_t* b, int n) {
+  int mi = n >= kTracks + 2 ? b[kTracks] << 7 | b[kTracks + 1] : 0;   // the tracks on the MIDI machine: no byte is left for it
   for (int r = 0; r < kTracks && r < n; ++r) {
-    if (tk[r].vb == b[r]) continue;
-    release_track(r);
+    int vb = mi >> r & 1 ? kMidiMachine | (b[r] & 7) : b[r];
+    if (tk[r].vb == vb) continue;
+    int vi = ui::remote_track_voice(r);
+    bool was = midi::on(r), plays = vi >= 0 && on_voice[vi] == r;
+    if (!was || plays) release_track(r);
     if (tk[r].chd_off) tk[r].chd_off = false, lock_now(r, kChd);
-    tk[r].vb = b[r];
+    if (plays && (was || mi >> r & 1)) on_voice[vi] = -1;
+    tk[r].vb = vb;
+    midi::machine(r, mi >> r & 1, vb & 7);
+    if (was) {                           // the voice's last track on the machine: its words are forgotten
+      bool any = false;
+      for (int k = 0; k < kTracks; ++k) any |= midi::on(k) && ui::remote_track_voice(k) == vi;
+      if (!any) midi::leave(vi);
+    }
   }
   for (V& x : v) x = V{};
   for (int r = 0; r < kTracks; ++r)
@@ -120,16 +133,26 @@ void machines(const uint8_t* b, int n) {
 }
 void track(int vi, int r) {
   if (vi < 0 || vi >= kVoices || r < 0 || r >= kTracks || on_voice[vi] == r) return;
-  if (on_voice[vi] >= 0) release_track(on_voice[vi]);   // one voice of the Rytm's plays one of its tracks at a time
+  int was = on_voice[vi];
+  bool both = midi::on(was) && midi::on(r);             // (upstream's machine is the voice's: its notes stay)
+  if (was >= 0 && !both) release_track(was);            // one voice of the Rytm's plays one of its tracks at a time
+  if (midi::on(was) && !both) midi::leave(vi);
   on_voice[vi] = (int8_t)r;
 }
+int on(int vi) { return on_voice[vi & 7]; }
 int part(int r, int* first) { return *first = tk[r].first, tk[r].count; }
-int held(int r, int k) { return r >= 0 && r < kTracks && tk[r].count > 0 ? exb_param_value(tk[r].first, k) : -1; }
+int held(int r, int k) { return midi::on(r) ? midi::word(r, k) : r >= 0 && r < kTracks && tk[r].count > 0 ? exb_param_value(tk[r].first, k) : -1; }
 int playing(int r, int k) { return r >= 0 && r < kTracks && tk[r].locked >> k & 1 ? tk[r].val[k] : held(r, k); }
 void lock(int r, uint16_t mask, const uint16_t* val) {
   Tk& t = tk[r];
   uint16_t was = t.locked, any = (uint16_t)(mask | was);
   t.locked = mask;
+  if (midi::on(r)) {
+    for (int k = 0; k < 16; ++k)
+      if (mask >> k & 1) t.val[k] = val[k];
+    if (any) midi::lock(r, mask, t.val, frame);
+    return;
+  }
   for (int k = 0; any && k < 16; ++k) {
     if (!(any >> k & 1)) continue;
     bool now = mask >> k & 1;
@@ -140,6 +163,7 @@ void lock(int r, uint16_t mask, const uint16_t* val) {
 }
 void trig(int r, int note, int vel) {
   Tk& t = tk[r];
+  if (midi::on(r)) return track(t.vb & 7, r), midi::trig(r, note, vel, frame);
   if (t.count <= 0) return;
   track(t.vb & 7, r);
   chord_words_off(r, false);
@@ -147,9 +171,13 @@ void trig(int r, int note, int vel) {
   t.lanes = 1, t.mono = note, t.last_ms = now_ms();
   send(t.first, EXB_EV_TRIG, note, vel);
 }
-void trig_off(int r) { release_track(r); }
+void trig_off(int r) {
+  if (midi::on(r)) return midi::trig_off(r, frame);   // (the sequencer's and the pads' notes have their own ends)
+  release_track(r);
+}
 bool busy(int vi, uint32_t ms) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
+  if (r >= 0 && midi::on(r)) return midi::sounding(vi);
   if (r < 0 || !tk[r].last_ms) return false;
   bool held = tk[r].mono >= 0;
   for (int l = 0; l < tk[r].a.lanes; ++l) held |= tk[r].a.lane[l].held;
@@ -170,6 +198,7 @@ void seq_off(int vi, int note) {
 bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
   if (r < 0 || r >= kTracks || note < 0 || note > 127) return false;
+  if (midi::on(r)) return midi::play_on(r, note, vel, cfg, frame);
   Tk& t = tk[r];
   int m = ui::remote_track_machine(r);
   if (t.count <= 0 || m < 0 || m == 0x7F) return false;
@@ -215,6 +244,7 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
 void play_off(int vi, int note) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
   if (r < 0) return;
+  if (midi::on(r)) return midi::play_off(r, note, frame);
   Tk& t = tk[r];
   if (note < 0) return release_track(r);
   uint32_t ms = now_ms();
