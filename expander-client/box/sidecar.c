@@ -19,9 +19,10 @@
  * Nothing here is box-code that a flashed mod and a +Drive mod do differently: every table is in the mod's RAM, and
  * the payload is read by the core (core_payload flashed, dl_payload_read from the +Drive).
  *
- * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE,
- * SAMPLER, GRANULAR, CHOP, MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly
- * tracks (WP1.4's group plays N), the MIDI machine.
+ * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages
+ * (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE, SAMPLER, GRANULAR, CHOP,
+ * MULTISAMPLE, LIVE IN: parked until the box pool), the user slots U1..U5 (WP8), poly tracks (WP1.4's group plays N),
+ * the MIDI machine.
  *
  * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
  *
@@ -87,9 +88,9 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + 3 * XR_TRACKS + (t))
 #define SC_NROUTES TRK_ROUTE_IN_R(XR_TRACKS)
 
-/* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down,
-   then send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 (sendfx.c); 0..7 are left for
-   the master, 48 and up for the inserts. */
+/* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
+   send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 (sendfx.c);
+   0..7 are left for the master, 48 and up for the inserts. */
 #define SC_RANK_TRACK 16
 
 #include "sendfx.c"
@@ -125,7 +126,12 @@ static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   else if (req >= SFX_REQ && req < SFX_REQ + SFX_SLOTS) sfx_grant(req - SFX_REQ);
   else if (req >= TRK_REQ && req < TRK_REQ + XR_TRACKS) trk_grant(req - TRK_REQ, 1);
 }
-static int sc_live(struct xl *x, uint8_t mod, int turn) { (void)x; (void)mod; (void)turn; sfx_again(); trk_again(); return 0; }
+static int sc_live(struct xl *x, uint8_t mod, int turn) {
+  (void)x; (void)mod; (void)turn;
+  sfx_again();
+  trk_again();
+  return 0;
+}
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
   fxin_msg(inst, packed, len);
