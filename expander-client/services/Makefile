@@ -67,7 +67,7 @@ chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
 chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
-  library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp \
+  library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
@@ -129,7 +129,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/*)   # (sfz_engine.cpp includes them)
+build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/*)   # (sfz_engine.cpp and slicefile.cpp include them)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain
@@ -266,7 +266,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 # The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
 EXPANDER_CORE ?= ../../../expander-core
-pooltest: $(foreach s,juno dsps sampler granular chop msamp livein wavetable library,build/host/$(s).exb) build/host/levels_check
+pooltest: $(foreach s,juno dsps sampler granular chop msamp livein wavetable library,build/host/$(s).exb) build/host/levels_check build/host/slices_check
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
@@ -287,4 +287,11 @@ build/host/levels_check: ../tests/library/levels_check.cpp library/levels.cpp li
 check-levels: build/host/levels_check
 	build/host/levels_check time
 
-.PHONY: pooltest test-library check-levels
+# and CHOP's slice maps, in pieces, against upstream's code (../tests/library/slices_check.cpp)
+build/host/slices_check: ../tests/library/slices_check.cpp $(wildcard library/slicef*) $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/slices_check.cpp library/slicefile.cpp library/slicefields.cpp -lm
+check-slices: build/host/slices_check
+	build/host/slices_check time
+
+.PHONY: pooltest test-library check-levels check-slices

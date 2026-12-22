@@ -53,7 +53,7 @@ the trig is the sequencer lane's, its note a slice's number).
 | SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
 | LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
 | GRANULAR | 21 KB | 64 KB | 13 KB | 1.0 MB | 1.1 MB |
-| CHOP | 20 KB | 64 KB | 47 KB | 47 KB | 64 KB |
+| CHOP | 22 KB | 64 KB | 48 KB | 48 KB | 64 KB |
 | MULTISAMPLE | 15 KB | 64 KB | 209 KB | 821 KB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
@@ -92,7 +92,7 @@ is the control service's (WP5.2), which these messages are the seam to:
 | service | from the control service | to it |
 |---|---|---|
 | GRANULAR | `'G' 'K'` what a SRC row is (a file, a live source, PAD, BELLS) | - |
-| CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'A'` an audition; `'C' 'L'` LAZY on or off | `'C' 'R'` a row without a map; `'C' 'T'` a LAZY tap |
+| CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'K'` it has the row's, or there is none; `'C' 'X'` maps to drop; `'C' 'A'` an audition; `'C' 'L'` LAZY on, off or a tap | `'C' 'R'` the row it has, and which map; `'C' 'T'` a LAZY tap |
 | MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back; `'M' 'A'` LIBRARY's answer | `'M' 'W'` the row it has, and whether its instrument is here |
 | LIVE IN | - | `'L' 'S'` input level, gate, guard |
 
@@ -104,7 +104,8 @@ Where they differ from 0.5.3:
 - **GRANULAR's grain cap** is upstream's default, 64 a voice. Its console line `gr=grains:N` and its limit of 24 notes over
   all voices are not here.
 - **GRANULAR's files** play their first 2^22 frames, as upstream's.
-- **CHOP without a map** plays GRID 16 at once, as upstream, and asks for the row's map meanwhile.
+- **CHOP asks LIBRARY for its row's map** when the row is chosen; a trig before the answer waits for it, 200 ms at most. A
+  sample without a map plays GRID 16, as upstream.
 - **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'` (see LIBRARY's
   instruments below for what that changes).
 - **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
@@ -148,7 +149,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   (`EXB_JOB_ADOPT`, D10).
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), slice maps, presets,
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), presets,
   bundles, the recorder and the sampler.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
@@ -186,6 +187,35 @@ sample block. Needs `exb_pool_fill` from expander-runtime (PR 114).
   change to a fifth.
 - **A file that makes no table** is said in the log and read again when a voice picks the row again.
 - **Frames longer than 8192 samples** (a `clm ` chunk may say up to 16384) are read whole; 0.5.3 writes past its buffer.
+
+**CHOP's slice maps** (`slices.h`, `slicefile.h`; the control half of upstream's `core/chop/chop.cpp`): a sample's map is found
+among the INSTRUMENTS rows, CHOP's own `.chop.sfz` before the sampler's `-slices.sfz`, sent to the CHOP voices that have the
+sample, and edited with upstream's console words. V is the track, 0 to 11:
+
+| Words after `chop=` | |
+|---|---|
+| `grid:V:8`, `trans:V:100` | equal slices; one at each onset, by sensitivity |
+| `add:V:FRAME`, `del:V:K`, `merge:V:K`, `split:V:K[:FRAME]` | slices, K from 1 |
+| `start:V:K:FRAME`, `end:V:K:FRAME`, `set:V:K:pitch:-3` | a slice's edges and fields; K 0 sets the field on ALL (upstream: only on its screens) |
+| `undo:V` | one level, and back |
+| `lazy:V:arm`, `:tap`, `:undo`, `:stop`, `:cancel`, `lat:N`, `lat:auto` | LAZY, and how far back a tap goes |
+| `play:V:K`, `map:V` | a slice once; the slices as text |
+
+- **The same maps** as 0.5.3's: the slices' arithmetic, the reader and the writer are upstream's code, called on pieces of the
+  text and of the sample. `make check-slices` compares them with upstream's whole calls, on damaged files too.
+- **The sample is read from the card again** for an edit that looks at it (GRID, TRANSIENT, a cut's zero crossing), because a
+  control service cannot read the pool. So an edit is answered when it is done, and edits wait in line, 32 at most.
+- **Saved a second after the last edit** to `/shared/CHOP/<project>/<name>-<sha256's first 8>.chop.sfz`, and put into
+  INSTRUMENTS once, as upstream. A map a computer put on the card may not be written over (D10): it is saved beside under
+  another name, and its row takes the new file.
+- **0.5.3's `/CHOP` folder** is not one that moves by itself; moved into `Expander/shared` by hand, its maps are found.
+- **A map whose first slice has a sample of its own** (RESAMPLE'd) is read. 0.5.3 writes such a map and refuses it at the next
+  start ("a region of another sample"), and plays GRID 16.
+- **LAZY's latency** without `lat:N` is CLOCK's lead and upstream's 96 frames for the key. Not checked by ear.
+- **A header over 64 KB** before a sample's data: its map plays but cannot be edited.
+- **RESAMPLE** (`resample`, `replace`) is the recorder's part, not here yet; slices that have a sample from it play it.
+- **Step times**: this service's own work 10 us at most in a step on a PC, about 30 us on a Pi 4 by the host x 3 rule, beside the
+  runtime's for a message. Not measured on one.
 
 **The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
 with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
@@ -280,6 +310,7 @@ browser.
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
+`../tests/pool/test_slices.py`: CHOP's maps and edits, the files against upstream's functions;
 `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.

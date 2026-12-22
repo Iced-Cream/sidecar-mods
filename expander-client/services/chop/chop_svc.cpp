@@ -5,18 +5,20 @@
 // audition and the render core. chop.h has what every parameter and slice field does. The slice map's own code
 // (GRID, the span, SHUFFLE, NEIGHBOUR CHANCE) is upstream's core/chop/slicemap.cpp, unchanged.
 //
-// What is not here is the control service's (WP5.2): the map files, the edits, TRANSIENT, LAZY's markers, RESAMPLE.
+// What is not here is LIBRARY's (../library/slices.h): the map files, the edits, TRANSIENT, LAZY's markers. RESAMPLE is the
+// recorder's.
 //
 // The sample is a row of Sidecar's SAMPLES pool, read whole from expander-core's box pool (common/row_slots.h); a trig
-// whose sample is not in yet plays when it is, within 250 ms (kLateMs). A row without a map plays GRID 16, as
-// upstream's; the voice says so once ('C' 'R'), so a map it has not been sent can follow.
+// whose sample is not in yet plays when it is, within 250 ms (kLateMs). The row's map is asked of LIBRARY each time the row
+// is chosen ('C' 'R'), again every 50 ms until it answers; a trig waits for the answer as for the sample, but plays GRID 16
+// after 200 ms without one. A row that has no map plays GRID 16, as upstream's.
 //
 // The lane. Upstream's sequencer plays a slice by its number (note 0 = slice 1), its step's notes together as a chord,
 // each released by its own note-off; a Rytm trig plays SLC + (note - 60). LANE (17) says which a trig is.
 //
 // Parameters P1..P16: SRC SLC TUNE MRPH SEED NBR VEL LEV STUT SLEN TAPE TTIM ATK DEC DIR LOOP; OUT ST (16); LANE (17).
 //
-// Messages: LIBRARY's (library/library_svc.cpp), and, from the control service (numbers little endian, row as SRC's:
+// Messages: LIBRARY's for the row (library/library_svc.cpp), and, from it too (numbers little endian, row as SRC's:
 // bank * 127 + 1..127):
 //   'C' 'B' u16 row, u8 slices, u8 alts, u32 frames, u8 voice, alts x (u16 pool slot, u32 frames)
 //                                 a map begins: its sample's frames; voice: NEIGHBOUR CHANCE's draw is this voice's
@@ -26,11 +28,15 @@
 //                                 slices first..: u32 start, u32 end, i8 pitch, i8 fine, i8 gain, u8 rev, u16 atk_ms,
 //                                 u16 dec_ms, u8 loop, u8 choke, i16 nudge, u8 stut, u8 stut_len, u8 stut_dec, u8 tape,
 //                                 u16 tape_ms, u8 nbr, i8 alt, u8 poly, u8 gate (slicemap.h Slice's fields and ranges)
-//   'C' 'E' u16 row               the map is whole: the row's hits use it from here (a note plays on as it started)
+//   'C' 'E' u16 row, u32 id       the map is whole: the row's hits use it from here (a note plays on as it started). The id is
+//                                 another for every edit
+//   'C' 'K' u16 row, u32 id, u8 voice     the answer to 'C' 'R' when no map needs to be sent: the voice has the row's (id), or
+//                                 there is none (0): GRID 16
+//   'C' 'X' u16 row               the row's map is no longer to be used, 0 every row's: another sample may be in it
 //   'C' 'A' u8 slice, u8 vel      an audition: the slice once, at its own settings
-//   'C' 'L' u8 on                 LAZY: 1 plays the sample from its start, and every trig is a tap; 0 stops it
+//   'C' 'L' u8 on                 LAZY: 1 plays the sample from its start, and every trig is a tap; 0 stops it; 2 is a tap
 // to the control instance:
-//   'C' 'R' u16 row               the row has no map here (sent once a selection)
+//   'C' 'R' u16 row, u32 id       this row is chosen, and that is the map it has here, 0 none
 //   'C' 'T' u32 frames            a LAZY tap: the sample's frames played by then (the marker, its latency and its zero
 //                                 crossing are the control service's)
 // The voice keeps the last ten rows' maps (kMaps, as upstream).
@@ -64,6 +70,7 @@ constexpr int kMaps = 10;                 // slice maps held
 constexpr uint32_t kFrames = 1u << 22;    // a sample's frames at most (upstream's kSlotFrames)
 constexpr uint32_t kMs = 48;
 constexpr uint32_t kLate = 250 * kMs;
+constexpr uint32_t kMapWait = 200 * kMs;  // a trig waits so long for LIBRARY's word on the map
 constexpr int kDefaultGrid = 16, kKeyRoot = 60;
 constexpr float kEdge = 48.0f;            // a jump's fade: 1 ms
 constexpr float kKillFrames = 96.0f;      // a cut note's: 2 ms
@@ -118,7 +125,8 @@ struct Note {
 struct MapSlot {
   uint16_t row;                           // 0 free
   uint8_t voice;
-  bool sent, fit;                         // sent: by the control service (else GRID 16); fit: to the sample's frames
+  bool sent, fit;                         // sent: by LIBRARY (else GRID 16); fit: to the sample's frames
+  uint32_t id;                            // LIBRARY's, 0 none
   uint32_t used;
   Ref alt[kMaxAlts];
   Map m;
@@ -169,7 +177,9 @@ struct Chop {
   uint32_t pend_frames;
   bool lazy;
   uint32_t lazy_u;                        // LAZY's player: the frames played
-  uint16_t want_map;                      // a 'C' 'R' to send, 0 none
+  bool map_ask;                           // a 'C' 'R' to send
+  int map_wait;                           // chunks until it is sent again, 0: LIBRARY has answered
+  uint32_t map_frames;                    // since the row was chosen, while it has not
   uint32_t tap;                           // a 'C' 'T' to send
   bool tap_due;
   Ref got;                                // the pool slot asked for last this chunk, and what it gave
@@ -240,7 +250,20 @@ struct Chop {
     row = r, map = -1, shuf_n = -1;
     memset(hits, 0, sizeof hits);
     if (row) map = map_slot(row);
-    if (row && map < 0) want_map = (uint16_t)row;
+    ask_map();
+  }
+  void ask_map() { map_ask = row > 0, map_wait = 0, map_frames = 0; }
+  // what LIBRARY says of the row's map: a slot for it, the row's own if it has one
+  MapSlot& map_of(int r) {
+    int k = map_slot(r);
+    if (k < 0) k = map_new();
+    if (r == row) map = k, shuf_n = -1, map_ask = false, map_wait = 0;
+    return maps[k];
+  }
+  void forget(int r) {                    // 0: every row
+    for (MapSlot& x : maps)
+      if (!r || x.row == r) x.row = 0;
+    if (row && (!r || r == row)) map = -1, shuf_n = -1, ask_map();
   }
   bool ready() {   // the sample and its map in hand
     if (row < 1) return false;
@@ -249,6 +272,7 @@ struct Chop {
     if (q.frames > kFrames) q.frames = kFrames;
     if (map < 0) map = map_slot(row);
     if (map < 0) {   // none sent: GRID 16
+      if ((map_ask || map_wait) && map_frames < kMapWait) return false;
       map = map_new();
       MapSlot& x = maps[map];
       memset((void*)&x, 0, sizeof x);
@@ -382,12 +406,12 @@ struct Chop {
     Start s;
     if (make_start(choose(key, seq), vel, true, &s)) start_note(s, live, key);
   }
+  void lazy_tap() {
+    for (const Note& n : note)
+      if (!n.free() && n.st.lazy) tap = lazy_u, tap_due = true;
+  }
   void hit(int key, int vel) {
-    if (lazy && !lane) {   // LAZY: a trig is a tap
-      for (const Note& n : note)
-        if (!n.free() && n.st.lazy) tap = lazy_u, tap_due = true;
-      return;
-    }
+    if (lazy && !lane) return lazy_tap();   // LAZY: a trig is a tap
     if (ready()) play(key, vel, lane, lane);
     else if (row) pend = true, pend_note = (uint8_t)key, pend_vel = (uint8_t)vel, pend_seq = lane, pend_frames = 0;
   }
@@ -443,7 +467,16 @@ struct Chop {
   }
   // ---- messages
   void msg(int, const uint8_t* d, int n) {
-    if (rs.msg(d, n) || n < 3 || d[0] != 'C') return;
+    if (rs.msg(d, n)) return;
+    if (n == 2 && d[0] == 'S' && d[1] == 'N') {   // a new LIBRARY: it numbers its maps anew, and LAZY was the one before's
+      for (MapSlot& x : maps) x.id = 0;
+      if (row) ask_map();
+      for (Note& x : note)
+        if (lazy) kill_note(x);
+      lazy = false;
+      return;
+    }
+    if (n < 3 || d[0] != 'C') return;
     const int r = n >= 4 ? (int)le16(d + 2) : 0;
     const bool a_row = r >= 1 && r <= rows::kRows;
     switch (d[1]) {
@@ -464,13 +497,28 @@ struct Chop {
       }
       case 'E': {
         if (!a_row || r != next.row) return;
-        int k = map_slot(r);
-        if (k < 0) k = map_new();
-        maps[k] = next, next.row = 0;
-        maps[k].used = ++use_n;
-        if (r == row) map = k, shuf_n = -1, want_map = 0;
+        MapSlot& x = map_of(r);
+        x = next, next.row = 0;
+        x.id = n >= 8 ? le32(d + 4) : 0, x.used = ++use_n;
         break;
       }
+      case 'K': {
+        if (n < 9 || !a_row) return;
+        const uint32_t id = le32(d + 4);
+        const int k = map_slot(r);
+        if (id && (k < 0 || maps[k].id != id)) {   // it went meanwhile
+          map_ask = map_ask || r == row;
+          return;
+        }
+        MapSlot& x = map_of(r);
+        if (k >= 0 && (id || !x.sent)) return;
+        memset((void*)&x, 0, sizeof x);
+        x.row = (uint16_t)r, x.voice = d[8] & 7, x.used = ++use_n;
+        break;
+      }
+      case 'X':
+        if (n >= 4) forget(r);
+        break;
       case 'A': {
         Start s;
         if (n >= 4 && !lazy && ready() && make_start(d[2], d[3], false, &s)) {
@@ -480,6 +528,10 @@ struct Chop {
         break;
       }
       case 'L':
+        if (d[2] == 2) {
+          if (lazy) lazy_tap();
+          break;
+        }
         for (Note& x : note)
           if (d[2] || lazy) kill_note(x);
         lazy = false;
@@ -514,12 +566,15 @@ struct Chop {
     s.poly = q[28] != 0, s.gate = q[29] != 0;
     return s;
   }
-  bool to_tell() const { return want_map || tap_due; }
+  bool to_tell() const { return map_ask || map_wait || tap_due; }
   void tell() {   // once a chunk; what the runtime has no room for waits for the next
     rs.tell();
-    if (want_map) {
-      const uint8_t m[4] = {'C', 'R', (uint8_t)want_map, (uint8_t)(want_map >> 8)};
-      if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 4, 0) == 0) want_map = 0;
+    if (map_ask || map_wait) map_frames += kN;
+    if (map_wait && !--map_wait) map_ask = true;
+    if (map_ask) {
+      const uint32_t id = map >= 0 && maps[map].row == row ? maps[map].id : 0;
+      const uint8_t m[8] = {'C', 'R', (uint8_t)row, (uint8_t)(row >> 8), (uint8_t)id, (uint8_t)(id >> 8), (uint8_t)(id >> 16), (uint8_t)(id >> 24)};
+      if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 8, 0) == 0) map_ask = false, map_wait = svc::kAskAgain;
     }
     if (tap_due) {
       const uint8_t m[6] = {'C', 'T', (uint8_t)tap, (uint8_t)(tap >> 8), (uint8_t)(tap >> 16), (uint8_t)(tap >> 24)};

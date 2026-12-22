@@ -19,6 +19,8 @@ box pool, is checked by sound in `../pool`.
 
 - `make -C ../../services check-levels` works wavetable frames out in bites with the Library's code and in one go with
   upstream's, compares the floats bit for bit, and times the bites. How they sound: `../pool/test_tables.py`.
+- `make -C ../../services check-slices` reads and writes CHOP's slice maps in pieces, 12,000 random and damaged ones, and
+  cuts samples from windows of their frames, against upstream's functions on the whole. The edits: `../pool/test_slices.py`.
 
 What the comparison leaves out, because it differs on purpose:
 

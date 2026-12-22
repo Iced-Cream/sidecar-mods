@@ -2,10 +2,12 @@
 """GRANULAR, CHOP, MULTISAMPLE and LIVE IN under expander-runtime's C runtime and its simulated wire (`make pooltest`):
 they load, are granted, and play from expander-core's BOX POOL with LIBRARY in a request of its own. The
 reference check (../refs) proves the sound with a stand-in for the pool; here the pool and the messages are the real
-ones. What the machine's own control service will send (a slice map, an instrument) the mod sends to the voice itself.
+ones. CHOP's map is a file on the card, which LIBRARY finds (more of that: test_slices.py); an instrument the mod
+sends to the voice itself.
 
 The host build plays here, so a render may differ from the AArch64 reference by a few steps (no contracted
 multiply-adds); `make test` has the bit exact check."""
+import hashlib
 import os
 import shutil
 from pathlib import Path
@@ -29,7 +31,7 @@ LATE = 14 * 4 + 12 + 96                                           # the next blo
 class One:
     """One voice of one machine, LIBRARY beside it, the project's rows A001..A005 in the card's shared folder."""
 
-    def __init__(self, tmp_path, service, inputs=(), control="LIBRARY"):
+    def __init__(self, tmp_path, service, inputs=(), control="LIBRARY", maps=None):
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -58,7 +60,10 @@ class One:
         self.w.run(100)                                           # its lists are read, a record a step
         for k, name in enumerate(sampled_cases.SAMPLES if control == "LIBRARY" else ()):
             say(self.w, self.control, f"set:A{k + 1:03}:/shared/Samples/{name}.wav")
-        self.w.run(20)
+        if maps:
+            (folder / "case.chop.sfz").write_text(slice_file(maps))
+            self.tell(self.control, b"PCpool=inst:replace:A001:/shared/Samples/case.chop.sfz:force")
+        self.w.run(300 if maps else 20)
         self.dropped = self.w.pi.inst()["dropped"]                # before: what was asked ahead of LIBRARY's grant
 
     def tell(self, inst, data):
@@ -83,7 +88,7 @@ class One:
         for ln in lines:                                          # rows are LIBRARY's to answer, not the case's
             if ln[0] == "param" and ln[1] == "0":
                 t.param(self.w, self.voice, int(ln[2]), int(ln[3]))
-            elif ln[0] == "msg" and bytes.fromhex(ln[2])[:2] != b"SS":
+            elif ln[0] == "msg" and bytes.fromhex(ln[2])[:2] not in (b"SS", b"CB", b"CS", b"CE", b"CK"):
                 self.tell(self.voice, bytes.fromhex(ln[2]))
         self.w.run(400)                                           # the row is selected: loaded, pinned, the voice told
         start = self.w.pi.heard_frames(self.w.port)
@@ -95,6 +100,21 @@ class One:
     def sound(self):
         n = self.w.pi.inst()
         assert t.clean(self.w.pi.stat(self.w.port)) and n["dropped"] == self.dropped, (self.w.pi.stat(self.w.port), n)
+
+
+def slice_file(name):
+    """A reference's slice map as CHOP's file (upstream's core/chop/slicemap.h)."""
+    wav = "steps_st" if "_pre" in name else "steps"
+    words = ("transpose", "tune", "volume", None, None, None, None, "group", "sc_nudge", "sc_stut", "sc_stutlen", "sc_stutdec", None,
+             "sc_tapems", "sc_nbr", None, "sc_poly", "sc_gate")
+    out = [f"// sidecar slicemap 2\n<global> sc_sha={hashlib.sha256((INPUTS / f'{wav}.wav').read_bytes()).hexdigest()} sample=/Samples/{wav}.wav\n"]
+    for start, end, *v in sampled_cases.read_map(INPUTS / f"chop_{name}.map.txt"):
+        rev, atk, dec, loop, tape = v[3], v[4], v[5], v[6], v[12]
+        more = [f"{w}={n}" for w, n in zip(words, v) if w]
+        more += ["direction=reverse"] * rev + [f"ampeg_attack={atk / 1000}", f"ampeg_decay={dec / 1000}"]
+        more += [["loop_mode=one_shot", "loop_mode=loop_continuous", "loop_mode=loop_continuous loop_type=alternate"][loop]]
+        out.append(f"<region> offset={start} end={end - 1} {' '.join(more)} {['', 'sc_tape=stop', 'sc_tape=spin'][tape]}\n")
+    return "".join(out)
 
 
 def case(service, name):
@@ -110,7 +130,7 @@ def case(service, name):
     ("chop", "stereo_pre", 24000)])
 def test_a_first_trig_is_upstreams_render(tmp_path, service, name, frames):
     """Up to before the case's note-off."""
-    x = One(tmp_path, service)
+    x = One(tmp_path, service, maps=name if service == "chop" else None)
     lines, want = case(service, name)
     late, got = x.play(lines, 700)
     assert late < LATE
@@ -118,9 +138,9 @@ def test_a_first_trig_is_upstreams_render(tmp_path, service, name, frames):
     x.sound()
 
 
-def test_a_slice_map_from_the_mod_plays(tmp_path):
-    """'C' 'B', 'C' 'S', 'C' 'E' over the real wire; the first slice, up to the next trig of the case."""
-    x = One(tmp_path, "chop")
+def test_a_slice_map_from_the_card_plays(tmp_path):
+    """The first slice, up to the next trig of the case."""
+    x = One(tmp_path, "chop", maps="map")
     lines, want = case("chop", "map")
     late, got = x.play(lines, 60)
     assert late < LATE
