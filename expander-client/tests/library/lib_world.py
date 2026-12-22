@@ -4,6 +4,7 @@ a page of the mod's open: what the tests here share. The box's messages and the 
 import base64
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import crt
@@ -55,7 +56,7 @@ class Lib(test_pages.Pages):
         _, self.token, self.secret = self.pair()
         self.client = test_pages.lines(test_pages.open_channel(self, self.token, self.secret, 6))[0]["client"]
         self.w.run(50)
-        self.heard()
+        self.asked, self.hello = 0, self.heard()
         self.select("H011")                                       # the mod tells a new voice its knobs: SRC as it starts
 
     # ---- the box's side
@@ -96,28 +97,59 @@ class Lib(test_pages.Pages):
     def heard(self):
         out, waiting = self.pi.http_pump(6)
         assert waiting
-        return [json.loads(base64.b64decode(m["data"])) for m in test_pages.lines(out) if "data" in m]
+        return [base64.b64decode(m["data"]) for m in test_pages.lines(out) if "data" in m]
 
     def page(self, method, target, token, secret, **kw):          # its port: the only page there is
         return self.raw(method, target, port=test_pages.PORT, k=token, key=secret, **kw)
 
-    def ask(self, text):
+    def to(self, kind, text, wait=600, to=LIBRARY):
+        """A message as the page's channel.ts sends it (../../web/README.md): the pieces that come back, whole."""
         self.heard()
-        a = test_pages.send(self, self.token, self.secret, text.encode(), client=self.client)
-        assert a.status == 200, a
-        self.w.run(50)
-        return self.heard()
+        self.asked = self.asked % 65535 + 1
+        data = bytes([to, *self.asked.to_bytes(2, "little"), ord(kind)]) + text.encode()
+        assert test_pages.send(self, self.token, self.secret, data, client=self.client).status == 200
+        got, mine = [], bytes([LIBRARY, *(b"\0\0" if not text else data[1:3])])
+        for _ in range(wait // 10):                               # (the simulated control core passes every 10 ms)
+            self.w.run(10)
+            got += [m for m in self.heard() if m[:3] == mine]
+            if got and (got[-1][3:4] != b"d" or int.from_bytes(got[-1][4:8], "little") + len(got[-1]) - 12 == int.from_bytes(got[-1][8:12], "little")):
+                break
+        return got
+
+    def get(self, target):
+        """A GET's answer: (200, its JSON), or the code and the words it is refused with."""
+        got = self.to("q", f"GET {target}")
+        if [m[3:4] for m in got] == [b"r"]:
+            return int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()
+        text = b""
+        for m in got:
+            assert m[3:4] == b"d" and int.from_bytes(m[4:8], "little") == len(text), got
+            text += m[12:]
+        assert got and int.from_bytes(got[0][8:12], "little") == len(text)
+        return 200, json.loads(text)
+
+    def cmd(self, line):
+        """A command: (its code and words, what the runtime's log says of it)."""
+        os.environ["PLAT_HOST_LOG"], err = "1", os.dup(2)         # the host build's log is its stderr
+        with tempfile.TemporaryFile() as f:
+            os.dup2(f.fileno(), 2)
+            try:
+                got = self.to("c", line)
+            finally:
+                os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
+            f.seek(0)
+            log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
+        assert len(got) == 1 and got[0][3:4] == b"r"
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith("pool")]
 
     def bank(self, lst, bank):
-        """The bank's rows, asked for until there are no more."""
-        rows, at = [], 0
-        while True:
-            got = [m for m in self.ask(f"pool?l={lst}&b={bank}&r={at}") if "rows" in m]
-            assert len(got) == 1 and got[0]["list"] == lst and got[0]["bank"] == "ABCDEFGH".index(bank)
-            rows += got[0]["rows"]
-            at = got[0]["next"]
-            if not at:
-                return {**got[0], "rows": rows}
+        """The bank as the page gets it, its paths as they are on the card."""
+        code, got = self.get(f"/pool?l={lst}&b={'ABCDEFGH'.index(bank)}")
+        b = got["bank"]
+        assert code == 200 and b["list"] == lst and b["bank"] == "ABCDEFGH".index(bank)
+        for r in b["rows"]:
+            r[4] = r[4] and ("/shared" if r[4][0] == "/" else "/shared/Samples/") + r[4]
+        return {**b, "why": got["st"][lst]["why"], "ready": got["st"]["ready"]}
 
     def record(self, name, project="ONE"):
         """A record's file on the card."""

@@ -70,6 +70,20 @@ int path_check(int l, const char* p) {   // kOk, or upstream's word for it
   if (!fits) return kErrType;
   return starts(p, "/shared/") && strlen(p) < (size_t)kPath ? kOk : kErrPath;
 }
+// 0.5.3's folders are in the shared folder here (D10): "/Samples/kick.wav" is "/shared/Samples/kick.wav". Upstream's page
+// puts "/Samples/" before what a row shows when it is replaced, so also before another folder's path
+constexpr int kLine = 176;   // room for upstream's longest path, 159, and ":force": told what it is, not cut
+struct OnCard {
+  char full[kLine];
+  const char* p;
+  explicit OnCard(const char* path) : p(path) {
+    if (starts(p, "/Samples//")) p += 9;
+    if (p[0] != '/' || starts(p, "/shared/")) return;
+    copy(full, sizeof full, "/shared");
+    copy(full + 7, sizeof full - 7, p);
+    p = full;
+  }
+};
 uint32_t key_of(const char* p) {   // FNV-1a without case, never 0
   uint32_t h = 2166136261u;
   for (; *p; ++p) h = (h ^ (uint32_t)lower((uint8_t)*p)) * 16777619u;
@@ -432,7 +446,7 @@ bool Pools::undo(int i) {
   return true;
 }
 
-// ---- the console's words (upstream pools::command) and the web's bank (bank_json, poolweb.cpp)
+// ---- the console's words (upstream pools::command) and the web's bank (status_json, bank_json)
 bool Pools::command(const char* p, bool playing, Out* o) {
   if (!starts(p, "pool") || (p[4] && p[4] != '=')) return false;
   const char* a = p[4] ? p + 5 : "";
@@ -460,22 +474,22 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   const char* end;
   if (starts(r, "set:") || starts(r, "replace:")) {
     if (!parse_row(q, &c, &end) || *end != ':') return o->raw("a row A000..H127"), true;
-    char path[kPath + 8];   // (longer than a path may be stays too long)
+    char path[kLine];
     copy(path, sizeof path, end + 1);
     int conf = kAsk;
     if (ends_nocase(path, ":yes")) path[strlen(path) - 4] = 0, conf = kConfirmed;
     else if (ends_nocase(path, ":force")) path[strlen(path) - 6] = 0, conf = kForced;
-    const int rr = set_file(i, c, path, &out, conf, playing);
+    const int rr = set_file(i, c, OnCard(path).p, &out, conf, playing);
     return res(rr == kExisting ? out : c, rr, path);
   }
   if (starts(r, "add:")) {
     const int b = bank_at(q);
     if (b < 0 || q[1] != ':') return o->raw("a bank A..H"), true;
-    const int rr = add_file(i, b, q + 2, &out, playing);
+    const int rr = add_file(i, b, OnCard(q + 2).p, &out, playing);
     return res(out, rr, q + 2);
   }
   if (starts(r, "take:")) {
-    const int rr = add_take(i, q, &out, playing);
+    const int rr = add_take(i, OnCard(q).p, &out, playing);
     return res(out, rr, q);
   }
   if (starts(r, "clear:") || starts(r, "unload:")) {
@@ -500,7 +514,7 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   if (same(r, "unused")) {
     uint32_t n = 0;
     for (c = 0; c < kCodes; ++c) n += has_file(e[i][c]) && !in_use(i, c);
-    o->raw(k).raw(": ").num(n).raw(" unused (NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT):");
+    o->raw(k).raw(": ").num(n).raw(" unused (").raw(kUnusedWarning).raw("):");
     for (c = 0; c < kCodes && o->n < o->cap - 8; ++c)
       if (has_file(e[i][c]) && !in_use(i, c)) {
         char row[5];
@@ -525,37 +539,36 @@ const char* Pools::find_after(const char* a, int* list) {   // past "smp:", null
     if (starts(a, kTags[i]) && a[strlen(kTags[i])] == ':') return *list = i, a + strlen(kTags[i]) + 1;
   return nullptr;
 }
-void Pools::bank_json(int i, int bank, int from, Out* o) const {
+void Pools::status_json(Out* o) const {
+  o->raw("{\"ready\":").raw(ready() ? "true" : "false");
+  for (int i = 0; i < kLists; ++i) {
+    o->raw(",\"").raw(kTags[i]).raw("\":{\"n\":").num((uint32_t)count(i)).raw(",\"locked\":").raw(l[i].locked ? "true" : "false");
+    o->raw(",\"ro\":false,\"why\":").json(l[i].locked ? l[i].why : "").ch('}');
+  }
+  o->ch('}');
+}
+void Pools::bank_head(int i, int bank, Out* o) const {
+  o->raw("{\"list\":\"").raw(kTags[i]).raw("\",\"bank\":").num((uint32_t)bank).raw(",\"locked\":").raw(l[i].locked ? "true" : "false");
+  o->raw(",\"ro\":false,\"count\":").num((uint32_t)count(i)).raw(",\"rows\":[");
+}
+void Pools::bank_rows(int i, int bank, int from, int end, const char* (*path)(const char*), bool* first, Out* o) const {
   static const char* const kTypes[] = {"", "", "sample", "input", "builtin", "instrument"};
-  o->raw("{\"list\":\"").raw(kTags[i]).raw("\",\"bank\":").num((uint32_t)bank).raw(",\"ready\":");
-  o->raw(ready() ? "true" : "false").raw(",\"locked\":").raw(l[i].locked ? "true" : "false").raw(",\"why\":");
-  o->json(l[i].locked ? l[i].why : "").raw(",\"count\":").num((uint32_t)count(i)).raw(",\"rows\":[");
-  int next = 0;
-  bool first = true;
-  for (int r = from < 1 ? 1 : from; r < kRows; ++r) {
-    const int c = code(bank, r), at = o->n;
+  for (int r = from < 1 ? 1 : from; r < end; ++r) {
+    const int c = code(bank, r);
     const Entry& x = e[i][c];
     if (x.type == kEmpty) continue;
-    if (!first) o->ch(',');
+    if (!*first) o->ch(',');
+    *first = false;
     o->ch('[').num((uint32_t)r).raw(",\"").raw(kTypes[x.type]).raw("\",").json(x.name).raw(",\"").raw(state_text(x)).raw("\",");
-    o->json(x.path).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).raw(",0,0,").num(x.ch).raw(",0]");
-    if (o->full || o->n > o->cap - 24) {   // (24: the end below)
-      o->back(at), next = r;
-      break;
-    }
-    first = false;
+    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).raw(",0,0,").num(x.ch).raw(",0]");
   }
-  o->raw("],\"next\":").num((uint32_t)next).ch('}');
 }
-void Pools::unused_json(int i, int bank, Out* o) const {
-  o->raw("{\"list\":\"").raw(kTags[i]).raw("\",\"bank\":").num((uint32_t)bank).raw(",\"unused\":[");
-  bool first = true;
-  for (int r = 1, c; r < kRows; ++r)
-    if (c = code(bank, r), has_file(e[i][c]) && !in_use(i, c)) {
-      if (!first) o->ch(',');
-      o->num((uint32_t)r), first = false;
+void Pools::unused_json(int i, int from, int end, bool* first, Out* o) const {
+  for (int c = from; c < end; ++c)
+    if (has_file(e[i][c]) && !in_use(i, c)) {
+      if (!*first) o->ch(',');
+      *first = false, o->num((uint32_t)c);
     }
-  o->raw("]}");
 }
 
 }  // namespace pools

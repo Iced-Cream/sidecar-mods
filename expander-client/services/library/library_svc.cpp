@@ -4,14 +4,13 @@
 // voices that have them (voices.h). It is the control blob of the request req::kLibrary (common/requests.h), one
 // instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder (D10).
 //
-// Not here yet, because a blob cannot list a folder, read a file's bytes or hash one: the card's index and browser,
-// files found again after a move, FILL, instruments' samples, presets, slice maps, table levels, bundles, 0.5.3's own
+// Not here yet: the card's index and browser, files found again after a move, FILL, instruments' samples, presets, slice maps, table levels, bundles, 0.5.3's own
 // pool files. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
 //   from the mod or another service of the mod, answered to the asker the same way:
-//     'P' 'C' text                 a console line of upstream's POOL, "pool=smp:set:A010:/shared/Samples/kick.wav"
+//     'P' 'C' text                 a console line of upstream's POOL, "pool=smp:set:A010:/Samples/kick.wav"
 //                                  (docs: ../README.md) -> 'P' 'A' its answer, "pool: smp A010 ...: SET"
 //     'P' 'G' list u14 code        what a row holds -> 'P' 'G' list, u14 code, type (pools.h Type), state (State),
 //                                  voices that have it, 1 when seen playing, its name
@@ -35,15 +34,13 @@
 //   to and from BOX POOL: services/boxpool/boxpool.c in expander-core. The mod opens this instance to the box for bytes
 //   (INVITE), or the pool cannot answer.
 //
-// The mod's page (EXB_EV_WEB; text, as upstream's console and its GET /pool):
-//   "pool=..."                         -> {"pool":"<the answer>"}
-//   "pool?l=smp&b=A"                   -> {"list","bank","ready","locked","why","count","rows":[[row,type,name,state,path,
-//                                         times seen,voices,size 0,members 0,channels,0],..],"next"}: "next" not 0: the
-//                                         rows go on, ask with "&r=<next>"
-//   "pool?l=smp&b=A&u=1"               -> {"list","bank","unused":[rows]}: rows with a file, not seen playing
-//   and by itself, to every page: {"changed":[lists]}. Other messages are for the mod's other services.
+// Sidecar's web page (EXB_EV_WEB, ../common/web.h; pool_page.h):
+//   the command "pool=..."       a console line as above; its answer goes to the runtime's log, where
+//                                upstream's page looks for it
+//   GET /pool                    a bank of a list, asked for again every 2 s
 #include "exb_desc.h"
 
+#include "pool_page.h"
 #include "pools.h"
 #include "text.h"
 #include "voices.h"
@@ -54,13 +51,18 @@ using rows::get14;
 using rows::kFromMod;
 using rows::put14;
 
+constexpr int kLogLine = 159;        // the runtime's log: the characters of a line
+constexpr uint32_t kSendUs = 2000;   // what the page has no room for yet: tried again
+
 struct Library {
   pools::Pools lists;
   voices::Voices vs;
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   bool adopted;                    // it was asked for since this instance started
-  char text[EXB_WEB_MAX + 1];
-  char line[400];                  // a console line, or its answer beside `text`
+  web::Page web;
+  pool_page::PoolPage pool;
+  char line[400];                  // a console line
+  char text[2 + 400];              // its answer
 
   bool playing() const {
     struct exb_clock c;
@@ -89,46 +91,22 @@ struct Library {
       answer(who, m, 9 + k);
     }
   }
-  static const char* arg(const char* p, char what) {   // "l=smp&b=A": what follows "b=", null none
-    for (; p; p = txt::find(p, '&'), p = p ? p + 1 : p)
-      if (p[0] == what && p[1] == '=') return p + 2;
-    return nullptr;
-  }
-  void page(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (n < 4 || n >= sizeof line || memcmp(d, "pool", 4)) return;
-    take(d, n);
+  void page(const web::Msg& m) {
+    if (m.kind == web::kQuery) return vs.pool_stats(), pool.ask(&web, m);
+    if (m.kind != web::kCommand) return;                        // (no topics)
+    if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
+    take((const uint8_t*)m.text, (uint32_t)m.n);
     txt::Out o(text, sizeof text);
-    if (line[4] == '?') {
-      char tag[5] = "smp";
-      if (const char* l = arg(line + 5, 'l')) txt::copy(tag, sizeof tag, l, txt::find(l, '&') ? (size_t)(txt::find(l, '&') - l) : strlen(l));
-      const char* b = arg(line + 5, 'b');
-      const char* r = arg(line + 5, 'r');
-      const char* u = arg(line + 5, 'u');
-      const int list = pools::list_of(tag), bank = b ? txt::lower(*b) - 'a' : 0;
-      if (list < 0 || bank < 0 || bank >= pools::kBanks) return;
-      int from = 0;
-      for (; r && *r >= '0' && *r <= '9' && from < pools::kRows; ++r) from = from * 10 + (*r - '0');
-      if (u && *u == '1') lists.unused_json(list, bank, &o);
-      else lists.bank_json(list, bank, from, &o);
-    } else {
-      char said[sizeof line];
-      txt::Out a(said, sizeof said);
-      if (!lists.command(line, playing(), &a)) return;
-      o.raw("{\"pool\":").json(said).ch('}');
-    }
-    exb_web(who, text, o.n);
+    if (!lists.command(line, playing(), &o)) return (void)web.result(m, 400, "not a command of the Library's");
+    if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
+    exb_log(text);   // (cut in the middle: the page looks at both ends)
+    web.result(m, 200, "");
   }
   void changes() {   // once a step, however much an edit changed
     const uint32_t c = lists.ready() ? lists.take_changed() : 0;
     if (!c) return;
     const uint8_t m[3] = {'P', 'S', (uint8_t)c};
     exb_tell(m, sizeof m);
-    txt::Out o(text, 64);
-    o.raw("{\"changed\":[");
-    for (int l = 0, first = 1; l < pools::kLists; ++l)
-      if (c >> l & 1) (first ? o : o.ch(',')).json(pools::tag(l)), first = 0;
-    o.raw("]}");
-    exb_web(0, text, o.n);
   }
   void step(const struct exb_step* s) {
     vs.start();
@@ -136,7 +114,12 @@ struct Library {
     for (uint32_t i = 0; i < s->n_events; ++i) {
       const struct exb_event& e = s->events[i];
       if (e.type == EXB_EV_MSG) msg(e.a, (const uint8_t*)e.data, e.n);
-      else if (e.type == EXB_EV_WEB && e.b == EXB_WEB_MSG) page(e.a, (const uint8_t*)e.data, e.n);
+      else if (e.type == EXB_EV_WEB) {
+        web::Msg m;
+        if (e.b == EXB_WEB_OPEN) vs.pool_stats();
+        if (e.b == EXB_WEB_CLOSE) pool.closed(e.a);
+        if (web.take(e, &m)) page(m);
+      }
       else if (e.type == EXB_EV_OPEN) vs.pool_check();
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE && e.b == 1) vs.files_came();
@@ -154,7 +137,12 @@ struct Library {
     lists.step(now, playing());
     if (!was && lists.ready()) vs.lists_in();
     changes();
-    const uint32_t a = vs.end(), b = lists.due(now, playing()), at = a < b ? a : b;
+    pool.step(&web, lists, vs.ram);
+    web.pump();
+    const uint32_t a = vs.end(), b = lists.due(now, playing());
+    uint32_t at = a < b ? a : b;
+    if (pool.writing()) at = 0;
+    else if ((web.busy() || pool.waiting()) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
@@ -172,6 +160,8 @@ void* make(const struct exb_make*) {
   x->lists.moved = Library::row_moved, x->lists.users = Library::vs_users, x->lists.ctx = x;
   x->lists.reload();
   x->vs.init(&x->lists);
+  x->web.init(req::kLibrary, pool_page::kHello);
+  x->pool.init();
   x->adopt = -1, x->adopted = false;
   return x;
 }

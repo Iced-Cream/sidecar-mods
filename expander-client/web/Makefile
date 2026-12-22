@@ -6,7 +6,7 @@
 #   make serve        the same to look at by hand
 #   make browser      the bundle in a browser against the runtime's host build (test/browser.mjs)
 # The same sources always give the same bundle: both elemods name it by its hash (port plan D7). Needs Node 20 and Python 3.
-.PHONY: all test tree browser serve clean
+.PHONY: all test tree library browser serve clean
 UP := ../upstream
 W := build/web-next
 RT ?= ../../../expander-runtime
@@ -39,12 +39,17 @@ build/t_display.exb: test/t_display.cpp ../services/common/web.h ../services/com
 	  -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,../services/build/rt/blob/exb.ld -o build/t_display.elf $<
 	python3 ../services/build/rt/tools/exbpack.py build/t_display.elf $@
 
-browser: build/sidecar-web.zip build/t_display.exb
-	node test/browser.mjs $(RT) build/sidecar-web.zip build/t_display.exb
+# the real one
+LIBRARY := ../services/build/host/library.exb
+library:
+	$(MAKE) -s -C ../services build/host/library.exb EXPANDER_RUNTIME=$(abspath $(RT))
+
+browser: build/sidecar-web.zip build/t_display.exb library
+	node test/browser.mjs $(RT) build/sidecar-web.zip build/t_display.exb $(LIBRARY)
 
 # the same to look at: http://127.0.0.1:8100/, a pairing code from http://127.0.0.1:8101/code
-serve: build/sidecar-web.zip build/t_display.exb
-	python3 test/serve.py $(RT) build/sidecar-web.zip build/t_display.exb
+serve: build/sidecar-web.zip build/t_display.exb library
+	python3 test/serve.py $(RT) build/sidecar-web.zip build/t_display.exb $(LIBRARY)
 
 clean:
 	rm -rf build
