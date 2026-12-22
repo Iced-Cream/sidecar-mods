@@ -77,7 +77,7 @@ for name in ("kick", "snare"):
     f = folder / "Expander" / "shared" / "Samples" / f"{name}.wav"
     f.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(f), "wb") as w:
-        w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(bytes(9600))
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(name.encode().ljust(8)[:8] * 1200)   # (each its own)
 
 
 def keep_log(pipe, err):

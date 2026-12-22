@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """LIBRARY's own ways, those upstream 0.5.3 has nothing to compare with (README.md): the lists in the project's records,
 its messages with the mod, the voices and the page, and a 0.5.3 card."""
+import hashlib
 import json
+import os
 import wave
+import zlib
 
 import pytest
 import test_pages
@@ -18,12 +21,13 @@ TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT
 
 
 def sound(card, *names, folder="Expander/shared/Samples"):
-    for k, name in enumerate(names):
+    """Short sounds, each name its own."""
+    for name in names:
         f = card / folder / f"{name}.wav"
         f.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(f), "wb") as w:
             w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000)
-            w.writeframes(bytes([k + 1, 0]) * 4800)
+            w.writeframes(zlib.crc32(name.encode()).to_bytes(4, "little") * 2400)
 
 
 @pytest.fixture
@@ -31,11 +35,24 @@ def x(tmp_path):
     sound(tmp_path, "kick", "snare")
     x = Lib(tmp_path)
     x.project("ONE")
+    x.indexed()
     return x
 
 
 def short(rows):
     return [r[:3] for r in rows]
+
+
+def waited(x, method, target, **kw):
+    """A page's request that takes the card a while: its code."""
+    slot, out, waiting = x.page(method, target, x.token, x.secret, keep=True, **kw)
+    for _ in range(100):
+        if not waiting:
+            break
+        x.w.run(10)
+        more, waiting = x.pi.http_pump(slot)
+        out += more
+    return test_pages.Answer(out).status
 
 
 def files(x, lst="smp", bank="A"):
@@ -149,6 +166,8 @@ def test_a_record_it_cannot_take_locks_its_list_and_stays_as_it_is(x, tmp_path, 
 
 def test_a_full_half_fits_and_comes_back(x, tmp_path):
     names = [f"/shared/Samples/{'n' * 80}{k:03}.wav" for k in range(64, 128)]
+    sound(x.dir, *(n[len("/shared/Samples/"):-4] for n in names))
+    x.rescan()
     for k, name in enumerate(names):
         put(x, f"B{64 + k:03}", name)
     x.w.run(500)
@@ -188,7 +207,7 @@ def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
 
 # ---- the page (../../web/README.md, "The channel")
 def test_the_page_hears_what_the_library_serves(x):
-    want = {"name": "Library", "topics": [], "commands": ["pool"], "paths": ["/pool"], "sections": ["/library/pool"]}
+    want = {"name": "Library", "topics": [], "commands": ["pool", "lib"], "paths": ["/pool"], "sections": ["/library/pool"]}
     mine = [m for m in x.hello if m[0] == LIBRARY]
     assert [(m[3:4], json.loads(m[4:])) for m in mine] == [(b"h", want)]
     assert [json.loads(m[4:]) for m in x.to("q", "")] == [want]
@@ -209,6 +228,8 @@ def test_the_pages_commands_are_answered_in_the_log(x):
 def test_every_answer_fits_a_line_of_the_log(x):
     longest = "/shared/Samples/" + "n" * 100 + ".sfz"
     assert len(longest) == 120
+    (x.dir / "Expander" / longest[1:]).write_text("<region>sample=kick.wav")
+    x.rescan()
     put(x, "A001", longest, "inst")
     assert x.cmd(f"pool=inst:set:B001:{longest}")[1] == [f"pool: inst A001 {longest}: IN POOL"]
 
@@ -216,6 +237,7 @@ def test_every_answer_fits_a_line_of_the_log(x):
 def test_paths_are_the_pages_own(x):
     """Upstream's page has 0.5.3's folders, and its Replace box puts /Samples/ before what the row shows."""
     sound(x.dir, "take", folder="Expander/shared/Recordings")
+    x.rescan()
     x.cmd("pool=smp:add:A:/Samples/kick.wav")
     x.cmd("pool=smp:add:A:/Recordings/take.wav")
     assert [r[4] for r in x.get("/pool?l=smp&b=0")[1]["bank"]["rows"]] == ["kick.wav", "/Recordings/take.wav"]
@@ -235,7 +257,7 @@ def test_a_bank_as_upstreams_page_reads_it(x):
     assert got["bank"]["rows"][0][5] > 0                          # seen playing
     got["bank"]["rows"][0][5] = 1
     assert got["bank"] == {"list": "smp", "bank": 0, "locked": False, "ro": False, "count": 13,
-                           "rows": [[5, "sample", "kick", "UNVERIFIED", "kick.wav", 1, 1, 0, 0, 1, 0]]}
+                           "rows": [[5, "sample", "kick", "EXACT", "kick.wav", 1, 1, 9644, 0, 1, 0]]}
     other = x.get("/pool?l=no&b=Z")[1]["bank"]                    # upstream: SAMPLES, bank A
     assert (other["list"], other["bank"], len(other["rows"])) == ("smp", 0, 1)
     assert x.get("/pool?b=H")[1]["bank"]["bank"] == 7
@@ -245,6 +267,8 @@ def test_a_bank_as_upstreams_page_reads_it(x):
 def test_the_longest_bank_and_the_unused_rows(x):
     """Names of quotes only, each two characters in JSON: the longest answer there is, unless rows are counted in more."""
     names = {k: f"/shared/{'\"' * 105}{k:03}.wav" for k in range(1, 128)}
+    sound(x.dir, *(n[len("/shared/"):-4] for n in names.values()), folder="Expander/shared")
+    x.rescan()
     for k, name in names.items():
         put(x, f"A{k:03}", name)
     assert files(x) == names
@@ -255,6 +279,8 @@ def test_the_longest_bank_and_the_unused_rows(x):
 
 
 def test_many_questions_at_once_are_all_answered(x):
+    sound(x.dir, *map(str, range(20)))
+    x.rescan()
     for k in range(20):
         put(x, f"A{k + 1:03}", f"/shared/Samples/{k}.wav")
     want = x.get("/pool?l=smp&b=A")[1]
@@ -282,17 +308,156 @@ def test_a_granular_is_told_what_its_row_is(x):
 
 
 def test_a_missing_file_says_so_and_loads_when_it_comes(x):
-    late = "/shared/Samples/late.wav"
-    put(x, "A001", late)
+    put(x, "A001", KICK)
+    (x.dir / "Expander" / KICK[1:]).unlink()
+    x.rescan()
     x.select("A001")
     x.w.run(300)
-    assert x.bank("smp", "A")["rows"][0][3] == "MISSING"
-    sound(x.dir, "late")
-    x.select("A002")
-    x.select("A001")                                              # selected again
+    assert x.row("smp", "A001")[1] == MISSING and x.bank("smp", "A")["rows"][0][3] == "MISSING"
+    assert x.pool(f"pool=smp:set:A002:{KICK}").endswith(": NO SUCH FILE")
+    sound(x.dir, "kick")
+    x.rescan()                                                    # (not selected again)
     x.w.run(300)
-    row = x.bank("smp", "A")["rows"][0]
-    assert row[3] == "UNVERIFIED" and row[9] == 1                 # by its path alone; one channel
+    assert x.bank("smp", "A")["rows"][0][3] == "EXACT" and loaded(x) == 1
+
+
+# ---- the card's index
+EXACT, MOVED, CHANGED, MISSING = 1, 2, 4, 5                                 # services/library/index.h
+
+
+def loaded(x):
+    x.get("/pool")
+    return x.get("/pool")[1]["ram"]["entries"]
+
+
+def on_card(x, name):
+    return x.dir / "Expander" / "shared" / "Samples" / f"{name}.wav"
+
+
+def hashes(x):
+    """The shards, as they are on the card: {path: sha256}."""
+    out = {}
+    for f in (x.dir / "Expander" / "boxes").rglob("library/*"):
+        d, at = f.read_bytes(), 4
+        for _ in range(d[3]):
+            n = d[at + 45]
+            out[d[at + 46:at + 46 + n].decode()] = d[at:at + 32]
+            at += 46 + n
+        assert at == len(d)
+    return out
+
+
+def test_a_file_that_moved_is_found_by_its_content(x, tmp_path):
+    put(x, "A001", KICK)
+    x.w.run(300)
+    (on_card(x, "kick").parent / "Drums").mkdir()
+    on_card(x, "kick").rename(on_card(x, "Drums/boom"))
+    x.rescan()
+    assert files(x) == {1: "/shared/Samples/Drums/boom.wav"} and x.row("smp", "A001")[1] == MOVED
+    x.w.run(500)
+    card(x)
+    y = Lib(tmp_path)                                             # and it is written so
+    y.project("ONE")
+    y.indexed()
+    assert files(y) == {1: "/shared/Samples/Drums/boom.wav"} and y.row("smp", "A001")[1] == EXACT
+
+
+def test_a_file_that_moved_while_the_expander_was_off(x, tmp_path):
+    put(x, "A001", KICK)
+    x.select("A001")
+    x.w.run(500)
+    card(x)
+    on_card(x, "kick").rename(on_card(x, "boom"))
+    y = Lib(tmp_path)
+    y.project("ONE")
+    y.select("A001")
+    y.indexed()
+    y.w.run(300)
+    assert files(y) == {1: "/shared/Samples/boom.wav"} and loaded(y) == 1
+
+
+def test_another_content_under_the_same_name(x):
+    put(x, "A001", KICK)
+    x.w.run(300)
+    data = on_card(x, "snare").read_bytes()                       # as long as the other, and written at another time
+    on_card(x, "kick").write_bytes(data)
+    os.utime(on_card(x, "kick"), (1.7e9, 1.7e9))
+    x.rescan()
+    assert x.row("smp", "A001")[1] == CHANGED
+    assert x.pool("pool=smp:accept:A001") == "pool: smp A001 EXACT: SET" and x.row("smp", "A001")[1] == EXACT
+    assert x.pool(f"pool=smp:set:A002:{SNARE}").endswith(": IN POOL")      # one content, one row
+
+
+def test_hashes_are_kept_and_a_damaged_file_of_them_is_made_again(x, tmp_path):
+    want = {n: hashlib.sha256(on_card(x, n[16:-4]).read_bytes()).digest() for n in (KICK, SNARE)}
+    x.w.run(500)
+    card(x)
+    assert hashes(x) == want
+    shard = next((x.dir / "Expander" / "boxes").rglob("library/000"))
+    kept = shard.read_bytes()
+    swapped = bytes(32).join(kept.split(want[KICK]))              # what it says is believed: nothing is hashed again
+    shard.write_bytes(swapped)
+    y = Lib(tmp_path)
+    y.project("ONE")
+    y.indexed()
+    y.w.run(500)
+    card(y)
+    assert shard.read_bytes() == swapped
+    shard.write_bytes(kept[:60])
+    z = Lib(tmp_path)
+    z.project("ONE")
+    z.indexed()
+    z.w.run(500)
+    card(z)
+    assert hashes(z) == want
+
+
+def test_while_it_plays_only_what_a_row_needs_is_hashed(x):
+    x.play(True)
+    sound(x.dir, *(f"n{k}" for k in range(8)))
+    assert x.pool("lib=rescan") == "lib: reading the card again"
+    x.w.run(3000)
+    assert x.pool("lib") == "lib: HASHING, 10 files, 8 to hash"
+    put(x, "A001", "/shared/Samples/n5.wav")
+    x.w.run(500)
+    assert x.pool("lib") == "lib: HASHING, 10 files, 7 to hash" and x.row("smp", "A001")[1] == EXACT
+    x.play(False)
+    x.indexed()
+
+
+def test_a_file_the_page_puts_is_there_at_once_and_gone_when_removed(x):
+    f = x.dir / "other.wav"
+    sound(x.dir, "other", folder=".")
+    data = f.read_bytes()
+    put_it = f"/_x/put?folder=/shared&path=Samples/new.wav&sha={hashlib.sha256(data).hexdigest()}"
+    assert waited(x, "PUT", put_it, body=data) == 201
+    x.w.run(100)
+    put(x, "A001", "/shared/Samples/new.wav")
+    x.w.run(300)
+    assert x.row("smp", "A001")[1] == EXACT
+    x.indexed()
+    assert x.bank("smp", "A")["rows"][0][7] == len(data)
+    assert waited(x, "DELETE", "/_x/rm?folder=/shared&path=Samples/new.wav") == 200
+    x.w.run(100)
+    assert x.row("smp", "A001")[1] == MISSING
+
+
+def test_a_list_an_older_library_wrote_is_read(x, tmp_path):
+    """Version 1 had no sizes and hashes."""
+    put(x, "A001", KICK)
+    x.w.run(500)
+    card(x)
+    row = bytes([1, 2, 0, 1]) + (4800).to_bytes(4, "little") + (48000).to_bytes(4, "little") + b"\0" + bytes([len(KICK)]) + KICK.encode()
+    data = b"PR\x01\x01\x01" + row
+    now = x.record(HALF).read_bytes()
+    assert now[now.index(b"PR"):][5] == 1
+    x.w.box.send("REC_PUT", seq=1, owner=4, scope=0, item=0, key=HALF, total=len(data), offset=0, data=data)
+    x.w.run(200)
+    card(x)
+    y = Lib(tmp_path)
+    y.project("ONE")
+    y.indexed()
+    assert files(y) == {1: KICK} and y.row("smp", "A001")[1] == EXACT and y.bank("smp", "A")["rows"][0][7] == 9644
 
 
 def test_a_053_cards_folders_move_once(tmp_path):
@@ -304,10 +469,11 @@ def test_a_053_cards_folders_move_once(tmp_path):
     shared = tmp_path / "Expander" / "shared"
     assert (shared / "Samples" / "old.wav").exists() and (shared / "Recordings" / "rec.wav").exists()
     assert not (tmp_path / "Samples").exists()
+    x.indexed()
     put(x, "A001", "/shared/Samples/old.wav")
     x.select("A001")
     x.w.run(300)
-    assert x.row("smp", "A001")[1] == 1                           # read
+    assert x.row("smp", "A001")[1] == 1                           # its content is known
     sound(tmp_path, "new", folder="Samples")
     y = Lib(tmp_path)
     y.project("ONE")
