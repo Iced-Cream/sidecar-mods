@@ -13,9 +13,10 @@
 //
 // The knob sync (upstream's 15 to the Rytm): when the sound's PAT picks another patch, the patch's own six sliders
 // (CUT RES ENV ATK DEC REL) play until the box's knobs carry them or move, and the box is told to set them: this
-// service sends 'J' 'K' k0..k5 to its control instance, which sends the box the PARAM writes. Upstream's rule for when
-// a report syncs: a 0x03 (knobs only, here PARAM events with no TRIG at that point) or the first report of the voice
-// as JUNO (here the first after make, or after a RESET).
+// service sends 'J' 'K' k0..k5 to the control service, which passes them to the box and answers with the same bytes.
+// It is sent again until that answer comes, or the knobs carry the six or move. Upstream's rule for when a report syncs:
+// a 0x03 (knobs only, here PARAM events with no TRIG at that point) or the first report of the voice as JUNO (here the
+// first after make, or after a RESET).
 #include <new>
 
 #include "svc.h"
@@ -38,9 +39,9 @@ struct Juno {
   int pat, key;               // juno_pat (-1 none yet), juno_key
   uint8_t kb[18], hold[6], from[6], rytm[6];
   bool holding, fresh, live, trig_seen;
-  int control;
-  uint8_t tell[8];            // a 'J' 'K' waiting for the next process() (make cannot send)
+  uint8_t tell[8];            // a 'J' 'K' the control service has not answered yet
   bool telling;
+  int wait;                   // chunks until it is sent again, 0: at the next (make cannot send)
 
   void init() {
     voice.Init(48000.0f);
@@ -48,7 +49,7 @@ struct Juno {
     holding = false;
     fresh = true;
     live = trig_seen = telling = false;
-    nlist = 0;
+    nlist = wait = 0;
     static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
     for (int k = 0; k < 16; ++k) in[k] = own[k] = p[k] = kInit[k];
   }
@@ -79,7 +80,7 @@ struct Juno {
         for (int i = 0; i < 6; ++i) hold[i] = b[kJunoByte[i]] & 0x7f, from[i] = rytm[i];
         tell[0] = 'J', tell[1] = 'K';
         for (int i = 0; i < 6; ++i) tell[2 + i] = hold[i];
-        telling = true;
+        telling = true, wait = 0;
         holding = true;
       }
     }
@@ -89,7 +90,7 @@ struct Juno {
         same = same && rytm[i] == hold[i];
         moved = moved || rytm[i] != from[i];
       }
-      if (same || moved) holding = false;
+      if (same || moved) holding = false, telling = telling && !wait;   // (said once is enough now)
       else
         for (int i = 0; i < 6; ++i) p[1 + i] = hold[i];
     }
@@ -139,14 +140,14 @@ struct Juno {
     } else if (n >= 22 && d[0] == 'J' && d[1] == 'E' && d[2] < kMaxList) {
       used[d[2]] = d[3] != 0;
       memcpy(list[d[2]], d + 4, 18);
-    }
-  }
-  bool sounding() const { return live; }
-  bool render(int16_t* l, int16_t* r, bool) {
-    if (telling) {
-      if (control >= 0) exb_send(control, EXB_EV_MSG, 0, 0, tell, 8, 0);
+    } else if (n >= 8 && !memcmp(d, tell, 8)) {
       telling = false;
     }
+  }
+  bool sounding() const { return live || telling; }
+  bool render(int16_t* l, int16_t* r, bool) {
+    if (telling && (!wait || !--wait) && exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, tell, 8, 0) == 0)
+      wait = svc::kAskAgain;
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
@@ -167,7 +168,6 @@ void* make(const exb_make* m) {
   Inst* x = new (mem) Inst();
   x->ctx.seed();
   x->m.init();
-  x->m.control = svc::control_of();
   return x;
 }
 int process(void* inst, const exb_block* b) { return static_cast<Inst*>(inst)->process(b); }

@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "exb_desc.h"
+#include "requests.h"
 
 #ifndef EXB_CORES
 #define EXB_CORES 16   // expander-runtime's bound on exb_core()'s result (blob/exb.h, with the import)
@@ -106,12 +107,12 @@ inline int eng_zone(float p, int n) {
   return z >= n ? n - 1 : z;
 }
 inline float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-// The service's control instance (exb_part in make), for what the box must hear (upstream's messages to the Rytm):
-// -1 none. A render instance may send only to it, from process(), at most 32 bytes (exb_send).
-inline int control_of() {
-  int first = -1, count = 0;
-  return exb_part(-1, -1, &first, &count) == 0 && count > 0 ? first : -1;
-}
+// Where a machine sends what it asks or says (exb_send from process(), at most 32 bytes): the one control service of
+// samples and presets, which serves every track. It is named by its request, so it may be granted after the voice, or be
+// made again; while it is not there a message is lost and nobody is told, so what needs an answer is sent again every
+// kAskAgain chunks until the answer comes.
+constexpr int control_of() { return EXB_CONTROL_OF(req::kLibrary); }
+constexpr int kAskAgain = 200;        // 50 ms
 
 // Events kept for the chunk they belong to
 struct Ev {
