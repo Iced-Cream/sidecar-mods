@@ -12,7 +12,7 @@ import zlib
 import pytest
 import test_pages
 
-from lib_world import LIBRARY, Lib, needs_c, u14
+from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
@@ -717,3 +717,179 @@ def test_an_instrument_with_no_file_loads_when_it_comes(m, tmp_path):
     m.rescan()
     m.w.run(1000)
     assert loaded(m) == 1
+
+
+# ---- a project's lists from 0.5.3 (old_lists.h; the reader itself: check_old.py)
+OWN = f"Expander/shared/mods/{SIDECAR:08x}/rytm"                    # where the card's /.rytm is moved to
+
+
+def digest(path):
+    b = path.read_bytes()
+    return f"{hashlib.sha256(b).hexdigest()} {len(b)}"
+
+
+def was_053(card, projects, **files):
+    """A 0.5.3 card: its sounds, projects.txt ({key: name}) and @001's files (the name's "_" is their ".")."""
+    sound(card, "kick", "snare", folder="Samples")
+    rytm = card / ".rytm"
+    (rytm / "projects" / "@001").mkdir(parents=True)
+    if projects is not None:
+        (rytm / "projects.txt").write_text("".join(f"{k}\t{n}\t{i + 1}\t-\t-\n" for i, (k, n) in enumerate(projects.items())))
+    for name, text in files.items():
+        (rytm / "projects" / "@001" / (name.replace("_", ".") + ".txt")).write_text(text)
+
+
+def smp(card, *rows):
+    return "#sidecar samplepool 1\n" + "".join(
+        f"{row} sample {digest(card / 'Samples' / f'{n}.wav')} /Samples/{n}.wav\t{n.upper()}\t4800 1 48000\n" for row, n in rows)
+
+
+def opened(card, name="ONE", machine="GRANULAR"):
+    x, got = Lib(card, machine), []
+    got = [ln for ln in said(x, lambda: (x.project(name), x.w.run(1500))) if ln.startswith("pools:")]
+    x.indexed()
+    return x, got
+
+
+def test_a_053_projects_lists_are_taken_over(tmp_path):
+    was_053(tmp_path, {"@000": "ONE", "@001": "ONE", "@002": "OTHER"})
+    p = tmp_path / ".rytm/projects/@001"
+    (p / "samples.pool.txt").write_text(smp(tmp_path, ("A010", "kick"), ("C127", "snare")) + "H001 input IN\nH011 builtin PAD\n")
+    (p / "wavetables.pool.txt").write_text("#sidecar wtpool 1\nA001 builtin PWM\n")
+    (p / "pool-used.txt").write_text("#sidecar poolused 1\nsmp A010 3\nram smp C127\n")
+    before = {f.name: f.read_bytes() for f in p.iterdir()}
+    x, log = opened(tmp_path)
+    assert log == ["pools: taken over from 0.5.3 (@001): SAMPLES 4, WAVETABLES 1"]
+    assert x.bank("smp", "A")["rows"][0][:5] == [10, "sample", "KICK", "EXACT", KICK]
+    assert files(x, "smp", "C") == {127: SNARE}
+    assert short(x.bank("smp", "H")["rows"]) == [TEMPLATE[0], TEMPLATE[10]]   # what the list does not name is empty
+    assert short(x.bank("wt", "A")["rows"]) == [[1, "builtin", "PWM"]]
+    assert [x.row("smp", r)[3] for r in ("A010", "C127")] == [1, 0]
+    card(x)
+    assert x.record(LIST).exists() and x.record(LIST + 1).exists() and not x.record(LIST + 2).exists()
+    now = tmp_path / OWN / "projects/@001"
+    assert {f.name: f.read_bytes() for f in now.iterdir()} == before and not (tmp_path / ".rytm").exists()
+    x.pool("pool=smp:unload:A010:yes")                              # and never again
+    x.w.run(1500)
+    x.project("ONE", count=1, why=SAVE)
+    card(x)
+    y, log = opened(tmp_path)
+    assert log == [] and files(y) == {} and files(y, "smp", "C") == {127: SNARE}
+
+
+def test_a_053_projects_sample_that_moved_is_found(tmp_path):
+    was_053(tmp_path, {"@001": "ONE"})
+    (tmp_path / ".rytm/projects/@001/samples.pool.txt").write_text(smp(tmp_path, ("A001", "kick")))
+    (tmp_path / "Samples/kick.wav").rename(tmp_path / "Samples/other.wav")
+    x, _ = opened(tmp_path)
+    assert files(x) == {1: "/shared/Samples/other.wav"}
+
+
+def test_a_053_projects_instruments_keep_their_samples(tmp_path):
+    was_053(tmp_path, {"@001": "ONE"})
+    sound(tmp_path, "low", "high", folder="Samples/Set")
+    d = tmp_path / "Samples/Set"
+    (d / "a.sfz").write_text("<region> sample=low.wav hikey=59\n<region> sample=high.wav lokey=60\n")
+    key = digest(d / "a.sfz")
+    (tmp_path / ".rytm/projects/@001/instruments.pool.txt").write_text(
+        f"#sidecar instpool 1\nA003 instrument {key} /Samples/Set/a.sfz\tSET\n"
+        + "".join(f" m {digest(d / n)} /Samples/Set/{n}\n" for n in ("low.wav", "high.wav")) + "\n")
+    (d / "low.wav").rename(tmp_path / "Samples/elsewhere.wav")     # while 0.5.3 was off: known by its content
+    x, log = opened(tmp_path, machine="MULTISAMPLE")
+    assert log == ["pools: taken over from 0.5.3 (@001): INSTRUMENTS 1"]
+    row = x.bank("inst", "A")["rows"][0]
+    assert row[:3] == [3, "instrument", "SET"] and row[4] == SET + "/a.sfz"
+    kept, = (tmp_path / "Expander/boxes").rglob("library/sfz/" + key[:16])
+    moved = tmp_path / "Expander/shared/Samples/elsewhere.wav"
+    assert kept.stat().st_size == 84 and kept.read_bytes()[:36] == b"M\1\2\0" + hashlib.sha256(moved.read_bytes()).digest()
+    x.select("A003")
+    x.w.run(1500)
+    assert x.row("inst", "A003")[1] == EXACT and x.row("inst", "A003")[2] == 1
+
+
+@pytest.mark.parametrize("text, why", [("#sidecar samplepool 2\nA001 input IN\n", "newer"), ("#sidecar samplepool 1\nA001 inp", "cannot be read"),
+                                       ("", "cannot be read")])
+def test_a_053_list_it_cannot_read_locks_its_own(tmp_path, text, why):
+    was_053(tmp_path, {"@001": "ONE"}, samples_pool=text, wavetables_pool="#sidecar wtpool 1\n")
+    x, log = opened(tmp_path)
+    assert len(log) == 2 and why in log[0] and log[1] == "pools: taken over from 0.5.3 (@001): WAVETABLES 0"
+    assert why in x.bank("smp", "H")["why"] and x.bank("smp", "H")["rows"] == x.bank("wt", "A")["rows"] == []
+    assert x.pool(f"pool=smp:set:A001:{KICK}").endswith("LOCKED")
+    card(x)
+    assert not x.record(LIST).exists() and x.record(LIST + 1).exists()
+
+
+def test_a_053_list_cut_between_its_renames(tmp_path):
+    was_053(tmp_path, {"@001": "ONE"})
+    (tmp_path / ".rytm/projects/@001/samples.pool.txt.prev").write_text(smp(tmp_path, ("A001", "kick")))
+    x, _ = opened(tmp_path)
+    assert files(x) == {1: KICK}
+
+
+def test_several_053_projects_of_one_name_are_asked_for(tmp_path):
+    was_053(tmp_path, {"@001": "ONE", "@007": "ONE"}, samples_pool="#sidecar samplepool 1\nB001 input BD\n")
+    x, log = opened(tmp_path)
+    assert log == ["pools: several 0.5.3 projects are named ONE (@001, @007): pool=import:<key> takes one"]
+    assert short(x.bank("smp", "H")["rows"]) == TEMPLATE
+    x.play(1)
+    assert x.pool("pool=import:@001") == "pool: import @001: PLAYING: STOP FIRST"
+    x.play(0)
+    assert "nothing to take" in x.pool("pool=import:../x")
+    log = said(x, lambda: (x.pool("pool=import:@007"), x.w.run(300)))
+    assert "pools: no lists of 0.5.3 are under @007" in log and short(x.bank("smp", "H")["rows"]) == TEMPLATE
+    put(x, "A007", KICK, "wt")                                      # a list of its own stays
+    log = said(x, lambda: (x.pool("pool=import:@001"), x.w.run(300)))
+    assert "pools: taken over from 0.5.3 (@001): SAMPLES 1" in log
+    assert short(x.bank("smp", "B")["rows"]) == [[1, "input", "BD"]] and files(x, "wt")[7] == KICK
+
+
+def test_a_053_card_that_knew_projects_by_name(tmp_path):
+    was_053(tmp_path, None)
+    p = tmp_path / ".rytm/projects"
+    (p / "@001").rename(p / "TWO")
+    (p / "TWO/samples.pool.txt").write_text(smp(tmp_path, ("A001", "kick")))
+    x, log = opened(tmp_path)
+    assert log == [] and files(x) == {} and short(x.bank("smp", "H")["rows"]) == TEMPLATE
+    x.project("TWO")
+    assert files(x) == {1: KICK}
+    x.project("ONE")
+    assert files(x) == {}
+
+
+def test_a_053_list_is_read_again_until_the_project_is_saved(tmp_path):
+    was_053(tmp_path, {"@001": "ONE"})
+    (tmp_path / ".rytm/projects/@001/samples.pool.txt").write_text(smp(tmp_path, ("A001", "kick")))
+    x, _ = opened(tmp_path)
+    put(x, "A002", SNARE)
+    x.w.run(100)
+    x.project("ONE", count=1, why=LOAD)
+    assert files(x) == {1: KICK}
+
+
+def test_a_long_053_list_and_paths_that_do_not_fit(tmp_path):
+    was_053(tmp_path, {"@001": "ONE"})
+    rows = [f"{b}{r:03}" for b in "ABCDEFGH" for r in range(1, 128)]
+    text = "#sidecar samplepool 1\n" + "".join(f"{row} sample - 5 /Samples/{'d' * 60}/{k}.wav\n" for k, row in enumerate(rows))
+    text = text.replace(f"/{'d' * 60}/3.wav", f"/{'d' * 110}/3.wav")
+    (tmp_path / ".rytm/projects/@001/samples.pool.txt").write_text(text)
+    x, log = opened(tmp_path)
+    assert log == ["pools: taken over from 0.5.3 (@001): SAMPLES 1015; left out: 1 rows with too long a path"]
+    got = files(x, "smp", "H")
+    assert len(got) == 127 and got[127] == f"/shared/Samples/{'d' * 60}/1015.wav"
+    assert x.row("smp", "H127")[1] != EXACT
+
+
+def test_a_project_opened_while_the_one_before_is_still_read(tmp_path):
+    was_053(tmp_path, {"@001": "ONE", "@002": "TWO"})
+    p = tmp_path / ".rytm/projects"
+    rows = [f"{b}{r:03}" for b in "ABCDEFGH" for r in range(1, 128)]
+    (p / "@001/samples.pool.txt").write_text("#sidecar samplepool 1\n" + "".join(f"{row} sample - 5 /Samples/{row}.wav\n" for row in rows))
+    (p / "@002").mkdir()
+    (p / "@002/samples.pool.txt").write_text(smp(tmp_path, ("A001", "kick")))
+    x = Lib(tmp_path)
+    x.w.box.set_project(PROJECTS["ONE"], "ONE", count=0, why=0)
+    x.w.run(400)
+    assert '"ready":false' in json.dumps(x.get("/pool?l=smp&b=0")[1]).replace(" ", "")
+    x.w.box.set_project(PROJECTS["TWO"], "TWO", count=0, why=0)
+    x.w.run(1500)
+    assert files(x) == {1: KICK} and not x.record(LIST).exists()

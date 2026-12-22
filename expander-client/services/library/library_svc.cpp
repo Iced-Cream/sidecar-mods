@@ -2,11 +2,12 @@
 // services/library/library_svc.cpp - LIBRARY, the control service that keeps what the project plays from the card (port
 // plan WP5.2, D13): the three POOL lists (pools.h), and which of their samples are in expander-core's BOX POOL for the
 // voices that have them (voices.h). It is the control blob of the request req::kLibrary (common/requests.h), one
-// instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder (D10).
+// instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder and its settings
+// into the mod's own (D10); a project's pool lists in those become its records when it is first opened (old_lists.h).
 //
 // Its files are known by their content, from an index of the card's shared folder (index.h).
 // An INSTRUMENTS row's .sfz, its samples and its regions for MULTISAMPLE: instruments.h.
-// Not here yet: presets, slice maps, table levels, bundles, 0.5.3's own pool files. The recorder and the sampler are parts of their own.
+// Not here yet: presets, slice maps, table levels, bundles. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -55,6 +56,7 @@
 #include "fill.h"
 #include "index.h"
 #include "instruments.h"
+#include "old_lists.h"
 #include "pool_page.h"
 #include "pools.h"
 #include "text.h"
@@ -76,10 +78,12 @@ struct Library {
   pools::Fill fill;
   files_page::FilesPage files;
   voices::Voices vs;
+  old::Lists was;                  // a 0.5.3 project's lists on their way in
   inst::Instruments ins;          // the INSTRUMENTS rows' samples and regions
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
+  bool ready;                      // the lists were, at the last step
   web::Page web;
   pool_page::PoolPage pool;
   char line[400];                  // a console line
@@ -184,11 +188,12 @@ struct Library {
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
+        was.stop();
         lists.reload();
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
         if (adopt <= 0) idx.start();
-      } else if (e.type == EXB_EV_DONE && !idx.done(e) && !files.done(e) && !ins.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         idx.start();                // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came();
@@ -196,13 +201,14 @@ struct Library {
     }
     if (wake) vs.wake();
     const uint64_t now = exb_now();
-    const bool was = lists.ready();
     idx.step(now, playing());
     lists.step(now, playing());
+    was.step(now);
     fill.step(playing());
     files.step(&web, now);
     ins.step(now, playing());
-    if (!was && lists.ready()) vs.lists_in();
+    if (lists.ready() && !ready) vs.lists_in();
+    ready = lists.ready();
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
@@ -212,6 +218,8 @@ struct Library {
     if (c < at) at = c;
     const uint32_t d = ins.due(now);
     if (d < at) at = d;
+    const uint32_t f = was.due(now);
+    if (f < at) at = f;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting() || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
@@ -219,6 +227,10 @@ struct Library {
   static int vs_users(void* x, int list, int code) {
     Library* y = static_cast<Library*>(x);
     return list == pools::kSamples ? y->vs.users(code) : list == pools::kInstr ? y->ins.users(code) : 0;
+  }
+  static bool take_old(void* x, const char* key) {
+    Library* y = static_cast<Library*>(x);
+    return key ? y->was.start(key) : y->was.start();
   }
   static bool fill_bank(void* x, int list, int bank, const char* folder) { return static_cast<Library*>(x)->fill.start(list, bank, folder); }
   static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
@@ -239,7 +251,8 @@ void* make(const struct exb_make*) {
   if (!x) return nullptr;
   x->idx.init();
   x->lists.init();
-  x->lists.read_sfz = Library::read;
+  x->lists.read_sfz = Library::read, x->lists.take_old = Library::take_old;
+  x->was.init(&x->lists, &x->adopt);
   x->lists.idx = &x->idx, x->lists.refound = Library::refound, x->lists.fill = Library::fill_bank;
   x->fill.init(&x->lists, &x->idx);
   x->files.init(&x->idx);
@@ -249,7 +262,7 @@ void* make(const struct exb_make*) {
   x->ins.init(&x->lists, &x->idx, &x->vs);
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
-  x->adopt = -1, x->adopted = false, x->untold = 0;
+  x->adopt = -1, x->adopted = x->ready = false, x->untold = 0;
   return x;
 }
 void step(void* inst, const struct exb_step* s) { static_cast<Library*>(inst)->step(s); }

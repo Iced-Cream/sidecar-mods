@@ -65,7 +65,7 @@ struct Pools {
     const char* why;
   } l[kLists];
   uint32_t loads;                         // changes with each project
-  int load;                               // the next record to read, -1 all in
+  int load;                               // the next record to read, -1 all in, past them: old_lists.h is reading
   bool wait;                              // ... once the records are in (EXB_EV_PROJECT)
   bool used_dirty;
   uint64_t used_at;                       // when it changed
@@ -76,6 +76,7 @@ struct Pools {
   int (*users)(void* ctx, int list, int code);   // the voices that have the row
   void (*refound)(void* ctx, int list, int code);   // its file is there again, or elsewhere: the same content
   bool (*read_sfz)(void* ctx, int code, int bank, const char* path, int confirm, bool take);   // instruments.h; read_done() then
+  bool (*take_old)(void* ctx, const char* key);   // old_lists.h: a 0.5.3 project's lists, null: this project's; true: on its way
   bool (*fill)(void* ctx, int list, int bank, const char* folder);   // fill.h
   void* ctx;
   card::Index* idx;
@@ -108,6 +109,15 @@ struct Pools {
   int accept(int list, int c);            // a CHANGED row takes its file's content; its state then
   bool undo(int list);
 
+  // A 0.5.3 project's list, for the lists the project has none of its own of (old_lists.h). They are not ready meanwhile
+  void old_wait();
+  bool old_row(int list, int c, const Entry& n);   // false: a file no row can have here
+  void old_members(int c, int n) { e[kInstr][c].frames = (uint32_t)n; }
+  void old_used(int list, int c, uint32_t n) { used[list][c] = (uint16_t)(!n ? 1 : n > 0xFFFF ? 0xFFFF : n), used_dirty = true; }
+  void old_refused(int list, const char* why) { lock(list, why); }
+  void old_taken(int list);                        // whole: the project's own from now on
+  void old_done();
+
   // upstream's console words, "pool" and "pool=...": its answer in out. False: not one of them
   bool command(const char* p, bool playing, txt::Out* out);
   // The web's JSON, upstream's status_json and bank_json, in pieces (pool_page.h). `first`: no comma before the next
@@ -137,6 +147,7 @@ struct Pools {
 };
 
 inline constexpr char kUnusedWarning[] = "NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT";
+int special_of(int list, int type, const char* name);   // an input's or a built-in's id, -1 none
 const char* tag(int list);                // "smp" "wt" "inst"
 int list_of(const char* tag);             // -1 none
 bool parse_row(const char* s, int* c, const char** end);

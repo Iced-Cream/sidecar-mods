@@ -110,7 +110,7 @@ class Track:
     def grant_library(self):
         self.mod.requests.append(ModReq(LIBRARY, [], control="LIBRARY"))
         self.w.box.ask(self.mod, self.mod.requests[-1])
-        self.w.run(100)
+        self.w.run(200)                                           # (it looks for a 0.5.3 project's lists first)
         self.rows()
 
     def release(self, req):
