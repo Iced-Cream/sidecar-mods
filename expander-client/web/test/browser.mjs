@@ -86,6 +86,7 @@ try {
     await row.getByRole("button", { name: "Replace" }).click();
     await row.getByText("snare", { exact: true }).waitFor();
     await see("A001 = snare.wav (Undo takes it back)");
+    await row.getByText("EXACT").waitFor();   // known by its content, from the card's index
     await shot("4b-pool");
     await row.getByRole("button", { name: "Unload" }).click();
     await see("1 unloaded");

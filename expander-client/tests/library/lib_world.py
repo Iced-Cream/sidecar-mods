@@ -72,6 +72,21 @@ class Lib(test_pages.Pages):
         assert len(got) == 1, (line, got)
         return got[0]
 
+    def indexed(self):
+        """Until the card's index has everything."""
+        for _ in range(200):
+            said = self.pool("lib")
+            if said.startswith("lib: READY"):
+                self.w.run(300)                                   # and the rows after it, some a step
+                return said
+            self.w.run(50)
+        raise AssertionError(said)
+
+    def rescan(self):
+        assert self.pool("lib=rescan") == "lib: reading the card again"
+        self.w.run(1100)                                          # files come in groups: a second later
+        return self.indexed()
+
     def row(self, lst, row):
         """(type, state, voices, seen, name)"""
         got = [m for m in self.tell(bytes([*b"PG", LISTS.index(lst), *u14(code(row))])) if m[:2] == b"PG"]

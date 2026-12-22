@@ -66,7 +66,7 @@ chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
 # (the slice map's file and edit code is the control service's: what no call reaches is left out)
 chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
-library_SRC := library/library_svc.cpp library/pools.cpp
+library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp
 # (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand

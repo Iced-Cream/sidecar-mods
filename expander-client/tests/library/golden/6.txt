@@ -18,8 +18,8 @@ pool=inst:unload:H001:yes,A127:yes,A011
 = pool: inst: 0 unloaded, refused: EMPTY
 pool=smp:unload:H003,H004:yes,A012:yes
 = pool: smp: 2 unloaded, refused: EMPTY
-pool=smp:set:A002:Samples/s1.wav
-= pool: smp A002 Samples/s1.wav: NO SUCH FILE
+pool=smp:set:A002:/shared/Samples/none.sfz
+= pool: smp A002 /shared/Samples/none.sfz: NOT FOR THIS POOL
 sel H127
 = 
 pool=smp:add:H:/shared/Samples/s2.wav
@@ -29,13 +29,13 @@ pool=wt:replace:A063:/shared/Samples/s1.wav:force
 pool=inst:builtin:B063:BASIC
 = pool: inst B063 BASIC: NOT FOR THIS POOL
 bank smp A
-= [[11, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
+= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 1, 0], [2, "input", "MAIN", "", 0, 0], [3, "sample", "s2", "/shared/Samples/s2.wav", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 1, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 1, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [63, "sample", "s1", "/shared/Samples/s1.wav", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [63, "sample", "s1", "EXACT", "/shared/Samples/s1.wav", 0, 0, 1006]]
 bank wt B
 = []
 bank wt H
@@ -59,17 +59,17 @@ pool=wt:add:H:/shared/Samples/s6.wav
 pool=wt:input:A127:NOPE
 = pool: wt A127 NOPE: NOT FOR THIS POOL
 bank smp A
-= [[11, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
+= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 1, 0], [2, "input", "MAIN", "", 0, 0], [3, "sample", "s2", "/shared/Samples/s2.wav", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 1, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 1, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [63, "sample", "s1", "/shared/Samples/s1.wav", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [63, "sample", "s1", "EXACT", "/shared/Samples/s1.wav", 0, 0, 1006]]
 bank wt B
 = []
 bank wt H
-= [[1, "sample", "s6", "/shared/Samples/s6.wav", 0, 0]]
+= [[1, "sample", "s6", "EXACT", "/shared/Samples/s6.wav", 0, 0, 1016]]
 bank inst A
 = []
 bank inst B
@@ -93,9 +93,9 @@ bank smp A
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0]]
 bank wt B
 = []
 bank wt H
@@ -119,13 +119,13 @@ pool=inst:shown:A
 pool=smp:input:A063:NOPE
 = pool: smp A063 NOPE: NOT FOR THIS POOL
 bank smp A
-= [[1, "input", "IN", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
 = []
 bank wt H
@@ -149,19 +149,19 @@ pool=inst:replace:A011:/shared/Samples/i0.sfz:yes
 pool=smp:set:I001:/x.wav
 = pool: a row A000..H127
 bank smp A
-= [[1, "input", "IN", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
 = []
 bank wt H
 = []
 bank inst A
-= [[11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
+= [[11, "instrument", "i0", "EXACT", "/shared/Samples/i0.sfz", 0, 0, 35]]
 bank inst B
 = []
 bank inst H
@@ -179,19 +179,19 @@ pool=smp:replace:A001:/shared/Samples/Drums/Kick 1.WAV
 pool=smp:add:A:/shared/Samples/s7.wav
 = pool: smp A002 /shared/Samples/s7.wav: SET
 bank smp A
-= [[1, "input", "IN", "", 1, 1], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 1, 0], [2, "sample", "s7", "EXACT", "/shared/Samples/s7.wav", 0, 0, 1018]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
 = []
 bank wt H
 = []
 bank inst A
-= [[11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
+= [[11, "instrument", "i0", "EXACT", "/shared/Samples/i0.sfz", 0, 0, 35]]
 bank inst B
 = []
 bank inst H
@@ -209,55 +209,53 @@ pool=inst:add:B:/shared/Samples/i2.sfz
 pool=wt:set:H011:/shared/Samples/s2.wav
 = pool: wt H011 /shared/Samples/s2.wav: SET
 bank smp A
-= [[1, "input", "IN", "", 1, 1], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 1, 0], [2, "sample", "s7", "EXACT", "/shared/Samples/s7.wav", 0, 0, 1018], [64, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
 = []
 bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[11, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank inst A
-= [[11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
+= [[11, "instrument", "i0", "EXACT", "/shared/Samples/i0.sfz", 0, 0, 35]]
 bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
+= [[1, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
 bank inst H
 = []
 pool=smp:replace:A001:Samples/s1.wav
 = pool: smp A001 Samples/s1.wav: NO SUCH FILE
-pool=smp:replace:H001:/shared/Samples/notes.txt
-= pool: smp H001 /shared/Samples/notes.txt: NOT FOR THIS POOL
-pool=wt:set:B001:/shared/Samples/s0.wav:yes
-= pool: wt B001 /shared/Samples/s0.wav: SET
-sel B001
-= 
-pool=smp:builtin:A001:PAD
-= pool: smp A001 PAD: BUILT-IN
+pool=smp:replace:H001:/shared/Samples/none.wav
+= pool: smp H001 /shared/Samples/none.wav: BUILT-IN
+pool=wt:set:B001:/shared/Samples/Drums/copy of s1.wav:yes
+= pool: wt B001 /shared/Samples/Drums/copy of s1.wav: SET
+pool=smp:set:A002:/shared/Samples/notes.txt:force
+= pool: smp A002 /shared/Samples/notes.txt: NOT FOR THIS POOL
 pool=wt:input:A004:NOPE
 = pool: wt A004 NOPE: NOT FOR THIS POOL
+pool=smp:replace:H001:/shared/Samples/long name long name long name long name long name x.wav
+= pool: smp H001 /shared/Samples/long name long name long name long name long name x.wav: BUILT-IN
 bank smp A
-= [[1, "input", "IN", "", 1, 0], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 1, 0], [2, "sample", "s7", "EXACT", "/shared/Samples/s7.wav", 0, 0, 1018], [64, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank smp B
 = []
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
-= [[1, "sample", "s0", "/shared/Samples/s0.wav", 0, 0]]
+= [[1, "sample", "copy of s1", "EXACT", "/shared/Samples/Drums/copy of s1.wav", 0, 0, 1006]]
 bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[11, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank inst A
-= [[11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
+= [[11, "instrument", "i0", "EXACT", "/shared/Samples/i0.sfz", 0, 0, 35]]
 bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
+= [[1, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
 bank inst H
 = []
-pool=smp:replace:H001:/shared/Samples/long name long name long name long name long name x.wav
-= pool: smp H001 /shared/Samples/long name long name long name long name long name x.wav: BUILT-IN
 pool=smp:undo
 = pool: smp: nothing to undo
 pool=smp:unload:A011:yes,A003,A011:yes
@@ -268,24 +266,6 @@ pool=wt:set:H127:/shared/Samples/s2.wav:yes
 = pool: wt H011 /shared/Samples/s2.wav: IN POOL
 pool=smp:take:/shared/Samples/Drums/Kick 1.WAV
 = pool: smp A003 /shared/Samples/Drums/Kick 1.WAV: SET
-bank smp A
-= [[1, "input", "IN", "", 1, 0], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank smp B
-= []
-bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
-bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
-bank wt B
-= [[1, "sample", "s0", "/shared/Samples/s0.wav", 0, 0]]
-bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank inst A
-= [[11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
-bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
-bank inst H
-= []
 play 0
 = 
 project TWO
@@ -298,24 +278,6 @@ pool=smp:unused
 = pool: smp: 3 unused (NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT): A002 A003 A064
 pool=inst:set:A002:/shared/Samples/i1.sfz
 = pool: inst A002 /shared/Samples/i1.sfz: READING
-bank smp A
-= [[1, "input", "IN", "", 1, 0], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank smp B
-= []
-bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
-bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
-bank wt B
-= [[1, "sample", "s0", "/shared/Samples/s0.wav", 0, 0]]
-bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank inst A
-= [[2, "instrument", "i1", "/shared/Samples/i1.sfz", 0, 0], [11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
-bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
-bank inst H
-= []
 pool=smp:add:Z:/x.wav
 = pool: a bank A..H
 pool=inst:unused
@@ -328,24 +290,6 @@ pool=smp:take:/shared/Samples/s3.wav
 = pool: smp A004 /shared/Samples/s3.wav: SET
 pool=smp:set:A064:/shared/Samples/s0.wav:force
 = pool: smp A064 /shared/Samples/s0.wav: SET
-bank smp A
-= [[1, "input", "IN", "", 1, 0], [2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [4, "sample", "s3", "/shared/Samples/s3.wav", 0, 0], [64, "sample", "s0", "/shared/Samples/s0.wav", 0, 0]]
-bank smp B
-= []
-bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
-bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
-bank wt B
-= [[1, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
-bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank inst A
-= [[2, "instrument", "i1", "/shared/Samples/i1.sfz", 0, 0], [11, "instrument", "i0", "/shared/Samples/i0.sfz", 0, 0]]
-bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
-bank inst H
-= []
 pool=inst:unload:A011:yes
 = pool: inst: 1 unloaded
 pool=smp:input:A004:MAIN
@@ -354,28 +298,28 @@ pool=smp:set:A001:/shared/Samples/Drums/Kick 1.WAV
 = pool: smp A001 /shared/Samples/Drums/Kick 1.WAV: BUILT-IN
 pool=smp:set:A002:/shared/Samples/s3.wav:yes
 = pool: smp A002 /shared/Samples/s3.wav: SET
+bank smp A
+= [[1, "input", "IN", "INPUT", "", 1, 0, 0], [2, "sample", "s3", "EXACT", "/shared/Samples/s3.wav", 0, 0, 1010], [3, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024], [4, "input", "MAIN", "INPUT", "", 0, 0, 0], [64, "sample", "s0", "EXACT", "/shared/Samples/s0.wav", 0, 0, 1004]]
+bank smp B
+= []
+bank smp H
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
+bank wt A
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
+bank wt B
+= [[1, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
+bank wt H
+= [[11, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
+bank inst A
+= [[2, "instrument", "i1", "EXACT", "/shared/Samples/i1.sfz", 0, 0, 35]]
+bank inst B
+= [[1, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
+bank inst H
+= []
 pool=smp:input:H1
 = pool: a row A000..H127
 pool=wt:input:H002:NOPE
 = pool: wt H002 NOPE: NOT FOR THIS POOL
-bank smp A
-= [[1, "input", "IN", "", 1, 0], [2, "sample", "s3", "/shared/Samples/s3.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [4, "input", "MAIN", "", 0, 0], [64, "sample", "s0", "/shared/Samples/s0.wav", 0, 0]]
-bank smp B
-= []
-bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0]]
-bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
-bank wt B
-= [[1, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
-bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
-bank inst A
-= [[2, "instrument", "i1", "/shared/Samples/i1.sfz", 0, 0]]
-bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
-bank inst H
-= []
 pool=smp:unload:A011:yes,A004,A001:yes
 = pool: smp: 2 unloaded, refused: EMPTY
 pool=wt:add:A:/shared/Samples/a.b.wav
@@ -384,58 +328,60 @@ pool=smp:add:H:/shared/Samples/a.b.wav
 = pool: smp H013 /shared/Samples/a.b.wav: SET
 pool=smp:replace:B012:/shared/Samples/s8.wav
 = pool: smp B012 /shared/Samples/s8.wav: SET
-pool=smp:replace:A002:/shared/Samples/s7.wav:force
-= pool: smp A002 /shared/Samples/s7.wav: SET
-pool=smp:replace:A064:/shared/Samples/s2.wav
-= pool: smp A064 /shared/Samples/s2.wav: SET
 bank smp A
-= [[2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[2, "sample", "s3", "EXACT", "/shared/Samples/s3.wav", 0, 0, 1010], [3, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024], [64, "sample", "s0", "EXACT", "/shared/Samples/s0.wav", 0, 0, 1004]]
 bank smp B
-= [[12, "sample", "s8", "/shared/Samples/s8.wav", 0, 0]]
+= [[12, "sample", "s8", "EXACT", "/shared/Samples/s8.wav", 0, 0, 1020]]
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0], [13, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0], [13, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
-= [[1, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
+= [[1, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
 bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[11, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank inst A
-= [[2, "instrument", "i1", "/shared/Samples/i1.sfz", 0, 0]]
+= [[2, "instrument", "i1", "EXACT", "/shared/Samples/i1.sfz", 0, 0, 35]]
 bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
+= [[1, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
 bank inst H
 = []
-pool=wt:add:H:/shared/Samples/s4.wav
-= pool: wt B001 /shared/Samples/s4.wav: IN POOL
-pool=inst:builtin:A063:PAD
-= pool: inst A063 PAD: NOT FOR THIS POOL
-pool=inst:undo
-= pool: inst: undone
+pool=smp:replace:A002:/shared/Samples/s7.wav:force
+= pool: smp A002 /shared/Samples/s7.wav: SET
+pool=smp:replace:A064:/shared/Samples/Drums/copy of s1.wav
+= pool: smp A064 /shared/Samples/Drums/copy of s1.wav: SET
+pool=smp:take:/shared/Samples/s8.wav
+= pool: smp B012 /shared/Samples/s8.wav: IN POOL
+pool=smp:replace:H001:/shared/Samples/s3.wav:yes
+= pool: smp H001 /shared/Samples/s3.wav: BUILT-IN
 play 1
 = 
 pool=inst:unload:A011
-= pool: inst: 1 unloaded
-pool=smp:unload:A004
-= pool: smp: 0 unloaded, refused: EMPTY
+= pool: inst: 0 unloaded, refused: EMPTY
 bank smp A
-= [[2, "sample", "s7", "/shared/Samples/s7.wav", 0, 0], [3, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0], [64, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[2, "sample", "s7", "EXACT", "/shared/Samples/s7.wav", 0, 0, 1018], [3, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024], [64, "sample", "copy of s1", "EXACT", "/shared/Samples/Drums/copy of s1.wav", 0, 0, 1006]]
 bank smp B
-= [[12, "sample", "s8", "/shared/Samples/s8.wav", 0, 0]]
+= [[12, "sample", "s8", "EXACT", "/shared/Samples/s8.wav", 0, 0, 1020]]
 bank smp H
-= [[1, "input", "IN", "", 0, 0], [2, "input", "MAIN", "", 0, 0], [3, "input", "BD", "", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 0, 0], [12, "builtin", "BELLS", "", 0, 0], [13, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 0, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "input", "BD", "INPUT", "", 0, 0, 0], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 0, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0], [13, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [7, "sample", "a.b", "/shared/Samples/a.b.wav", 0, 0], [11, "sample", "Kick 1", "/shared/Samples/Drums/Kick 1.WAV", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [7, "sample", "a.b", "EXACT", "/shared/Samples/a.b.wav", 0, 0, 1026], [11, "sample", "Kick 1", "EXACT", "/shared/Samples/Drums/Kick 1.WAV", 0, 0, 1024]]
 bank wt B
-= [[1, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
+= [[1, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
 bank wt H
-= [[11, "sample", "s2", "/shared/Samples/s2.wav", 0, 0]]
+= [[11, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008]]
 bank inst A
-= [[2, "instrument", "i1", "/shared/Samples/i1.sfz", 0, 0]]
+= [[2, "instrument", "i1", "EXACT", "/shared/Samples/i1.sfz", 0, 0, 35]]
 bank inst B
-= [[1, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
+= [[1, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
 bank inst H
 = []
+pool=smp:unload:A004
+= pool: smp: 0 unloaded, refused: EMPTY
+pool=smp:undo
+= pool: smp: undone
+pool=smp:set:A011:/shared/Samples/s5.wav
+= pool: smp A011 /shared/Samples/s5.wav: SET
 play 0
 = 
 project TWO
@@ -443,23 +389,23 @@ project TWO
 project ONE
 = 
 bank smp A
-= [[11, "sample", "s4", "/shared/Samples/s4.wav", 0, 0]]
+= [[11, "sample", "s4", "EXACT", "/shared/Samples/s4.wav", 0, 0, 1012]]
 bank smp B
 = []
 bank smp C
 = []
 bank smp H
-= [[1, "input", "IN", "", 1, 0], [2, "input", "MAIN", "", 0, 0], [3, "sample", "s2", "/shared/Samples/s2.wav", 0, 0], [4, "input", "SD", "", 0, 0], [5, "input", "RS-CP", "", 0, 0], [6, "input", "BT", "", 0, 0], [7, "input", "LT", "", 0, 0], [8, "input", "MT-HT", "", 0, 0], [9, "input", "CH-OH", "", 0, 0], [10, "input", "CY-CB", "", 0, 0], [11, "builtin", "PAD", "", 1, 0], [12, "builtin", "BELLS", "", 0, 0]]
+= [[1, "input", "IN", "INPUT", "", 1, 0, 0], [2, "input", "MAIN", "INPUT", "", 0, 0, 0], [3, "sample", "s2", "EXACT", "/shared/Samples/s2.wav", 0, 0, 1008], [4, "input", "SD", "INPUT", "", 0, 0, 0], [5, "input", "RS-CP", "INPUT", "", 0, 0, 0], [6, "input", "BT", "INPUT", "", 0, 0, 0], [7, "input", "LT", "INPUT", "", 0, 0, 0], [8, "input", "MT-HT", "INPUT", "", 0, 0, 0], [9, "input", "CH-OH", "INPUT", "", 0, 0, 0], [10, "input", "CY-CB", "INPUT", "", 0, 0, 0], [11, "builtin", "PAD", "BUILT-IN", "", 1, 0, 0], [12, "builtin", "BELLS", "BUILT-IN", "", 0, 0, 0]]
 bank wt A
-= [[1, "builtin", "BASIC", "", 0, 0], [2, "builtin", "PWM", "", 0, 0], [3, "builtin", "VOCAL", "", 0, 0], [4, "builtin", "ORGAN", "", 0, 0], [5, "builtin", "FM", "", 0, 0], [6, "builtin", "SYNC", "", 0, 0], [63, "sample", "s1", "/shared/Samples/s1.wav", 0, 0]]
+= [[1, "builtin", "BASIC", "BUILT-IN", "", 0, 0, 0], [2, "builtin", "PWM", "BUILT-IN", "", 0, 0, 0], [3, "builtin", "VOCAL", "BUILT-IN", "", 0, 0, 0], [4, "builtin", "ORGAN", "BUILT-IN", "", 0, 0, 0], [5, "builtin", "FM", "BUILT-IN", "", 0, 0, 0], [6, "builtin", "SYNC", "BUILT-IN", "", 0, 0, 0], [63, "sample", "s1", "EXACT", "/shared/Samples/s1.wav", 0, 0, 1006]]
 bank wt B
 = []
 bank wt C
 = []
 bank wt H
-= [[1, "sample", "s6", "/shared/Samples/s6.wav", 0, 0]]
+= [[1, "sample", "s6", "EXACT", "/shared/Samples/s6.wav", 0, 0, 1016]]
 bank inst A
-= [[4, "instrument", "i2", "/shared/Samples/i2.sfz", 0, 0]]
+= [[4, "instrument", "i2", "EXACT", "/shared/Samples/i2.sfz", 0, 0, 35]]
 bank inst B
 = []
 bank inst C

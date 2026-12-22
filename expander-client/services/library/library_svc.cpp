@@ -4,15 +4,16 @@
 // voices that have them (voices.h). It is the control blob of the request req::kLibrary (common/requests.h), one
 // instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder (D10).
 //
-// Not here yet: the card's index and browser, files found again after a move, FILL, instruments' samples, presets, slice maps, table levels, bundles, 0.5.3's own
-// pool files. The recorder and the sampler are parts of their own.
+// Its files are known by their content, from an index of the card's shared folder (index.h).
+// Not here yet: the browser of the card, FILL, instruments' samples, presets, slice maps, table levels, bundles, 0.5.3's
+// own pool files. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
 //   from the mod or another service of the mod, answered to the asker the same way:
 //     'P' 'C' text                 a console line of upstream's POOL, "pool=smp:set:A010:/Samples/kick.wav"
 //                                  (docs: ../README.md) -> 'P' 'A' its answer, "pool: smp A010 ...: SET"
-//     'P' 'G' list u14 code        what a row holds -> 'P' 'G' list, u14 code, type (pools.h Type), state (State),
+//     'P' 'G' list u14 code        what a row holds -> 'P' 'G' list, u14 code, type (pools.h Type), state (card::State),
 //                                  voices that have it, 1 when seen playing, its name
 //   to the mod:
 //     'P' 'S' lists                the lists that changed, a bit each: rows shown are to be asked for again
@@ -37,9 +38,11 @@
 // Sidecar's web page (EXB_EV_WEB, ../common/web.h; pool_page.h):
 //   the command "pool=..."       a console line as above; its answer goes to the runtime's log, where
 //                                upstream's page looks for it
+//   the command "lib"            how far the card's index is; "lib=rescan": read the card again ('P' 'C' takes both too)
 //   GET /pool                    a bank of a list, asked for again every 2 s
 #include "exb_desc.h"
 
+#include "index.h"
 #include "pool_page.h"
 #include "pools.h"
 #include "text.h"
@@ -55,6 +58,7 @@ constexpr int kLogLine = 159;        // the runtime's log: the characters of a l
 constexpr uint32_t kSendUs = 2000;   // what the page has no room for yet: tried again
 
 struct Library {
+  card::Index idx;                // the card's files (index.h)
   pools::Pools lists;
   voices::Voices vs;
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
@@ -81,7 +85,7 @@ struct Library {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
-      if (lists.command(line, playing(), &o)) answer(who, text, 2 + o.n);
+      if (lists.command(line, playing(), &o) || lib(&o)) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
       const pools::Entry& e = lists.e[l][c];
@@ -97,10 +101,26 @@ struct Library {
     if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
     take((const uint8_t*)m.text, (uint32_t)m.n);
     txt::Out o(text, sizeof text);
-    if (!lists.command(line, playing(), &o)) return (void)web.result(m, 400, "not a command of the Library's");
+    if (!lists.command(line, playing(), &o) && !lib(&o)) return (void)web.result(m, 400, "not a command of the Library's");
     if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
     exb_log(text);   // (cut in the middle: the page looks at both ends)
     web.result(m, 200, "");
+  }
+  void file(const struct exb_event& e) {   // a page put a file on the card, or removed one
+    char path[card::kPath];
+    if (!e.data || e.n >= sizeof path) return;
+    txt::copy(path, sizeof path, (const char*)e.data, e.n);
+    if (!txt::starts(path, "/shared/")) return;
+    idx.touched(path, e.b == 1, exb_now());
+    if (e.b == 1) vs.files_came();
+  }
+  // "lib" and "lib=...": the card's index. False: not one of them
+  bool lib(txt::Out* o) {
+    if (!txt::starts(line, "lib") || (line[3] && line[3] != '=')) return false;
+    if (txt::same(line + 3, "=rescan")) idx.rescan(exb_now()), o->raw("lib: reading the card again");
+    else if (!line[3] || txt::same(line + 3, "=status")) idx.status(o);
+    else o->raw("lib=status|rescan");
+    return true;
   }
   void changes() {   // once a step, however much an edit changed
     const uint32_t c = lists.ready() ? lists.take_changed() : 0;
@@ -122,31 +142,40 @@ struct Library {
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check();
       else if (e.type == EXB_EV_WAKE) wake = true;
-      else if (e.type == EXB_EV_FILE && e.b == 1) vs.files_came();
+      else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
         lists.reload();
+        exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
-      } else if (e.type == EXB_EV_DONE && adopt > 0 && e.a == adopt) {
+        if (adopt <= 0) idx.start();
+      } else if (e.type == EXB_EV_DONE && !idx.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
+        idx.start();                // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came();
       }
     }
     if (wake) vs.wake();
     const uint64_t now = exb_now();
     const bool was = lists.ready();
+    idx.step(now, playing());
     lists.step(now, playing());
     if (!was && lists.ready()) vs.lists_in();
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
     const uint32_t a = vs.end(), b = lists.due(now, playing());
+    const uint32_t c = idx.due(now, playing());
     uint32_t at = a < b ? a : b;
+    if (c < at) at = c;
     if (pool.writing()) at = 0;
     else if ((web.busy() || pool.waiting()) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
     return list == pools::kSamples ? static_cast<Library*>(x)->vs.users(code) : 0;
+  }
+  static void refound(void* x, int list, int code) {
+    if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
   }
   static void row_moved(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.moved(code);
@@ -156,7 +185,9 @@ struct Library {
 void* make(const struct exb_make*) {
   Library* x = (Library*)exb_alloc(sizeof(Library));
   if (!x) return nullptr;
+  x->idx.init();
   x->lists.init();
+  x->lists.idx = &x->idx, x->lists.refound = Library::refound;
   x->lists.moved = Library::row_moved, x->lists.users = Library::vs_users, x->lists.ctx = x;
   x->lists.reload();
   x->vs.init(&x->lists);

@@ -8,27 +8,26 @@
 //           the Rytm's own save, reload and copy of a project. Half a bank a record (keys and layout: pools.cpp), so an
 //           edit writes one of them, in the step that made it. A record of a newer version, or a damaged one, locks its
 //           list: nothing of the list plays from it, is edited or is written over.
-//   files   are named by their path, "/shared/Samples/kick.wav". The content's sha256, which finds a file again after a
-//           move and one content under two names, needs the card index: until then one entry a path. A file is MISSING
-//           once the pool could not read it.
+//   files   are known by the sha256 of their bytes, as upstream, once the card's index (index.h) has it, and by their
+//           path until then, "/shared/Samples/kick.wav". A row whose file moved takes the new path at once.
 //   members of an instrument are not kept: they are read from its .sfz when it is loaded (not here yet).
 #pragma once
 #include <stdint.h>
 
+#include "index.h"
 #include "text.h"
 
 namespace pools {
 
 enum List : int { kSamples = 0, kTables = 1, kInstr = 2, kLists = 3 };
 enum Type : uint8_t { kEmpty = 0, kOff, kSample, kInput, kBuiltin, kInstrument };
-enum State : uint8_t { kUnread = 0, kRead, kMissing };   // of a file: not asked for yet, the pool read it, could not
 enum Result : int {   // upstream's, the ones there is a use for
   kOk = 0, kExisting, kErrOff, kErrBuiltin, kErrType, kErrFull, kErrLocked, kErrPath, kErrRow, kErrUsed, kErrPlaying,
   kErrEmpty
 };
 enum Confirm : int { kAsk = 0, kConfirmed = 1, kForced = 2 };
 constexpr int kBanks = 8, kRows = 128, kCodes = kBanks * kRows;
-constexpr int kName = 40, kPath = 121;    // with the end; a path is as long as the runtime takes (upstream: 159)
+constexpr int kName = 40, kPath = card::kPath;   // with the end (upstream's paths: 159)
 constexpr int kInputs = 10;
 constexpr int kHalves = 2 * kBanks;       // a list's records
 constexpr int kRecord = 16383;            // a record's bytes at most
@@ -39,9 +38,12 @@ inline int row_of(int c) { return c & 127; }
 
 struct Entry {
   uint8_t type, id;       // id: an input's or a built-in's
-  uint8_t st;             // State
+  uint8_t st;             // a file's card::State
   uint8_t ch;             // a file's channels, frames and rate as the pool found them, 0 not known
   uint32_t frames, rate;
+  uint64_t size;          // the file's, 0 not known
+  uint8_t sha[32];
+  bool has_sha;
   char name[kName];
   char path[kPath];
 };
@@ -50,10 +52,12 @@ inline bool has_file(const Entry& e) { return e.type == kSample || e.type == kIn
 struct Pools {
   Entry e[kLists][kCodes];
   uint32_t key[kLists][kCodes];           // a file's path in a word, so that looking for one reads 4 KB, 0 no file
+  uint32_t sum[kLists][kCodes];           // and four bytes of its sha256, 0 not known
   uint16_t used[kLists][kCodes];          // times seen playing in this project
   struct {
     bool locked, own, undo;               // own: the project has a list of its own (else the template)
     uint32_t dirty;                       // the halves to write, bit kHalves: that there is a list
+    uint32_t soft;                        // those with only a hash or a place that is new: written once the box stops
     uint8_t fails;
     uint8_t shown;                        // the bank last shown: where a take goes
     int16_t undo_code;
@@ -69,7 +73,11 @@ struct Pools {
   // Told of a row whose entry is another now, or none. Set once.
   void (*moved)(void* ctx, int list, int code);
   int (*users)(void* ctx, int list, int code);   // the voices that have the row
+  void (*refound)(void* ctx, int list, int code);   // its file is there again, or elsewhere: the same content
   void* ctx;
+  card::Index* idx;
+  uint32_t gen;                           // the index's that the rows were last resolved by
+  int at_row;                             // how far that is, over all lists, -1 done
 
   void init();
   void reload();                          // the project's records are in, or another project's
@@ -83,13 +91,14 @@ struct Pools {
   int find(int list, const char* path) const;
   bool in_use(int list, int c) const { return used[list][c] || users(ctx, list, c) > 0; }
   void seen(int list, int c, uint64_t now);
-  void info(int list, int c, State st, uint32_t frames, uint32_t rate, int ch);
+  void info(int list, int c, uint32_t frames, uint32_t rate, int ch);   // what BOX POOL read in the file
 
   int set_file(int list, int c, const char* path, int* out, int confirm, bool playing);
   int add_file(int list, int bank, const char* path, int* out, bool playing);
   int add_take(int list, const char* path, int* out, bool playing);
   int set_special(int list, int c, int type, int id, int confirm, bool playing);
   int unload(int list, int c, int confirm, bool playing);
+  int accept(int list, int c);            // a CHANGED row takes its file's content; its state then
   bool undo(int list);
 
   // upstream's console words, "pool" and "pool=...": its answer in out. False: not one of them
@@ -101,6 +110,9 @@ struct Pools {
   void unused_json(int list, int from, int end, bool* first, txt::Out* out) const;   // the codes with a file not seen playing
 
  private:
+  int same_content(int list, const char* path) const;
+  bool resolve(int list, int c);
+  void resolve_some();
   int check(int list, int c) const;
   int guard(int list, int c, int confirm, bool playing) const;
   void put(int list, int c, const Entry& n);

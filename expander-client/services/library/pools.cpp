@@ -7,8 +7,9 @@
 //                                u16 times
 //   0x110 + list * 16 + half     half a bank, half = bank * 2 + (row >= 64), none when it is empty:
 //                                'P' 'R' version min, u8 rows, then a row each: u8 row, u8 type, u8 id, u8 channels,
-//                                u32 frames, u32 rate, u8 name length, name, u8 path length, path
-//                                (no name: the path's own)
+//                                u32 frames, u32 rate, u8 name length, name, u8 path length, path,
+//                                u64 size, u8 1 with a sha256, that (no name: the path's own; the last three from
+//                                version 2 on, and only for files)
 // `version` is what wrote it, `min` the oldest reader's version that may take it.
 #include "pools.h"
 
@@ -19,7 +20,7 @@ namespace pools {
 using namespace txt;
 
 namespace {
-constexpr uint8_t kVersion = 1;
+constexpr uint8_t kVersion = 2;
 constexpr int kKeyList = 0x100, kKeyUsed = 0x103, kKeyHalf = 0x110;
 constexpr int kPerList = 1 + kHalves, kLoads = kLists * kPerList + 1;
 constexpr uint32_t kHeadBit = 1u << kHalves;
@@ -84,10 +85,10 @@ struct OnCard {
     p = full;
   }
 };
-uint32_t key_of(const char* p) {   // FNV-1a without case, never 0
-  uint32_t h = 2166136261u;
-  for (; *p; ++p) h = (h ^ (uint32_t)lower((uint8_t)*p)) * 16777619u;
-  return h ? h : 1;
+using card::key_of;
+uint32_t sum_of(const uint8_t* s) {
+  const uint32_t v = (uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24;
+  return v ? v : 1;
 }
 void clear(Entry& e, int c) {
   memset(&e, 0, sizeof e);
@@ -157,13 +158,13 @@ const char* result_text(int r) {
     default: return "?";
   }
 }
-const char* state_text(const Entry& e) {   // upstream's words; UNVERIFIED: known by its path alone
+const char* state_text(const Entry& e) {
   switch (e.type) {
     case kOff: return "OFF";
     case kEmpty: return "EMPTY";
     case kInput: return "INPUT";
     case kBuiltin: return "BUILT-IN";
-    default: return e.st == kMissing ? "MISSING" : "UNVERIFIED";
+    default: return card::state_text(e.st);
   }
 }
 
@@ -175,14 +176,15 @@ void Pools::init() {
 }
 void Pools::reload() {   // what was not written is the other project's, or older than what the records say
   load = 0, wait = false, used_dirty = false;
-  for (auto& x : l) x.dirty = 0, x.fails = 0, x.undo = false, x.locked = false, x.why = "";
+  for (auto& x : l) x.dirty = 0, x.soft = 0, x.fails = 0, x.undo = false, x.locked = false, x.why = "";
 }
 void Pools::put(int i, int c, const Entry& n) {
   Entry& x = e[i][c];
-  const bool other = x.type != n.type || x.id != n.id || !same(x.path, n.path);
-  if (!other && same(x.name, n.name)) return;
+  const bool other = x.type != n.type || x.id != n.id || !same(x.path, n.path) || (x.has_sha && n.has_sha && memcmp(x.sha, n.sha, 32));
+  if (!other && same(x.name, n.name) && x.has_sha == n.has_sha) return;
   x = n;
   key[i][c] = has_file(n) ? key_of(n.path) : 0;
+  sum[i][c] = has_file(n) && n.has_sha ? sum_of(n.sha) : 0;
   changed |= 1u << i;
   if (other) moved(ctx, i, c);
 }
@@ -194,7 +196,7 @@ void Pools::lock(int i, const char* why) {   // nothing of it plays
 // The record of a half into the list: the rows it does not name are empty
 bool Pools::read(int i, int half, const uint8_t* d, int n) {
   int at = 5, row = half & 1 ? 64 : 0;
-  const int end = row + 64, bank = half >> 1;
+  const int end = row + 64, bank = half >> 1, more = n && d[2] > 1 ? 9 : 0;
   Entry x;
   for (int k = n ? d[4] : 0; k; --k) {
     if (n - at < 14) return false;
@@ -207,13 +209,22 @@ bool Pools::read(int i, int half, const uint8_t* d, int n) {
     x.type = h[1], x.id = h[2], x.ch = h[3], x.frames = r32(h + 4), x.rate = r32(h + 8);
     copy(x.name, kName, (const char*)h + 13, (size_t)name);
     copy(x.path, kPath, (const char*)h + 14 + name, (size_t)path);
+    const uint8_t* t = h + 14 + name + path;
+    int tail = has_file(x) ? more : 0;
+    if (tail) {
+      if (n - at < 14 + name + path + tail) return false;
+      x.size = r32(t) | (uint64_t)r32(t + 4) << 32, x.has_sha = t[8];
+      if (x.has_sha) tail += 32;
+      if (n - at < 14 + name + path + tail) return false;
+      if (x.has_sha) memcpy(x.sha, t + 9, 32);
+    }
     if (!has_file(x)) x = special(i, x.type, x.id);
     else if (path_check(i, x.path) != kOk) return false;
     else if (!name) name_of(x.path, x.name);
     Entry none;
     for (; row < r; ++row) clear(none, row), put(i, code(bank, row), none);
     put(i, code(bank, row++), x);
-    at += 14 + name + path;
+    at += 14 + name + path + tail;
   }
   Entry none;
   for (; row < end; ++row) clear(none, row), put(i, code(bank, row), none);
@@ -234,11 +245,14 @@ int Pools::write(int i, int half, uint8_t* d) const {   // its length, 0 empty
     h[12] = (uint8_t)name, memcpy(h + 13, x.name, (size_t)name);
     h[13 + name] = (uint8_t)path, memcpy(h + 14 + name, x.path, (size_t)path);
     n += 14 + name + path, ++rows;
+    if (!has_file(x)) continue;
+    w32(d + n, (uint32_t)x.size), w32(d + n + 4, (uint32_t)(x.size >> 32)), d[n + 8] = x.has_sha, n += 9;
+    if (x.has_sha) memcpy(d + n, x.sha, 32), n += 32;
   }
   d[4] = (uint8_t)rows;
   return rows ? n : 0;
 }
-static_assert(5 + 64 * (14 + kName - 1 + kPath - 1) <= kRecord, "a full half fits its record");
+static_assert(5 + 64 * (14 + kName - 1 + kPath - 1 + 41) <= kRecord, "a full half fits its record");
 static_assert(4 + 4 * kLists * (kCodes - kBanks) <= kRecord, "the used set fits its record");
 
 void Pools::mark(int i, int c) {
@@ -264,7 +278,7 @@ bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT 
         const int w = buf[at] | buf[at + 1] << 8, li = w >> 10;
         if (li < kLists) used[li][w & 1023] = (uint16_t)(buf[at + 2] | buf[at + 3] << 8);
       }
-    load = -1;
+    load = -1, at_row = 0;
     return true;
   }
   if (k < 0) {
@@ -319,11 +333,15 @@ void Pools::step(uint64_t now, bool playing) {
     if (!wait) load_one();
     return;
   }
+  if (!playing)
+    for (auto& x : l) x.dirty |= x.soft, x.soft = 0;
   if (now >= retry_at && save_one(now)) return;
+  if (at_row >= 0 || gen != idx->gen) return resolve_some();
   if (used_dirty && !playing && now - used_at >= kUsedDelay) save_used(now);
 }
 uint32_t Pools::due(uint64_t now, bool playing) const {
   if (load >= 0) return wait ? ~0u : 0;
+  if (at_row >= 0 || gen != idx->gen) return 0;
   uint64_t at = ~0ull;
   for (const auto& x : l)
     if (x.dirty && x.fails < kMaxFails) at = retry_at;
@@ -354,11 +372,48 @@ void Pools::seen(int i, int c, uint64_t now) {
   if (!k) used_dirty = true, used_at = now, changed |= 1u << i;   // (a count alone is written with the next new row)
   if (k < 0xFFFF) ++k;
 }
-void Pools::info(int i, int c, State st, uint32_t frames, uint32_t rate, int ch) {
+void Pools::info(int i, int c, uint32_t frames, uint32_t rate, int ch) {
   Entry& x = e[i][c];
-  if (!has_file(x)) return;
-  if (x.st != st) x.st = (uint8_t)st, changed |= 1u << i;
-  if (st == kRead) x.frames = frames, x.rate = rate, x.ch = (uint8_t)ch;   // (kept with the half's next edit)
+  if (has_file(x)) x.frames = frames, x.rate = rate, x.ch = (uint8_t)ch;   // (kept with the half's next edit)
+}
+
+// ---- what the card's index says of them (upstream's resolve_ref)
+int Pools::same_content(int i, const char* path) const {   // the row with the file's content, under whatever name
+  const int c = find(i, path), h = idx->find(path);
+  if (c >= 0 || h < 0 || !idx->hashed(h)) return c;
+  const uint8_t* sha = idx->f[h].sha;
+  const uint32_t k = sum_of(sha);
+  for (int r = 0; r < kCodes; ++r)
+    if (sum[i][r] == k && !memcmp(e[i][r].sha, sha, 32)) return r;
+  return -1;
+}
+bool Pools::resolve(int i, int c) {   // true: a file there is
+  Entry& x = e[i][c];
+  if (!has_file(x)) return false;
+  int h = idx->find(x.path);
+  const uint32_t bit = 1u << (bank_of(c) * 2 + (row_of(c) >= 64));
+  if (h >= 0 && !x.has_sha) {
+    const card::File& f = idx->f[h];
+    if (idx->hashed(h)) memcpy(x.sha, f.sha, 32), x.has_sha = true, sum[i][c] = sum_of(f.sha), l[i].soft |= bit;
+  }
+  if (h >= 0) idx->hash_soon(h);
+  const uint8_t was = x.st;
+  x.st = idx->resolve(x.has_sha ? x.sha : nullptr, x.size, x.path, &h);
+  if (x.st == card::kMoved) copy(x.path, kPath, idx->f[h].path), key[i][c] = key_of(x.path), l[i].soft |= bit;
+  const uint64_t size = h < 0 || x.st == card::kChanged ? ~0ull : idx->f[h].size;
+  if (size != ~0ull && size != x.size) x.size = size, l[i].soft |= bit, changed |= 1u << i;
+  if (x.st == was) return true;
+  changed |= 1u << i;
+  if (x.st == card::kMoved || was == card::kMissing) refound(ctx, i, c);
+  return true;
+}
+void Pools::resolve_some() {
+  if (at_row < 0) at_row = 0;
+  if (!at_row) gen = idx->gen;   // (what changes from here on is another round)
+  for (int files = 0, k = 0; files < 8 && k < 256; ++k) {
+    files += resolve(at_row / kCodes, at_row % kCodes);
+    if (++at_row == kLists * kCodes) return (void)(at_row = -1);
+  }
 }
 
 // ---- edits, upstream's checks in its order
@@ -380,7 +435,8 @@ int Pools::set_file(int i, int c, const char* path, int* out, int confirm, bool 
   if (p == kErrType || path[0] != '/') return p;
   if (e[i][c].type == kInput || e[i][c].type == kBuiltin) return kErrBuiltin;
   if (p != kOk) return p;
-  const int there = find(i, path);
+  if (idx->sure() && idx->find(path) < 0) return kErrPath;
+  const int there = same_content(i, path);
   if (there >= 0) return *out = there, kExisting;
   r = guard(i, c, confirm, playing);
   if (r != kOk) return r;
@@ -391,6 +447,7 @@ int Pools::set_file(int i, int c, const char* path, int* out, int confirm, bool 
   copy(n.path, kPath, path);
   name_of(path, n.name);
   put(i, c, n);
+  resolve(i, c);
   mark(i, c);
   return *out = c, kOk;
 }
@@ -398,7 +455,8 @@ int Pools::add_file(int i, int bank, const char* path, int* out, bool playing) {
   if (l[i].locked || load >= 0) return kErrLocked;
   const int p = path_check(i, path);
   if (p != kOk) return p;
-  const int there = find(i, path);
+  if (idx->sure() && idx->find(path) < 0) return kErrPath;
+  const int there = same_content(i, path);
   if (there >= 0) return *out = there, kExisting;
   const int c = first_free(i, bank);
   return c < 0 ? (int)kErrFull : set_file(i, c, path, out, kAsk, playing);
@@ -433,15 +491,27 @@ int Pools::unload(int i, int c, int confirm, bool playing) {
   mark(i, c);
   return kOk;
 }
+int Pools::accept(int i, int c) {
+  Entry& x = e[i][c];
+  const int h = has_file(x) && x.st == card::kChanged && check(i, c) == kOk ? idx->find(x.path) : -1;
+  if (h < 0 || !idx->hashed(h)) return x.st;
+  Entry n = x;
+  memcpy(n.sha, idx->f[h].sha, 32), n.size = 0, n.frames = n.rate = 0, n.ch = 0;
+  put(i, c, n);
+  resolve(i, c);
+  mark(i, c);
+  return x.st;
+}
 bool Pools::undo(int i) {
   auto& x = l[i];
   if (!x.undo || x.locked || load >= 0) return false;
   if (has_file(x.undo_e)) {   // not when the file went into another row since
-    const int there = find(i, x.undo_e.path);
+    const int there = same_content(i, x.undo_e.path);
     if (there >= 0 && there != x.undo_code) return false;
   }
   x.undo = false;
   put(i, x.undo_code, x.undo_e);
+  resolve(i, x.undo_code);
   mark(i, x.undo_code);
   return true;
 }
@@ -460,7 +530,7 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   }
   int i = -1;
   const char* r = find_after(a, &i);
-  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|input|builtin|unused|shown|undo"), true;
+  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|accept|input|builtin|unused|shown|undo"), true;
   const char* k = kTags[i];
   auto res = [&](int c, int rr, const char* what) {
     char row[5] = "-";
@@ -511,6 +581,11 @@ bool Pools::command(const char* p, bool playing, Out* o) {
     const int type = r[0] == 'i' ? kInput : kBuiltin, id = special_of(i, type, end + 1);
     return res(c, id < 0 ? (int)kErrType : set_special(i, c, type, id, kAsk, playing), end + 1);
   }
+  if (starts(r, "accept:")) {
+    if (!parse_row(q, &c, &end)) return o->raw("accept:ROW"), true;
+    const char* st = card::state_text(accept(i, c));
+    return res(c, kOk, st);
+  }
   if (same(r, "unused")) {
     uint32_t n = 0;
     for (c = 0; c < kCodes; ++c) n += has_file(e[i][c]) && !in_use(i, c);
@@ -529,9 +604,9 @@ bool Pools::command(const char* p, bool playing, Out* o) {
     return true;
   }
   if (same(r, "undo")) return o->raw(k).raw(undo(i) ? ": undone" : ": nothing to undo"), true;
-  if (starts(r, "fill") || starts(r, "assign") || starts(r, "accept") || starts(r, "ram") || starts(r, "list"))
+  if (starts(r, "fill") || starts(r, "assign") || starts(r, "ram") || starts(r, "list"))
     return o->raw(k).raw(": not in this version"), true;
-  o->raw(k).raw(": set|replace|add|take|clear|unload|input|builtin|unused|shown|undo");
+  o->raw(k).raw(": set|replace|add|take|clear|unload|accept|input|builtin|unused|shown|undo");
   return true;
 }
 const char* Pools::find_after(const char* a, int* list) {   // past "smp:", null when it is none of them
@@ -560,7 +635,7 @@ void Pools::bank_rows(int i, int bank, int from, int end, const char* (*path)(co
     if (!*first) o->ch(',');
     *first = false;
     o->ch('[').num((uint32_t)r).raw(",\"").raw(kTypes[x.type]).raw("\",").json(x.name).raw(",\"").raw(state_text(x)).raw("\",");
-    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).raw(",0,0,").num(x.ch).raw(",0]");
+    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).ch(',').num64(x.size).raw(",0,").num(x.ch).raw(",0]");
   }
 }
 void Pools::unused_json(int i, int from, int end, bool* first, Out* o) const {

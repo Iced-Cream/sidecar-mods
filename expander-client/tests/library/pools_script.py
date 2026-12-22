@@ -13,8 +13,9 @@ GOLDEN = Path(__file__).resolve().parent / "golden"
 SEEDS = range(1, 9)
 FILES = [f"/shared/Samples/s{k}.wav" for k in range(10)] + ["/shared/Samples/Drums/Kick 1.WAV", "/shared/Samples/a.b.wav",
          "/shared/Samples/" + "long name " * 5 + "x.wav"]
+SAME = {"/shared/Samples/Drums/copy of s1.wav": FILES[1], "/shared/Samples/z4.wav": FILES[4]}   # one content, two names
 SFZ = [f"/shared/Samples/i{k}.sfz" for k in range(3)]
-ODD = ["/shared/Samples/notes.txt", "Samples/s1.wav", "/shared/Samples/.wav"]
+ODD = ["/shared/Samples/notes.txt", "/shared/Samples/none.wav", "/shared/Samples/none.sfz", "Samples/s1.wav", "/shared/Samples/.wav"]
 
 
 def make_card(root):
@@ -25,6 +26,8 @@ def make_card(root):
         with wave.open(str(p), "wb") as f:
             f.setnchannels(1), f.setsampwidth(2), f.setframerate(48000)
             f.writeframes(bytes([k + 1, 0]) * (480 + k))
+    for name, of in SAME.items():
+        Path(root + name).write_bytes(Path(root + of).read_bytes())
     for k, name in enumerate(SFZ):
         Path(root + name).write_text(f"// {k}\n<region> sample=s{k}.wav key=60\n")
 
@@ -37,7 +40,7 @@ def script(seed):
         return r.choice("AAABH") + f"{r.choice([1, 1, 2, 3, 4, 11, 12, 63, 64, 127]):03}"
 
     def path(lst):
-        return r.choice(ODD) if r.random() < .06 else r.choice(SFZ if lst == "inst" else FILES)
+        return r.choice(ODD) if r.random() < .06 else r.choice(SFZ if lst == "inst" else [*FILES, *SAME])
     for _ in range(90):
         lst = r.choice(["smp", "smp", "smp", "wt", "inst"])
         p = r.random()
@@ -75,8 +78,8 @@ def script(seed):
 
 
 def rows(answer):
-    """bank_json's rows, as far as they are compared: row, type, name, path, seen playing or not, voices."""
-    return [[x[0], x[1], x[2], x[4], int(x[5] > 0), x[6]] for x in answer["rows"]]
+    """bank_json's rows, as far as they are compared: row, type, name, state, path, seen playing or not, voices, size."""
+    return [[*x[:5], int(x[5] > 0), *x[6:8]] for x in answer["rows"]]
 
 
 def ask(oracle, lines):

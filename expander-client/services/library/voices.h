@@ -98,12 +98,22 @@ struct Voices {
     Row& w = row[r];
     const char* path = file(r);
     if (!path) return;
-    uint8_t m[14 + pools::kPath] = {WANT};   // the whole sample, no size and no hash known (the card index's)
-    int n = (int)strlen(path);
+    const pools::Entry& e = list->e[pools::kSamples][code_of(r)];
+    // the whole sample; its hash when the file is known to have it, so that one content is loaded once
+    const bool sha = e.has_sha && (e.st == card::kExact || e.st == card::kMoved);
+    const int h = list->idx->find(path);
+    const uint64_t size = h < 0 || list->idx->f[h].size == ~0ull ? 0 : list->idx->f[h].size;
+    uint8_t m[14 + 37 + pools::kPath] = {WANT};
+    int n = 14;
     bool ok = true;
     put14(m + 1, (uint32_t)r);        // the tag: the row
-    memcpy(m + 14, path, (size_t)n);
-    send(m, 14 + n, &ok);
+    m[3] = sha ? 2 : 0, put5(m + 4, (uint32_t)size);
+    if (sha) {
+      for (int k = 0; k < 256; ++k) m[n + k / 7] |= (uint8_t)((e.sha[k / 8] >> (k % 8) & 1) << (k % 7));
+      n += 37;
+    }
+    memcpy(m + n, path, strlen(path));
+    send(m, n + (int)strlen(path), &ok);
     w.due = !ok;
     if (w.st == kNone) w.st = kLoading;
   }
@@ -223,9 +233,8 @@ struct Voices {
     for (int r = 1; r <= kRows; ++r)   // (two rows may name one content: one entry)
       if (row[r].st != kNone && row[r].entry == entry) told(r, d), state(r, entry, ready, loading, slot, frames);
   }
-  void told(int r, const uint8_t* d) {   // what the pool found in the row's file; no room for it is no fault of the file
-    if (d[7] == 2) list->info(pools::kSamples, code_of(r), pools::kRead, get5(d + 14), get5(d + 19), d[25]);
-    else if (d[7] == 3 && !(d[8] & 4)) list->info(pools::kSamples, code_of(r), pools::kMissing, 0, 0, 0);
+  void told(int r, const uint8_t* d) {   // what the pool found in the row's file
+    if (d[7] == 2) list->info(pools::kSamples, code_of(r), get5(d + 14), get5(d + 19), d[25]);
   }
   void state(int r, uint32_t entry, bool ready, bool loading, uint32_t slot, uint32_t frames) {
     Row& w = row[r];
@@ -257,6 +266,10 @@ struct Voices {
     for (int k = 0; k < kVoices; ++k)
       if (v[k].on && row[r].asked >> k & 1) tell_kind(k, r);
     if (selected(r)) want(r);
+  }
+  void refound(int code) {   // its file is there again, or under another name: loaded unless its samples are here
+    const int r = row_of(code);
+    if (r && row[r].st == kNone && selected(r)) want(r);
   }
   void files_came() {   // the rows in use whose file was not there: asked for again
     for (int r = 1; r <= kRows; ++r)
