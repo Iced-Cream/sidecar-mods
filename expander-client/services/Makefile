@@ -26,6 +26,7 @@ COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-
 CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 CFLAGS := $(COMMON) -std=c99
 INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
+play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 CINC := -I$(ENG)/MDKit -I$(ENG)/MDKit/glue
 LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/blob/exb.ld
 
@@ -64,8 +65,8 @@ samples_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp)
-play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
+  seq/xcmd.cpp arp/arp.cpp inst_alloc.cpp ui/canvas.cpp ui/widgets.cpp)
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 
@@ -85,12 +86,13 @@ $(1)_AOBJ := $$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))
 $(1)_HOBJ := $$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
+	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $$($(1)_AFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
 build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/host
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp   # (page_draw.cpp includes it)
 
 define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp

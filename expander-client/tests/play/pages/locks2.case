@@ -1,0 +1,95 @@
+# A trig held and a page key: that page's locks, for every machine's names, then turned, conditions, slides, cleared
+machine 1 0x38      # gran
+machine 2 0x1a      # chop
+machine 5 0x79      # live
+machine 6 0x23      # dsps
+machine 7 0x25 sampler      # sampler
+machine 9 0x44      # md
+frames 2400000
+4800 page 1
++9600 edit seq=track:1:on
++0 edit seq=step:1:1:60:100
++4800 page 1
++4800 key 0 1
++4800 tap 31
++4800 shot gran_src
++4800 tap 32
++4800 shot gran_smpl
++4800 key 0 0
++4800 edit seq=clear:1
++0 edit seq=track:1:off
++9600 edit seq=track:2:on
++0 edit seq=step:2:1:60:100
++4800 page 2
++4800 key 0 1
++4800 tap 31
++4800 shot chop_src
++4800 tap 32
++4800 shot chop_smpl
++4800 key 0 0
++4800 edit seq=clear:2
++0 edit seq=track:2:off
++9600 edit seq=track:5:on
++0 edit seq=step:5:1:60:100
++4800 page 5
++4800 key 0 1
++4800 tap 31
++4800 shot live_src
++4800 tap 32
++4800 shot live_smpl
++4800 key 0 0
++4800 edit seq=clear:5
++0 edit seq=track:5:off
++9600 edit seq=track:6:on
++0 edit seq=step:6:1:60:100
++4800 page 6
++4800 key 0 1
++4800 tap 31
++4800 shot dsps_src
++4800 tap 32
++4800 shot dsps_smpl
++4800 key 0 0
++4800 knob 6 12 10
++4800 key 0 1
++4800 tap 31
++4800 shot dsps_src_mode
++4800 tap 32
++4800 shot dsps_smpl_mode
++4800 key 0 0
++4800 edit seq=clear:6
++0 edit seq=track:6:off
++9600 edit seq=track:7:on
++0 edit seq=step:7:1:60:100
++4800 page 7
++4800 key 0 1
++4800 tap 31
++4800 shot sampler_src
++4800 tap 32
++4800 shot sampler_smpl
++4800 key 0 0
++4800 knob 7 12 78
++4800 key 0 1
++4800 tap 31
++4800 shot sampler_src_mode
++4800 tap 32
++4800 shot sampler_smpl_mode
++4800 key 0 0
++4800 edit seq=clear:7
++0 edit seq=track:7:off
++9600 edit seq=track:9:on
++0 edit seq=step:9:1:60:100
++4800 page 9
++4800 key 0 1
++4800 tap 31
++4800 shot md_src
++4800 tap 32
++4800 shot md_smpl
++4800 key 0 0
++4800 knob 9 9 0
++0 knob 9 10 100
++4800 key 0 1
++4800 tap 31
++4800 shot md_fm
++4800 key 0 0
++4800 edit seq=clear:9
++0 edit seq=track:9:off

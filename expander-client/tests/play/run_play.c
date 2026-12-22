@@ -9,7 +9,8 @@
 //   sends are only counted), --over US (with --time: each step over that)
 // CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
 //   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
-//   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT
+//   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT,
+//   H shot NAME OPEN KEYS LEDS PAGELEDS PICTURE the SEQ page (check_page.py)
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
@@ -89,7 +90,48 @@ static int my_lock(int inst, int index, int value, int delay) {
   if (value == EXB_UNLOCK && !was) return 0;
   return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? box_param[t][index] : value, 0, 0, delay);
 }
+// The box's keys, the OS's codes with the names its profile gives them (expander-core box/ar2/profile.toml): the code on
+// the wire is the place in this list
+static const struct { const char* name; int code; } keys[] = {
+  {"T1", 0}, {"T2", 1}, {"T3", 2}, {"T4", 3}, {"T5", 4}, {"T6", 5}, {"T7", 6}, {"T8", 7}, {"T9", 8}, {"T10", 9}, {"T11", 10},
+  {"T12", 11}, {"T13", 12}, {"T14", 13}, {"T15", 14}, {"T16", 15}, {"FX", 0x10}, {"MUTE", 0x11}, {"TRIG", 0x30}, {"SRC", 0x31},
+  {"SMPL", 0x32}, {"FLTR", 0x33}, {"AMP", 0x34}, {"LFO", 0x35}, {"LEFT", 0x40}, {"RIGHT", 0x41}, {"UP", 0x42}, {"DOWN", 0x43},
+  {"YES", 0x44}, {"NO", 0x45}, {"RECORD", 0x50}, {"PLAY", 0x51}, {"STOP", 0x52}, {"PUSH A", 0x70}, {"PUSH B", 0x71},
+  {"PUSH C", 0x72}, {"PUSH D", 0x73}, {"PUSH E", 0x74}, {"PUSH F", 0x75}, {"PUSH G", 0x76}, {"PUSH H", 0x77}, {"PUSH LEVEL", 0x78},
+  {"FUNC", 0x80}, {"SONG", 0x81}, {"CHAIN", 0x82}, {"PAGE", 0x84}};
+#define KEYS (int)(sizeof keys / sizeof *keys)
+static int page_open, page_asked = -1, page_dirty;     // the box's page
+static uint8_t key_mask[16], canvas[64 * 16];
+static char trig_leds[40], page_leds[12];
+static struct { int track, param; char name[20]; } names[64];   // the services' names for parameters
+static int nnames, sampler[TRACKS];
+static int wire_of(int code) {
+  for (int k = 0; k < KEYS; ++k)
+    if (keys[k].code == code) return k;
+  return -1;
+}
+static int key_taken(int code) { return key_mask[wire_of(code) >> 3] >> (wire_of(code) & 7) & 1; }
+static int my_page(int open) { return page_asked = open, 0; }
+static int my_dirty(void) { return page_dirty = 1, 0; }
+static int my_keys(const uint8_t* m, int n, int encoders) {
+  if (n < 0 || n > 16 || !encoders) return -1;
+  return memset(key_mask, 0, sizeof key_mask), memcpy(key_mask, m, (size_t)n), 0;
+}
+static int my_info(int inst, int index, struct exb_param* out) {
+  int t = inst / 100;
+  if (inst < 0 || t >= TRACKS || inst % 100 >= granted[t] || index < 0 || index > 15) return -1;
+  memset(out, 0, sizeof *out);
+  snprintf(out->name, sizeof out->name, "P%d", index + 1);
+  if (index == 11) snprintf(out->name, sizeof out->name, "%s", sampler[t] ? "PLAY" : "MOD");
+  for (int k = 0; k < nnames; ++k)
+    if (names[k].track == t && names[k].param == index) memcpy(out->name, names[k].name, sizeof out->name);
+  return 0;
+}
 static int my_tell(const void* d, int n) {
+  const uint8_t* m = d;
+  char* leds = n > 2 && m[0] == 0x34 ? trig_leds : n > 2 && m[0] == 0x2F ? page_leds : 0;
+  if (leds) *leds = 0;
+  for (int k = m[0] == 0x34 ? 3 : 2; leds && (m[0] == 0x2F || m[2]) && k < n; ++k) leds += sprintf(leds, "%02x", m[k]);
   printf("%lld tell", (long long)frame);
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
   return printf("\n"), 0;
@@ -105,6 +147,13 @@ static void my_clock(struct exb_clock* c) { *c = clk; }
 static int my_live(struct exb_live* l) { return *l = live, 0; }
 static int my_value(int inst, int p) { return inst / 100 < TRACKS && p < 16 ? box_param[inst / 100][p] : -1; }
 static int my_profile(int tag, int index, void* buf, int cap) {
+  if (tag == 0x07) {
+    uint8_t b[24] = {(uint8_t)index};
+    if (index < 0 || index >= KEYS) return -1;
+    int n = 1 + (int)strlen(keys[index].name);
+    memcpy(b + 1, keys[index].name, (size_t)n - 1);
+    return memcpy(buf, b, (size_t)(n < cap ? n : cap)), n;
+  }
   if (tag != 0x0A || index || stamp_lead < 0 || cap < 4) return -1;
   uint8_t b[4] = {32, 0, (uint8_t)stamp_lead, (uint8_t)(stamp_lead >> 8)};
   return memcpy(buf, b, 4), 4;
@@ -136,6 +185,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_core", (exb_fn)my_core}, {"exb_log", (exb_fn)my_log}, {"exb_part", (exb_fn)my_part},
     {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
+    {"exb_param_info", (exb_fn)my_info}, {"exb_page", (exb_fn)my_page}, {"exb_page_dirty", (exb_fn)my_dirty}, {"exb_keys", (exb_fn)my_keys},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
@@ -205,18 +255,20 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 16; ++k) box_param[t][k] = 64 * 128;
   }
   char l[400];
+  long long last = 0;
   while (fgets(l, sizeof l, cf)) {
     l[strcspn(l, "#\r\n")] = 0;
     long long at;
     int k = 0, t, v;
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
-    else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8;
+    else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8, sampler[t - 1] = strstr(l, "sampler") != 0;
+    else if (sscanf(l, "name %d %d %19s", &t, &v, names[nnames].name) == 3) names[nnames].track = t - 1, names[nnames++].param = v - 1;
     else if (sscanf(l, "voices %d %d", &t, &v) == 2) granted[t - 1] = v;
     else if (sscanf(l, "scale %d %d", &t, &v) == 2) len = t, speed = v;
     else if (sscanf(l, "stamplead %d", &t) == 1) stamp_lead = t;
     else if (sscanf(l, "room %d", &t) == 1) recs_max = t;
-    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = at, snprintf(cmds[ncmds++].s, 300, "%s", l + k);
+    else if (sscanf(l, "%lld %n", &at, &k) == 1 && k && ncmds < 8192) cmds[ncmds].at = last = l[0] == '+' ? last + at : at, snprintf(cmds[ncmds++].s, 300, "%s", l + k);
   }
   clk.tempo = (uint32_t)(bpm * 10 + 0.5);
   static uint8_t imem[4096] __attribute__((aligned(64)));
@@ -235,8 +287,18 @@ int main(int argc, char** argv) {
   int64_t k16 = 0, t0 = 0, base = 0;   // the sixteenth since the start, the start's frame, the pattern's first sixteenth
   uint32_t* took = malloc(sizeof *took * (size_t)(frames / 48 + 2));
   int64_t held_until = -1;
+  int func = 0;
   for (int pass = 0; frame < frames; ++pass, frame += 48) {
     us = 1000000 + (uint64_t)frame * 125 / 6, us_extra = 0;
+    if (page_asked >= 0) {
+      if (page_asked != page_open) event(EXB_EV_PAGE, 0, (uint32_t)(page_open = page_asked));
+      page_asked = -1;
+    }
+    // draw(), between the steps (the runtime runs it beside them)
+    if (page_dirty && page_open && c.control->draw) {
+      struct exb_canvas cv = {128, 64, 16, EXB_PIX_BITS(1), canvas};
+      page_dirty = 0, c.control->draw(inst, &cv);
+    }
     for (; at < ncmds && cmds[at].at <= frame; ++at) {
       char* s = cmds[at].s;
       int p = 0, q = 0, v = 0, w = 0;
@@ -251,6 +313,29 @@ int main(int argc, char** argv) {
       } else if (!strcmp(s, "stop") || !strcmp(s, "pause")) {
         playing = 0, clk.state = s[0] == 's' ? EXB_STOP : EXB_PAUSE;
         event(EXB_EV_CLOCK, 0, 0);
+      } else if (sscanf(s, "page %d", &p) == 1) {
+        uint8_t d[] = {0x30, 1, (uint8_t)(0x0F + p), 1, 0};
+        if (p) msg(d, sizeof d);
+        else page_asked = 0;
+      } else if (sscanf(s, "select %d", &p) == 1) {
+        uint8_t d[] = {0x49, 1, 2, (uint8_t)(p - 1)};
+        msg(d, sizeof d);
+      } else if (!strncmp(s, "key ", 4) || !strncmp(s, "tap ", 4)) {
+        q = 1, sscanf(s + 4, "%x %d", (unsigned*)&p, &q);
+        for (; q >= 0; q = s[0] == 't' && q ? 0 : -1) {
+          if (p == 0x80) func = q;
+          uint8_t d[] = {0x31, 1, (uint8_t)(p >> 7), p & 127, (uint8_t)q};
+          if (page_open) event(EXB_EV_KEY, (uint32_t)wire_of(p), (uint32_t)q);
+          else msg(d, sizeof d);
+        }
+      } else if (sscanf(s, "turn %d %d", &p, &q) == 2) {
+        uint8_t d[] = {0x32, 1, (uint8_t)p, (uint8_t)(q + 64), (uint8_t)func};
+        if (page_open) event(EXB_EV_ENCODER, (uint32_t)p, (uint32_t)q);
+        else msg(d, sizeof d);
+      } else if (!strncmp(s, "shot ", 5)) {
+        printf("%lld shot %s %d %d%d%d%d %s- %s- ", (long long)frame, s + 5, page_open, key_taken(0), key_taken(0x44), key_taken(0x42), key_taken(0x78), trig_leds, page_leds);
+        for (size_t k = 0; k < sizeof canvas; ++k) printf("%02x", canvas[k]);
+        printf("\n");
       } else if (sscanf(s, "pattern %d %d", &p, &q) == 2) {
         int i = item_of(p), j = item_of(q);
         if (live.pattern != i) live.pattern = (uint16_t)i, event(EXB_EV_LIVE, 0, 0);

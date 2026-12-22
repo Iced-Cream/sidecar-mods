@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
 // side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
-// patterns as records), live.cpp (pads and trigs). README.md has the messages.
+// patterns as records), live.cpp (pads and trigs), page_svc.cpp (the SEQ page's keys and opening: page.h). README.md has the messages.
 #pragma once
 #include <stdint.h>
 
@@ -33,6 +33,8 @@ void track(int vi, int r);                   // voice vi's next notes are track 
 int part(int r, int* first);                 // track r's instances now
 int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
 int playing(int r, int k);                   // the same, a lock over it
+const char* label(int r, int k, char* b, int cap);   // machine parameter k's name on the Rytm (labels.cpp), "" unused
+bool grain(int r);                                    // DSP SAMPLE or SAMPLER in its GRAIN mode, whose knobs have other names
 void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
 void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
 void trig_off(int r);
@@ -86,6 +88,11 @@ bool waiting();                              // the pattern to play is still bei
 bool jobs();                                 // one piece of loading or saving; true: more to do
 bool watch();                                // a pinned track's silence is not told yet
 bool work();                                 // something plays, waits or is to be saved: wake again soon
+
+// The SEQ page (seq_page.h; seq.h has ui_key, ui_enc, view_request, selected_track, page_closed)
+void page_hello();                           // the box forgot its LEDs
+bool page_busy();                            // a time runs on the page that no event ends: wake again soon
+bool picture(uint32_t ms, bool all);         // what the page shows into page::back() (page.h); false: as before
 
 bool edit(const char* line, char* out, int cap);   // an edit line (upstream's console: seq=...)
 }  // namespace seq

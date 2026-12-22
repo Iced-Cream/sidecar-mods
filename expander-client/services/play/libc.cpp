@@ -47,7 +47,7 @@ long strtol(const char* s, char** end, int base) {   // glibc's atoi is an inlin
 }
 long long llround(double x) { return x < 0 ? -(long long)(0.5 - x) : (long long)(x + 0.5); }
 
-// Integers, strings and characters: %d %u %x %c %s %%, with l and ll, a width and leading zeros. The length written
+// Integers, strings and characters: %d %u %x %c %s %%, with l and ll, a width, leading zeros and a precision. The length written
 // (without the end), at most cap - 1.
 int vsniprintf(char* out, size_t cap, const char* f, va_list ap) {
   size_t n = 0;
@@ -61,13 +61,15 @@ int vsniprintf(char* out, size_t cap, const char* f, va_list ap) {
     }
     ++f;
     char pad = ' ';
-    int width = 0, longs = 0;
+    int width = 0, longs = 0, prec = -1;
     if (*f == '0') pad = '0', ++f;
     for (; *f >= '0' && *f <= '9'; ++f) width = width * 10 + (*f - '0');
+    if (*f == '.')
+      for (prec = 0, ++f; *f >= '0' && *f <= '9'; ++f) prec = prec * 10 + (*f - '0');
     for (; *f == 'l'; ++f) ++longs;
     if (*f == 's') {
       const char* s = va_arg(ap, const char*);
-      for (s = s ? s : "?"; *s; ++s) put(*s);
+      for (s = s ? s : "?"; prec && *s; ++s, --prec) put(*s);   // (-1: no end but the string's)
     } else if (*f == 'c') {
       put((char)va_arg(ap, int));
     } else if (*f == 'd' || *f == 'u' || *f == 'x') {
@@ -84,6 +86,7 @@ int vsniprintf(char* out, size_t cap, const char* f, va_list ap) {
       int k = 0;
       do d[k++] = "0123456789abcdef"[u % base], u /= base;
       while (u);
+      if (prec == 0 && k == 1 && d[0] == '0') k = 0;   // (%.0d of 0 is nothing)
       if (neg) put('-');
       for (int w = width - (neg ? 1 : 0); w > k; --w) put(pad);
       while (k) put(d[--k]);

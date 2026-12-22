@@ -7,6 +7,8 @@
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
 // services are one voice an instance too. UNISON plays one instance a note: the services take no detune or pan yet.
+#include <string.h>
+
 #include "exb.h"
 #include "inst.h"
 #include "nmach.h"
@@ -82,6 +84,14 @@ namespace ui {
 int remote_track_voice(int r) { return r < 0 || r >= kTracks || tk[r].vb < 0 || tk[r].vb == 0x7F ? -1 : tk[r].vb & 7; }
 int remote_track_machine(int r) {
   return r < 0 || r >= kTracks || tk[r].vb < 0 ? -1 : tk[r].vb == 0x7F ? 0x7F : machine_of((uint8_t)tk[r].vb);
+}
+bool remote_track_smpl(int r) {   // the 33 has one byte for DSP SAMPLE and SAMPLER: their services name P12 differently
+  struct exb_param p;
+  return remote_track_machine(r) == kDspSample && tk[r].count > 0 && exb_param_info(tk[r].first, 11, &p) == 0 && !memcmp(p.name, "PLAY", 5);
+}
+int remote_track_param(int r, int k) {
+  int x = voice::held(r, k);
+  return x < 0 ? 64 : x >> 7;
 }
 }  // namespace ui
 
@@ -211,6 +221,17 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
   if (held[l]) send(t.first + l, EXB_EV_RELEASE, was[l], 0);
   send(t.first + l, EXB_EV_TRIG, play, vel);
   return true;
+}
+bool resolve_for(int vi, const seq::PolyCfg& cfg, Resolved* r, int* machine) {
+  for (int t = 0; t < kTracks; ++t) {
+    if (vi < 0 || ui::remote_track_voice(t) != vi) continue;
+    const Decl* d = builtin(ui::remote_track_machine(t));
+    if (!d) return false;
+    *r = resolve(cfg, *d), *machine = ui::remote_track_machine(t);
+    if (d->own_pool && !cfg.voices) r->clamped = false;
+    return true;
+  }
+  return false;
 }
 void play_off(int vi, int note) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;

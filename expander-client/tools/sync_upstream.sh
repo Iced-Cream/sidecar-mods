@@ -25,6 +25,8 @@ CORE=(
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
   mod/target.h
   chop/slicemap.h chop/slicemap.cpp
+  sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp
+  ui/fonts/font3x5.h ui/fonts/font5x7.h ui/fonts/LICENSE
 )
 PLUGINS=(sc_acid mist v2_test api3_test ufx_bbd)
 tmp=$(mktemp -d)
