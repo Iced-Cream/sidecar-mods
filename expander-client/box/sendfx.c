@@ -377,7 +377,6 @@ static int sfx_send_word(void) {                        /* the current track's s
 
 /* --- the knobs ---------------------------------------------------------------------------------------------------- */
 CORE_KNOBS;
-CORE_PAGES;
 #define SFX_KNOBS 18
 enum { K_SEND = 0, K_KIT = 2, K_LOCK = 10 };            /* SFX1 SFX2; TYPE ROUT BASE WID a slot; P2..P5 a slot */
 struct sfx_knob { uint8_t s, f; };                      /* the slot (or send) and its field */
@@ -521,17 +520,19 @@ static const struct core_knob_face *sfx_face(int32_t id, void *sound) {
 }
 const struct core_knob_faces sfx_faces = { CORE_KNOB(0), CORE_KNOB(SFX_KNOBS - 1), sfx_face };
 
-/* the pages: a second press of AMP on a drum track, of DELAY and of REVERB on the FX track */
-const struct core_page sfx_page_amp = { CORE_PAGE(0), "AMPLITUDE 2", { CORE_KNOB(K_SEND), CORE_KNOB(K_SEND + 1) } };
+/* the pages: a second press of AMP on a drum track, of DELAY and of REVERB on the FX track. Fixed page ids,
+   because the +Drive's linker gives none out; a flashed mod's "pages" start at 12 and keep clear of them. */
+#define SFX_PAGE_ID 100                                 /* ..102 */
+const struct core_page sfx_page_amp = { SFX_PAGE_ID, "AMPLITUDE 2", { CORE_KNOB(K_SEND), CORE_KNOB(K_SEND + 1) } };
 #define SFX_PAGE(sym, s, title) \
-  const struct core_page sym = { CORE_PAGE(1 + (s)), title, { CORE_KNOB(K_KIT + 4 * (s)), CORE_KNOB(K_KIT + 4 * (s) + 1), \
+  const struct core_page sym = { SFX_PAGE_ID + 1 + (s), title, { CORE_KNOB(K_KIT + 4 * (s)), CORE_KNOB(K_KIT + 4 * (s) + 1), \
     CORE_KNOB(K_LOCK + 4 * (s)), CORE_KNOB(K_LOCK + 4 * (s) + 1), CORE_KNOB(K_LOCK + 4 * (s) + 2), \
     CORE_KNOB(K_LOCK + 4 * (s) + 3), CORE_KNOB(K_KIT + 4 * (s) + 2), CORE_KNOB(K_KIT + 4 * (s) + 3) } }
 SFX_PAGE(sfx_page_1, 0, "SEND FX 1");
 SFX_PAGE(sfx_page_2, 1, "SEND FX 2");
-const struct core_view_page sfx_view_amp = { CORE_VIEW_AMP, CORE_PAGE(0), 0 };
-const struct core_view_page sfx_view_1 = { CORE_VIEW_DELAY, CORE_PAGE(1), 0 };
-const struct core_view_page sfx_view_2 = { CORE_VIEW_REVERB, CORE_PAGE(2), 0 };
+const struct core_view_page sfx_view_amp = { CORE_VIEW_AMP, SFX_PAGE_ID, 0 };
+const struct core_view_page sfx_view_1 = { CORE_VIEW_DELAY, SFX_PAGE_ID + 1, 0 };
+const struct core_view_page sfx_view_2 = { CORE_VIEW_REVERB, SFX_PAGE_ID + 2, 0 };
 
 /* --- locks -------------------------------------------------------------------------------------------------------- */
 

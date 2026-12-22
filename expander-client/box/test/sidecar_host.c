@@ -14,12 +14,8 @@ static int sc_marks;
 #include <analog-rytm-mk2/obsend.h>
 #undef CORE_KNOBS
 #undef CORE_KNOB
-#undef CORE_PAGES
-#undef CORE_PAGE
 #define CORE_KNOBS struct sc_unused
 #define CORE_KNOB(k) (555 + (k))
-#define CORE_PAGES struct sc_unused
-#define CORE_PAGE(k) (12 + (k))
 enum { sfx1_type, sfx1_rout, sfx1_base, sfx1_wid, sfx1_p2, sfx1_p3, sfx1_p4, sfx1_p5,
        sfx2_type, sfx2_rout, sfx2_base, sfx2_wid, sfx2_p2, sfx2_p3, sfx2_p4, sfx2_p5, SFX_HOST_FIELDS };
 #define SFX_FIELD(sym) (0x20000000u | (sym))
