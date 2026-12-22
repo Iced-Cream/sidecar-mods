@@ -12,13 +12,16 @@
 //
 // Tables. The six built-ins (BASIC PWM VOCAL ORGAN FM SYNC, 64 frames each, about 11 MB) are generated once per loaded
 // copy into the shared part (init), read only after, so every instance plays them without a copy. They are TBL rows
-// A001..A006, as upstream's project template puts them. Any other row is a card table: it needs the mod's sample pool
-// (exb_pool_from, and the SAMPLES work package for the reads) and a control service that builds its levels; until
-// then such a row is silent here, as upstream's OFF, empty and missing rows are.
+// A001..A006, as upstream's project template puts them. What a row really is LIBRARY says ('W' 'W' and 'W' 'T',
+// ../library/library_svc.cpp): a built-in, nothing, or a card's table, whose levels it works out into a slot of its own
+// sample pool (../library/tables.h) and which is read there with exb_pool_pcm, as floats. Until it has answered A001..A006 are
+// the template's. As upstream: while a table loads the one before plays on (BASIC when there was none), and a trig waits
+// for it, 250 ms at most.
 //
 // Parameters, as the Rytm's WAVETABLE page: P1 TBL P2 POS P3 WARP P4 AMT P5 UNI P6 SUB P7 CUT P8 RES P9 ATK P10 DEC
 // P11 SUS P12 ENV P13 TBL B P14 POS B P15 MIX P16 FTYPE. FENV (the filter envelope's depth, upstream's console-only
 // wt=fenv) is parameter 17, -1..1 as 0..16383 with 8192 none.
+#include <initializer_list>
 #include <new>
 #include <math.h>
 #include <string.h>
@@ -36,7 +39,10 @@ constexpr int kSine = 1024;
 constexpr int kFenvParam = 17;
 enum { kWOff, kWSync, kWPwm, kWFm, kWFormant, kWQuant, kWBend, kWSqueeze, kWRm, kWarps };
 enum { kFDj, kFLp12, kFLp24, kFBp12, kFBp24, kFHp12, kFHp24, kFLadder, kFTypes };
-constexpr int kNoTable = kBuiltins;      // sel / selb: none
+constexpr int kSlots = 4;                // LIBRARY's tables: ids kBuiltins..
+constexpr int kNoTable = kBuiltins + kSlots;   // sel / selb: none
+constexpr int kCodes = 1024;
+constexpr uint32_t kLate = 250 * 48;     // wavetable.h kLateMs
 constexpr float kHeadAtkMs = 3.0f, kHeadRelMs = 15.0f;   // poly.h
 
 inline int eng_zone(float p, int n) {   // machines.h
@@ -52,8 +58,9 @@ inline int code_of(float p1) {   // lib/srclib.h: the pool row a TBL value names
   int lo = (int)((p1 - (float)i) * 128.0f + 0.5f);
   return (lo > 127 ? 7 : lo >> 4) * 128 + i;
 }
-// the table a pool row plays here: a built-in's id, or -1 (silent: OFF, or a card row; see the top)
-inline int builtin_of(int code) { return code >= 1 && code <= kBuiltins ? code - 1 : -1; }
+// What a pool row is: LIBRARY's 'W' 'T' kinds, and that it has not said
+enum Kind : uint8_t { kSilent = 0, kBuiltin, kLoading, kCard, kFailed, kAsk };
+struct RowIs { uint8_t kind, id; };
 
 // ---- the shared part: the built-ins' frames, the sine
 struct Shared {
@@ -345,6 +352,12 @@ struct Wt {
   bool b_off;
   float head_g, pos_s, posb_s, mix_s, amt_s;
   bool live, trig_seen;
+  RowIs is[kCodes];         // what LIBRARY said of the rows
+  bool chosen;              // the machine has knobs: its rows are asked for
+  bool told, heard_a, heard_b;   // LIBRARY was sent `sent`, and answered for each
+  int wait;                 // chunks until it is asked again
+  uint8_t sent[5];          // a, b, slots
+  struct { bool on; uint8_t note, vel; uint64_t frame; } pend;   // a trig that waits for its table
 
   void init() {
     memset(this, 0, sizeof *this);
@@ -355,6 +368,10 @@ struct Wt {
     sel = selb = kNoTable;
     want = wantb = -1;
     head_g = 1.0f;
+    for (int c = 0; c < kCodes; ++c) is[c] = template_row(c);
+  }
+  static RowIs template_row(int c) {
+    return !(c & 127) ? RowIs{kSilent, 0} : c <= kBuiltins ? RowIs{kBuiltin, (uint8_t)(c - 1)} : RowIs{kAsk, 0};
   }
   bool note_free(const Note& n) const { return n.done == n.seq; }
   uint32_t frand_u() { return rnd = rnd * 1664525u + 1013904223u; }
@@ -376,12 +393,18 @@ struct Wt {
     k.mix = clamp01(p[14] / 127.0f);
     k.ftype = eng_zone(p[15], kFTypes);
   }
-  bool silent_row(int e) const { return builtin_of(e) < 0; }
+  bool silent_row(int e) const { return is[e].kind == kSilent; }
+  bool failed(int e) const { return is[e].kind == kFailed; }
+  int resident(int e) const {   // the table id a row plays, -1 not here
+    return is[e].kind == kBuiltin ? is[e].id : is[e].kind == kCard ? kBuiltins + is[e].id : -1;
+  }
   void select_a() {
     int e = code_of(vp[0]);
     want = e;
     if (silent_row(e)) return;
-    sel = builtin_of(e);
+    const int t = resident(e);
+    if (t >= 0) sel = t;           // else the old table plays on while it loads
+    else if (sel >= kNoTable) sel = 0;   // nothing yet: BASIC meanwhile
   }
   bool b_heard() const {
     int wz = eng_zone(vp[2], kWarps);
@@ -399,7 +422,8 @@ struct Wt {
     b_off = false;
     wantb = e;
     bwant = true;
-    selb = builtin_of(e);
+    const int t = resident(e);
+    if (t >= 0) selb = t;
   }
   void b_fade_step() {   // upstream's b_fade_step on the control core's clock: kFadeMs, here in rendered frames
     if (b_off && b_off_frames >= 48 * 40) {
@@ -444,7 +468,7 @@ struct Wt {
   void trig(int note, int vel) {
     for (int i = 0; i < kPerVoice; ++i)
       if (!notes[i].live) release_note(notes[i]);
-    if (want >= 0 && silent_row(want)) return;   // an OFF / empty row (here: any row but the built-ins)
+    if (want >= 0 && silent_row(want)) return;   // an OFF / empty row
     start_note(note, vel, 1.0f);
   }
   void report(int note, int vel) {   // wt::report
@@ -452,9 +476,58 @@ struct Wt {
     select_a();
     select_b();
     live = true;
-    if (note >= 0) trig(note, vel);
+    if (note < 0) return;
+    if (resident(want) < 0 && !failed(want) && !silent_row(want)) {   // its table loads: the trig waits
+      pend.on = true, pend.note = (uint8_t)note, pend.vel = (uint8_t)vel, pend.frame = svc::cur()->frame;
+      return;
+    }
+    trig(note, vel);
+  }
+  // ---- LIBRARY
+  void rows_now(uint8_t m[5]) const {   // what it is to know: the rows, and the slots that play
+    const int a = chosen ? code_of(vp[0]) : 0, b = chosen && b_heard() ? code_of(vp[12]) : 0;
+    m[0] = (uint8_t)a, m[1] = (uint8_t)(a >> 8), m[2] = (uint8_t)b, m[3] = (uint8_t)(b >> 8), m[4] = 0;
+    for (const int t : {sel, selb})
+      if (t >= kBuiltins && t < kNoTable) m[4] |= (uint8_t)(1 << (t - kBuiltins));
+  }
+  bool to_tell() const {
+    uint8_t m[5];
+    rows_now(m);
+    return !told || !heard_a || !heard_b || memcmp(m, sent, sizeof m);
+  }
+  void tell() {   // once a chunk
+    uint8_t m[7] = {'W', 'W'};
+    rows_now(m + 2);
+    if (told && !memcmp(m + 2, sent, sizeof sent)) {
+      if ((heard_a && heard_b) || --wait > 0) return;   // (a table on its way: asked after too)
+    }
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) != 0) return;
+    memcpy(sent, m + 2, sizeof sent);
+    told = true, heard_a = false, heard_b = !(sent[2] | sent[3] << 8), wait = svc::kAskAgain;
+  }
+  void answer(int c, RowIs r) {
+    if (r.id >= (r.kind == kBuiltin ? kBuiltins : r.kind == kCard ? kSlots : 256) || r.kind > kFailed) return;
+    is[c] = r;
+    if (told && r.kind != kLoading) {
+      heard_a = heard_a || c == (sent[0] | sent[1] << 8);
+      heard_b = heard_b || c == (sent[2] | sent[3] << 8);
+    }
+    if (!chosen) return;
+    select_a(), select_b();
+    if (!pend.on || c != want || r.kind == kLoading) return;
+    pend.on = false;
+    if (svc::cur()->frame - pend.frame <= kLate) trig(pend.note, pend.vel);
+  }
+  void forget(uint8_t gone) {
+    for (int c = 0; c < kCodes; ++c)
+      if (is[c].kind >= kLoading) is[c].kind = kAsk;
+    const auto went = [&](int t) { return t >= kBuiltins && t < kNoTable && gone >> (t - kBuiltins) & 1; };
+    if (went(sel)) sel = 0;
+    if (went(selb)) selb = kNoTable;
+    told = false;
   }
   void silence() {
+    pend.on = false;
     for (int i = 0; i < kPerVoice; ++i) {
       Note& n = notes[i];
       n.held = n.live = false;
@@ -464,6 +537,7 @@ struct Wt {
   void event(const svc::Ev& e) {
     switch (e.type) {
       case EXB_EV_PARAM:
+        chosen = true;
         if (e.a < 16) vp[e.a] = (float)e.b / 128.0f;
         else if (e.a == kFenvParam) {
           float a = ((float)e.b - 8192.0f) / 8191.0f;
@@ -471,10 +545,11 @@ struct Wt {
         }
         break;
       case EXB_EV_TRIG:
-        trig_seen = true;
+        trig_seen = chosen = true;
         report(e.a, (int)e.b);
         break;
       case EXB_EV_RELEASE:   // wt::note_off
+        pend.on = false;
         for (int i = 0; i < kPerVoice; ++i)
           if (!notes[i].live) release_note(notes[i]);
         break;
@@ -483,7 +558,7 @@ struct Wt {
         want = wantb = -1;
         sel = selb = kNoTable;
         bwant = b_off = false;
-        live = false;
+        live = chosen = false;
         break;
       default:
         break;
@@ -491,14 +566,21 @@ struct Wt {
   }
   void settle() {   // a block's PARAM moves with no trig: a 0x03 report
     if (!trig_seen && live) report(-1, 0);
+    else if (!trig_seen && chosen) set_knobs(), select_a(), select_b();   // (nothing sounds: its tables are asked for)
     trig_seen = false;
   }
-  void msg(int, const uint8_t*, int) {}
-  bool sounding() const { return live; }
+  void msg(int, const uint8_t* d, int n) {
+    if (n == 2 && d[0] == 'S' && d[1] == 'N') forget(0xFF);   // a new LIBRARY, its slots empty
+    if (n < 3 || d[0] != 'W') return;
+    if (d[1] == 'N') forget(d[2]);
+    else if (d[1] == 'T' && n >= 6) answer((d[2] | d[3] << 8) & (kCodes - 1), RowIs{d[4], d[5]});
+  }
+  bool sounding() const { return live || to_tell(); }
 
   void render_add(float* out, int nfr);   // wavetable.cpp's render_add, for this voice
   bool render(int16_t* l, int16_t* r, bool) {
     b_fade_step();
+    tell();
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
@@ -511,12 +593,22 @@ struct Wt {
   }
 };
 
+// a table id's frames, for this process() call: null none, or it is being filled
+inline const float* table(int t, uint32_t* frames) {
+  *frames = 0;
+  if (t < 0 || t >= kNoTable) return nullptr;
+  if (t < kBuiltins) return *frames = kBuiltinFrames, g_sh->data[t];
+  struct exb_pool_info in;
+  const int16_t* p = exb_pool_pcm(t - kBuiltins, &in);
+  if (!p || in.channels != 2 || in.frames < (uint32_t)kFrameFloats) return nullptr;
+  return *frames = in.frames / kFrameFloats, reinterpret_cast<const float*>(p);   // (a float a stereo frame)
+}
+
 void Wt::render_add(float* out, int nfr) {
-  const uint32_t t = (uint32_t)sel, tb = (uint32_t)selb;
-  uint32_t nf = t < (uint32_t)kNoTable ? kBuiltinFrames : 0;
-  const float* data = nf ? g_sh->data[t] : nullptr;
-  uint32_t nfb = tb < (uint32_t)kNoTable ? kBuiltinFrames : 0;
-  const float* datab = nf && nfb ? g_sh->data[tb] : nullptr;
+  uint32_t nf, nfb;
+  const float* data = table(sel, &nf);
+  const float* datab = table(selb, &nfb);
+  if (!nf) datab = nullptr;
   const bool bon = datab != nullptr;
   const Knobs k = this->k;
   float p0 = pos_s, p1 = p0 + (k.pos - p0) * 0.12f;

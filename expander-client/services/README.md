@@ -25,7 +25,7 @@ python3 ../tests/refs/sizes.py                           # the sizes table
 | DAISYSP | `play_mono`'s DAISYSP branch, the render | 3 of 3 bit exact | STRING, longest ring, brightest strike |
 | 6-OP FM | `fm_select`, `fm_note_on`, poly.cpp's chord notes | 8 of 8 bit exact | a six-note chord on ROM 47 |
 | MD | core/md/md.cpp, voice_report's MD path | 30 of 30 bit exact | FM CY, every knob up |
-| WAVETABLE | core/wavetable/wavetable.cpp (built-in tables) | 24 of 24 bit exact | 8 notes, 7 unison lanes, QUANT, table B, LADDER |
+| WAVETABLE | core/wavetable/wavetable.cpp (card tables: LIBRARY below) | 24 of 24 bit exact | 8 notes, 7 unison lanes, QUANT, table B, LADDER |
 | DSP SAMPLE | `play_mono`'s DSP SAMPLE branch, `trigger_stream`'s RAM path, the dsps render | 12 of 12 bit exact (RAM) | STRCH on a stereo sample, RESON at full MIX |
 | SAMPLER | the same, SAMPLER's PLAY words, no resonator | 12 of 12 bit exact (RAM) | STRCH on a stereo sample |
 | LIVE IN | core/livein/livein.cpp `render`, `post` | 9 of 9 bit exact | MON TRIG, the gate and the limiter working |
@@ -48,7 +48,7 @@ the trig is the sequencer lane's, its note a slice's number).
 | DAISYSP | 65 KB | 64 KB | 8 KB | 8 KB | - |
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
-| WAVETABLE | 65 KB | 64 KB | 3 KB | 3 KB | 10.6 MB |
+| WAVETABLE | 26 KB | 64 KB | 6 KB | 6 KB | 10.6 MB |
 | DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
 | SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
 | LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
@@ -146,9 +146,9 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **`:force`** after an unload is new: it takes the row while it plays, as it does after `set`.
 - **A 0.5.3 card's folders** move into the shared folder, and its settings into the mod's own, at the first start
   (`EXB_JOB_ADOPT`, D10).
-- **In use** counts DSP SAMPLE's, SAMPLER's, GRANULAR's, CHOP's and MULTISAMPLE's voices. WAVETABLE does not say its row
-  to this service yet, so WAVETABLES' rows are never "in use". A machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), slice maps, table levels, presets,
+- **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
+  machine that rests in its track's group still counts.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), slice maps, presets,
   bundles, the recorder and the sampler.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
@@ -170,6 +170,22 @@ from expander-runtime.
   not among those that move; moved into `Expander/shared` by hand, the files are found by their content.
 - **Step times** for three full lists with 21,000 samples of instruments, the least of twelve host runs for each step: 14 us
   at most. Times three is an estimate for a Pi 4 (42 us); not measured on one.
+
+**WAVETABLE's tables** (`tables.h`, `levels.h`; upstream's loader in `core/wavetable/wavetable.cpp`): a WAVETABLES row's file is
+read, each frame (256 at most) worked out into ten band-limited levels, and the voices read them from this service's own
+sample block. Needs `exb_pool_fill` from expander-runtime (PR 114).
+
+- **Memory**: four tables of up to 7.4 MB and the file being read, 8 MB, so 37.5 MB wanted. Without it the service does all
+  else and card tables stay out: the voices play the table before, or BASIC.
+- **The same levels to the bit** as 0.5.3's, on x86-64 and AArch64: `make check-levels`. A frame takes upstream 176 us in one
+  go on a PC, so it is cut into bites, the longest 16 us on a PC for frames of 2048 samples (31 us for 16384): about 50 us
+  on a Pi 4 by the host x 3 rule, not measured on one.
+- **While a table loads** the one before plays on, and a trig waits for it, 250 ms at most, as upstream.
+- **Four tables at a time**, every voice's A before any B. When all four are played and a voice picks a fifth, a slot whose
+  voices all have another row by now is given up. Upstream waits for ever there: four tracks with a table each cannot
+  change to a fifth.
+- **A file that makes no table** is said in the log and read again when a voice picks the row again.
+- **Frames longer than 8192 samples** (a `clm ` chunk may say up to 16384) are read whole; 0.5.3 writes past its buffer.
 
 **The card's index** (`index.cpp`; upstream's `core/lib/library.cpp`): every .wav, .aif, .sfz and .elmulti of the shared folder
 with its size, time and sha256. The runtime reads and hashes (`exb_file_list`, `exb_file_hash`; needs its entries' `time`,
@@ -263,6 +279,7 @@ browser.
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+`../tests/pool/test_tables.py`: card tables;
 `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.
