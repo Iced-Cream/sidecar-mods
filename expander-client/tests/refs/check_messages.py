@@ -101,30 +101,40 @@ def chop(lines, trigs=((0, 60),), **kw):
     return run("chop", lines + sc.report(0, par) + ev, **kw)
 
 
-grid, sent = chop(mono)
-check("CHOP: a row without a map plays GRID 16 and says so once", first(grid) is not None and sent.count(b"CR\x01\x00") == 1)
+grid, sent = chop(mono + sc.no_map(1))
+ASKS = b"CR\x01\x00"
+check("CHOP: a row without a map plays GRID 16 at once", first(grid) is not None and first(grid) < 60)
+y, sent = chop(mono)
+check("CHOP: ... after 200 ms without an answer, asked for every 50 ms", first(y) is not None and 9500 < first(y) < 9800 and
+      sent[:9].count(ASKS + bytes(4)) >= 1 and 9 <= sent.count(ASKS + bytes(4)) <= 11)
+y, sent = chop(mono + sc.no_map(1, at=2400))
+check("CHOP: ... a trig waits for the answer, which ends the asking", first(y) is not None and 2400 - A.block < first(y) < 2460 and
+      sent.count(ASKS + bytes(4)) == 1)
 last = max(i for i, v in enumerate(grid) if v)
 check("CHOP: ... its slice is a sixteenth of the sample", 2900 <= last <= 3100)
 y, sent = chop(mono + sc.chop_map(slices(4), 1, 48000))
-check("CHOP: a map sent is the one it plays, and none is asked for", 11900 < max(i for i, v in enumerate(y) if v) < 12100 and
-      not any(m[:2] == b"CR" for m in sent))
-y, _ = chop(mono + sc.chop_map(slices(4), 1, 48000, at=6000), ((0, 60), (9000, 60)))
+check("CHOP: a map sent is the one it plays, and it says that it has it", 11900 < max(i for i, v in enumerate(y) if v) < 12100 and
+      ASKS + b"\1\0\0\0" in sent and ASKS + bytes(4) not in sent)
+y, _ = chop(mono + sc.no_map(1) + sc.chop_map(slices(4), 1, 48000, at=6000), ((0, 60), (9000, 60)))
 check("CHOP: a map changed counts from the next hit", y[:9000] == grid[:9000] and 20900 < max(i for i, v in enumerate(y) if v) < 21100)
-y, _ = chop(POOL + told(2400) + told(2400, 1))
+y, sent = chop(mono + sc.chop_map(slices(4), 1, 48000) + ["msg 6000 " + b"CX\0\0".hex()] + sc.no_map(1, at=6600), ((0, 60), (9000, 60)))
+check("CHOP: a map taken back is asked for again and played no more", 11900 < max(i for i, v in enumerate(y) if v) < 12100 and
+      ASKS + bytes(4) in sent)
+y, _ = chop(POOL + sc.no_map(1) + told(2400) + told(2400, 1))
 check("CHOP: a trig waits for its sample", first(y) is not None and 2400 - A.block < first(y) < 2430)
-y, _ = chop(POOL + told(12100))
+y, _ = chop(POOL + sc.no_map(1) + told(12100))
 check("CHOP: 250 ms at most", first(y) is None)
 alt, _ = chop(mono + sc.chop_map(slices(4, alt=0), 1, 48000, alts=[(4, 48000)]))
 own, _ = run("chop", mono + sc.chop_map([[0, 48000] + slices(1)[0][2:]] * 2, 2, 48000) + sc.report(0, [2] + par[1:]) +
              sc.report(0, [2] + par[1:], 60))
 check("CHOP: a RESAMPLE'd slice plays its own sample, whole", first(alt) is not None and alt == own)
 lazy = f"msg 0 {b'CL'.hex()}01"
-y, sent = run("chop", mono + sc.report(0, par) + ["msg 1200 434c01"] + sc.report(7200, par, 60) + ["msg 12000 434c00"])
+y, sent = run("chop", mono + sc.no_map(1) + sc.report(0, par) + ["msg 1200 434c01"] + sc.report(7200, par, 60) + ["msg 9600 434c02", "msg 12000 434c00"])
 taps = [struct.unpack("<I", m[2:])[0] for m in sent if m[:2] == b"CT"]
-check("CHOP: LAZY plays the sample, a trig is a tap with the frames played", len(taps) == 1 and 5974 <= taps[0] <= 6026 + A.block and
+check("CHOP: LAZY plays the sample, a trig is a tap with the frames played", len(taps) == 2 and 2300 < taps[1] - taps[0] < 2500 and 5974 <= taps[0] <= 6026 + A.block and
       first(y) is not None and first(y) > 1200 - A.block)
 check("CHOP: ... and 0 ends it", all(v == 0 for v in y[12000 + 96 + 36:]))
-y, _ = run("chop", mono + sc.report(0, par) + ["msg 1200 43410240", "release 2400 60"])
+y, _ = run("chop", mono + sc.no_map(1) + sc.report(0, par) + ["msg 1200 43410240", "release 2400 60"])
 check("CHOP: an audition plays its slice to the end", first(y) is not None and first(y) > 1200 - A.block and
       4100 - A.block < max(i for i, v in enumerate(y) if v) < 4250)
 

@@ -101,14 +101,19 @@ def read_map(path):
     return [[int(x) for x in ln.split()] for ln in path.read_text().splitlines() if ln and ln[0] != "#"]
 
 
-def chop_map(slices, row, frames, at=0, alts=()):
-    """A slice map as the control service sends it: 'C' 'B', 'C' 'S', 'C' 'E'. alts: (pool slot, frames)."""
+def no_map(row, at=0):
+    """LIBRARY's word that a row has no slice map: GRID 16."""
+    return [f"msg {at} {(b'CK' + struct.pack('<HIB', row, 0, 0)).hex()}"]
+
+
+def chop_map(slices, row, frames, at=0, alts=(), id=1):
+    """A slice map as LIBRARY sends it: 'C' 'B', 'C' 'S', 'C' 'E'. alts: (pool slot, frames)."""
     out = [b"CB" + struct.pack("<HBBIB", row, len(slices), len(alts), frames, 0) + b"".join(struct.pack("<HI", *a) for a in alts)]
     for k in range(0, len(slices), 40):
         part = slices[k:k + 40]
         out.append(b"CS" + struct.pack("<HBB", row, k, len(part)) +
                    b"".join(struct.pack("<IIbbbBHHBBhBBBBHBbBB", *s) for s in part))
-    return [f"msg {at} {m.hex()}" for m in out + [b"CE" + struct.pack("<H", row)]]
+    return [f"msg {at} {m.hex()}" for m in out + [b"CE" + struct.pack("<HI", row, id)]]
 
 
 def chop(refs):
@@ -130,6 +135,8 @@ def chop(refs):
         lines = sample_rows(refs, ("steps", "steps_st"))
         if path.exists():
             lines += chop_map(read_map(path), p[0], frames_of(d / ("steps.wav" if p[0] == 3 else "steps_st.wav")))
+        else:
+            lines += no_map(p[0])
         lines += (PRE if st else []) + report(0, p)
         for e in events:
             lines += [f"release {e[0]} 60"] if len(e) == 1 else report(e[0], e[3] if len(e) > 3 else p, e[1], e[2])

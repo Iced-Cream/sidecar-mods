@@ -28,14 +28,14 @@ CORE=(
   md/md.h md/md.cpp
   engines/stream_voice.h
   simd.h
-  wavetable/tables.h wavetable/tables.cpp
+  wavetable/tables.h wavetable/tables.cpp wavetable/wav_read.h
   seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
   seq/lockfill.h seq/lockfill.cpp seq/filltargets.h seq/filltargets.cpp lib/srclib.h seq/patwrite.h seq/patwrite.cpp seq/rytm_dump.h seq/rytm_dump.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
   midim/midim.h midim/midim.cpp
   song/song.h song/model.cpp song/json.cpp song/replay.cpp project_key.h project_key.cpp
   mod/target.h
-  chop/slicemap.h chop/slicemap.cpp
+  chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h
   sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp ui/page_song.cpp
   ui/page_fill.cpp
