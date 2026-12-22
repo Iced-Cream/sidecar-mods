@@ -171,6 +171,8 @@ void answer(const uint8_t* m, int n) {
   if (R.job) patwrite::message(m, n);
 }
 
+bool project_loading() { return project_id(), leaving; }
+
 void project() {                         // the new project's records are in (a change too quick to be seen leaving counts)
   if (!leaving) ++project_n;
   leaving = false;
