@@ -347,3 +347,8 @@ void sc_out_set(int f, int voice, int v) { sc_outs[f][voice] = (uint8_t)v; }
 int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? trk[t].member : trk[t].group; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
+/* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
+int sc_midi_entry(int what) {
+  const struct core_machine *m = &sc_machine_midi;
+  return what < 8 ? m->knobs[what].name != 0 : what == 8 ? m->slot : m->flags;
+}

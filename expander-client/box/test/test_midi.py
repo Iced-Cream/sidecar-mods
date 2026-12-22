@@ -129,3 +129,29 @@ def test_the_knobs_read_as_on_0_5_3(m):
     assert [m.lib.sc_midi_text(1, k, 5 << 8).decode() for k in (0, 4)] == ["5", "4"]
     m.lib.fc_select(0)
     assert m.lib.sc_midi_face(0) == m.lib.sc_midi_text(1, 0, 5 << 8) == b""     # stock's on another track
+
+
+def test_all_eight_knobs_ask_for_records(m):
+    """slot 50 has none for PROG and PB: named knobs and the flag are how core-ar2 lends them"""
+    assert m.lib.sc_midi_entry(8) == MIDI
+    assert m.lib.sc_midi_entry(9) & 0x10 and m.lib.sc_midi_entry(9) & 0x01 and m.lib.sc_midi_entry(9) & 0x04
+    assert all(m.lib.sc_midi_entry(k) for k in range(8))
+
+
+def test_program_and_pitch_bend_reach_play_alone(m):
+    block(m)
+    for _ in range(20):
+        block(m)
+    mark = len(m.box.sent)
+    v = OFF[:4] + [12, 90] + OFF[6:]
+    block(m, v)
+    assert told(m, mark, 0x43) == [[TRACK, *wire(v)]]
+
+
+def test_a_0_5_3_sounds_values_turn_round_with_the_others(m):
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = MIDI
+    for k in range(8):
+        snd[0x14 + 2 * (9 + k)] = k + 1                                   # P1..P8 at 9..16
+    m.lib.sc_adopt(1, snd, None, 0)
+    assert [snd[0x14 + 2 * (9 + k)] for k in range(8)] == [8, 1, 2, 3, 4, 5, 6, 7]

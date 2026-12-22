@@ -314,7 +314,8 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetab
          K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WARP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
 
-/* the MIDI machine (midi.c): no xr machine, so an engine and names of its own. 0 is OFF on every knob but CHAN */
+/* the MIDI machine (midi.c): no xr machine, so an engine and names of its own. 0 is OFF on every knob but CHAN. Slot 50
+   has no records for PROG and PB: core-ar2 lends it two of a TEST machine no mod fills (CORE_MACHINE_BORROW) */
 static int mi_src_text(int32_t k, int32_t value, char *buf) {
   static const char dst[4][5] = { "OFF", "DIN", "USBC", "USBA" };
   int v = value >> 8;
@@ -332,7 +333,8 @@ static int mi_src_text(int32_t k, int32_t value, char *buf) {
 }
 static const struct core_machine_fns mi_fns = { mi_src_text, 0 };
 static const struct core_machine_look mi_looks[8] = { SC_DIAL, SC_NAME, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL };
-const struct core_machine sc_machine_midi = { MI_SLOT, mi_engine, -1, 0xFF, SC_FLAGS, "MIDI", "MIDI", {
+const struct core_machine sc_machine_midi = { MI_SLOT, mi_engine, -1, 0xFF,
+  SC_FLAGS | CORE_MACHINE_DESTS | CORE_MACHINE_BORROW, "MIDI", "MIDI", {
   K("Mod Wheel", "MW", 0), K("Destination", "DST", 32), K("Channel", "CHAN", 0), K("Bank", "BANK", 0),
   K("Sub Bank", "SBNK", 0), K("Program", "PROG", 0), K("Pitch Bend", "PB", 0), K("Aftertouch", "AT", 0) }, mi_looks, &mi_fns };
 

@@ -223,7 +223,9 @@ Play which tracks are on it. Without Play the track is silent.
 The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in the
 same sound words as 0.5.3. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
 
-**Not there yet**: PROG and PB on the device. Stock has no parameter record behind them for this machine.
+Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it two
+of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that flag
+(elekloader fork PR 104); with an older one the mod does not compile.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
@@ -242,4 +244,4 @@ Checked again 2026-12-22 with Track OUT, expander-core branch track-out-mute (0.
 0.38 (elekloader fork branch upstream-main-1220): 220 passed. The emulator gate has not run with it.
 
 Checked again 2026-12-22 with Play and the MIDI machine too, expander-core branch track-trigs-to-mod (0.9.0) and elekloader branch
-core-ar2-ob-send-event: 314 passed. The runtime Play itself needs is newer (its README).
+core-ar2-lend-knobs: 322 passed. The runtime Play itself needs is newer (its README).
