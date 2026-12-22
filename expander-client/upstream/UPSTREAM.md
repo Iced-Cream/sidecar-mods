@@ -1,7 +1,7 @@
 # Upstream code copied into the expander client
 
 Port plan D2: upstream code reused as it is is copied here as ordinary files, not a submodule. Edits to copied code
-are kept small; this folder has none. `tools/sync_upstream.sh SIDECAR_FIRMWARE_DIR` copies it again from a
+are kept small, and each is a patch in `patches/` that the sync applies again. `tools/sync_upstream.sh SIDECAR_FIRMWARE_DIR` copies it again from a
 sidecar-firmware checkout and shows the difference against what is committed.
 
 | Folder | From | Commit | Licence |
@@ -13,6 +13,12 @@ sidecar-firmware checkout and shows the difference against what is committed.
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
 `ace19d7`, checked with `diff -r` on 2026-12-17).
+
+## Edits
+
+- `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum takes four bits at a time instead of
+  one, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
+  half of it.
 
 The port's own code that replaces upstream code (the per-machine parts of `core/voices.cpp`, written as the services
 under `services/`, and the modulation layer, `services/modulation/`) names in each file the upstream file and commit it
