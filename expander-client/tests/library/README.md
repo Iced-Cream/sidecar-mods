@@ -17,6 +17,9 @@ box pool, is checked by sound in `../pool`.
   and with the Library's import, and compares the rows, which lists are refused, the instruments' samples and the rows seen
   playing.
 
+- `make -C ../../services check-levels` works wavetable frames out in bites with the Library's code and in one go with
+  upstream's, compares the floats bit for bit, and times the bites. How they sound: `../pool/test_tables.py`.
+
 What the comparison leaves out, because it differs on purpose:
 
 - how many times it was seen playing (whether it was is compared): a voice here says its row when it changes and until it is
