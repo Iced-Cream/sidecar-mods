@@ -22,8 +22,12 @@
 #include "engine.h"
 #include "hooks.h"
 #include "inst.h"
+#include "lib/library.h"
+#include "lib/pools.h"
+#include "lib/srclib.h"
 #include "machines.h"
 #include "md/md.h"
+#include "msamp/cardq.h"
 #include "pool/pool.h"
 #include "seq/patwrite.h"
 #include "seq/rytm_dump.h"
@@ -128,6 +132,7 @@ void settle() {
   for (int i = 0; i < 200000 && project_loading(); ++i) idle_save();
   for (int i = 0; i < 200; ++i) idle_save(), seq::idle();
 }
+std::string card_dir;
 struct Cmd {
   int64_t at;
   std::string s;
@@ -165,6 +170,28 @@ void write_words(const ui::Canvas& c, uint8_t* fb) {
       }
   }
 }
+void pool_work() {
+  for (int k = 0; k < 8 && (pools::step() || srclib::step()); ++k) {}
+  for (int k = 0; k < 8 && cardq::service(); ++k) {}
+}
+// A file for a POOL list's row, with a sound of its own
+void sound_file(const std::string& name) {
+  static uint32_t seed = 1;
+  int16_t s[256];
+  for (int16_t& x : s) x = (int16_t)((seed = seed * 1103515245u + 12345u) >> 18);
+  const uint32_t h[11] = {0x46464952, 36 + sizeof s, 0x45564157, 0x20746D66, 16, 0x00010001, 48000, 96000, 0x00100002, 0x61746164, sizeof s};
+  FILE* f = fopen((card_dir + "/Samples/" + name + ".wav").c_str(), "wb");
+  if (!f) exit(2);
+  fwrite(h, 1, sizeof h, f), fwrite(s, 1, sizeof s, f), fclose(f);
+}
+// The row takes that file; `-` empties it
+void pool_row(const std::string& list, const std::string& row, const std::string& name) {
+  char b[400];
+  const std::string line = "pool=" + list + (name == "-" ? ":clear:" + row + ":yes" : ":set:" + row + ":/Samples/" + name + ".wav");
+  pools::command(line.c_str(), b, sizeof b);
+  for (int i = 0; i < 400 && (i < 5 || pools::pending()); ++i) pool_work();
+  fprintf(stderr, "%s -> %s\n", line.c_str(), b);
+}
 bool key_taken(int code) { return keys.size() > 3 + (size_t)(code / 7) && (keys[3 + code / 7] >> (code % 7) & 1); }
 void shot(const std::string& name) {
   static ui::Canvas c;
@@ -173,7 +200,7 @@ void shot(const std::string& name) {
   rytm::SampleRamPool* const ram = psram;
   if (!psram) psram = (rytm::SampleRamPool*)fb;
   const char* title = ui::remote_page_title();
-  const ui::ExtraPage& page = title && !strcmp(title, "SONG") ? ui::kSongPage : ui::kSeqPage;
+  const ui::ExtraPage& page = title && !strcmp(title, "SONG") ? ui::kSongPage : title && !strcmp(title, "FILL") ? ui::kFillPage : ui::kSeqPage;
   page.draw(c, 0, 1, (uint32_t)now_ms());
   psram = ram;
   if (font.empty()) ui::preview(c, fb);
@@ -204,13 +231,15 @@ int main(int argc, char** argv) {
   long long last = 0;
   bool func = false;
   for (int& x : vb) x = 0x7F;
-  char l[400];
+  char l[400], list[8], row[8], name[40];
+  std::vector<std::vector<std::string>> rows;
   while (fgets(l, sizeof l, f)) {
     l[strcspn(l, "#\r\n")] = 0;
     long long at;
     int n = 0, t, x;
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
+    else if (sscanf(l, "row %7s %7s %39s", list, row, name) == 3) rows.push_back({list, row, name});
     else if (!strcmp(l, "rytm")) rytm_there = true;
     else if (sscanf(l, "machine %d %i", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = strstr(l, "sampler") ? kRytmSampler : 0;
     else if (sscanf(l, "midi %d %d", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = kRytmMidi;
@@ -219,6 +248,7 @@ int main(int argc, char** argv) {
   }
   char tmpl[] = "/tmp/play_oracle_XXXXXX";
   if (!mkdtemp(tmpl) || system(("mkdir -p '" + std::string(tmpl) + "/Samples'").c_str())) return 2;
+  card_dir = tmpl;
   host_set_card(tmpl);
   hooks.to_rytm = out;
   host_fake_time(true, g_us);
@@ -228,6 +258,18 @@ int main(int argc, char** argv) {
   const uint8_t proj[] = {0xF0, 0x7D, 0x52, 0x54, 0x10, 'O', 'R', 'A', 'C', 'L', 'E', 0xF7};
   engine_sysex(proj, sizeof proj);
   settle();
+  if (!rows.empty()) {                   // the project's POOL lists, which upstream's engine starts elsewhere
+    for (auto& r : rows) sound_file(r[2]);
+    for (const Cmd& x : cmds)
+      if (sscanf(x.s.c_str(), "row %7s %7s %39s", list, row, name) == 3 && name[0] != '-') sound_file(name);
+    card_ok = true;
+    cardq::reset(), cardq::set_worker(true);
+    lib::begin(true), srclib::begin(true), pools::begin(true);
+    for (int i = 0; i < 200000 && (i < 50 || lib::busy() || lib::stats().state != lib::kReady); ++i) lib::step();
+    for (int i = 0; i < 20; ++i) pool_work();
+    for (auto& r : rows) pool_row(r[0], r[1], r[2]);
+    settle();
+  }
   set_up_song(), set_up_patterns();
   int knob[12][16];
   auto sound = [&](int r) {              // the track's sound as the Rytm reports it: MD and SAMPLER by the tag, too
@@ -305,6 +347,9 @@ int main(int argc, char** argv) {
       } else if (w == "open") {      // <page> by its keys' code (upstream's ui/page_keys.h)
         in >> a;
         sx(0x49, {1, a});
+      } else if (w == "row") {
+        std::string r, name;
+        in >> w >> r >> name, pool_row(w, r, name);
       } else if (w == "rytm") {
         std::getline(in, w);
         rytm_command(w.c_str() + 1);

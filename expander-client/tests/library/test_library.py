@@ -202,6 +202,31 @@ def test_the_mod_is_told_of_changes_and_asks_what_a_row_holds(x):
     assert x.tell(bytes([*b"PG", 3, *u14(1)])) == [] == x.tell(b"PG")   # not a list; cut short
 
 
+def test_the_names_of_a_list_come_in_pieces(x):
+    def names(lst):
+        rows, at = {}, 0
+        while at != 0x3FFF:
+            got = [m for m in x.tell(bytes([*b"PN", lst, *u14(at)])) if m[:2] == b"PN"]
+            assert len(got) == 1 and got[0][2:5] == bytes([lst, *u14(at)]) and len(got[0]) <= 240
+            m, k, first = got[0], 7, at
+            at = m[5] | m[6] << 7
+            while k < len(m):
+                c, n = m[k] | m[k + 1] << 7, m[k + 3]
+                assert first <= c < at and c not in rows
+                rows[c] = (m[k + 2], m[k + 4:k + 4 + n].decode())
+                k += 4 + n
+        return rows
+    template = {7 * 128 + r: (3 if kind == "input" else 4, name) for r, kind, name in TEMPLATE}
+    assert names(0) == template and names(2) == {}
+    put(x, "A001", KICK)
+    put(x, "C127", SNARE)
+    assert names(0) == {1: (2, "kick"), 2 * 128 + 127: (2, "snare"), **template}
+    for k in range(1, 40):                                        # inputs, whose names a list may have often
+        assert x.pool(f"pool=smp:input:B{k:03}:MT-HT").endswith(": SET")
+    assert len(names(0)) == len(template) + 2 + 39
+    assert x.tell(bytes([*b"PN", 3, *u14(0)])) == [] == x.tell(b"PN") == x.tell(bytes([*b"PN", 0, *u14(1024)]))
+
+
 def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
     assert x.tell(b"PCseq=1") == [] == x.tell(b"XY") == x.tell(b"P")
 

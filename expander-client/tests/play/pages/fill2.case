@@ -1,0 +1,102 @@
+# The FILL page: each machine's targets, the ways in and out
+rytm
+machine 1 0x00             # PLAITS
+machine 2 0x09             # JUNO
+machine 3 0x42             # MD
+machine 5 0x4B             # 6-OP FM
+machine 6 0x24 sampler
+machine 7 0x2D             # WAVETABLE
+machine 9 0x3E             # GRANULAR
+machine 11 0x17            # DAISYSP
+machine 12 0x37            # MULTISAMPLE
+row smp A001 KICK
+row smp B002 VOX
+row wt A010 GLASS
+bpm 125
+frames 3200000
+0 rytm trigs 0 1 1 5 9 13
+4800 pattern 0 127
++0 knob 9 1 1
++0 knob 3 9 100
+9600 select 1
++4800 open 16
++9600 shot plaits
++4800 turn 1 6
++4800 shot plaits_from
++4800 select 2             # it stays with its track
++4800 shot plaits_still
++4800 open 16
++4800 shot juno
++24000 turn 2 -6
++4800 shot juno_to
++4800 select 3
++4800 open 16
++4800 shot md
++4800 tap 41
++4800 shot md_type
++24000 turn 1 24
++4800 shot md_type_from
++4800 tap 41
++4800 shot md_velocity
++4800 tap 41
++4800 shot md_last
++4800 select 5
++4800 open 16
++4800 shot fm
++24000 turn 1 24
++4800 shot fm_from
++4800 select 6
++4800 open 16
++4800 shot sampler
++4800 select 7
++4800 open 16
++4800 shot wavetable
++24000 turn 2 24
++4800 shot wavetable_to
++4800 select 9
++4800 open 16
++4800 shot granular        # the row its sound has
++4800 row smp A001 -
++4800 row smp A001 BONGO
++4800 shot row_renamed
++4800 select 11
++4800 open 16
++4800 shot daisy
++4800 select 12
++4800 open 16
++4800 shot multisample
++4800 select 4
++4800 open 16
++4800 shot rytm_machine
++24000 key 80 1
++4800 turn 1 6             # FUNC: 16 at a time
++4800 shot velocity_16
++4800 key 80 0
++4800 turn 7 6
++4800 open 16              # again, the same track: as it was
++4800 shot same_track
++4800 key 42 1             # UP + RIGHT closes it
++4800 tap 41
++4800 key 42 0
++9600 shot closed_up_right
++4800 page 1
++9600 shot seq
++4800 open 6
++9600 shot song
++4800 key 42 1             # and opens it over another page
++4800 tap 41
++4800 key 42 0
++9600 shot from_song
++4800 key 42 1
++4800 key 41 1
++4800 key 42 0
++4800 key 41 0
++9600 shot closed_again
++4800 page 1
++9600 shot seq_again
++4800 open 16
++9600 shot from_seq
++4800 page 0
++9600 shot covered
++4800 open 16
++9600 shot opened_again

@@ -72,9 +72,11 @@ library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
-  seq/xcmd.cpp seq/lockfill.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp ui/canvas.cpp ui/widgets.cpp)
-play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1
+  seq/xcmd.cpp seq/lockfill.cpp seq/filltargets.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp ui/canvas.cpp ui/widgets.cpp) $(ENG)/Plaits/plaits/resources.cc
+# (of Plaits' tables only the FM presets' banks are reached: what is not is left out)
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
+  -ffunction-sections -fdata-sections -Wl,--gc-sections
 play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
 md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
@@ -125,7 +127,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/play.elf build/host/play.elf: ../upstream/core/ui/page_seq.cpp ../upstream/core/ui/page_song.cpp   # (included)
+build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
@@ -232,7 +234,7 @@ test: all build/aarch64/run_service
 	python3 ../tests/refs/check_fx.py --refs $(FX_REFS) --more $(FX_MORE) --qemu $(QEMU) --build build $(EFFECTS)
 
 # Play against upstream's sequencer (../tests/play/README.md)
-test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play)
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb
 	python3 ../tests/play/check_play.py
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
