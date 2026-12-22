@@ -7,6 +7,7 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
+#   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 #   upstream/web-next/, upstream/web/lfo.js, upstream/VERSION   the web page and what it reads beside it, then the
 #                      port's edits to it (../web)
@@ -27,7 +28,11 @@ CORE=(
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
   mod/target.h
   chop/slicemap.h chop/slicemap.cpp
+  fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
+  fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt
 )
+NAM=third_party/nam/embedded   # TONE3000's NAM A2-Lite engine (AMP): its Cortex-A76 build and its licence
+NAM_FILES=(LICENSE NOTICE engines/cortex-a76/a2lite/nam_a2lite.c engines/cortex-a76/a2lite/nam_a2lite.h)
 PLUGINS=(sc_acid mist v2_test api3_test ufx_bbd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -49,6 +54,11 @@ for f in "${CORE[@]}"; do
   [ -f "$SF/core/$f" ] || { echo "sync_upstream.sh: core/$f is not in $SF"; exit 1; }
   mkdir -p "$DEST/core/$(dirname "$f")"
   cp "$SF/core/$f" "$DEST/core/$f"
+done
+for f in "${NAM_FILES[@]}"; do
+  [ -f "$SF/$NAM/$f" ] || { echo "sync_upstream.sh: $NAM/$f is not in $SF"; exit 1; }
+  mkdir -p "$DEST/$NAM/$(dirname "$f")"
+  cp "$SF/$NAM/$f" "$DEST/$NAM/$f"
 done
 rm -rf "$DEST/sdk" "$DEST/plugins" "$DEST/web" "$DEST/web-next"
 git -C "$SF" archive HEAD VERSION web/lfo.js web-next sdk/rmp "${PLUGINS[@]/#/plugins/}" | tar -x -C "$DEST"   # (tracked files only: no build output)
