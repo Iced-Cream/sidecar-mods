@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The SEQ page against upstream's own (port plan WP6.1): every picture pixel by pixel, the trig and PAGE keys' LEDs, the
+"""Play's pages against upstream's own (port plan WP6.1): every picture pixel by pixel, the trig and PAGE keys' LEDs, the
 keys the page takes. README.md has the cases.
 
   check_page.py [--build ../../services/build] [--target host|aarch64] [CASE ...]
@@ -9,7 +9,7 @@ keys the page takes. README.md has the cases.
   check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update
       those again, from upstream's code
   check_page.py --oracle ... --fuzz N [--seed S]
-      N random runs of keys and turns, both programs run
+      N random runs of keys and turns, every third on the FILL page, both programs run
   --show          draws the pictures that differ, --show-all every one
 """
 import argparse
@@ -118,6 +118,45 @@ def fuzz_case(rnd):
     return "\n".join(out) + "\n"
 
 
+def fuzz_fill(rnd):
+    """Random keys and turns on the FILL page of random machines, over a Rytm that answers."""
+    machines = [0x00, 0x08, 0x10, 0x20, 0x28, 0x30, 0x38, 0x40, 0x48]
+    voice = [0, 1, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7]
+    out = ["rytm", "frames 2400000"]
+    first = {}                                                # (a voice's tracks play one machine)
+    for t in range(12):
+        if rnd.random() < .7:
+            m = first.setdefault(voice[t], rnd.choice(machines))
+            out.append(f"machine {t + 1} {m | voice[t]:#x}" + (" sampler" if m == 0x20 and voice[t] % 2 else ""))
+    for i in range(rnd.randint(1, 30)):
+        out.append(f"row {rnd.choice(['smp', 'smp', 'wt'])} {rnd.choice('AAABCH')}{rnd.randint(14, 127):03} S{i}_{'LONG_NAME' * rnd.randint(0, 2)}")
+    for t in range(1, 13):
+        out.append(f"0 rytm trigs 0 {t} " + " ".join(str(s) for s in range(1, 17) if rnd.random() < .5))
+    out.append("4800 pattern 0 127")
+    out += [f"+0 knob {t} {k} {rnd.choice([1, 14, 40, 64, 90, 127])}" for t in range(1, 13) for k in (1, 9, 11)]
+    out += ["9600 select 1", "+4800 open 16"]
+    func = False
+    for n in range(rnd.randint(50, 90)):
+        gap, x = rnd.choice([2400, 4800, 9600, 24000]) + 48 * rnd.randint(0, 40), rnd.random()
+        if x < .5:
+            out.append(f"+{gap} turn {rnd.randint(0, 7)} {rnd.choice([1, -1, 4, -4, 6, -6, 12, -12, 30, -30])}")
+        elif x < .62:
+            func = not func
+            out.append(f"+{gap} key 80 {int(func)}")
+        elif x < .78:
+            out += [f"+{gap} tap 44", "+9600 tap 43"]             # (not again as the job ends: a few ms decide then)
+        elif x < .84:
+            out += [f"+{gap} tap {45 if func else 43}", "+9600 tap 43"]
+        elif x < .92:
+            out.append(f"+{gap} tap {rnd.choice([40, 41])}")
+        elif x < .96:
+            out += [f"+{gap} select {rnd.randint(1, 12)}", "+2400 open 16"]
+        else:
+            out.append(f"+{gap} rytm vel 0 {rnd.randint(1, 12)} {rnd.randint(1, 16)} {rnd.randint(1, 127)}")
+        out.append(f"+3120 shot {n}")
+    return "\n".join(out) + "\n"
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("cases", nargs="*")
@@ -137,7 +176,7 @@ def main():
         for i in range(o.seed, o.seed + o.fuzz):
             cases.append(os.path.join(tempfile.gettempdir(), f"page{i}.case"))
             with open(cases[-1], "w") as f:
-                f.write(fuzz_case(random.Random(i)))
+                f.write((fuzz_fill if i % 3 == 0 else fuzz_case)(random.Random(i)))
 
     def both(case):
         gold = os.path.splitext(case)[0] + ".shots"

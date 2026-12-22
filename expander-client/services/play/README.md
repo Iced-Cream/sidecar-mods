@@ -2,8 +2,8 @@
 
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
-instances, the chords and the pads, the MIDI machine, FILL, SONG, and the pages of the sequencer (with NOTE EDIT) and of SONG (WP6.1). It is one
-EXB (`play.exb`, a control blob with one instance), started by the mod.
+instances, the chords and the pads, the MIDI machine, FILL, SONG, and the pages of the sequencer (with
+NOTE EDIT), of SONG and of FILL (WP6.1). It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
 make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
@@ -20,13 +20,15 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `store.cpp` | in place of the pattern files on the card: a pattern as records of the mod |
 | `live.cpp` | pads and trigs: arpeggiator, live recording, held chords and their write-back to the Rytm |
 | `midi.cpp` | the MIDI machine's side of that: which track's words a voice has, and when each message goes |
-| `fill.cpp` | FILL: what upstream's page does around the patch and the writer: a job, its result, the undo |
+| `fill.cpp` | FILL as the mod asks for it (`65`): what upstream's page does around the patch and the writer, a job, its result, the undo; and what feeds the writer, for the page's jobs too |
 | `../../upstream/core/song/`, `project_key.*` | SONG's take, its file, the recorder, the replay and the restore, with one patch (`../../upstream/UPSTREAM.md`) |
 | `song.cpp` | in place of `core/song/song.cpp`: the engine around them, with the runtime's clock, dumps and card |
-| `../../upstream/core/ui/` | upstream's SEQ page, NOTE EDIT and SONG page as they are drawn, its canvas, widgets and CC0 fonts; one patch |
+| `../../upstream/core/ui/` | upstream's SEQ page, NOTE EDIT and SONG page as they are drawn, the FILL page whole, its canvas, widgets and CC0 fonts; one patch |
 | `seq_page.h` | the page's half of upstream's `seq.cpp`: keys, encoders, questions, NOTE EDIT, undo, the LEDs. `seq.cpp` includes it at its end |
 | `page.h`, `page_draw.cpp` | the copy of what the page shows, and `draw()`, which runs upstream's page over that copy |
 | `song_page.cpp`, `song_draw.cpp` | the SONG page: its keys, LEDs and copy in the step, and its picture in `draw()` |
+| `fill_page.cpp`, `fill_draw.cpp` | the FILL page: upstream's page code in the step (keys, targets, jobs), and its picture in `draw()` |
+| `pool_rows.cpp`, `fill_names.cpp` | the names FILL shows: the pool's rows, as Library sends them, and the built-in models and presets |
 | `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
 | `labels.cpp` | the names of P1..P16 on the lock pages, a machine at a time |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
@@ -57,8 +59,8 @@ Where it works differently from upstream, on purpose:
   waits here for its block and goes out in the 1 ms step that reaches it, as early before the sound as upstream's.
 - **FILL** changes the Rytm's own pattern: read as a stock dump, patched, written back by its number and read again, with
   upstream's guards (`../../upstream/core/seq/patwrite.h`). The dumps go through the runtime (`exb_box_midi`,
-  `EXB_EV_BOX_SYSEX`). As upstream, it is refused while the Rytm plays. Which targets a machine has and which values lie
-  between FROM and TO is the sender's to say, because they come from the pool and preset lists, which are the Library's.
+  `EXB_EV_BOX_SYSEX`). As upstream, it is refused while the Rytm plays. Asked for by message (`65`), which targets a machine
+  has and which values lie between FROM and TO is the sender's to say. The page works them out itself, from the pool's rows.
 - **SONG** records a performance, replays it into the Rytm after a confirmation and undoes the replay, as upstream. A take
   is upstream's own JSON file on the card (decided 2026-12-22), in the mod's folder under `songs/<project>/`, and the
   web page can download it. While it records, a journal (`take-NNN.jsonl`) grows every bar or 64 events, so a power cut
@@ -110,7 +112,15 @@ mod makes a note route from the box to Play.
 
 The box side does not send these yet: today's client mod plays its tracks without Play.
 
-## The pages: SEQ with NOTE EDIT, and SONG
+With Library, which Play finds as request 14 of its own mod:
+
+| | bytes | what |
+|---|---|---|
+| to it | `'P' 'N' <list> <row, u14>` | the names of a pool list from that row on. No answer in a second: asked again, five times, then when the page opens |
+| from it | `'P' 'N' <list> <row, u14> <next, u14> <row, u14, type, length, name>...` | a piece of them, 240 bytes at most; next is `3FFF` in the last one. These two and the length are low byte first, as all of Library's |
+| from it | `'P' 'S' <lists>` | those lists changed, a bit each: Play reads them again |
+
+## The pages: SEQ with NOTE EDIT, SONG, and FILL
 
 Drawn through the runtime's SCREEN, 128 x 64 pixels of one bit. `draw()` runs beside the sequencer's step and can be set
 aside at any instruction, so it never looks at the pattern: the step copies what the page shows when that has changed,
@@ -120,6 +130,7 @@ and `draw()` works on the newest whole copy.
 |---|---|---|
 | `30` | `<10 + track>` | open that track's page |
 | `49` | `01 06` | open the SONG page (upstream's code of its key, UP + T6), over the SEQ page too |
+| `49` | `01 16` | open the FILL page on the selected track (upstream's code of page 16, in its decimal digits). On an open page UP + RIGHT opens it, and closes it again, as upstream |
 | `49` | `02 <track>` | the track selected on the box; the page follows a new one |
 | `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31` |
 | `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
@@ -141,6 +152,13 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   the rest of the trig keys stay the Rytm's. While a take runs it moves about once a second, as upstream's. NO leaves it.
   LEFT, RIGHT, DOWN and PAGE do nothing on it yet: they step through Sidecar's pages, which other services draw, so that
   belongs to the mod's MENU navigation (port plan D4).
+- **The FILL page** is upstream's code, unchanged: its targets, FROM and TO, orders, the count of what it would write, YES
+  (twice where something is there already), CLEAR and UNDO. It takes all page keys, FUNC and the encoders' pushes that
+  mean something on it.
+  - The page and a `65` each have an undo of their own. One that finds the target changed since does nothing.
+  - Opened before Library has sent the pool's rows, it sets its targets again once they are there.
+  - The note under a job's result may go up to one picture earlier than upstream's: upstream counts its 2.5 seconds from
+    the next picture, Play from the job's end.
 - **LATENCY** (knob F) shows the clock's lead and does not turn: the runtime has it (decided 2026-12-21).
 - **A pattern still being read** takes no edits.
 - **Lock pages of the send FX and of the INSERT chain** show the knobs of a slot that is off: Play does not know what those
@@ -178,8 +196,10 @@ cases do.
 ## Not here
 
 - **SONG's lanes** on the Display: Play does not send them yet.
-- **FILL's page**, with its lists of targets and values, is WP6.1's. The samples a fill names are not loaded ahead, as
-  upstream does after one: that is the Library's.
+- **On FILL's page**: the targets of a user slot's machine (user slots are not here yet, such a track has VELOCITY
+  only), a project's own JUNO and DX7 presets (the built-in names show), FROM and TO set from the Rytm's last quick load,
+  and the console's `fill=`. The samples a fill names are not loaded ahead, as upstream does after one: a voice loads its
+  row when it is first played.
 - **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's
   realtime bytes on.
 - **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has

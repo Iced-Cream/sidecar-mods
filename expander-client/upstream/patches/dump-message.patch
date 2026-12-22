@@ -23,3 +23,33 @@
  CORE_COLD State state() { return J.st; }
  CORE_COLD bool busy() { return J.st == kReading || J.st == kSettle || J.st == kVerifying; }
  CORE_COLD int why() { return J.why; }
+--- a/core/seq/rytm_dump.h
++++ b/core/seq/rytm_dump.h
+@@ -67,6 +67,7 @@
+ int active_pattern();                               // the last 2D 02's active pattern (0..127), -1 none seen yet
+ void forget_pattern();                              // seq: a Rytm hello (it rebooted): -1 until the resync's 2D 02
+ void byte(uint8_t b);                               // the Rytm -> host MIDI stream, every byte (realtime ones ignored)
++void message(const uint8_t* m, int n);              // (the port: the same, a whole SysEx at a time)
+ void tick(uint32_t ms);                             // the control loop: sends the request when due, times out
+ // The last good record (null: none yet), its pattern and a count that moves with every new one.
+ const uint8_t* record(int* pattern, uint32_t* gen);
+--- a/core/seq/rytm_dump.cpp
++++ b/core/seq/rytm_dump.cpp
+@@ -209,6 +209,17 @@
+   if (consumer) consumer(rec, kRecord, p);
+ }
+ 
++CORE_COLD void message(const uint8_t* m, int n) {
++  int p = -1;
++  if (n != kAnswer || memcmp(m, kHead, sizeof kHead)) return;
++  alloc();
++  if (!parse(m, n, buf, &p)) { ++st.bad; return; }
++  memcpy(rec, buf, kRecord);
++  rec_pattern = p, ++gen, ++st.answers;
++  waiting = false, retried = false;
++  if (consumer) consumer(rec, kRecord, p);
++}
++
+ CORE_COLD void tick(uint32_t ms) {
+   if (waiting && ms - sent_ms > kTimeoutMs) {   // lost: once more, then wait for the next trigger
+     waiting = false;
