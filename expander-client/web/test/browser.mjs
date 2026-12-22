@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb
-// The runtime is its host build (serve.py), the service on the other end of the channel t_display.cpp. SHOTS=<folder>
+// browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb LIBRARY.exb
+// The runtime is its host build (serve.py), the services on the other end of the channel t_display.cpp and the real LIBRARY. SHOTS=<folder>
 // keeps pictures of the pages. Needs Playwright with its Chromium.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -70,6 +70,32 @@ try {
     await shot("4-display");
     await go("/mix");
     await see("no part of Sidecar that is running serves it");
+  });
+  await check("the Library's pool: a file by the console, then replaced, unloaded and brought back on its page", async () => {
+    await go("/log");
+    await page.getByRole("textbox", { name: "Console" }).fill("pool=smp:add:A:/Samples/kick.wav");
+    await page.getByRole("button", { name: "Send" }).click();
+    await see("pool: smp A001 /Samples/kick.wav: SET");
+    await go("/library/pool");
+    const row = page.getByRole("row", { name: /A001/ });
+    await row.getByText("kick", { exact: true }).waitFor();
+    assert.deepEqual(await tabs("Library sections"), ["Pool"]);
+    await row.getByRole("button", { name: "Replace" }).click();
+    assert.equal(await row.getByRole("textbox").inputValue(), "/Samples/kick.wav");
+    await row.getByRole("textbox").fill("/Samples/snare.wav");
+    await row.getByRole("button", { name: "Replace" }).click();
+    await row.getByText("snare", { exact: true }).waitFor();
+    await see("A001 = snare.wav (Undo takes it back)");
+    await shot("4b-pool");
+    await row.getByRole("button", { name: "Unload" }).click();
+    await see("1 unloaded");
+    await see("Bank A is empty");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await row.getByText("snare", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Select unused" }).click();
+    await see("1 unused in bank A");
+    await page.getByRole("radio", { name: "H", exact: true }).click();
+    await see("BUILT-IN");
   });
   await check("a refused command says why", async () => {
     await go("/log");

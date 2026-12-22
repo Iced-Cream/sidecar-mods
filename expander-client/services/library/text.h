@@ -57,8 +57,9 @@ struct Out {
     b[n++] = c, b[n] = 0;
     return *this;
   }
-  Out& num(uint32_t v) {
-    char d[10];
+  Out& num(uint32_t v) { return num64(v); }
+  Out& num64(uint64_t v) {
+    char d[20];
     int k = 0;
     do d[k++] = (char)('0' + v % 10), v /= 10;
     while (v);

@@ -25,7 +25,7 @@ constexpr uint16_t kNoEntry = 0x3FFF, kNews = 0x3FFF;
 constexpr uint32_t kRetryUs = 2000;   // a full queue: tried again
 constexpr uint32_t kCheckUs = 1000000;   // whether the voices are still there: another request's grant brings no event
 enum : uint8_t { kNone, kLoading, kReady };
-enum { WANT = 1, PIN = 2, UNPIN = 3, FORGET = 4, TOUCH = 5, STATE = 0x41 };   // BOX POOL's
+enum { WANT = 1, PIN = 2, UNPIN = 3, FORGET = 4, TOUCH = 5, STATS = 6, STATE = 0x41, STATS_IS = 0x46 };   // BOX POOL's
 
 // A row as the machines count them (sample_rows.h) and as the lists do
 inline int code_of(int row) { return pools::code((row - 1) / 127, (row - 1) % 127 + 1); }
@@ -47,11 +47,15 @@ struct Voice {
   uint8_t req, part;                  // the track and machine it is
   bool on, from;                      // from: it reads the box pool (exb_pool_from)
 };
+struct Ram {   // BOX POOL's figures, budget 0 until it has told them
+  uint32_t budget_kb, used_kb, ready;
+};
 struct Voices {
   pools::Pools* list;
   Row row[kRows + 1];
   Voice v[kVoices];
   int pool;                           // BOX POOL's control instance, -1 not there
+  Ram ram;                 // what it said of its room
   bool retry, old;                    // old: the voices have heard that it is new
   uint64_t checked;                   // when the voices were last looked for
 
@@ -199,7 +203,12 @@ struct Voices {
       if (v[k].on && v[k].sel == r) pins(k);
   }
 
+  void pool_stats() {
+    const uint8_t m = STATS;
+    if (pool >= 0) exb_send(pool, EXB_EV_MSG, 0, 0, &m, 1, 0);
+  }
   void from_pool(const uint8_t* d, uint32_t n) {
+    if (n >= 46 && d[0] == STATS_IS) ram = {get5(d + 1), get5(d + 6), get5(d + 16)};
     if (n < 26 || d[0] != STATE) return;
     const uint32_t tag = get14(d + 1), entry = get14(d + 3), slot = get14(d + 5), frames = get5(d + 9);
     const bool ready = d[7] == 2 && d[8] & 1, loading = d[7] == 1 || (d[7] == 2 && !ready);   // (a prefix grows)

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The runtime's host build with Sidecar's page on it, on this machine's port 8100, for browser.mjs or to look at:
-  python3 serve.py EXPANDER_RUNTIME BUNDLE.zip [DISPLAY.exb]
+  python3 serve.py EXPANDER_RUNTIME BUNDLE.zip [DISPLAY.exb [LIBRARY.exb]]
 The runtime, its web side, card and simulated box are the ones its own tests use (tests/test_pages.py); here its clock
 follows this machine's, and what comes in on the port goes to it as the board's listener would hand it on. The host build
 has no board, so the heat, clock and kernel text of /api/status are made up below. Port 8101 is the test's hand on the Rytm and the
 network: /code asks for a pairing code, /allow lets browsers pair, /revoke forgets them, /down and /up are a board that
-does not answer, /unplug and /plug the box."""
+does not answer, /unplug and /plug the box. LIBRARY is the real one (../services/library), with two files on the card; what
+the runtime logs ends up in this boot's log, as on a board."""
 import json
 import os
 import pathlib
@@ -17,10 +18,11 @@ import tempfile
 import threading
 import time
 import traceback
+import wave
 
 RT, BUNDLE = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
-DISPLAY = pathlib.Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
-os.environ["EXPANDER_RUNTIME"] = "c"
+DISPLAY, LIBRARY = ([pathlib.Path(a).resolve() for a in sys.argv[3:5]] + [None, None])[:2]
+os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1")
 sys.path[:0] = [str(RT / "tests"), str(RT)]
 os.chdir(RT)
 import test_pages as tp  # noqa: E402
@@ -32,7 +34,11 @@ PORT = tp.PORT
 def mod(bundle, owner=3):
     items = [(tp.K.WEB, "SIDECAR", bundle, 1)]
     items.append((tp.K.BLOB, "DISPLAY", DISPLAY.read_bytes(), 1) if DISPLAY else tp.t.item("t_page"))
-    m = tp.Mod(owner, items=items, requests=[tp.ModReq(15 if DISPLAY else 0, [], control="DISPLAY" if DISPLAY else "~T PAGE")])
+    requests = [tp.ModReq(15 if DISPLAY else 0, [], control="DISPLAY" if DISPLAY else "~T PAGE")]
+    if LIBRARY:
+        items.append((tp.K.BLOB, "LIBRARY", LIBRARY.read_bytes(), 1))
+        requests.append(tp.ModReq(14, [], control="LIBRARY"))
+    m = tp.Mod(owner, items=items, requests=requests)
     return m
 
 
@@ -43,10 +49,13 @@ _running = tp.t.running
 class World(tp.Pages):
     def __init__(self, folder):
         self.dir, self.bundle = folder, BUNDLE.read_bytes()
-        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 8))
+        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 5, 8))
         self.pi, self.mod, self.slot = self.w.pi, self.w.box.mods[0], 0
-        self.h = next(iter(self.mod.grants.values())).control
+        self.h = self.mod.grants[15 if DISPLAY else 0].control
         self.settle()
+        if LIBRARY:
+            self.w.box.set_project(0x11, "ONE", count=0, why=0)   # its lists are the project's
+            self.settle(500)
 
     def allow(self):
         print("allow:", self.api("PUT", f"/api/pages/{self.mod.ident:08x}/by-code?grants={GRANTS}"))
@@ -64,6 +73,27 @@ folder = pathlib.Path(tempfile.mkdtemp(prefix="sidecar-web-"))
 log = folder / "Expander" / "log" / "0001"
 log.mkdir(parents=True)
 (log / "runtime.log").write_text("".join(f"00:00:{i:02} net: line {i}\n" for i in range(8)) + "00:00:09 usb: ERROR a made-up one\n")
+for name in ("kick", "snare"):
+    f = folder / "Expander" / "shared" / "Samples" / f"{name}.wav"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(f), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(bytes(9600))
+
+
+def keep_log(pipe, err):
+    """The host build logs to stderr, "[ns] line": into the log on the card. What else comes there goes on."""
+    for ln in os.fdopen(pipe, errors="replace"):
+        m = re.match(r"\[(\d+)\] (.*)", ln)
+        if m:
+            with open(log / "runtime.log", "a") as f:
+                f.write(f"00:01:{int(m[1]) // 10**9 % 60:02} rt: {m[2]}\n")
+        else:
+            os.write(err, ln.encode())
+
+
+said, says = os.pipe()
+threading.Thread(target=keep_log, args=(said, os.dup(2)), daemon=True).start()
+os.dup2(says, 2)
 W = World(folder)
 lock = threading.Lock()
 down = False
