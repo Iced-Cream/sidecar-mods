@@ -24,6 +24,7 @@ const Name kNames[] = {
   {"LEFT", 0x40}, {"RIGHT", 0x41}, {"UP", 0x42}, {"DOWN", 0x43}, {"YES", 0x44}, {"NO", 0x45}, {"PUSH LEVEL", 0x78},
   {"FUNC", 0x80}, {"SONG", 0x81}, {"CHAIN", 0x82}, {"PAGE", 0x84}};
 
+int keys_read = 0;                           // how many of the profile's keys are read, kKeys: all
 uint8_t code_of[kKeys];                      // the profile's key -> upstream's code, 0xFF not the page's
 bool open_ = false, all = false, func = false;
 int selected = -1;                           // the track selected on the box, as it said last
@@ -63,6 +64,16 @@ void mask() {
   if (exb_keys(m, sizeof m, 1) == 0) wanted = want;
 }
 
+// The profile's keys, a few a step
+void read_keys() {
+  for (int n = 0; n < 8 && keys_read < kKeys; ++n) {
+    uint8_t b[1 + 20 + 1] = {};
+    if (exb_profile(kKeyEntry, keys_read++, b, sizeof b - 1) < 2) keys_read = kKeys;
+    else if (b[0] < kKeys) code_of[b[0]] = (uint8_t)find((const char*)b + 1);
+  }
+  wanted = -1;
+}
+
 void key(int code, bool down) {
   if (code == kFunc) func = down;
   if (seq::ui_key(code, down, open_)) return;
@@ -81,14 +92,7 @@ void remote_request(bool open) {
 namespace page {
 void begin() {
   open_ = func = false, wanted = selected = -1;
-  for (int k = 0; k < kKeys; ++k) {
-    uint8_t b[1 + 20 + 1] = {};
-    int n = exb_profile(kKeyEntry, k, b, sizeof b - 1);
-    code_of[k] = 0xFF;
-    if (n < 2) continue;
-    int code = find((const char*)b + 1);
-    if (b[0] < kKeys) code_of[b[0]] = (uint8_t)code;
-  }
+  memset(code_of, 0xFF, sizeof code_of), keys_read = 0;
 }
 bool event(const struct exb_event& e) {
   switch (e.type) {
@@ -128,12 +132,13 @@ bool from_mod(int op, const uint8_t* b, int n) {
   }
 }
 void tick(uint32_t ms) {
-  mask();
+  if (keys_read < kKeys) read_keys();
+  else mask();
   if (!open_ || !seq::picture(ms, all)) return;
   all = false;
   publish();
   exb_page_dirty();
 }
-bool busy() { return seq::page_busy(); }
+bool busy() { return keys_read < kKeys || wanted < 0 || seq::page_busy(); }
 }  // namespace page
 }  // namespace core

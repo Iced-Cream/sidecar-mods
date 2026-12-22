@@ -8,6 +8,7 @@
 // than kAhead.
 #include "exb_desc.h"
 #include "hooks.h"
+#include "midim/midim.h"
 #include "page.h"
 #include "play.h"
 #include "ui/remote.h"
@@ -65,12 +66,22 @@ void from_mod(const uint8_t* d, int n) {
       arp::sysex(m, sizeof m);
       return;
     }
+    case 0x43:                           // the MIDI machine's words: <track> <P1..P16, two bytes each>
+    case 0x44: {                         // ... and a trig: <track> <note> <velocity> <0 its sequencer, 1 a pad> <P1..P16>
+      int at = d[0] == 0x44 ? 4 : 1;
+      if (nb < at + 32 || b[0] >= seq::kRytmTracks || !midi::on(b[0])) return;
+      midi::words(b[0], b + at);
+      if (d[0] == 0x44 && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
+      return midi::said(b[0], next_frame);
+    }
     case 0x3B:
+      midi::kit_switched();
       return arp::kit_changed();
     case 0x35:
+      midi::link_lost(false);
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
-      if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2]) return;
+      if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)
       if (!b[3] && seq::owns_voice(ui::remote_track_voice(b[0]))) return;   // its own trig makes no note on a track Play plays
       return live::trig(b[0], b[1], b[2]);
     case 0x11:
@@ -84,7 +95,7 @@ void from_mod(const uint8_t* d, int n) {
       uint8_t out[2 + 200] = {kEditLine, 1};
       int k = nb < (int)sizeof line - 1 ? nb : (int)sizeof line - 1;
       memcpy(line, b, (size_t)k), line[k] = 0;
-      if (!seq::edit(line, (char*)out + 2, sizeof out - 2)) return;
+      if (!seq::edit(line, (char*)out + 2, sizeof out - 2) && !midi::command(line, (char*)out + 2, sizeof out - 2)) return;
       tell(out, 2 + (int)strlen((char*)out + 2));
       return;
     }
@@ -112,7 +123,7 @@ void event(const struct exb_event& e) {
       return;
     }
     case EXB_EV_RESET:
-      arp::link_lost(), live::reset(), voice::release_all();
+      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true);
       return;
     default:
       return;
@@ -123,7 +134,7 @@ void begin() {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = false;
-  voice::reset(), arp::reset(), seq::reset(), live::reset(), page::begin();
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), page::begin();
   voice::grants(), seq::project(), clock_now();
 }
 
@@ -149,10 +160,11 @@ void step(void* inst, const struct exb_step* s) {
   // none to make, and a record goes first
   if (seq::work())
     for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
+  midi::tick(ms);
   bool jobs = true;
   if (!seq::behind() || seq::waiting())
     while (time_left(kJobUs) && (jobs = seq::jobs())) {}
-  i->idle = !seq::work() && !live::open();
+  i->idle = !seq::work() && !live::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
   else if (seq::watch() || page::busy()) exb_wake(kWatchUs);
@@ -170,7 +182,9 @@ uint32_t now_us() { return (uint32_t)exb_now(); }
 uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
 void tell(const uint8_t* m, int n) { exb_tell(m, n); }
 void to_rytm(const uint8_t* m, int n) {
-  if (n > 5 && m[0] == 0xF0) exb_tell(m + 4, n - 5);   // F0 7D 52 54 <cmd> ... F7: the mod's frame has its own ends
+  if (n <= 5 || m[0] != 0xF0) return;
+  int r = exb_tell(m + 4, n - 5);        // F0 7D 52 54 <cmd> ... F7: the mod's frame has its own ends
+  if (r < 0 && m[4] == midim::kDinCmd) midi::refused();
 }
 void log(const char* fmt, ...) {
   char b[128];

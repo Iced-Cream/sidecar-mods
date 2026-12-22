@@ -154,6 +154,7 @@ int main(int argc, char** argv) {
     if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
     else if (sscanf(l, "machine %d %i", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = strstr(l, "sampler") ? kRytmSampler : 0;
+    else if (sscanf(l, "midi %d %d", &t, &x) == 2) vb[t - 1] = x, rytm[t - 1] = kRytmMidi;
     else if (sscanf(l, "scale %d %d", &t, &x) == 2) len = t, speed = x;
     else if (sscanf(l, "%lld %n", &at, &n) == 1 && n) cmds.push_back({last = l[0] == '+' ? last + at : at, l + n});
   }

@@ -125,7 +125,7 @@ const void* init(void*) {
 struct Transport {
   rmp3_transport t = {0, 120.0f, 60e6f / (24.0f * 120.0f), 0.0f, -1, 0.0f, 0, 0};
 #if RXB_V3
-  uint32_t starts = 0;
+  uint32_t starts = 0, tempo = 1200;
   uint64_t at = 0;                             // the stream frame t is for
   bool known = false, playing = false;
 
@@ -134,20 +134,20 @@ struct Transport {
     Clock c;
     memset(&c, 0, sizeof c);
     ::exb_clock(&c);
-    const float bpm = c.tempo ? (float)c.tempo * 0.1f : t.bpm;
-    const float tick = kRate * 60.0f / (24.0f * bpm);        // frames a 24 ppqn tick
+    if (c.tempo) tempo = c.tempo;
+    const double tick = kRate * 25.0 / tempo;                // frames a 24 ppqn tick (the tempo is in tenths of a BPM)
     const bool play = c.state == EXB_PLAY;
     uint32_t f = (play ? RMP3_T_RUNNING | RMP3_T_LOCKED : 0u) | (c.tempo ? (uint32_t)RMP3_T_CLOCKED : 0u);
     if (known && play && (c.starts != starts || !playing)) f |= RMP3_T_START;
     if (known && !play && playing) f |= RMP3_T_STOP;
     // (the frame can go back: the runtime times a new blob on frames of its own)
-    const float moved = known && frame > at ? (float)(frame - at) / tick : 0.0f;
+    const float moved = known && frame > at ? (float)((double)(frame - at) / tick) : 0.0f;
     int32_t song = -1;
     float frac = 0.0f;
     if (play) {                                // from the last mark, six ticks a sixteenth
-      const float since = frame > c.step_frame ? (float)(frame - c.step_frame) / tick : 0.0f;
+      const double since = frame > c.step_frame ? (double)(frame - c.step_frame) / tick : 0.0;
       const int32_t whole = (int32_t)since;
-      song = (int32_t)(c.step * 6u) + whole, frac = since - (float)whole;
+      song = (int32_t)(c.step * 6u) + whole, frac = (float)(since - whole);
       if (known && playing && !(f & RMP3_T_START) && t.song_tick >= 0 &&
           (song < t.song_tick || (float)(song - t.song_tick) > moved + 2.0f))
         f |= RMP3_T_JUMP;
@@ -155,7 +155,7 @@ struct Transport {
     } else {
       t.free_tick = fmodf(t.free_tick + moved, 2304.0f);
     }
-    t.flags = f, t.bpm = bpm, t.tick_us = 60e6f / (24.0f * bpm);
+    t.flags = f, t.bpm = (float)tempo / 10.0f, t.tick_us = 25e6f / (float)tempo;
     t.song_tick = song, t.song_frac = frac > 0.999f ? 0.999f : frac, t.step16 = song >= 0 ? (uint32_t)song / 6u : 0u;
     t.lead_frames = c.lead;
     starts = c.starts, at = frame, playing = play, known = true;
@@ -382,12 +382,26 @@ void stress(void* inst) {
 // ---- view(): the plugin's own views (0..255), and from 0x1000 what an EXB's tables have no room for, so that whoever
 // draws the page needs no other file (README.md, "The page"):
 //   0x1000          name, short name, id, version, licence, page2, page2_title, preset_ext
+//   0x1001          max_voices, pitch (note or none), compatible_from
 //   0x1100 + k      P(k+1): short label, look, text, how many names (all text; the numbers as in tools/rmp_pack.py)
 //   0x2000 + k*256 + j   P(k+1)'s names 8j .. 8j+7
+// and where the manifest has type_labels (mdkit: P1..P8 are named after TYPE, and TYPE's names after ENGINE):
+//   0x1200          the TYPE knob's number, the number of the knob that picks its list (0 none), the numbers of the knobs whose
+//                   labels follow, then the lists' lengths, six a line
+//   0x1300 + s      set s: the followers' labels, one a line: the short name in 5 columns, then the long; empty: no label.
+//                   s counts through the names of all the lists, the first list's first
+//   0x3000 + l*256 + j   list l's names 8j .. 8j+7
 struct Label { char name[8]; uint8_t look, text; uint16_t first, count; };
 const char* const kInfo[8] = RXB_INFO;
 const Label kLabels[16] = RXB_LABELS;
 const char* const kNames[] = RXB_NAMES;
+
+const char* const kInfo2[3] = RXB_INFO2;
+#if RXB_TYPE_SETS
+const uint8_t kTypeCounts[RXB_TYPE_LISTS] = RXB_TYPE_COUNTS;
+const char* const kTypeNames[RXB_TYPE_SETS] = RXB_TYPE_NAMES;
+const char* const kTypeLabels[RXB_TYPE_SETS * RXB_TYPE_PARAMS_N] = RXB_TYPE_LABELS;
+#endif
 
 void put(View* v, int line, const char* s) {
   int i = 0;
@@ -426,6 +440,36 @@ int view(void* inst, int id, View* v) {
     for (int j = (id & 255) * 8; v->lines < 8 && j < k.count; ++j, ++v->lines) put(v, v->lines, kNames[k.first + j]);
     return v->lines ? 0 : -1;
   }
+  if (id == 0x1001) {
+    for (; v->lines < 3; ++v->lines) put(v, v->lines, kInfo2[v->lines]);
+    return 0;
+  }
+#if RXB_TYPE_SETS
+  if (id == 0x1200) {
+    put(v, 0, (unsigned)RXB_TYPE_KNOB), put(v, 1, (unsigned)RXB_TYPE_FOLLOWS), put(v, 2, RXB_TYPE_PARAMS);
+    v->lines = 3;
+    int at = 0;
+    for (int l = 0; l < RXB_TYPE_LISTS; ++l) {   // "8 9 13": up to 6 a line
+      if (l % 6 == 0) at = 0, ++v->lines;
+      else v->text[v->lines - 1][at++] = ' ';
+      const unsigned n = kTypeCounts[l];
+      if (n >= 10) v->text[v->lines - 1][at++] = (char)('0' + n / 10);
+      v->text[v->lines - 1][at++] = (char)('0' + n % 10), v->text[v->lines - 1][at] = 0;
+    }
+    return 0;
+  }
+  if (id >= 0x1300 && id < 0x1300 + RXB_TYPE_SETS) {
+    for (; v->lines < RXB_TYPE_PARAMS_N; ++v->lines) put(v, v->lines, kTypeLabels[(id - 0x1300) * RXB_TYPE_PARAMS_N + v->lines]);
+    return 0;
+  }
+  if (id >= 0x3000 && id < 0x3000 + 256 * RXB_TYPE_LISTS) {
+    int first = 0;
+    const int l = (id >> 8) & 15;
+    for (int k = 0; k < l; ++k) first += kTypeCounts[k];
+    for (int j = (id & 255) * 8; v->lines < 8 && j < kTypeCounts[l]; ++j, ++v->lines) put(v, v->lines, kTypeNames[first + j]);
+    return v->lines ? 0 : -1;
+  }
+#endif
   return -1;
 }
 

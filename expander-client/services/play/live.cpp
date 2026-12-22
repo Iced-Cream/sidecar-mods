@@ -55,7 +55,10 @@ void start(int r, int n, int vel) {
   c.plays[n] = (uint8_t)pitch;
   voice::at(stream_next());
   voice::track(vi, r);
-  if (!arp::live_on(vi, pitch, vel, r, n)) inst::play_on(vi, pitch, vel, live_cfg(r));
+  if (!arp::live_on(vi, pitch, vel, r, n)) {
+    if (midi::on(r)) midi::live_on(r, pitch, vel, stream_next());
+    else inst::play_on(vi, pitch, vel, live_cfg(r));
+  }
   seq::note(vi, true, pitch, vel, r);
 }
 void release(int r, int n) {
@@ -67,7 +70,10 @@ void release(int r, int n) {
   if (pitch == kSilent || vi < 0) return;
   c.plays[n] = kSilent;
   voice::at(stream_next());
-  if (!arp::live_off(vi, r, n)) inst::play_off(vi, pitch);
+  if (!arp::live_off(vi, r, n)) {
+    if (midi::on(r)) midi::live_off(r, pitch, stream_next());
+    else inst::play_off(vi, pitch);
+  }
   seq::note(vi, false, pitch, 0, r);
 }
 void close_window(int r) {

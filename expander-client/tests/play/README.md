@@ -9,7 +9,12 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
   `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
 - `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
-  recording, records, a full card, the messages.
+  recording, records, a full card, the messages. Its MIDI machine checks expect the bytes upstream's own test does
+  (`core/tests/test_midim.cpp`).
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page and NOTE EDIT with upstream's,
+  pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
+  differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
+  millisecond, and the key mask while the page is closed.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
 ## The oracle
@@ -21,6 +26,13 @@ Linux patch (WP0.1), its whole core linked as its tests link it, with the notes 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/play_oracle CXX=g++ CC=gcc
     python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the golden logs again
     python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random patterns
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the pictures again
+    python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random keys and turns
+
+A random run of the page that differs is run once more with its pictures 20 ms later: Play takes a message off the page up
+to 10 ms after upstream does, and a picture can fall between the two.
+What still differs, a few pixels at the left edge in about one run in 300, is upstream reading a lane it never set:
+`../../upstream/patches/seq-page-lanes.patch` in the checkout makes both the same.
 
 A random pattern draws its tempo, tracks, lengths, speeds, swing, walks, notes, locks, slides, conditions, ratchets,
 order commands, random notes and key, then edits, mutes and FILL while it plays. Pattern switches and the track
@@ -28,7 +40,8 @@ arpeggiators are in the fixed cases only. No ratchet goes over more than two oct
 
 ## A case
 
-Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `voices
+Lines before the first command: `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
+TRACK VOICE` (it plays the MIDI machine), `voices
 TRACK N` (instances granted, 8 unless said), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
 line a command, `FRAME COMMAND`:
 
@@ -41,6 +54,13 @@ line a command, `FRAME COMMAND`:
 | `master N` | the pattern's change length, in sixteenths |
 | `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
 | `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
+| `ports 0/1` | the MIDI ports and the way to the Rytm's MIDI OUT refuse, or take, what comes |
+| `page TRACK`, `select TRACK` | the page opened, the track selected on the box |
+| `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
+| `shot NAME` | a picture of the page, with its LEDs and keys |
+| `raw` and hex bytes | a message, whole |
 | hex bytes | a 2D message's body |
 
-The oracle takes `edit`, the transport, the patterns and hex bytes; the rest are `run_play`'s only.
+A line that starts with `+N` is N frames after the one before.
+
+The oracle takes `edit`, the transport, the patterns, `knob`, the page's commands and hex bytes; the rest are `run_play`'s only.

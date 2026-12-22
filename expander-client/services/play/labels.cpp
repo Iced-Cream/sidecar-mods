@@ -29,6 +29,7 @@ const Labels kLabels[] = {
   {kWaveMachine, {"TBL", "POS", "WARP", "AMT", "UNI", "SUB", "CUT", "RES", "ATK", "DEC", "SUS", "ENV", "TBLB", "POSB", "MIX", "FTYP"}},
   {kGranMachine, {"SRC", "POS", "SPRY", "SIZE", "DENS", "PRND", "REV", "WIN", "ATK", "REL", "HOLD", "ANIM", "CHD", "INV", "SPR", "VOI"}},
   {kChopMachine, {"SRC", "SLC", "TUNE", "MRPH", "SEED", "NBR", "VEL", "LEV", "STUT", "SLEN", "TAPE", "TTIM", "ATK", "DEC", "DIR", "LOOP"}},
+  {kMidiMachine, {"DST", "CHAN", "BANK", "SBNK", "PROG", "PB", "AT", "MW", "VAL1", "VAL2", "VAL3", "VAL4", "SEL1", "SEL2", "SEL3", "SEL4"}},
   {kLiveMachine, {"INPT", "GAIN", "GATE", "HOLD", "MON", "ATK", "DEC", "SUS", "REL"}},
   {kDspSample, {"ENG", "STR", "BRI", "DMP", "MIX", "SEED", "TUN", "LEV", "TUN", "FIN", "SMP", "MOD", "STA", "END", "LOP", "LEV"}}};
 }  // namespace

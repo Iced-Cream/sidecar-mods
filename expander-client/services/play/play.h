@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/play.h - the Play service's own parts, behind upstream's seq.h and arp.h: play_svc.cpp (the runtime's
 // side: events, clock, wakes), seq.cpp (the sequencer), voice.cpp (the tracks' render instances), store.cpp (the
-// patterns as records), live.cpp (pads and trigs), page_svc.cpp (the SEQ page's keys and opening: page.h). README.md has the messages.
+// patterns as records), live.cpp (pads and trigs), midi.cpp (the MIDI machine), page_svc.cpp (the SEQ page's keys and
+// opening: page.h). README.md has the messages.
 #pragma once
 #include <stdint.h>
 
@@ -30,6 +31,7 @@ void machines(const uint8_t* b, int n);      // the 33: a byte a track
 void grants();                               // an instance count may have changed
 void at(int64_t frame);                      // what follows is sent for this stream frame
 void track(int vi, int r);                   // voice vi's next notes are track r's
+int on(int vi);                                 // the track whose notes voice vi plays, -1 none
 int part(int r, int* first);                 // track r's instances now
 int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
 int playing(int r, int k);                   // the same, a lock over it
@@ -63,6 +65,34 @@ struct Stats {
 };
 extern Stats st;
 }  // namespace store
+
+// ---- midi.cpp: the MIDI machine (upstream core/midim), whose notes are messages and not a render instance's
+namespace midi {
+void reset();
+bool on(int r);                                 // track r plays the MIDI machine
+void machine(int r, bool midi, int vi);         // the 33 said what track r plays, and on which voice
+void words(int r, const uint8_t* p);            // P1..P16 as the box has them: 16 x two bytes, high then low
+void said(int r, int64_t f);                    // ... to the voice, if no note of the track's takes them there first
+int word(int r, int k);                         // 0..16383
+// What follows goes out when frame f is the next to be rendered, as upstream's does (midim.h has what each one means).
+// The voice's words are track r's from its first note or lock on.
+void lock(int r, uint16_t mask, const uint16_t* val, int64_t f);
+void trig(int r, int note, int vel, int64_t f);
+void trig_off(int r, int64_t f);
+bool play_on(int r, int note, int vel, const seq::PolyCfg& cfg, int64_t f);   // the sequencer's and the arpeggiator's
+void play_off(int r, int note, int64_t f);      // note -1: all of them
+void live_on(int r, int note, int vel, int64_t f);   // a pad's or key's: STOP does not end it
+void live_off(int r, int note, int64_t f);
+void leave(int vi);                             // the voice plays another machine now
+void stop();                                    // the transport left PLAY
+void kit_switched();
+void link_lost(bool lost);                      // the Rytm starts over: every note ends, every value goes again; lost: messages were too
+void refused();                                 // a message for the Rytm's MIDI OUT did not go
+void tick(uint32_t ms);                         // each step: what is due, what the byte budget held back
+bool sounding(int vi);
+bool work();                                    // something waits for its time
+bool command(const char* line, char* out, int cap);   // upstream's console line "midim"
+}  // namespace midi
 
 // ---- live.cpp
 namespace live {

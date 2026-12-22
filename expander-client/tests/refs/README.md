@@ -1,4 +1,6 @@
-# Reference check of the machine render services
+# Reference check of the render services
+
+The machines first (`check_refs.py`), then the effects (`check_fx.py`).
 
 Port plan WP1.1: every built-in machine, as its own render service, must play what upstream Sidecar 0.5.3 plays.
 `check_refs.py` runs each service on the runtime's loader (`run_service.c`) under qemu-user and compares every
@@ -33,3 +35,46 @@ Bit exact: every sample equal, built with the same compiler (g++ 13 for AArch64)
 (`-O2 -ffp-contract=fast`) and the same C library math (glibc) as the references, with the runtime's 14-frame blocks
 over upstream's 12-frame grid. On the Pi the math comes from newlib (D5), so a Pi render can differ from these in the
 last bits, as upstream's own Pi build differs from its host build.
+
+# The effects (WP4.1)
+
+    check_fx.py --refs <WP0.1 renders> --more <WP4.1 renders> insert insertamp insertbus sendfx sendfxins master masteramp masterfx
+
+`fx_cases.py` holds every case; `run_service` plays it with the audio on the service's inputs (`in PORT FILE`).
+
+- **WP0.1's 60 renders** (insert 19, send 18, master 23) are the first set. (`drive_bypassed` is checked against `off`: that render is
+  the chain running on behind the bypass, which the service, like the Pi, does not send.) They are taken as they are: these cases start from
+  a chain that is off, so the state left by the case before does not show. The insert renders are after kVoiceGain; their
+  input is the PLAITS voice before it, taken from upstream's key bus in the same run.
+- **WP4.1's 50 renders** cover what those leave out: AMP (upstream's synthetic test captures, so no capture is in the
+  files), the sidechain, stereo, TYPEs and knobs moving, the return's chain, the clock, the master's whole path. Each is one
+  case of `fx_cases.py` played through upstream's own code by `render_fx_refs.cpp`, a tool kept with the renders in the
+  project's files (`wp4.1/`): `check_fx.py --write-cases DIR` writes the case files it reads.
+
+A case passes bit exact, with the machines' compiler and flags, at upstream's 12-frame block. The exceptions:
+
+- **The `path/` cases** (13, the master's whole path) run through `pi/engine/masterfx_pi.cpp`, whose channels are int32: within
+  1e-5 of full scale (-100 dB). They are compared at the Pi's own lateness (96 frames for its other core, 60 for the stems' queue,
+  neither of which the service has), after the fades in at the start.
+- **`insert/amp_left_and_back`**: within 58 steps of 32768 during one 5 ms fade out. Upstream's control core takes the capture
+  away as soon as the TYPE changes; the service lets it play until the slot has faded.
+- **`master/peq_low_90`** is compared from frame 9600: the boosted kick meets the limiter, which `master::render` alone has not.
+  `path/peq_low` covers that part.
+
+At the Rytm's 14-frame block the same cases differ, since upstream steps its smoothing once a block and an event lands on the
+next block's edge. WP0.1's insert cases, with nothing moving, stay within 15 steps of 32768. Upstream's own Pi build, at 7
+frames, differs from its host renders the same way.
+
+# TRACK OUT (WP4.3)
+
+    check_fx.py --refs <WP0.1 renders> --more <WP4.1 renders> trackout
+
+- **WP0.1's `out/` renders** are sums of eight PLAITS voices through upstream's output stage. The check plays each voice
+  (`inputs/eight_*.f32`, before kVoiceGain, from upstream's key bus) through the service, adds them up and applies the box return's
+  trim and limit. The pairs are compared from frame 384, since upstream crossfades off TRK at the start; the `trksum` files
+  of the PRE and POST cases hold only that crossfade and are not used.
+- **Nine more** (`out/` in `wp4.1/`) play one track through upstream's `out::Mixer` twice, on TRK and on POST: a stereo pair, a mono track,
+  one that changes between them, knobs and LFOs moving, LEV 0, full scale into the limit.
+
+None is bit exact: upstream rounds a voice to int16 after the gain and the service does not, so a case passes within that
+rounding. At 14 frames a block the cases that move differ, as above.
