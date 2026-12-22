@@ -4,6 +4,7 @@ its messages with the mod, the voices and the page, and a 0.5.3 card."""
 import hashlib
 import json
 import os
+import tempfile
 import urllib.parse
 import wave
 import zlib
@@ -257,8 +258,8 @@ def test_every_answer_fits_a_line_of_the_log(x):
     assert len(longest) == 120
     (x.dir / "Expander" / longest[1:]).write_text("<region>sample=kick.wav")
     x.rescan()
-    put(x, "A001", longest, "inst")
-    assert x.cmd(f"pool=inst:set:B001:{longest}")[1] == [f"pool: inst A001 {longest}: IN POOL"]
+    log = said(x, lambda: (x.to("c", f"pool=inst:set:A001:{longest}"), x.w.run(300)))
+    assert log == [f"pool: inst A001 {longest}: READING", f"pools: {longest[7:]}: 1 regions, 1 samples (SET)"]
 
 
 def test_paths_are_the_pages_own(x):
@@ -598,3 +599,121 @@ def test_a_053_cards_folders_move_once(tmp_path):
     y.project("ONE")
     y.w.run(1000)
     assert (tmp_path / "Samples" / "new.wav").exists()
+
+
+# ---- instruments
+SET = "/shared/Samples/Set"
+
+
+def instruments(card, **more):
+    """a.sfz of two samples in a folder of their own, and what else is asked for."""
+    sound(card, "low", "high", folder=f"Expander{SET}")
+    files = dict(a="<region> sample=low.wav hikey=59\n<region> sample=high.wav lokey=60\n<region> sample=low.wav key=1\n", **more)
+    for name, text in files.items():
+        (card / "Expander" / SET[1:] / f"{name}.sfz").write_text(text)
+
+
+@pytest.fixture
+def m(tmp_path):
+    instruments(tmp_path, b="<region> sample=high.wav\n", empty="<region> key=60\n", none="no opcodes here\n")
+    m = Lib(tmp_path, "MULTISAMPLE")
+    m.project("ONE")
+    m.indexed()
+    return m
+
+
+def said(x, what):
+    """What the runtime's log says of the pools while `what` is done."""
+    os.environ["PLAT_HOST_LOG"], err = "1", os.dup(2)
+    with tempfile.TemporaryFile() as f:
+        os.dup2(f.fileno(), 2)
+        try:
+            what()
+        finally:
+            os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
+        f.seek(0)
+        log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
+    return [ln for ln in log if ln.startswith(("pool", "msamp:"))]
+
+
+def read(x, line):
+    """An edit that reads an .sfz: its answer at once, and the log's word when it is read."""
+    got = []
+    log = [ln for ln in said(x, lambda: (got.append(x.pool(line)), x.w.run(300))) if ln.startswith("pools:")]
+    assert len(log) == 1
+    return got[0].split(": ")[-1], log[0]
+
+
+def test_an_instruments_row_is_set_once_its_sfz_is_read(m, tmp_path):
+    assert read(m, f"pool=inst:set:A003:{SET}/a.sfz") == ("READING", "pools: /Samples/Set/a.sfz: 3 regions, 2 samples (SET)")
+    assert m.bank("inst", "A")["rows"] == [[3, "instrument", "a", "EXACT", f"{SET}/a.sfz", 0, 0, *m.bank("inst", "A")["rows"][0][7:8], 2, 0, 0]]
+    assert read(m, f"pool=inst:add:B:{SET}/a.sfz")[1].endswith("(IN POOL)")
+    assert read(m, f"pool=inst:take:{SET}/b.sfz")[1].endswith("1 regions, 1 samples (SET)")   # the bank shown
+    assert read(m, f"pool=inst:set:C001:{SET}/empty.sfz")[1].startswith("pools: /Samples/Set/empty.sfz: not an instrument this reads (no playable region")
+    assert "not an instrument" in read(m, f"pool=inst:set:C001:{SET}/none.sfz")[1]
+    assert read(m, f"pool=inst:set:C001:{SET}/gone.sfz") == \
+        ("READING", "pools: /Samples/Set/gone.sfz: not an instrument this reads (it cannot be read)")
+    assert m.bank("inst", "C")["rows"] == []
+    m.project("ONE", 1, SAVE)
+    y = Lib(tmp_path, "MULTISAMPLE")
+    y.project("ONE", 1)
+    y.indexed()
+    assert sorted((r[2], r[8]) for r in y.bank("inst", "A")["rows"]) == [("a", 2), ("b", 1)]
+
+
+def test_too_many_edits_at_once_are_told_so(m):
+    before = len(m.mod.msgs)
+    for k in range(12):
+        m.w.box.send("MSG", inst=m.library, stamp=0x3FFF, data=f"PCpool=inst:set:A{k + 1:03}:{SET}/{'ab'[k % 2]}.sfz".encode())
+    m.w.run(1000)
+    got = [bytes(d).decode().split(": ")[-1] for _, d in m.mod.msgs[before:] if bytes(d[:2]) == b"PA"]
+    assert len(got) == 12 and set(got) == {"READING", "BUSY"} and got[:9] == ["READING"] * 9
+    assert [r[0] for r in m.bank("inst", "A")["rows"]] == [1, 2]   # (the others had what is in the pool)
+
+
+def test_an_instrument_in_use_is_asked_for_first_and_its_samples_load(m):
+    read(m, f"pool=inst:set:A003:{SET}/a.sfz")
+    log = said(m, lambda: (m.select("A003"), m.w.run(1000)))
+    assert log == ["msamp: a: 3 regions, 2 samples"] and loaded(m) == 2
+    assert m.row("inst", "A003")[2:4] == (1, 1)                     # a voice has it, seen playing
+    assert m.pool(f"pool=inst:replace:A003:{SET}/b.sfz").endswith(": IN USE: REPLACE?")
+    m.play(1)
+    assert m.pool(f"pool=inst:replace:A003:{SET}/b.sfz:yes").endswith(": PLAYING: STOP FIRST")
+    m.play(0)
+    assert read(m, f"pool=inst:replace:A003:{SET}/b.sfz:yes")[1].endswith("(SET)")
+    m.select("-")
+    assert m.row("inst", "A003")[2] == 0
+
+
+def test_a_member_that_moved_is_found_by_its_content(m, tmp_path):
+    read(m, f"pool=inst:set:A003:{SET}/a.sfz")
+    m.select("A003")
+    m.w.run(1000)
+    card(m)
+    kept = list((tmp_path / "Expander" / "boxes").rglob("library/sfz/*"))
+    assert len(kept) == 1 and kept[0].stat().st_size == 4 + 2 * 40
+    sha = hashlib.sha256((tmp_path / "Expander" / SET[1:] / "low.wav").read_bytes()).digest()
+    assert kept[0].read_bytes()[4:36] == sha
+    m.project("ONE", 1, SAVE)
+    folder = tmp_path / "Expander" / SET[1:]
+    (folder / "deeper").mkdir()
+    (folder / "low.wav").rename(folder / "deeper" / "other name.wav")
+    (folder / "high.wav").unlink()
+    y = Lib(tmp_path, "MULTISAMPLE")
+    y.project("ONE", 1)
+    y.indexed()
+    log = said(y, lambda: (y.select("A003"), y.w.run(1500)))
+    assert log == ["msamp: a: 3 regions, 2 samples, 1 left out"] and loaded(y) == 1
+
+
+def test_an_instrument_with_no_file_loads_when_it_comes(m, tmp_path):
+    read(m, f"pool=inst:set:A003:{SET}/b.sfz")
+    f = tmp_path / "Expander" / SET[1:] / "b.sfz"
+    text = f.read_text()
+    f.unlink()
+    m.rescan()
+    assert said(m, lambda: (m.select("A003"), m.w.run(1500))) == ["msamp: b: it cannot be read"]
+    f.write_text(text)
+    m.rescan()
+    m.w.run(1000)
+    assert loaded(m) == 1

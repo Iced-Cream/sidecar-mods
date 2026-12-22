@@ -66,7 +66,8 @@ chop_SRC := chop/chop_svc.cpp chop/slicemap_engine.cpp
 # (the slice map's file and edit code is the control service's: what no call reaches is left out)
 chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
-library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp
+library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp \
+  library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (some compilers turn it on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
@@ -127,6 +128,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
+build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/*)   # (sfz_engine.cpp includes them)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain
@@ -270,7 +272,7 @@ pooltest: $(foreach s,juno dsps sampler granular chop msamp livein library,build
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: build/host/library.exb build/host/granular.exb
+test-library: build/host/library.exb build/host/granular.exb build/host/msamp.exb
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
