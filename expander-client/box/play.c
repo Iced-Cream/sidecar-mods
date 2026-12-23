@@ -58,6 +58,7 @@ static int pp_msg(const uint8_t *b, int n);
 /* midi.c: the tracks on the MIDI machine */
 static unsigned mi_tracks(void);
 static void mi_told(int again);
+static void mi_give(void);
 
 static struct {
   volatile uint16_t inst;               /* Play's instance, XW_NONE14 while there is none */
@@ -207,6 +208,7 @@ void pl_words(uint32_t pre) {
     if (!pl.on) { pl_lt = pl_lh; pl_nlk = 0; for (t = 0; t < 12; t++) pl.held[t] = pl.owed[t] = 0; return; }
     for (t = 0; t < 12; t++) if (pl.owed[t] && !pl_owes(t)) break;
     pl_locks_due();
+    mi_give();
   }
   for (k = 0; k < pl_nlk; k++) {
     volatile uint16_t *w = PL_WORDS(pl_lk[k].t) + pl_lk[k].w;

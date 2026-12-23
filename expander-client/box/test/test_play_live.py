@@ -12,7 +12,7 @@ import pytest
 
 import test_client as tc
 from test_client import CORE, HERE, KEYS, NONE14, RUNTIME, SLOTS, blk
-from test_midi import OFF, block
+from test_midi import OFF, block, set_all
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
@@ -124,13 +124,12 @@ def scale(w, length=16, speed=2):
 
 @pytest.fixture
 def m(w):
-    """SD on the MIDI machine, to DIN on channel 1, and its words told once"""
+    """SD on the MIDI machine, to DIN on channel 1. Its voice's code has never run: no trig since power-on"""
     scale(w)
     w.lib.fc_select(SD)
     w.lib.sc_set_machine(SD, MIDI)
+    set_all(w, OFF)
     w.sim.run(1500)
-    block(w)
-    w.sim.run(100)
     assert not w.din()
     return w
 

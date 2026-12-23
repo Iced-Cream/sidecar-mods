@@ -93,6 +93,7 @@ class Box:
     def tick(self):
         for _ in range(15):
             self.lib.trk_block(1)                     # ev_param_block, ahead of the core's
+            self.lib.sc_blocks_midi(1)                # ... and pl_words' part of it for the MIDI machine
             self.lib.fc_blocks(1)
             self.lib.sfx_block()                      # ev_render_out
         self.n += 1

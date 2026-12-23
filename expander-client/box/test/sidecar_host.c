@@ -337,6 +337,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   mi_engine(v, 0, b, note << 16);
   sc_v_trig = sc_v_rel = 0;
 }
+void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_list = { -1, 0 };
