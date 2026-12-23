@@ -47,7 +47,7 @@ static struct xb_page pl_page = { .inst = XW_NONE14, .page = XN_SCREEN };
 static struct {
   uint32_t own[8], eat[8];              /* presses that are Play's, and presses that are nobody's: their releases too */
   uint16_t down, trigs;                 /* the trig keys held, and those of them that are steps of Play's */
-  uint8_t up, fn, fn_said, page;        /* UP, FUNC held; Play was told of FUNC; PAGE held and Play's */
+  uint8_t up, up_said, fn, fn_said, page;   /* UP, FUNC held, and Play was told of them; PAGE held and Play's */
   uint8_t opening, seq_view;            /* opened, not yet on top; UP + TRIG brought the SEQ page */
   uint8_t lit, led[16], pled[4];        /* 34 and 2F */
   uint8_t font, route;                  /* the next character of the font; the note route is due */
@@ -113,7 +113,7 @@ static void pl_page_want(uint16_t inst, int open) {     /* sc_decl's */
 static void pp_gone(void) {             /* Play went, or starts over: it shows nothing */
   pp_close();
   pp.lit = 0;
-  pp.fn_said = pp.page = 0;
+  pp.up_said = pp.fn_said = pp.page = 0;
   pp.trigs = 0;
 }
 
@@ -140,7 +140,11 @@ static int pp_steps(void) {
 static int32_t pp_release(unsigned code) {
   if (code < 16) { pp.down &= (uint16_t)~(1u << code); pp.trigs &= (uint16_t)~(1u << code); }
   if (code == PL_K_PAGE) pp.page = 0;
-  if (code == PL_K_UP) pp.up = 0;
+  if (code == PL_K_UP) {
+    pp.up = 0;
+    if (pp.up_said) pp_key(code, 0);
+    pp.up_said = 0;
+  }
   if (code == KEYID_FUNC) {
     pp.fn = 0;
     if (pp.fn_said) pp_key(code, 0);
@@ -163,7 +167,11 @@ static int32_t pp_own(unsigned code) {
 static int32_t pp_press(unsigned code, int func) {
   int steps = pp_steps();
   if (code < 16) pp.down |= (uint16_t)(1u << code);
-  if (code == PL_K_UP) pp.up = 1;
+  if (code == PL_K_UP) {
+    pp.up = 1;
+    /* the SEQ page leaves UP to the Rytm: Play hears of it for UP + RIGHT, whose RIGHT comes as the page's */
+    if (!pp.down && xb_page_on_top(&pl_page)) pp.up_said = (uint8_t)pp_key(code, 1);
+  }
   if (code == KEYID_FUNC) pp.fn = 1;
   func |= pp.fn;
   /* FILL. A stock menu's cursor, a trig held in GRID REC and an open page (FILL's own closes it) keep UP + RIGHT */

@@ -39,7 +39,8 @@ Where it works differently from upstream, on purpose:
 
 - **Time.** The box's clock marks (`exb_clock`) say which stream frame a sixteenth falls on, so there is no offset between
   two clocks to learn. The output latency is the clock's `lead` (the runtime owns it, decided 2026-12-21), and the
-  profile's stamp lead is taken off each mark.
+  profile's stamp lead is taken off each mark. The box marks one sixteenth a bar; Play counts those between itself, by the
+  spacing of the last two marks.
 - **Ahead of the block.** Upstream plans inside the audio program. Play sends each event for its own frame, and has
   everything up to 96 frames past the render instances' next block sent. A step up to 2 ms late moves no note. What starts
   at once on a command (the first step after PLAY, an edit under the playhead) comes up to 168 frames (3.5 ms) later than
@@ -135,7 +136,7 @@ and `draw()` works on the newest whole copy.
 | `49` | `01 06` | open the SONG page (upstream's code of its key, UP + T6), over the SEQ page too |
 | `49` | `01 16` | open the FILL page on the selected track (upstream's code of page 16, in its decimal digits). On an open page UP + RIGHT opens it, and closes it again, as upstream |
 | `49` | `02 <track>` | the track selected on the box; the page follows a new one |
-| `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31` |
+| `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31`. UP comes with the page open too, only for UP + RIGHT: the SEQ page leaves UP to the Rytm |
 | `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
 | `2D` | `08 <on> <track>` | SEQ mode, upstream's |
 | `63` | `<first character> <gap> <glyph>...` | the font's glyphs, in as many messages as it takes, once after Play starts: `../common/rytm_font.h` |

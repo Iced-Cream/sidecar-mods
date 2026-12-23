@@ -107,7 +107,7 @@ volatile uint8_t core_sample_mute[8];
 #include <analog-rytm-mk2/machines.h>
 static int sc_v_trig, sc_v_vel, sc_v_rel;
 #define core_voice_trigged(v) ((void)(v), sc_v_trig)
-#define core_voice_velocity(v) ((void)(v), sc_v_vel)
+#define core_voice_velocity(v) ((void)(v), sc_v_vel << 8)
 #define core_voice_released(v) ((void)(v), sc_v_rel)
 void fc_machine(int track, int machine);
 void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
@@ -133,6 +133,7 @@ void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char
   memcpy(it->label.s, label, it->label.len);
   it->at = at;
 }
+void sc_item_version(int i, int v) { (i < SC_ITEMS_COUNT ? &sc_items[i] : &sc_core_items[0])->version = (uint16_t)v; }
 int sc_place(void) { return sc_decl.on ? sc_decl.place : -1; }
 int sc_session_state(void) { return sc_state; }
 int sc_req(int t, int what) {
