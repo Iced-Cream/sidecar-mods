@@ -282,7 +282,9 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 | Not playable | reads `!NAME`, silent | reads `!NAME`, silent |
 
 **Fingerprints**, as in 0.5.3: a sound put on a slot keeps 14 bits that name its plugin, in a sound field of core-ar2 (a 0.5.3 sound
-brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument. Only a choice changes it: the
+brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument: TRACK OUT is shut ahead of the
+track's first note in that kit and opened ahead of the next kit's, by the audio side's kit, since the UI's follows a pattern change
+up to half a second later. With TRACK OUT refused only the UI's routes do it, so those first notes are heard. Only a choice changes it: the
 machine list plays the machine under its cursor, YES takes that one (moved or not), and any other way out leaves the sound its
 own fingerprint. The mod counts the
 fingerprints in the project's kits and sound pool and sends them to Library (`'U' 'P'`), which finds the plugins of a
@@ -317,7 +319,7 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 485 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
+The user slots, 2026-12-23: 495 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
 `live`, 26 passed with expander-runtime b1f6fb7. The emulator check of b28661c (before Track OUT's newer routes and the real
 Play came in) passed flashed and with the full client from +Drive. No unit has run them.
 The runtime Play itself needs is newer (its README).

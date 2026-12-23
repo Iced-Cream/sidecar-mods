@@ -80,6 +80,9 @@ static uint8_t sc_pool[128][152];
 #define USR_TAG(snd) ((unsigned)(((uint8_t *)(snd))[110] << 8 | ((uint8_t *)(snd))[111]))
 #define USR_TAG_SET(snd, v) ((void)(((uint8_t *)(snd))[110] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[111] = (uint8_t)(v)))
 #define USR_POOL(i) ((void *)sc_pool[i])
+/* the sound the audio side has for track t: the UI's kit, or, while the UI is still at another, one made for the test */
+static uint8_t sc_heard[12][152];
+#define USR_AUDIO_SOUND(t) (sc_ui == fc_audio_kit ? USR_KIT_SOUND(core_current_kit_item(), t) : sc_heard[t])
 /* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
@@ -387,6 +390,7 @@ const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_RE
 int sc_library(void) { return lib.inst; }
 int sc_tag(int t) { return (int)USR_TAG(USR_KIT_SOUND(core_current_kit_item(), t)); }
 void sc_tag_set(int t, int v) { USR_TAG_SET(USR_KIT_SOUND(core_current_kit_item(), t), v); }
+void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)machine; USR_TAG_SET(sc_heard[t], tag); }
 void sc_pool_sound(int i, int machine, int tag) { sc_pool[i][104] = (uint8_t)machine; USR_TAG_SET(sc_pool[i], tag); }
 int sc_user_item(int k) { return usr_item(k)->state; }
 int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
