@@ -181,8 +181,8 @@ def test_a_sequenced_track_plays_from_the_first_step(s):
 
 
 @pytest.mark.parametrize("trig", [False, True], ids=["no trig", "a stock trig first"])
-@pytest.mark.parametrize("queued", [True, False], ids=["queued", "not known before"])
-def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued):
+@pytest.mark.parametrize("queued, late", [(1, 2), (0, 2), (0, 40)], ids=["queued", "not known before", "known late"])
+def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued, late):
     """A01's kit is on channel 1, A02's on 9, with a note on every step of both. Stock has A02's kit from A01's last step on"""
     one, two = OFF[:1] + [1] + OFF[2:], OFF[:1] + [64] + OFF[2:]
     for n in range(2):
@@ -212,6 +212,8 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued)
         got.extend([k - 1, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
         if k == 6 and queued:
             s.lib.sc_patterns(0, 1, 0)
+        if k == 12:
+            s.link.latency = late
         if k == 15:
             s.lib.sc_patterns(1, 1, 0)
             set_all(s, two)

@@ -191,7 +191,24 @@ static void place_coming(int64_t f) {
   for (int r = 0; r < kTracks; ++r)
     if (tk[r].nx == kHere) tk[r].nx = kPut, put(kComing, r, 0, 0, 0, f);
 }
-void switched() { place_coming(stream_next()); }
+// The box plays it. A pattern queued as the last step began was predicted a whole pattern late: not until then
+void switched() {
+  constexpr int64_t kNear = 480;         // frames the predicted place may still be ahead
+  int64_t now = stream_next();
+  for (int i = w0; i < nw;) {
+    int kind = ops[wait[i].op].kind;
+    if ((kind != kKit && kind != kComing) || wait[i].f <= now + kNear) {
+      ++i;
+      continue;
+    }
+    bool head = i == w0;
+    Op o = take(i);
+    if (head) i = w0;
+    uint8_t& nx = kind == kKit ? kit_nx : tk[o.r].nx;
+    if (nx == kPut) nx = kHere;
+  }
+  place_coming(now);
+}
 void said(int r, int64_t f) { put(kWords, r, 0, 0, 0, f); }
 void lock(int r, uint16_t mask, const uint16_t* val, int64_t f) {
   Op* o = put(kLock, r, 0, 0, 0, f);
