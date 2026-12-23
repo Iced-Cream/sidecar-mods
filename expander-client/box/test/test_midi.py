@@ -130,6 +130,33 @@ def test_a_pattern_with_another_kit_drops_nothing(p):
     assert sample_words(p) == [7 << 8] * 8
 
 
+def test_an_open_sample_list_closes_as_the_track_goes_on_the_machine(p):
+    p.lib.sc_set_machine(TRACK, 3)
+    sample_words(p, [70 << 8, 60 << 8, 9 << 8] + [1 << 8] * 5)
+    p.lib.sc_list_open(TRACK, 5)                                          # opened on 5, turned to 9
+    p.lib.sc_set_machine(TRACK, 4)
+    assert p.lib.sc_list_track() == TRACK                                 # between stock's machines it is stock's
+    p.lib.sc_set_machine(TRACK + 1, MIDI)
+    assert p.lib.sc_list_track() == TRACK                                 # another track's stays
+    p.lib.sc_set_machine(TRACK, MIDI)
+    assert p.lib.sc_list_track() == -1 and sample_words(p) == [0] * 8
+    p.lib.sc_set_machine(TRACK, 3)
+    assert sample_words(p)[:3] == [70 << 8, 60 << 8, 5 << 8]
+
+
+def test_an_open_sample_list_over_a_midi_sound_that_came_writes_nothing(p):
+    p.lib.sc_set_machine(TRACK, MIDI)
+    vals = [k << 8 for k in range(1, 9)]
+    sample_words(p, vals)
+    p.lib.sc_list_open(TRACK, 5)
+    p.lib.fc_select(TRACK + 1)
+    p.lib.mi_tick(0)
+    assert p.lib.sc_list_track() == TRACK                                 # stock closes it for another track itself
+    p.lib.fc_select(TRACK)
+    p.lib.mi_tick(0)
+    assert p.lib.sc_list_track() == -1 and sample_words(p) == vals
+
+
 def test_only_midi_sounds_keep_no_sample_reference(p):
     """or loading one would move VAL3 to the slot the sample has then"""
     snd = (ctypes.c_uint8 * 152)()

@@ -44,6 +44,10 @@
    "fn": "pl_tick"
   },
   {
+   "event": "ev_tick",
+   "fn": "mi_tick"
+  },
+  {
    "event": "ev_seq_step",
    "fn": "pl_step"
   },
