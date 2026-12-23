@@ -33,13 +33,16 @@
 #include "voices.h"
 
 #define card port_card   // (upstream has a card::Index of its own)
+#define private public   // (to know when it has read the card for the rows of before 0.4.0)
 #include "../../services/common/sample_rows.h"
 #include "../../services/library/presets.h"
+#undef private
 
 namespace core {
 bool fm_bytes(int pat, uint8_t* b);
 int juno_pick(int pat, const uint8_t** b, const char** name);
 extern int juno_pat[], fm_pat[];
+extern bool juno_holding[];
 }
 
 // ---- the port's side: the runtime, with jobs that end a call later
@@ -47,16 +50,42 @@ static std::string card_dir;
 static uint64_t now_us = 50000000;
 static int jobs, done_code, done_n;
 static std::map<int, std::string> records;
+static int asks_now;                              // the track whose machines ask
 static presets::Presets* port;
 struct Told { uint16_t who; std::string d; };
 static std::vector<Told> to_port, answers;
 static std::vector<std::string> web_said;
 
-struct Track { int kind = -1, pat = 0; int k[6] = {}; } track[12];
-struct Machine {                                  // a voice of the port's: one for each machine, on track 0
+constexpr int kTracks = 8;
+struct Track { int kind = -1, pat = 0; int k[6] = {}; } track[kTracks];
+struct Machine {                                  // a track's two machines: only the one that plays is called
   presets::List<presets::kJunoBytes, presets::kJunoPiece> juno;
   presets::List<presets::kFmBytes, presets::kFmPiece> fm;
-} voice;
+  bool asked[2];                                  // "what do you play" waits in the queue of one that rests
+  int key = -1, hold[6];                          // the preset whose knobs went to the Rytm last
+  uint8_t kb[presets::kJunoBytes];
+  bool holding;
+} voices_of[kTracks];
+
+static const uint8_t* juno_picks(const presets::List<presets::kJunoBytes, presets::kJunoPiece>& j, int pat, int* key) {
+  static const uint8_t quiet[presets::kJunoBytes] = {0};
+  const bool last = pat == 127 && j.rows == 127 && j.used[126] && !memcmp(j.b[126], juno::kPatches[126].b, 18);
+  if (!j.rows || last) return *key = pat, juno::kPatches[pat].b;
+  const int s = pat >= j.rows ? j.rows - 1 : pat;
+  return *key = 128 + s, j.used[s] ? j.b[s] : quiet;
+}
+static void relist(int t) {                       // juno_svc.cpp's select() after a list: another preset brings its knobs
+  static const int kByte[6] = {5, 6, 7, 11, 12, 14};
+  Machine& m = voices_of[t];
+  int key;
+  const uint8_t* b = juno_picks(m.juno, track[t].pat, &key);
+  if (key != m.key || memcmp(b, m.kb, sizeof m.kb)) {
+    m.key = key, m.holding = true, memcpy(m.kb, b, sizeof m.kb);
+    for (int k = 0; k < 6; ++k) m.hold[k] = b[kByte[k]] & 0x7F;
+  }
+  if (std::all_of(m.hold, m.hold + 6, [](int x) { return !x; })) m.holding = false;   // (the Rytm reports nothing here: all 0)
+  for (int k = 0; k < 6 && m.holding; ++k) track[t].k[k] = m.hold[k];
+}
 
 static std::string on_card(const char* name) {
   std::string s = name;
@@ -106,22 +135,18 @@ int exb_rec_get(int, int key, void* buf, int cap) {
 }
 int exb_rec_put(int, int key, const void* d, int n) { return records[key] = std::string((const char*)d, (size_t)n), 0; }
 int exb_part(int req, int part, int* first, int* count) {   // JUNO is part 0 of a track, FM part 1
-  if (req > 11 || part > 1) return -1;
+  if (req >= kTracks || part > 1) return -1;
   return *first = 100 + req * 2 + part, *count = 1, 0;
 }
 int exb_tell(const void* d, int n) { return answers.push_back({::rows::kFromMod, std::string((const char*)d, (size_t)n)}), 0; }
 int exb_send(int inst, int, int, int, const void* data, int n, int) {
   const uint8_t* d = (const uint8_t*)data;
   const std::string s((const char*)data, (size_t)n);
-  if (inst < 0) return to_port.push_back({(uint16_t)(100 + (d[0] == 'F')), s}), 0;
+  if (inst < 0) return to_port.push_back({(uint16_t)(100 + asks_now * 2 + (d[0] == 'F')), s}), 0;
   const int t = (inst - 100) / 2, kind = (inst - 100) % 2;
-  if (d[1] == 'Q' && track[t].kind == kind) {     // (a machine that rests is not called)
-    std::string a = {(char)d[0], 'V', (char)track[t].pat};
-    for (int k = 0; k < 6 && !kind; ++k) a += (char)track[t].k[k];
-    to_port.push_back({(uint16_t)inst, a});
-  }
-  if (!t && !kind) voice.juno.take('J', d, n);
-  if (!t && kind) voice.fm.take('F', d, n);
+  if (d[1] == 'Q') voices_of[t].asked[kind] = true;
+  if (!kind && voices_of[t].juno.take('J', d, n) > 0 && !track[t].kind) relist(t);
+  else voices_of[t].fm.take('F', d, n);
   return 0;
 }
 }
@@ -138,7 +163,15 @@ static void port_step(presets::Presets* p) {
   for (const Told& m : in) p->msg(m.who, (const uint8_t*)m.d.data(), (uint32_t)m.d.size());
   p->step(exb_now(), &page);
   page.pump();
-  voice.juno.ask('J', 0), voice.fm.ask('F', 0);
+  for (int t = 0; t < kTracks; ++t) {
+    Machine& m = voices_of[t];
+    const int kind = track[t].kind;
+    asks_now = t, m.juno.ask('J', 0), m.fm.ask('F', 0);
+    if (kind < 0 || !m.asked[kind]) continue;
+    std::string a = {"JF"[kind], 'V', (char)track[t].pat};
+    for (int k = 0; k < 6 && !kind; ++k) a += (char)track[t].k[k];
+    m.asked[kind] = false, to_port.push_back({(uint16_t)(100 + t * 2 + kind), a});
+  }
   now_us += 250;
 }
 static uint64_t sum(uint64_t h, const uint8_t* b, size_t n) {
@@ -147,13 +180,11 @@ static uint64_t sum(uint64_t h, const uint8_t* b, size_t n) {
 }
 static uint64_t port_pats() {
   uint64_t h = 1;
-  const auto& j = voice.juno;
-  const auto& f = voice.fm;
-  static const uint8_t quiet[18] = {0};
-  for (int p = 0; p < 128; ++p) {                 // as juno_svc.cpp's pick and fm_svc.cpp's select
-    const int s = p >= j.rows ? j.rows - 1 : p, e = p >= (f.rows ? f.rows : 96) ? (f.rows ? f.rows : 96) - 1 : p;
-    const bool last = p == 127 && j.rows == 127 && j.used[126] && !memcmp(j.b[126], juno::kPatches[126].b, 18);
-    h = sum(h, !j.rows || last ? juno::kPatches[p].b : j.used[s] ? j.b[s] : quiet, 18);
+  const auto& f = voices_of[0].fm;
+  for (int p = 0; p < 128; ++p) {
+    int key;
+    const int rows = f.rows ? f.rows : 96, e = p >= rows ? rows - 1 : p;   // (fm_svc.cpp's select)
+    h = sum(h, juno_picks(voices_of[0].juno, p, &key), 18);
     h = sum(h, !f.rows ? presets::rom_voice(e) : f.used[e] ? f.b[e] : nullptr, 128);
   }
   return h;
@@ -208,10 +239,14 @@ int main(int, char** v) {
   port = (presets::Presets*)calloc(1, sizeof *port);
   static presets::Presets* again = (presets::Presets*)calloc(1, sizeof *again);
   page.init(14, "{}");
-  voice.juno.init(), voice.fm.init();
+  for (Machine& m : voices_of) m.juno.init(), m.fm.init();
   port->init(&adopt);
   port->card.start(now_us);
-  const auto settle = [&] { for (int i = 0; i < 200; ++i) port_step(port); };
+  const auto settle = [&] {                       // until no row waits for the card, and the voices have the list
+    const auto reads = [&] { return port->fetch.on || port->looked != port->card.gen || port->look < port->lists.l[presets::kFm].n; };
+    for (int i = 0; i < 100000 && reads(); ++i) port_step(port);
+    for (int i = 0; i < 200; ++i) port_step(port);
+  };
   for (int i = 0; i < 400000 && (i < 50 || !port->lists.ready() || !port->card.ready); ++i) port_step(port);
   settle();
 
@@ -240,7 +275,8 @@ int main(int, char** v) {
     } else if (line == "lists") {
       lists::publish_now();
       a[lists::json_copy(a, sizeof a)] = 0;
-      port_get("GET /lists"), settle();           // (the first asks the voices what they play)
+      port_get("GET /lists");                     // (the first asks the voices what they play: 0.3 s for one that rests)
+      for (int i = 0; i < 1400; ++i) port_step(port);
       printf("%s\n%s\n", a, port_get("GET /lists").c_str());
     } else {
       std::istringstream s(rest);
@@ -252,6 +288,12 @@ int main(int, char** v) {
       track[t].kind = kind == "juno" ? 0 : kind == "fm" ? 1 : -1;
       x.juno = kind == "juno", x.fm = kind == "fm";
       core::juno_pat[t] = core::fm_pat[t] = track[t].pat;
+      if (x.juno) {                               // PAT brings its preset's knobs, and then they are turned
+        const Track turned = track[t];
+        core::juno_sound_pat(t, turned.pat), relist(t);
+        core::juno_holding[t] = voices_of[t].holding = false;
+        track[t] = turned;
+      }
       x.p[0] = (float)track[t].pat;
       for (int k = 0; k < 6; ++k) x.p[1 + k] = (float)track[t].k[k];
     }

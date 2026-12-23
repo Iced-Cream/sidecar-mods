@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 WORDS = ["Bass", "bass", "PAD 1", "brass & co", "é-piano", "x" * 40, "Zed", "a", "A11", "kéys", "0815", "Lead.v2", "FACTORY", "it's"]
+ROOT = len("/tmp/twin12345678")                                      # a card's folder, before its own paths
 ODD = ["\t", "\r", "", "\0", "é", "zz", "\n", "\n\n", " ", "0" * 400]
 
 
@@ -58,6 +59,8 @@ def fill(r, folder, banks, depth=0):
     for _ in range(r.choice([0, 1, 3, 8, 40 if r.random() < .1 else 2])):
         name = r.choice(WORDS) + r.choice(["", " " + str(r.randrange(100))])
         kind = r.random()
+        if len(str(folder / name).encode()) - ROOT > 105:          # (the port leaves out a path over 120 characters, "/shared" with it)
+            continue
         if kind < .25 and depth < 10:
             if not (folder / name).exists():
                 fill(r, folder / name, banks, depth + 1)
@@ -92,20 +95,23 @@ def old_juno(r):
     return damaged(r, r.choice(["\n", "\n", "\n", "\r\n"]).join(rows) + r.choice(["\n", "\n", ""]))
 
 
-def old_fm(r, banks):
-    rows, old = [], r.random() < .4                                # before 0.4.0: no voices in it
+def old_fm(r, banks, seen):
+    """seen: upstream finds every bank of the card for a row without its voice (its first index ends at 128 folders and
+    banks, and at paths of 111 characters; the port finds the others too)."""
+    rows, old = [], seen and r.random() < .4                       # before 0.4.0: no voices in it
     known = banks + [bytes(4096)]                                  # the last is on no card
     for _ in range(r.choice([0, 1, 5, 60, 126, 127, 130])):
         v, k = r.choice(known), r.choice([r.randrange(32)] * 30 + [32])
         row = f"{hashlib.md5(v).hexdigest()}\t{k}\t{r.choice(WORDS)[:14]}"
-        if not old and r.random() < .95:
+        if not old and (r.random() < .95 or not seen):
             row += "\t" + v[128 * (k % 32):128 * (k % 32) + 128].hex()
         rows.append("" if r.random() < .15 else row)
-    return damaged(r, "\n".join(rows) + r.choice(["\n", ""]))
+    text = "\n".join(rows) + r.choice(["\n", ""])
+    return damaged(r, text) if seen else text
 
 
 def lines(r):
-    out = ["lists", *(f"get k={k}&f={f}&n=200" for k in ("juno", "fm") for f in range(-1, 6))]
+    out = ["lists", *(f"get k={k}&f={f}&n=200" for k in ("juno", "fm") for f in range(-1, 12))]
     slot = lambda: r.choice([0, 1, r.randrange(8), r.randrange(127), 95, 96, 126, 127, 128])
     for _ in range(r.choice([10, 30])):
         k = r.choice(["juno", "fm"])
@@ -136,8 +142,8 @@ def shown(line, up, port):
         assert [v["v"] for v in b["voices"]] == list(range(12))
         plays = lambda d: [(v["m"], v["pat"]) if v["m"] in ("JUNO", "FM") else None for v in d["voices"][:8]]
         return [(d["project"], d["juno"], d["fm"], plays(d)) for d in (a, b)]
-    if line.startswith("get"):
-        return json.loads(up), json.loads(port)
+    if line.startswith("get"):                                     # (a tab in a name, from a damaged list: a space here)
+        return json.loads(up.replace("\\u0009", " ")), json.loads(port)
     return up, port
 
 
@@ -151,14 +157,16 @@ def differs(a, b):
 
 def one(twin, seed):
     r = random.Random(seed)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(prefix="twin", dir="/tmp") as tmp:
         card, banks = Path(tmp), []
         (card / "Samples").mkdir()                                 # (upstream takes no card without it)
         if r.random() < .95:
             fill(r, card / "JUNO", None)
         if r.random() < .95:
             fill(r, card / "DX7", banks)
-        for kind, text in (("juno", old_juno), ("fm", lambda r: old_fm(r, banks))):
+        dx = [f"/{f.relative_to(card)}" for f in (card / "DX7").rglob("*")]
+        seen = len(dx) < 128 and all(len(f.encode()) < 112 for f in dx)
+        for kind, text in (("juno", old_juno), ("fm", lambda r: old_fm(r, banks, seen))):
             if r.random() < .6:
                 (card / ".rytm" / kind).mkdir(parents=True)
                 (card / ".rytm" / kind / "PRJ.txt").write_bytes(text(r).encode("utf-8"))

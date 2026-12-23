@@ -84,11 +84,9 @@ bool Presets::msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (kind == kJuno && n < 9) return true;
   x.polled = false, x.plays = true, x.pat = d[2] & 127;
   if (kind == kJuno) memcpy(x.knob, d + 3, 6);
-  if (save.on && save.track == x.req) {
-    for (Voice& y : v)                            // (the machine that played there before has not been asked since)
-      if (&y != &x && y.on && y.req == x.req) y.plays = false;
-    if (save.kind == kind) saved(k);
-  }
+  for (Voice& y : v)                              // (the machine that played there before does not any more)
+    if (&y != &x && y.on && y.req == x.req) y.plays = false;
+  if (save.on && save.track == x.req && save.kind == kind) saved(k);
   return true;
 }
 bool Presets::send(const Voice& x) {              // the piece of its list that holds its row
