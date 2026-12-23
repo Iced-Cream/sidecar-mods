@@ -10,12 +10,18 @@ box pool, is checked by sound in `../pool`.
 - `test_library.py` has what is the port's own: records, projects, saves and reloads, a newer record, the messages, the
   names Play reads, the page, instruments (READING, BUSY, the samples of a MULTISAMPLE's row, their contents kept), what a GRANULAR hears of its row, the card's index (files that move, change, come and go, its own files), the page's Files section, a 0.5.3 card's folders
   and the pool lists of its projects.
+- `test_presets.py` is the same for the JUNO and 6-OP FM presets: records, the voice that is saved, the mod's messages, a card that
+  changes and a 0.5.3 project's lists. How they sound: `../pool/test_presets.py`.
 
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader
   and with the Library's import, and compares the rows, which lists are refused, the instruments' samples and the rows seen
   playing.
+
+- `check_presets.py --twin <sidecar-firmware>/core/build/preset_twin` makes random cards, 0.5.3 lists (damaged ones and those of
+  before 0.4.0 too) and edits, and runs upstream's own code beside the Library's (`preset_twin.cpp`): every answer, `/presets` and
+  `/lists`, the bytes each PAT picks at a voice, and the lists read back from their records. The twin's build is below.
 
 - `make -C ../../services check-levels` works wavetable frames out in bites with the Library's code and in one go with
   upstream's, compares the floats bit for bit, and times the bites. How they sound: `../pool/test_tables.py`.
@@ -24,6 +30,7 @@ box pool, is checked by sound in `../pool`.
 
 What the comparison leaves out, because it differs on purpose:
 
+- of the presets: what `../../services/README.md` lists as differing, and a tab in a damaged list's name, which is a space here
 - how many times it was seen playing (whether it was is compared): a voice here says its row when it changes and until it is
   answered, not at every report
 
@@ -31,5 +38,9 @@ What the comparison leaves out, because it differs on purpose:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/pools_oracle CXX=g++ CC=gcc
     python3 pools_script.py --oracle <sidecar-firmware>/core/build/pools_oracle --update          # golden/ again
+
+The presets' twin, with the services built first:
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/preset_twin CXX=g++ CC=gcc
 
 `<sidecar-firmware>` is `ace19d7` with the project's Linux patch (WP0.1) and its engines set up.

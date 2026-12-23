@@ -133,7 +133,7 @@ def test_junos_knobs_reach_the_mod_once(tmp_path, library):
     t.param(x.w, x.voice["juno"], 0, 0)
     x.w.run(200)
     if not library:
-        assert 2 <= asks(x) <= 6
+        assert 2 <= asks(x) <= 12                                 # its knobs, and the project's list
         x.grant_library()
     x.w.run(300)
     synced = [bytes(m) for _, m in x.mod.msgs if m[:2] == b"JK"]

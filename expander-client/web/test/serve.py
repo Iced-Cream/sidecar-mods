@@ -6,7 +6,7 @@ The runtime, its web side, card and simulated box are the ones its own tests use
 follows this machine's, and what comes in on the port goes to it as the board's listener would hand it on. The host build
 has no board, so the heat, clock and kernel text of /api/status are made up below. Port 8101 is the test's hand on the Rytm and the
 network: /code asks for a pairing code, /allow lets browsers pair, /revoke forgets them, /down and /up are a board that
-does not answer, /unplug and /plug the box. LIBRARY is the real one (../services/library), with two files on the card; what
+does not answer, /unplug and /plug the box. LIBRARY is the real one (../services/library), with three files on the card; what
 the runtime logs ends up in this boot's log, as on a board."""
 import json
 import os
@@ -78,6 +78,8 @@ for name in ("kick", "snare"):
     f.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(f), "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(name.encode().ljust(8)[:8] * 1200)   # (each its own)
+(folder / "Expander" / "shared" / "JUNO").mkdir()
+(folder / "Expander" / "shared" / "JUNO" / "Mine.syx").write_bytes(bytes([0xF0, 0x41, 0x30, 0, 0, *range(18), 0xF7]))   # a JUNO-106 patch
 
 
 def keep_log(pipe, err):

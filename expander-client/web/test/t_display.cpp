@@ -8,7 +8,7 @@
 
 namespace {
 
-const char kHello[] = R"({"name":"Display","topics":["voices"],"commands":["brightness","screensaver"],"paths":["/lists"],"sections":["/settings/display"]})";
+const char kHello[] = R"({"name":"Display","topics":["voices"],"commands":["brightness","screensaver"],"paths":["/long"],"sections":["/settings/display"]})";
 
 struct Display {
   web::Page page;

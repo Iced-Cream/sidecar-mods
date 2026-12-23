@@ -200,7 +200,7 @@ cases do.
 
 - **SONG's lanes** on the Display: Play does not send them yet.
 - **On FILL's page**: the targets of a user slot's machine (user slots are not here yet, such a track has VELOCITY
-  only), a project's own JUNO and DX7 presets (the built-in names show), FROM and TO set from the Rytm's last quick load,
+  only), a project's own JUNO and DX7 presets (the built-in names show; Library has them, `'P' 'N'` lists 3 and 4), FROM and TO set from the Rytm's last quick load,
   and the console's `fill=`. The samples a fill names are not loaded ahead, as upstream does after one: a voice loads its
   row when it is first played.
 - **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's

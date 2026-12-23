@@ -149,8 +149,8 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   (`EXB_JOB_ADOPT`, D10).
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), presets,
-  bundles, the recorder and the sampler.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
+  bundles, user slots, the recorder and the sampler.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -279,6 +279,34 @@ that has it gets the regions as numbers. Upstream's own readers run, a bite a st
   Pi 4. The whole step, with the lists' and the page's part, reached 50 us (150 us estimated, more than the 100 a control
   service should take) in two single steps: that one, and the answer to `pool`, which counts all rows. Not measured on a Pi.
 
+**JUNO's and 6-OP FM's presets** (`presets.h`; upstream's `juno_lib.h`, `dx7_lib.h`, `preset_index.cpp`, `user/lists.cpp` and
+`presetweb.cpp`): the project's two lists of up to 127 rows, which PAT picks from, and what the card's `/JUNO` and `/DX7` offer
+for them. With no list of the project's own, PAT picks the built-ins. Upstream's console words, and its answers:
+
+| Words | |
+|---|---|
+| `juno=ren:<slot>:<name>`, `del:<slot>`, `swap:<a>:<b>` (or `fm=`) | a row of the list |
+| `juno=save:<voice>[:<name>]`, `fm=save:<voice>` | what a voice plays now, its knobs as they stand, into a free row |
+| `preset=juno:add:<gen>:<folder>:<row>`, `set:...:<slot>` (or `fm:`) | a preset of the card's, by its place in `GET /presets` |
+
+- **The page's Presets section** reads `GET /lists`. `GET /presets?k=juno&f=<folder>` lists the card's folders, a bank as a folder
+  of its presets; upstream's page has no section for that one yet.
+- **Kept in the project's records**, 0x140 for JUNO and 0x150 and 0x151 for FM, an FM row with its voice's own 128 bytes: a project
+  plays without the card's banks. A record of a newer version, or a damaged one, locks its list, as with the pools.
+- **A voice holds the list** (`common/preset_list.h`), so PAT, or a lock on it, picks at once. It asks until it has the whole, and again
+  when it is told of a change. The first events of a new instance wait for the list, 200 ms at most, once in its life: a first
+  trig would otherwise play the built-in of that row. After that time the built-ins play until the list comes.
+- **"save" asks the voice** what it plays, so its answer is a moment later: to the mod with `'P' 'A'`, for the page in the log. The
+  page's list shows which track plays JUNO or FM as of the question before (it asks every 2 s).
+- **The card is read again** two seconds after a file below either folder changed. Numbers from before are refused in words.
+- **A project's lists from 0.5.3** (`/.rytm/juno/<key>.txt`, `/.rytm/fm/<key>.txt`) become its records when it is first opened, by the
+  rules of the pool lists below, `pool=import:<key>` too.
+- **Differs from 0.5.3**: tracks 0 to 11, not 0 to 7. A path over 120 characters with `/shared`, or a name over 98, is left out (upstream: 159). A row of
+  before 0.4.0, which has no bytes of its own, finds its bank anywhere on the card; upstream stops at 128 folders and banks and plays
+  silence. `GET /lists` has no sample RAM figures, no `pool`, and names no machine but JUNO and FM.
+- **Step times** with 200 JUNO patches, 10 JUNO banks and 100 DX7 banks on the card and two full lists, the least of nine host runs: 15 us
+  at most, about 46 us on a Pi 4 by the host x 3 rule. Not measured on one.
+
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
 
@@ -293,7 +321,7 @@ voices their slots.
   both, so its samples are loaded and pinned anew.
 - **A voice that goes** with its track's request is noticed within a second and its pins are let go: no event tells a
   control service of another request's grant.
-- **Play has the rows' names from it** for the FILL page (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
+- **Play has the rows' names from it** for the FILL page, and can ask for the presets' too (lists 3 and 4) (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
   a list changed (`'P' 'S'`), again until its queue takes it.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
   with the voice's handle. The mod sets the six knobs; the client does not do that yet.
@@ -438,7 +466,7 @@ sound seldom reaches the knee.
   service: a poly track's notes become instances of the voice group (WP1.4). 6-OP FM's chord notes stay inside the
   FM instance (its wanted memory), as poly.cpp plays them on the voice.
 - **Lists the project holds** (JUNO's patch list, the FM list) arrive as MSG events from the control service
-  ('J' 'N' / 'J' 'E', 'F' 'N' / 'F' 'E'). JUNO's knob sync goes through LIBRARY to the mod (above).
+  (`common/preset_list.h`). JUNO's knob sync goes through LIBRARY to the mod (above).
 - **What the box hears** (MD's labels, the JUNO and FM names, `on_ask`) is the control service's.
 - **LFOs and modulation** (`lfo::tick`, `mod::base_of`) are the control side's (MODULATION, below): the runtime puts them
   on each value, and a PARAM event carries what plays in `b` and the box's own value in `n`. JUNO's knob sync goes by

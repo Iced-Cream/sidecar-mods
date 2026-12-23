@@ -58,7 +58,7 @@ def say(w, library, what):
     w.box.send("MSG", inst=library, stamp=NONE, data=b"PC" + f"pool=smp:{what}".encode())
 
 
-LABEL = {"dsps": "DSP SAMPLE", "sampler": "SAMPLER", "juno": "JUNO"}
+LABEL = {"dsps": "DSP SAMPLE", "sampler": "SAMPLER", "juno": "JUNO", "fm": "6-OP FM"}
 
 
 class Track:

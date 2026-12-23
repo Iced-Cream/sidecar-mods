@@ -17,6 +17,9 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
+COMMANDS = ["pool", "lib", "juno", "fm", "preset"]
+PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets"]
+SECTIONS = ["/library/pool", "/library/files", "/voices/presets"]
 LOAD, SAVE = 2, 4                                                 # PROJECT's why
 TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT MT-HT CH-OH CY-CB".split())] + [
     [11, "builtin", "PAD"], [12, "builtin", "BELLS"]]
@@ -225,7 +228,7 @@ def test_the_names_of_a_list_come_in_pieces(x):
     for k in range(1, 40):                                        # inputs, whose names a list may have often
         assert x.pool(f"pool=smp:input:B{k:03}:MT-HT").endswith(": SET")
     assert len(names(0)) == len(template) + 2 + 39
-    assert x.tell(bytes([*b"PN", 3, *u14(0)])) == [] == x.tell(b"PN") == x.tell(bytes([*b"PN", 0, *u14(1024)]))
+    assert x.tell(bytes([*b"PN", 5, *u14(0)])) == [] == x.tell(b"PN") == x.tell(bytes([*b"PN", 0, *u14(1024)]))
 
 
 def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
@@ -234,8 +237,7 @@ def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
 
 # ---- the page (../../web/README.md, "The channel")
 def test_the_page_hears_what_the_library_serves(x):
-    want = {"name": "Library", "topics": [], "commands": ["pool", "lib"], "paths": ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv"],
-            "sections": ["/library/pool", "/library/files"]}
+    want = {"name": "Library", "topics": [], "commands": COMMANDS, "paths": PATHS, "sections": SECTIONS}
     mine = [m for m in x.hello if m[0] == LIBRARY]
     assert [(m[3:4], json.loads(m[4:])) for m in mine] == [(b"h", want)]
     assert [json.loads(m[4:]) for m in x.to("q", "")] == [want]
@@ -289,7 +291,7 @@ def test_a_bank_as_upstreams_page_reads_it(x):
     other = x.get("/pool?l=no&b=Z")[1]["bank"]                    # upstream: SAMPLES, bank A
     assert (other["list"], other["bank"], len(other["rows"])) == ("smp", 0, 1)
     assert x.get("/pool?b=H")[1]["bank"]["bank"] == 7
-    assert x.get("/lists") == (404, "not in the Library")
+    assert x.get("/list") == (404, "not in the Library")
 
 
 def test_the_longest_bank_and_the_unused_rows(x):
@@ -633,7 +635,7 @@ def said(x, what):
             os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
         f.seek(0)
         log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
-    return [ln for ln in log if ln.startswith(("pool", "msamp:"))]
+    return [ln for ln in log if ln.startswith(("pool", "msamp:", "presets:")) and not ln.endswith("on the card and built in")]
 
 
 def read(x, line):

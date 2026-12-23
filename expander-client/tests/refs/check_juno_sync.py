@@ -12,7 +12,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--build", type=Path, required=True)
 ap.add_argument("--qemu", default="qemu-aarch64-static")
 a = ap.parse_args()
-PICK = "frames 12000\nparam 0 0 2560\ntrig 0 48 100\n"           # PAT 20: its own sliders play
+PICK = "frames 12000\nmsg 0 4a4c01000000000000\nparam 0 0 2560\ntrig 0 48 100\n"           # no list of the project's; PAT 20: its own sliders play
 
 
 def render(*lines):
