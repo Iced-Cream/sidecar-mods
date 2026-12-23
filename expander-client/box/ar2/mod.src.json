@@ -76,6 +76,10 @@
    "fn": "mi_project"
   },
   {
+   "event": "ev_kit",
+   "fn": "mi_kit"
+  },
+  {
    "event": "ev_key",
    "fn": "pl_key",
    "order": 4

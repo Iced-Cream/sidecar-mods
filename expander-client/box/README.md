@@ -219,15 +219,17 @@ one in 16 blocks a voice, the newest value always goes) and the releases (`11`);
 out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (`10`), as on the other machines. `33` tells
 Play which tracks are on it. Without Play the track is silent.
 
-The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in the
-same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the sample
-list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's `core_knob_no_lists`) makes it a plain knob on
-these tracks. Stock also keeps a reference to the slot's sample with the sound, and on loading a sound
-moves the word to the slot that sample has now, or loads the sample into a free one: 0.5.3's VAL3 changes with it when the
-sample has moved. `mi_no_sample` (core-ar2's `core_sound_no_samples`) leaves MIDI sounds without a reference, and those saved
-with one as they are, so VAL3 comes back as saved. A track that leaves the machine, in the machine
-list too, where the cursor sets every machine it passes, gets the sample knobs it had before back (in RAM, for the same sound;
-else stock's defaults). A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
+The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in
+the same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the
+sample list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's `core_knob_no_lists`) makes it a
+plain knob on these tracks. Stock also keeps a reference to the slot's sample with the sound, and on loading a sound moves
+the word to the slot that sample has now, or loads the sample into a free one: 0.5.3's VAL3 changes with it when the sample
+has moved. `mi_no_sample` (core-ar2's `core_sound_no_samples`) leaves MIDI sounds without a reference, and those saved with
+one as they are, so VAL3 comes back as saved. The machine and the sample share those words, so `mi_swap` gives each side
+back what it had when a track changes over, in the machine list too, where the cursor sets every machine it passes and NO
+the first one again. It keeps them in RAM, for the same sound (address and name) and until its kit or project is loaded
+again; with nothing kept the sample gets stock's defaults. A sound of the same name loaded over the track's from the pool
+still gets the earlier one's. A track first put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
 
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it two
 of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that flag

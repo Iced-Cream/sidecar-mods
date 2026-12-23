@@ -88,13 +88,17 @@ def test_a_track_that_leaves_gets_its_sample_knobs_back(p):
     sample_words(p, mine)
     p.lib.sc_set_machine(TRACK, MIDI)
     assert sample_words(p) == [0] * 8
-    sample_words(p, [9 << 8] * 8)
+    vals = [k << 8 for k in range(1, 9)]
+    sample_words(p, vals)
     p.lib.sc_set_machine(TRACK, MIDI)                                     # again: what is kept stays
     p.lib.sc_set_machine(TRACK, 4)
     assert sample_words(p) == mine
+    sample_words(p, mine)
+    p.lib.sc_set_machine(TRACK, MIDI)                                     # NO in the machine list
+    assert sample_words(p) == vals
 
 
-@pytest.mark.parametrize("change", ["another sound", "another project", "loaded on the machine"])
+@pytest.mark.parametrize("change", ["another sound", "another project", "kit loaded", "kit reloaded"])
 def test_another_sounds_knobs_are_not_given(p, change):
     name(p, b"KICK")
     p.lib.sc_set_machine(TRACK, 3)
@@ -105,10 +109,23 @@ def test_another_sounds_knobs_are_not_given(p, change):
     elif change == "another project":
         p.lib.mi_project(1)
     else:
-        p.lib.sc_set_machine(TRACK, 3)
-        p.lib.fc_machine(TRACK, MIDI)                                     # by a load, without the setter
+        p.lib.mi_kit(0, 1)
+        p.lib.mi_kit(0, 1 if change == "kit loaded" else 4)
     p.lib.sc_set_machine(TRACK, 3)
     assert sample_words(p) == STOCK
+
+
+def test_a_pattern_with_another_kit_drops_nothing(p):
+    name(p, b"KICK")
+    p.lib.sc_set_machine(TRACK, 3)
+    sample_words(p, [7 << 8] * 8)
+    p.lib.sc_set_machine(TRACK, MIDI)
+    kit, other = 0, 200                                                   # the stand-in has one kit
+    for k in (kit, other, kit):
+        p.lib.mi_kit(k, 1)
+    p.lib.mi_kit(other, 4)
+    p.lib.sc_set_machine(TRACK, 3)
+    assert sample_words(p) == [7 << 8] * 8
 
 
 def test_only_midi_sounds_keep_no_sample_reference(p):
