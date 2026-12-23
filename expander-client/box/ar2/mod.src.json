@@ -370,6 +370,45 @@
    ]
   },
   {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_page",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_page2",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_knob_no_lists",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_no_list",
+     0
+    ]
+   ]
+  },
+  {
    "to": "core_params",
    "order": 52,
    "data": "00000000",

@@ -333,6 +333,12 @@ const char *sc_midi_text(int smpl, int k, int value) {
   buf[0] = 0;
   return (smpl ? mi_text(&c) : mi_src_text(k, value, buf)) ? buf : "";
 }
+/* the record on knob k of stock's page (4 or 5) as this mod gives it, 0 where stock's stays; whether id keeps its list */
+int sc_midi_knob(int page, int k) {
+  const struct core_page *p = (page == mi_page.page ? mi_page : mi_page2).info(page);
+  return p ? p->ids[k] : 0;
+}
+int sc_midi_no_list(int id) { return mi_no_list(id); }
 const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_REC + k, 0); return f ? f->label : ""; }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */

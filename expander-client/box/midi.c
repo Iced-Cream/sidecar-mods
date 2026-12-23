@@ -148,9 +148,19 @@ static const struct core_knob_face *mi_face(int32_t id, void *sound) {
   return &f[k];
 }
 const struct core_knob_faces mi_faces = { MI_REC, MI_REC + 7, mi_face };
+static int mi_here(void) { int t = core_current_track(); return t >= 0 && t < 12 && mi_on(t); }
+/* stock's page has BR (VAL4's record) on knob C and SMP (VAL3's) on D: this one goes by the words */
+static const struct core_page *mi_info(int32_t page) {
+  static const struct core_page p = { 4, "MIDI", { MI_REC, MI_REC + 1, MI_REC + 2, MI_REC + 3, MI_REC + 4, MI_REC + 5, MI_REC + 6, MI_REC + 7 } };
+  (void)page;
+  return mi_here() ? &p : 0;
+}
+const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
+/* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
+int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
 static int mi_text(struct core_text *c) {
-  int v = c->value >> 8, t = core_current_track();
-  if (t < 0 || t > 11 || !mi_on(t)) return CORE_TEXT_PASS;
+  int v = c->value >> 8;
+  if (!mi_here()) return CORE_TEXT_PASS;
   if (v < 0) v = 0;
   if (c->id < MI_REC + 4) return sc_num(c->buf, 0, v, 1);
   return v ? sc_num(c->buf, 0, v - 1, 1) : sc_put(c->buf, "OFF");      /* the CC's number */

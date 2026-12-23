@@ -127,7 +127,10 @@ def test_the_knobs_read_as_on_0_5_3(m):
     m.lib.fc_select(TRACK)
     assert [m.lib.sc_midi_face(k).decode() for k in (0, 3, 4, 7)] == ["VAL1", "VAL4", "SEL1", "SEL4"]
     assert [m.lib.sc_midi_text(1, k, 5 << 8).decode() for k in (0, 4)] == ["5", "4"]
+    assert [[m.lib.sc_midi_knob(p, k) for k in range(8)] for p in (4, 5)] == [list(range(39, 47))] * 2
+    assert [i for i in range(469) if m.lib.sc_midi_no_list(i)] == [41]          # SMP's record: VAL3 opens no list
     m.lib.fc_select(0)
+    assert not any(m.lib.sc_midi_knob(p, k) for p in (4, 5) for k in range(8)) and not m.lib.sc_midi_no_list(41)
     assert m.lib.sc_midi_face(0) == m.lib.sc_midi_text(1, 0, 5 << 8) == b""     # stock's on another track
 
 

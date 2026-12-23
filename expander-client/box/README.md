@@ -220,11 +220,13 @@ out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (
 Play which tracks are on it. Without Play the track is silent.
 
 The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in the
-same sound words as 0.5.3. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
+same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the sample
+list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's `core_knob_no_lists`) makes it a plain knob on
+these tracks. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
 
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it two
 of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that flag
-(elekloader fork PR 104); with an older one the mod does not compile.
+(elekloader fork PR 104) and `core_knob_no_lists`; with an older one the mod does not compile or link.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
@@ -235,7 +237,8 @@ A sound lock to a MIDI sound on a track that is not on the machine sends nothing
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
-(elekloader fork branch upstream-main-1220): 299 passed. The emulator gate of the same day (expander-runtime 231a0f8,
+(elekloader fork branch upstream-main-1220): 299 passed; with the MIDI machine and elekloader branch
+core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-runtime 231a0f8,
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
