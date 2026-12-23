@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "exb.h"
 #include "ui/ui.h"
 
 namespace rytm_font {
@@ -73,5 +74,20 @@ inline void preview(const core::ui::Canvas& c, uint8_t out[core::ui::kBytes]) {
     if (t.flags & kTextInvert) v.invert(box);
   }
   memcpy(out, v.fb, kBytes);
+}
+
+// draw(): a page as it is on the box's screen, into the runtime's canvas, if that is this screen's
+inline bool fits(const struct exb_canvas& to) { return to.width == core::ui::kW && to.height == core::ui::kH && to.format == EXB_PIX_BITS(1); }
+inline void show(const core::ui::Canvas& page, const struct exb_canvas& to) {
+  using namespace core::ui;
+  static uint8_t seen[kBytes];
+  rytm_font::preview(page, seen);
+  uint8_t* rows = (uint8_t*)to.pixels;
+  for (int y = 0; y < kH; ++y)
+    for (int x = 0; x < kW; x += 8) {
+      uint8_t b = 0;
+      for (int k = 0; k < 8; ++k) b = (uint8_t)(b << 1 | (seen[(7 - (y >> 3)) + 8 * (x + k)] >> (y & 7) & 1));
+      rows[y * to.stride + x / 8] = b;
+    }
 }
 }  // namespace rytm_font

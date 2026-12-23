@@ -122,9 +122,8 @@ static const char* drawn_label(int, int k, char* b, int cap) { return sniprintf(
 namespace core {
 namespace page {
 void draw(const struct exb_canvas* c) {
-  if (c->width != ui::kW || c->height != ui::kH || c->format != EXB_PIX_BITS(1)) return;   // (a page for this screen only)
+  if (!rytm_font::fits(*c)) return;           // (a page for this screen only)
   static ui::Canvas page;
-  static uint8_t seen[ui::kBytes];
   static uint32_t ms = 0;
   take();
   // Its own limit on how often the playhead moves has been kept by the step already
@@ -133,14 +132,7 @@ void draw(const struct exb_canvas* c) {
   if (front().which == kSong) draw_song(page, ms);
   else if (front().which == kFill) draw_fill(page, ms);
   else ui::seq_draw(page, 0, 1, ms);
-  rytm_font::preview(page, seen);
-  uint8_t* rows = (uint8_t*)c->pixels;
-  for (int y = 0; y < ui::kH; ++y)
-    for (int x = 0; x < ui::kW; x += 8) {
-      uint8_t b = 0;
-      for (int k = 0; k < 8; ++k) b = (uint8_t)(b << 1 | (seen[(7 - (y >> 3)) + 8 * (x + k)] >> (y & 7) & 1));
-      rows[y * c->stride + x / 8] = b;
-    }
+  rytm_font::show(page, *c);
 }
 }  // namespace page
 }  // namespace core
