@@ -4,10 +4,12 @@ expander-runtime's model runtime: its machines on the registry, a track's voice 
 the TRK route, the TRIG and PARAM reports with upstream's P1..P8, flashed and on the +Drive."""
 import ctypes
 import hashlib
+import io
 import os
 import shutil
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,16 @@ BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10)]
+
+
+def zip_of(index):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        z.writestr(zipfile.ZipInfo("index.html", (2026, 1, 1, 0, 0, 0)), index)
+    return out.getvalue()
+
+
+PAGE = zip_of(b"<!doctype html>")                # the mod's web page, a stored zip
 BOX_POOL = None                                 # the core's sample pool, in the live tests that use it
 BOX_RETURN = make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)
 KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
@@ -75,7 +87,7 @@ class Box:
         lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
         lib.fc_keys(bytes(KEYS.values()), len(KEYS))      # the box's own key table, by the profile's codes
         payload, at = b"", []
-        for b in BLOBS + [BOX_RETURN] + ([BOX_POOL] if BOX_POOL else []):
+        for b in BLOBS + [BOX_RETURN] + [PAGE] + ([BOX_POOL] if BOX_POOL else []):
             at.append(len(payload))
             payload += b + bytes(-len(b) % 4)
         self.payload = payload
@@ -85,6 +97,7 @@ class Box:
         for i, name in enumerate(USERS):
             lib.sc_setup(len(BLOBS) + i, bytes(32), 0, 0, name.encode())
         lib.sc_setup(-1, sha(BOX_RETURN), len(BOX_RETURN), at[len(BLOBS)], b"BOX RETURN")
+        lib.sc_setup(len(BLOBS) + len(USERS), sha(PAGE), len(PAGE), at[len(BLOBS) + 1], b"SIDECAR PAGE")
         if BOX_POOL:
             lib.sc_setup(-2, sha(BOX_POOL), len(BOX_POOL), at[-1], b"BOX POOL")
         self.n = 0
@@ -151,6 +164,12 @@ def test_the_tables_name_upstreams_machines_on_every_track(w):
     # A..H as upstream's pages: knobs[0] is H (sound index 9)
     assert [w.lib.sc_knob(0, k).decode() for k in range(8)] == ["LEV", "ENG", "HRM", "TIM", "MOR", "DEC", "LPG", "TUN"]
     assert w.lib.sc_place() == 0 and w.lib.sc_item_of(0) == 1   # the core moved the items past the profile
+
+
+def test_the_web_page_is_offered_and_taken(w):
+    o = [m for m in w.box.of("OFFER") if m.label == "SIDECAR PAGE"]
+    assert o and (o[-1].kind, o[-1].hash, o[-1].version) == (2, sha(PAGE), 1), o
+    assert w.port.sess.item_by_label("SIDECAR PAGE")
 
 
 def test_every_machine_asks_for_the_public_knob_order(w):

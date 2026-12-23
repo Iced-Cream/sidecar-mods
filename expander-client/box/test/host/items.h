@@ -3,7 +3,7 @@
 #ifndef SC_ITEMS_H
 #define SC_ITEMS_H
 #include "xb_decl.h"
-#define SC_ITEMS_COUNT 21
+#define SC_ITEMS_COUNT 22
 #define SC_ITEMS_PLAITS 0
 #define SC_ITEMS_JUNO 1
 #define SC_ITEMS_DAISYSP 2
@@ -25,5 +25,6 @@
 #define SC_ITEMS_UFX2 18
 #define SC_ITEMS_UFX3 19
 #define SC_ITEMS_UFX4 20
+#define SC_ITEMS_SIDECAR_PAGE 21
 extern struct xb_item sc_items[SC_ITEMS_COUNT];
 #endif

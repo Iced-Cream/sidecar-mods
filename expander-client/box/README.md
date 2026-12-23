@@ -219,10 +219,11 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 ## Build (PC)
 
     make -C expander-client/services                     # build/aarch64/*.exb
+    make -C expander-client/web                          # build/sidecar-web.zip (Node 20)
     python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.38> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
-The full payload is about 1.9 MB, which the elemod holds as hex (4 MB). It needs the Drive Loader that writes an upload straight
+The full payload is about 2.6 MB with the web page's 0.5 MB, which the elemod holds as hex. It needs the Drive Loader that writes an upload straight
 to the store (elekloader fork, 2026-12-23); an older one takes 3,878,912 bytes at most. The
 hash-only elemod carries none of it.
 

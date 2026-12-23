@@ -139,7 +139,7 @@ const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &s
 void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {   /* -1 BOX RETURN, -2 BOX POOL */
   struct xb_item *it = i < SC_ITEMS_COUNT && i >= 0 ? &sc_items[i] : &sc_core_items[-1 - i];
   if (i == -2) xr_core_decl.nitems = 2;
-  it->kind = XW_KIND_BLOB;
+  it->kind = i == SC_ITEMS_SIDECAR_PAGE ? XW_KIND_WEB : XW_KIND_BLOB;
   memcpy(it->hash, hash, 32);
   it->size = size;
   it->version = 1;

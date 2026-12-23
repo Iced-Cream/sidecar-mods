@@ -55,7 +55,8 @@ _Static_assert(SC_ITEMS_SEND_FX == SC_USER1 && SC_ITEMS_TRACK_OUT == SC_USER1 + 
                SC_ITEMS_LIBRARY == SC_USER1 + 3,
                "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play and Library");
 _Static_assert(SC_ITEMS_U5 == SC_ITEMS_U1 + 4 && SC_ITEMS_UFX1 == SC_ITEMS_U1 + 5 && SC_ITEMS_UFX4 == SC_ITEMS_U1 + 8 &&
-               SC_ITEMS_COUNT == SC_ITEMS_UFX4 + 1, "items.toml ends with U1..U5 and UFX1..UFX4");
+               SC_ITEMS_SIDECAR_PAGE == SC_ITEMS_UFX4 + 1 && SC_ITEMS_COUNT == SC_ITEMS_SIDECAR_PAGE + 1,
+               "items.toml ends with U1..U5, UFX1..UFX4 and the web page");
 _Static_assert(SC_ITEMS_PLAITS == SC_PLAITS && SC_ITEMS_JUNO == SC_JUNO && SC_ITEMS_DAISYSP == SC_DAISYSP &&
                SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE &&
                SC_ITEMS_DSP_SAMPLE == SC_DSPS && SC_ITEMS_SAMPLER == SC_SAMPLER,
