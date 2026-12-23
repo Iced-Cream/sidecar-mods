@@ -58,6 +58,7 @@ static int pp_msg(const uint8_t *b, int n);
 /* midi.c: the tracks on the MIDI machine */
 static unsigned mi_tracks(void);
 static void mi_told(int again);
+static void mi_no_sample(void);
 
 static struct {
   volatile uint16_t inst;               /* Play's instance, XW_NONE14 while there is none */
@@ -479,6 +480,7 @@ void pl_tick(void *ctrl) {
   int p, t, sel = core_current_track(), mode, again = pl.again;
   unsigned mutes, solos;
   (void)ctrl;
+  mi_no_sample();                       /* with or without Play */
   if (!sc_decl.on || pl.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
   if (pl.hello || (!pl.on && !--pl.wait)) {
     if (!pl_send(hello, 2)) { pl.hello = 1; return; }
