@@ -10,6 +10,8 @@
  *     kit fields of core-ar2's storage. P2..P5 are lockable parameters of the FX track.
  *   - One render service a slot that is not OFF (services: SEND FX), its input the slot's bus of BOX RETURN, its outputs
  *     the box's own FX and MAIN channels, its values as one PARAM of eight whenever one changes.
+ *   - UFX1..UFX4 (users.c): the plugin has a request of its own. It plays the slot's bus into SEND FX, which
+ *     does the fades, the return's chain, ROUT and the limits around it as for its own effects.
  *   - 0.5.3's kits and patterns, turned into these fields once as they load.
  *   - The Rytm's delay and reverb return in AUDIO IN's place in the stream to the Pi, when a service asks for it.
  */
@@ -19,7 +21,6 @@
 #include <analog-rytm-mk2/pages.h>
 #include <analog-rytm-mk2/params.h>
 
-#define SFX_SLOTS 2
 #define SFX_P 4                                         /* P2..P5 */
 
 /* --- the kit's fields ------------------------------------------------------------------------------------------------
@@ -91,29 +92,42 @@ static const struct sfx_type sfx_types[] = {
 };
 #define SFX_NTYPES (int)(sizeof sfx_types / sizeof sfx_types[0])
 
+/* the list: the built-in ones, then each user slot that holds an effect */
+static int sfx_list_n(void) {
+  int u, n = SFX_NTYPES;
+  for (u = 0; u < T_USERS; u++) n += usr[USR_MACHINES + u].state != USR_EMPTY;
+  return n;
+}
+static int sfx_list_id(int k) {
+  int u;
+  if (k < SFX_NTYPES) return sfx_types[k].id;
+  for (u = 0, k -= SFX_NTYPES; u < T_USERS; u++)
+    if (usr[USR_MACHINES + u].state != USR_EMPTY && !k--) return T_USER + u;
+  return 0;
+}
 static int sfx_listed(int id) {                         /* its place in the list, -1 when not there */
-  int k;
-  for (k = 0; k < SFX_NTYPES; k++) if (sfx_types[k].id == id) return k;
+  int k, n = sfx_list_n();
+  for (k = 0; k < n; k++) if (sfx_list_id(k) == id) return k;
   return -1;
 }
-static const struct sfx_type *sfx_type_of(int id) {     /* an unlisted id: OFF's plain labels */
+static const struct sfx_type *sfx_type_of(int id) {     /* an unlisted id, or a plugin: OFF's plain labels */
   int k = sfx_listed(id);
-  return &sfx_types[k < 0 ? 0 : k];
+  return &sfx_types[k < 0 || k >= SFX_NTYPES ? 0 : k];
 }
 /* TYPE steps through the list, plus the kit's own id where the list lacks it, placed after the listed ids below it, until
    the knob leaves it (0029's tpos and tid) */
-static int sfx_type_n(int cur) { return SFX_NTYPES + (sfx_listed(cur) < 0); }
+static int sfx_type_n(int cur) { return sfx_list_n() + (sfx_listed(cur) < 0); }
 static int sfx_type_pos(int cur) {
   int k = sfx_listed(cur), n = 1;
   if (k >= 0) return k;
-  for (k = 1; k < SFX_NTYPES; k++) n += sfx_types[k].id < cur;
+  for (k = 1; k < sfx_list_n(); k++) n += sfx_list_id(k) < cur;
   return n;
 }
 static int sfx_type_at(int cur, int pos) {
   int n = sfx_type_n(cur), own = sfx_listed(cur) < 0 ? sfx_type_pos(cur) : n;
   if (pos < 0) pos = 0;
   if (pos > n - 1) pos = n - 1;
-  return pos == own ? cur : sfx_types[pos > own ? pos - 1 : pos].id;
+  return pos == own ? cur : sfx_list_id(pos > own ? pos - 1 : pos);
 }
 
 /* the steps of P(p + 2) under a type, 0 for a dial; step k's stored value */
@@ -154,6 +168,7 @@ static int sfx_plays(void *kit, int s) {
 /* the service's ports and parameters (services: SEND FX) */
 #define SFX_IN 0
 #define SFX_STEMS 1
+#define SFX_USER_L 3                                    /* and 4: the user slot's plugin */
 #define SFX_NPARAM 8                                    /* TYPE ROUTE P2 P3 P4 P5 BASE WIDTH */
 /* the box's channels, the profile's order: outs MAIN L/R then FX L/R; ins MAIN L/R then the eight stems */
 #define SFX_CH_MAIN 0
@@ -163,14 +178,14 @@ static int sfx_plays(void *kit, int s) {
 #define SFX_REQ 16                                      /* requests 16 and 17 (sidecar.c has the numbers) */
 #define SFX_ROUTE XR_TRACKS                             /* routes 12..: 5 a slot, then the 8 stems into STUTTER's */
 #define SFX_SLOT_ROUTES 5
+#define SFX_USER_ROUTES 3                               /* a slot, at the end (SFX_ROUTE_USER): the bus in, L and R out */
 #define SFX_NROUTES (SFX_SLOTS * SFX_SLOT_ROUTES + 8)
 #define SFX_RANK 8                                      /* Q33: shed after every track, before the master */
+#define SFX_USER_RANK 10                                /* a user slot's plugin before its service */
 #define SFX_HOLD 20                                     /* ev_ticks (1 s) an OFF slot keeps its service, for its fade */
 
 /* sidecar.c's, sized and filled there */
-static struct xl_req sc_reqs[SC_NREQS];
 static struct xl_route sc_routes[SC_NROUTES];
-extern struct xb_decl sc_decl;
 
 static struct {
   volatile uint16_t inst;                               /* the slot's instance, XW_NONE14 while it has none */
@@ -178,12 +193,19 @@ static struct {
   uint8_t idle;                                         /* ticks OFF */
   uint8_t gap;                                          /* render blocks since its last PARAM */
   uint16_t sent[SFX_NPARAM];
-} sfx[SFX_SLOTS] = { { .inst = XW_NONE14 }, { .inst = XW_NONE14 } };
+  volatile uint16_t user;                               /* the plugin's instance, XW_NONE14 while it has none */
+  volatile uint8_t user_due;                            /* send it its values */
+  uint8_t user_idle;                                    /* ticks since the slot's TYPE was the plugin's */
+} sfx[SFX_SLOTS] = { { .inst = XW_NONE14, .user = XW_NONE14 }, { .inst = XW_NONE14, .user = XW_NONE14 } };
 
 static struct xl_part sfx_part[SFX_SLOTS] = { { SC_ITEMS_SEND_FX, 1, 1 }, { SC_ITEMS_SEND_FX, 1, 1 } };
 static uint16_t sfx_count[SFX_SLOTS], sfx_first[SFX_SLOTS];
+static struct xl_part sfx_user_part[SFX_SLOTS] = { { SC_ITEMS_UFX1, 1, 1 }, { SC_ITEMS_UFX1, 1, 1 } };
+static uint16_t sfx_user_count[SFX_SLOTS], sfx_user_first[SFX_SLOTS];
 #define SFX_REQ_INIT(s) { .rank = SFX_RANK + (s), .nparts = 1, .control = XL_NONE, .parts = &sfx_part[s], \
                           .g_count = &sfx_count[s], .g_first = &sfx_first[s], .g_group = XW_NONE14 }
+#define SFX_USER_INIT(s) { .rank = SFX_USER_RANK + (s), .nparts = 1, .control = XL_NONE, .parts = &sfx_user_part[s], \
+                           .g_count = &sfx_user_count[s], .g_first = &sfx_user_first[s], .g_group = XW_NONE14 }
 
 static void sfx_route(int n, int on, struct xw_end src, struct xw_end dst) {
   struct xl_route *r = &sc_routes[SFX_ROUTE + n];
@@ -214,6 +236,13 @@ static void sfx_routes(void) {
       sfx_route(n + 1 + k, inst != XW_NONE14, out, ch);
     }
     if (sfx_plays(kit, s) == T_STUTTER) stutter = inst;
+    n = SFX_ROUTE_USER - SFX_ROUTE + s * SFX_USER_ROUTES;
+    in.id = sfx[s].user;
+    sfx_route(n, sfx[s].user != XW_NONE14 && ret != XW_NONE14, bus, in);
+    for (k = 0; k < 2; k++) {
+      struct xw_end out = { 1, sfx[s].user, (uint8_t)k }, to = { 1, inst, (uint8_t)(SFX_USER_L + k) };
+      sfx_route(n + 1 + k, sfx[s].user != XW_NONE14 && inst != XW_NONE14, out, to);
+    }
   }
   for (k = 0; k < 8; k++) {
     struct xw_end stem = { 0, (uint16_t)(SFX_CH_STEM + k), 0 }, in = { 1, stutter, SFX_STEMS };
@@ -222,8 +251,15 @@ static void sfx_routes(void) {
 }
 
 /* every value again: after a replay */
-static void sfx_again(void) { sfx[0].due = sfx[1].due = 1; }
+static void sfx_again(void) { sfx[0].due = sfx[1].due = sfx[0].user_due = sfx[1].user_due = 1; }
 
+static void sfx_user_grant(int s) {
+  const struct xl_req *r = &sc_reqs[SFX_USER_REQ + s];
+  uint16_t inst = (r->st & XL_REQ_GRANTED) && sfx_user_count[s] ? sfx_user_first[s] : XW_NONE14;
+  if (inst != sfx[s].user || !(r->g_flags & 1)) sfx[s].user_due = 1;
+  sfx[s].user = inst;
+  sfx_routes();
+}
 static void sfx_grant(int s) {
   const struct xl_req *r = &sc_reqs[SFX_REQ + s];
   uint16_t inst = (r->st & XL_REQ_GRANTED) && sfx_count[s] ? sfx_first[s] : XW_NONE14;
@@ -237,8 +273,28 @@ static int sfx_missing(void *kit, int s) {
   const struct xl_req *r = &sc_reqs[SFX_REQ + s];
   int t = kit ? sfx_kit_type(kit, s) : 0;
   if (!t || xl_state(&xb_link) != XL_OPEN) return 0;
+  if (t >= T_USER && (usr_missing(USR_MACHINES + t - T_USER) || (sfx[s].user == XW_NONE14 &&
+      (sc_reqs[SFX_USER_REQ + s].st & (XL_REQ_ON | XL_REQ_GRANTED | XL_REQ_DUE | XL_REQ_ASKING)) == (XL_REQ_ON | XL_REQ_GRANTED))))
+    return 1;
   return !sfx_plays(kit, s) || sfx_listed(t) < 0 || (r->st & XL_REQ_NOITEM) ||
          ((r->st & XL_REQ_GRANTED) && !sfx_count[s]);
+}
+
+/* The plugin of the slot's TYPE: a request of its own, so that it comes and goes without the slot's service starting over.
+   It goes when the slot can't play, or a second after TYPE left it, for the fade. */
+static void sfx_user(int s, int type) {
+  struct xl_req *r = &sc_reqs[SFX_USER_REQ + s];
+  int k = type >= T_USER ? USR_MACHINES + type - T_USER : -1;
+  uint16_t item = (uint16_t)(sc_decl.first + SC_ITEMS_U1 + k);
+  if (k >= 0 && !usr_missing(k)) {
+    sfx[s].user_idle = 0;
+    if ((r->st & XL_REQ_ON) && sfx_user_part[s].item == item) return;
+    sfx_user_part[s].item = item;
+    usr_ask(SFX_USER_REQ + s);
+  } else if ((r->st & XL_REQ_ON) && (k >= 0 || usr_dead(&xb_link.t->items[sfx_user_part[s].item]) || ++sfx[s].user_idle >= SFX_HOLD)) {
+    xl_release(&xb_link, sc_decl.place, (uint8_t)(SFX_USER_REQ + s));
+    sfx[s].user = XW_NONE14;
+  }
 }
 
 /* ev_tick (UI task, about 20 a second): ask for the service of a slot that plays, let it go once it has been OFF for a
@@ -253,6 +309,7 @@ void sfx_tick(void *ctrl) {
   xr_send_fx(sc_decl.place);                            /* the core shows AMPLITUDE 2 */
   for (s = 0; s < SFX_SLOTS; s++) {
     struct xl_req *r = &sc_reqs[SFX_REQ + s];
+    sfx_user(s, sfx_plays(kit, s));
     if (sfx_plays(kit, s)) {
       sfx[s].idle = 0;
       if (!(r->st & XL_REQ_ON)) {
@@ -306,6 +363,13 @@ void sfx_block(void) {
     w[6] = (uint16_t)SFX_GET(sfx_field[s][F_BASE], kit);
     w[7] = (uint16_t)SFX_GET(sfx_field[s][F_WID], kit);
     for (k = 0; k < SFX_NPARAM; k++) change |= w[k] != sfx[s].sent[k];
+    if (sfx[s].user != XW_NONE14 && (change || sfx[s].user_due)) {   /* P2..P5 are the plugin's P1..P4 */
+      uint16_t p[SFX_P];
+      struct xw_box_param u = { sfx[s].user, XW_NONE14, 0, SFX_P, p };
+      for (k = 0; k < SFX_P; k++) p[k] = (uint16_t)(w[2 + k] << 7);
+      if (!xl_send(&xb_link, out, xw_enc_box_param(out, sizeof out, &u))) continue;
+      sfx[s].user_due = 0;
+    }
     if (!change || !xl_send(&xb_link, out, xw_enc_box_param(out, sizeof out, &m))) continue;
     for (k = 0; k < SFX_NPARAM; k++) sfx[s].sent[k] = w[k];
     sfx[s].due = 0;
@@ -395,7 +459,8 @@ static int sfx_text(struct core_text *t) {
   if (k.f == F_TYPE) {
     int id = sfx_type_at(type, v), at = sfx_listed(id);
     if (id == type && sfx_missing(core_current_kit_item(), k.s)) *b++ = '!';
-    if (at >= 0) return sc_put(b, sfx_types[at].name);
+    if (at >= SFX_NTYPES && usr[USR_MACHINES + id - T_USER].name[0]) return sc_put(b, usr[USR_MACHINES + id - T_USER].name);
+    if (at >= 0 && at < SFX_NTYPES) return sc_put(b, sfx_types[at].name);
     sc_put(b, id < T_USER ? "FX" : "UFX");
     return sc_num(b, id < T_USER ? 2 : 3, id < T_USER ? id : id - T_USER + 1, 1);
   }

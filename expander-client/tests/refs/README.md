@@ -65,6 +65,9 @@ At the Rytm's 14-frame block the same cases differ, since upstream steps its smo
 next block's edge. WP0.1's insert cases, with nothing moving, stay within 15 steps of 32768. Upstream's own Pi build, at 7
 frames, differs from its host renders the same way.
 
+**A user slot's effect** (SEND FX's TYPE 64 to 67) has no render to compare with: upstream runs the plugin inside, here its return comes in
+by two inputs. `check_user_fx.py` checks that return against upstream's fade, routing and limit.
+
 # TRACK OUT (WP4.3)
 
     check_fx.py --refs <WP0.1 renders> --more <WP4.1 renders> trackout

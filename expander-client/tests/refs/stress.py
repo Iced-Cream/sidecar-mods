@@ -123,7 +123,7 @@ def candidates(service):
     return out
 
 
-EFFECTS = {"insert": 3, "insertamp": 3, "insertbus": 3, "sendfx": 3, "sendfxins": 3, "master": 14, "masteramp": 14, "masterfx": 14, "trackout": 2}
+EFFECTS = {"insert": 3, "insertamp": 3, "insertbus": 3, "sendfx": 5, "sendfxins": 5, "master": 14, "masteramp": 14, "masterfx": 14, "trackout": 2}
 _NOISE = None
 
 

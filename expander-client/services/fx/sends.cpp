@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/fx/sends.cpp - see sends.h, and the globals upstream's headers expect (insert.h's send_insert, send_fx.h's
-// hooks for user effects, which these services do not have yet).
+// hooks for user effects: the plugin is an instance of its own, whose sound comes in by two inputs of SEND FX).
 #include "fx/insert.h"
 #include "host.h"
 
@@ -8,8 +8,19 @@
 #include "fx/send_fx.h"
 namespace core {
 namespace fx {
+#ifdef SVC_SENDFX   // always there: with no plugin its inputs are silent
+static bool ready(int) { return true; }
+static void run(int, int, const float*, int n, float (*y)[2], const uint8_t*) {
+  const fxs::Host* h = fxs::cur();
+  if (h->user[0])
+    for (int i = 0; i < n; ++i) y[i][0] += h->user[0][i], y[i][1] += h->user[1][i];
+}
+bool (*user_ready)(int) = ready;
+void (*user_run)(int, int, const float*, int, float (*)[2], const uint8_t*) = run;
+#else
 bool (*user_ready)(int) = nullptr;
 void (*user_run)(int, int, const float*, int, float (*)[2], const uint8_t*) = nullptr;
+#endif
 void (*user_fresh_req)(int, int) = nullptr;
 bool (*user_fresh_done)(int, int) = nullptr;
 volatile uint16_t kit_tag[kSlots] = {};

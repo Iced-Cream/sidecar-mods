@@ -17,13 +17,14 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29 |
+| User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the send FX's user plugins 30 and 31 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
-| Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT and Play (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT, Play and Library (`services/`), and nine empty places for the user slots' plugins, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -69,6 +70,7 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 | Input 0 | the slot's bus of BOX RETURN |
 | Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
 | Input 2 | the sidechain key: not routed |
+| Inputs 3 and 4 | the return of the user slot's plugin, only while TYPE is UFX1..UFX4 |
 | Outputs 0..3 | PRE L R to MAIN FX, POST L R to MAIN |
 | Tempo | the runtime's CLOCK |
 
@@ -85,7 +87,7 @@ return. The Rytm's own input, sampler and outputs do not change. A service of th
 It is off at boot and whenever the session closes, so a service asks again after each start.
 
 **Not there yet**
-- The user effects and pages 2 and 3 (WP8): their TYPEs keep their place in the kit and read `!UFX1`..`!UFX4`.
+- Pages 2 and 3 (WP8), and with them a user effect's knobs past its fourth.
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
 - The insert slots of the send FX's return: when they come, a kit with a send TYPE on one of them needs the file
@@ -196,7 +198,7 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: the sample machines (parked until the box pool), the user slots U1..U5 (WP8).
+- **Machines**: the sample machines (parked until the box pool).
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -230,6 +232,43 @@ of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 t
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
+## The user slots (`users.c`)
+
+A plugin assigned to a slot on the Library's page plays from the Rytm. For the expander this replaces 0021-ext's machines 35 to
+39 and 0029's user TYPEs. The plugin itself is a render service in the card's library, never in this mod.
+
+**From the page to the sound**
+
+1. Library (request 14, which this mod now asks for from the start) says what each slot plays: `'U' 'S'`, with the
+   plugin's hash, name, version and fingerprint.
+2. The mod puts the hash into the slot's item, one of nine that `items.toml` packs empty, and offers it by hash alone. The
+   runtime takes it if the plugin is on the card.
+3. It answers Library with `'U' 'R'` (runs, absent, refused), which the page shows.
+4. A track on U1 to U5 asks for the plugin as for any machine. A send FX on UFX1 to UFX4 asks for it as an instance of its own.
+
+| | U1 to U5 | UFX1 to UFX4 |
+| --- | --- | --- |
+| Where | machines 35 to 39 | send FX TYPE 64 to 67 |
+| Knobs | A..H are the plugin's P1..P8, 64 at first | P2..P5 are its P1..P4 |
+| Request | the track's voice group | 30 and 31, one a send FX |
+| Sound | as another machine's | send bus to the plugin, the plugin to SEND FX's inputs 3 and 4, so ROUTE, BASE, WID and the fades work as with the others |
+| Empty | reads `USER n ---`, silent | reads `!UFXn`, silent |
+| Not playable | reads `!NAME`, silent | reads `!NAME`, silent |
+
+**Fingerprints**, as in 0.5.3: a sound put on a slot keeps 14 bits that name its plugin, in a sound field of core-ar2 (a 0.5.3 sound
+brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument. The mod counts the
+fingerprints in the project's kits and sound pool and sends them to Library (`'U' 'P'`), which finds the plugins of a
+project without a map by them.
+
+**A plugin updated under its own name** makes the link replay its offers once: the runtime keeps a name for the contents
+it first came with until a replay no longer names those.
+
+**Not there yet**
+- The plugins' own knob names, defaults and presets; P9 to P16, and P5 to P16 of an effect. They stay at the plugin's defaults.
+- The Rytm's USER SLOTS page (D4): slots are assigned on the web page.
+- A pool sound that a trig locks is not checked for its fingerprint, only the track's own sound.
+- An effect with two inputs gets the send bus on the first, as in 0.5.3.
+
 ## Test (cloud or PC)
 
     make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.8.0> RUNTIME=<expander-runtime at its PIN> \
@@ -242,4 +281,6 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
+The user slots, 2026-12-23: 383 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
+emulator or unit has run them.
 The runtime Play itself needs is newer (its README).

@@ -133,6 +133,7 @@ static void trk_track(int t, void *kit) {
   }
   if (!(voice->st & XL_REQ_GRANTED)) trk[t].group = XW_NONE14;
   else if (!(voice->st & (XL_REQ_DUE | XL_REQ_ASKING))) trk[t].group = voice->g_group;   /* else: keep what plays */
+  if (usr_quiet(t)) trk[t].group = XW_NONE14;           /* a user slot with nothing to play: users.c */
   trk[t].out = (uint8_t)(xr_return() == XW_NONE14 || trk[t].inst == XW_NONE14 ? OUT_TRK : trk_value(kit, v, TRK_OUT));
   trk_routes(t);
   if (xl_state(&xb_link) != XL_OPEN) return;
