@@ -114,19 +114,54 @@ static void mi_told(int again) {        /* Play has the 33 */
   for (t = 0; t < 12; t++) if (fresh >> t & 1) mi.due[t] = 1;
   mi.on = (uint16_t)on;
 }
+/* What VAL1..SEL4's words held before the track went on the machine, given back when it leaves. Kept with the sound's
+   address and name, so that another sound's are never given: that one, or a sound loaded with the machine on it, gets
+   stock's defaults (8.8). RAM only */
+#define MI_NAME 4                       /* a live sound's name, 16 bytes */
+static struct { const uint8_t *snd; uint8_t name[16]; uint16_t v[8]; } mi_old[12];
+static const uint16_t mi_stock[8] = { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 };   /* TUN FIN SMP BR STA END LOP LEV */
+static uint8_t *mi_sound(int t) {
+  void *pat = core_current_pattern_item();
+  return pat ? core_pattern_sound(pat, t) : 0;
+}
+static void mi_keep(int t) {
+  const uint8_t *snd = mi_sound(t);
+  int k;
+  for (k = 0; k < 16; k++) mi_old[t].name[k] = snd[MI_NAME + k];
+  for (k = 0; k < 8; k++) mi_old[t].v[k] = *(const uint16_t *)(snd + SC_LIVE_WORD(17 + k));
+  mi_old[t].snd = snd;
+}
+static void mi_give_back(int t) {
+  const uint8_t *snd = mi_sound(t);
+  int k, mine = snd && mi_old[t].snd == snd;
+  for (k = 0; k < 16 && mine; k++) mine = mi_old[t].name[k] == snd[MI_NAME + k];
+  for (k = 0; k < 8; k++) core_param_set(t, 17 + k, mine ? mi_old[t].v[k] : mi_stock[k], 0);
+  mi_old[t].snd = 0;
+}
+void mi_project(int32_t how);
+void mi_project(int32_t how) {          /* ev_project: every sound is another */
+  int t;
+  (void)how;
+  for (t = 0; t < 12; t++) mi_old[t].snd = 0;
+}
 /* ev_machine_set: a track newly on the machine starts with VAL1..SEL4 at 0. Stock gives the SRC knobs their defaults, but
-   the sample words would keep the sample's: LEV 100 would send CC 99. sound is stock's object, not the live item, so the
-   machine is read from the track's */
+   the sample words would keep the sample's: LEV 100 would send CC 99. The machine list sets every machine its cursor passes
+   and the first one again on NO, so a track that leaves gets its sample's words back. sound is stock's object, not the live
+   item, so the machine is read from the track's */
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track);
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
-  int k;
-  (void)sound;
+  int k, was, on;
+  (void)sound; (void)machine;
   if (track < 0 || track > 11) return;
+  on = mi_on(track);                    /* stock can return without writing */
   if (pre) {
-    mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)mi_on(track) << track);
+    mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)on << track);
     return;
   }
-  if (machine != MI_SLOT || !mi_on(track) || (mi.was >> track & 1)) return;
+  was = mi.was >> track & 1;
+  if (on == was) return;
+  if (!on) { mi_give_back(track); return; }
+  mi_keep(track);
   mi.settle[track] = MI_SETTLE;
   mi.on &= (uint16_t)~(1u << track);
   for (k = 0; k < 8; k++) core_param_set(track, 17 + k, 0, 0);

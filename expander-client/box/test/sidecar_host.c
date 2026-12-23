@@ -327,6 +327,7 @@ void sc_set_machine(int t, int m) {                     /* stock's setter with i
   fc_machine(t, m);
   mi_machine(0, 0, m, t);
 }
+void *sc_track_sound(int t) { return (uint8_t *)core_current_kit_item() + 42 + 152 * t; }
 const char *sc_midi_text(int smpl, int k, int value) {
   static char buf[16];
   struct core_text c = { 0, MI_REC + k, value, buf };

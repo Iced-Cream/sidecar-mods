@@ -225,7 +225,9 @@ list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's 
 these tracks. Stock also keeps a reference to the slot's sample with the sound, and on loading a sound
 moves the word to the slot that sample has now, or loads the sample into a free one: 0.5.3's VAL3 changes with it when the
 sample has moved. `mi_no_sample` (core-ar2's `core_sound_no_samples`) leaves MIDI sounds without a reference, and those saved
-with one as they are, so VAL3 comes back as saved. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
+with one as they are, so VAL3 comes back as saved. A track that leaves the machine, in the machine
+list too, where the cursor sets every machine it passes, gets the sample knobs it had before back (in RAM, for the same sound;
+else stock's defaults). A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
 
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it two
 of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that flag
