@@ -2,6 +2,9 @@
 # The Sidecar client mod on a PC: sidecar.c over expander-core's Rytm box layer and its stand-in core
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
+#   make live       test_play_live.py: the mod with the real Play and machines on expander-runtime's C runtime. Builds the
+#                   services' host blobs with g++ 13. Needs expander-core 0.13.1 (a clock mark at PLAY) and an
+#                   expander-runtime that sends EXB_EV_GRANT (its PR 119); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
 # EXPANDER_CORE is an expander-core checkout with xr_mod's hit and xr_old_kit (0.11.0), RUNTIME expander-runtime at the commit its
 # link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word and core_sample_list_close).
@@ -20,7 +23,7 @@ CROSS ?= m68k-linux-gnu-
 MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-distribute-patterns -Wa,-mcpu=54455 \
   -std=gnu17 -ffreestanding -fno-builtin -nostdlib -fno-pic -fno-pie -fomit-frame-pointer -Wall -Wextra -Werror
 
-.PHONY: all test cross
+.PHONY: all test live cross
 all: build/libxbsc.so
 
 build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../midi.c host/items.h $(EC)/box/ar2/sends.c
@@ -29,6 +32,13 @@ build/libxbsc.so: $(SRC) ../sidecar.c ../sendfx.c ../trackout.c ../play.c ../pla
 
 test: all
 	$(RUN) $(PY) -m pytest -q -p no:cacheprovider .
+
+live: all
+	$(MAKE) -C $(RUNTIME) all
+	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb
+	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
+	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable sendfx trackout play)
+	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py $(PYTEST_ARGS)
 
 # items.h as pack.py writes it, from stand-in blobs with the services' names (the cross check needs only the names)
 cross:

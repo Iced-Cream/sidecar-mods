@@ -65,7 +65,7 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
     mi.v[voice].trig = 1;
     mi.v[voice].rel = 0;
     mi.v[voice].note = (uint8_t)(pitch >> 16 & 0x7f);
-    mi.v[voice].vel = (uint8_t)(core_voice_velocity(voice) & 0x7f);
+    mi.v[voice].vel = (uint8_t)(core_voice_velocity(voice) >> 8 & 0x7f);   /* the track's word is velocity << 8 */
     if (!mi.v[voice].vel) mi.v[voice].vel = 1;
     mi.v[voice].seq = (uint8_t)(core_trig_step(t, &step) && step.known);
   } else if (core_voice_released(voice)) mi.v[voice].rel = 1;

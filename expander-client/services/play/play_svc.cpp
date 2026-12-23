@@ -37,9 +37,36 @@ uint64_t step_us;                        // this step's start
 uint32_t clk_state, clk_starts, clk_step;
 uint64_t clk_frame;
 bool clk_seen;
+// The sixteenth seq and song were last told of. The box marks one a bar (or as often as it likes) and each may come late;
+// upstream has a tick for every one, so those between are counted here, by the box's own spacing of its marks.
+constexpr int64_t kMarkWait = 64;        // frames a sixteenth's own mark has before it is counted
+struct Marks {
+  bool on;
+  int64_t step, real;                    // the last one told; the last one the box marked
+  double frame, real_frame, per;
+} mk;
 int hungry;                              // steps since SONG's card work had its turn
 
 bool time_left(uint32_t us) { return exb_now() - step_us < us; }
+
+void say_mark(int64_t step, double frame) {
+  mk.step = step, mk.frame = frame;
+  seq::mark(step, (int64_t)(frame + 0.5)), song::mark(step, (int64_t)(frame + 0.5));
+}
+void marked(int64_t step, int64_t frame, uint32_t tempo) {
+  mk.per = tempo ? 48000.0 * 60 * 10 / 4 / tempo : 0;
+  if (mk.on && step > mk.real) {
+    double m = ((double)frame - mk.real_frame) / (double)(step - mk.real);
+    if (m > mk.per * 0.998 && m < mk.per * 1.002) mk.per = m;    // the tempo comes in tenths of a BPM
+  }
+  bool late = mk.on && step < mk.step && step > mk.real;   // later ones were counted meanwhile: the newest, by this one
+  mk.on = true, mk.real = step, mk.real_frame = (double)frame;
+  if (late) say_mark(mk.step, (double)frame + (double)(mk.step - step) * mk.per);
+  else say_mark(step, (double)frame);
+}
+void count_marks() {
+  while (mk.on && mk.per > 0 && (double)(now_frame - kMarkWait) >= mk.frame + mk.per) say_mark(mk.step + 1, mk.frame + mk.per);
+}
 
 void clock_now() {
   struct exb_clock c;
@@ -49,14 +76,14 @@ void clock_now() {
   song::tempo(c.tempo);
   bool starts = clk_seen && c.starts != clk_starts;
   if (!clk_seen || c.state != clk_state || starts) {
+    mk.on = false;
     seq::transport_to(c.state == EXB_PLAY ? seq::kPlay : c.state == EXB_PAUSE ? seq::kPause : seq::kStop, starts);
     song::transport(c.state == EXB_PLAY ? 1 : c.state == EXB_PAUSE ? 2 : 0, starts);
   }
   // A mark is news when it is another than the last one; the clock still holds the last play's after a start
   if (clk_seen ? c.step != clk_step || c.step_frame != clk_frame : c.state == EXB_PLAY) {
-    seq::mark(c.step, (int64_t)c.step_frame - stamp_lead);
-    song::mark(c.step, (int64_t)c.step_frame - stamp_lead);
-  }
+    if (c.state == EXB_PLAY) marked(c.step, (int64_t)c.step_frame - stamp_lead, c.tempo);
+  } else if (mk.on && c.tempo) mk.per = 48000.0 * 60 * 10 / 4 / c.tempo;   // another tempo: from here on
   clk_state = c.state, clk_starts = c.starts, clk_step = c.step, clk_frame = c.step_frame, clk_seen = true;
 }
 
@@ -164,7 +191,7 @@ void event(const struct exb_event& e) {
 void begin(void* song_mem) {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
-  clk_seen = false;
+  clk_seen = mk.on = false;
   midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
   pools::reset(), pools::grants();
   hungry = 0;
@@ -188,6 +215,7 @@ void step(void* inst, const struct exb_step* s) {
   if (idle || (int64_t)seq::frames() < next_frame - kLost) seq::rewind();
   voice::at(next_frame);
   song::stepped(now_ms());
+  count_marks();
   for (uint32_t k = 0; k < s->n_events; ++k) event(s->events[k]);
   uint32_t ms = now_ms();
   live::tick(ms);

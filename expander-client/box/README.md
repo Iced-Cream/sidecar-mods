@@ -256,9 +256,15 @@ A sound lock to a MIDI sound on a track that is not on the machine sends nothing
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.11.0> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.13.1> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
+    make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...
+
+`live` runs the mod with the real Play service and machines on expander-runtime's C runtime, from keys to notes: a sequenced
+MIDI and PLAITS track from the first step after PLAY, a pattern change, the SEQ page and its LEDs, FILL over it, a SONG take
+and a lost link. The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.13.1
+and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
 (elekloader fork branch upstream-main-1220): 299 passed; with the MIDI machine and elekloader branch
