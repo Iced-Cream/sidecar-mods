@@ -69,7 +69,7 @@ def main():
     mdir = out / "sidecar-mod"
     shutil.rmtree(mdir, ignore_errors=True)
     mdir.mkdir(parents=True)
-    for f in ("plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library"):
+    for f in ("plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library", "recorder"):
         shutil.copy(a.services / f"{f}.exb", mdir / f"{f}.exb")
     (mdir / "items.toml").write_text(items_toml(BOX / "items.toml", a.hash_only))
     subprocess.run([sys.executable, core / "box" / "tools" / "pack.py", mdir / "items.toml", "--out", mdir], check=True)

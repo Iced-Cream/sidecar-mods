@@ -18,6 +18,8 @@ box pool, is checked by sound in `../pool`.
 - `test_recorder.py` has the recorder, with the RECORDER service: clicks from the box at another gain into each input, and the files compared click by
   click (which source, no frame lost, all from one frame), PLAY and STOP, very short takes, names, refusals, a RECORDER that goes, delete, and
   the playback as the box hears it. The simulated card is never slow or full.
+- `test_rec_page.py` has the REC page on the box's screen, with a model of the Rytm's end (expander-runtime `tests/test_screen.py`): the
+  keys and turns, a take and a playback made with them, the LEDs, the meters, opening and closing. How the page looks is upstream's own code.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader

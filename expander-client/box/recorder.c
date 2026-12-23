@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* box/recorder.c - the multitrack recorder on the Rytm (port plan WP5.2), included by sidecar.c after play_pages.c.
+ *
+ * Replaces, for the expander, the Rytm's half of upstream 0.5.3's recorder: sidecar-mods a24720d mods/0026-remote-ui's REC
+ * page (UP + T7). Upstream's Pi had every sound it records in its own engine. Here the takes are Library's (request 14,
+ * users.c) and their audio is the RECORDER service's, which this file starts and routes:
+ *
+ *   - into it, all the time: the box's twelve channels, each Sidecar voice, the send FX and the PRE and POST pairs. With
+ *     nothing recorded, played or metered it looks at none of it;
+ *   - out of it, the take that plays: into MAIN;
+ *   - Library is told which voices play on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX return;
+ *   - the REC page is Library's, as Play's are Play's: this file asks for it, opens and closes it, shows its LEDs and sends
+ *     Library the Rytm's font.
+ *
+ * All of this runs in the UI task.
+ */
+#define REC_RANK 6                                      /* Q33: shed after the send FX, before Library */
+#define REC_CODE 7                                      /* 'P' 'O': the REC page */
+#define REC_P_T7 6                                      /* the profile's code of T7 */
+/* the service's ports (services/recorder/recorder_svc.cpp) */
+#define REC_CHANNELS 12                                 /* IN 0..11, the box's channels in its own order */
+#define REC_VOICE_L 12                                  /* + 0..7 */
+#define REC_FX 20                                       /* FX1 L R, FX2 L R */
+#define REC_PAIRS 24                                    /* PRE L R, POST L R: as BOX RETURN's outs 0..3 */
+#define REC_VOICE_R 28
+/* the routes, from REC_ROUTE */
+#define REC_RT_VOICE REC_CHANNELS                       /* two a track */
+#define REC_RT_FX (REC_RT_VOICE + 2 * XR_TRACKS)        /* four a slot: PRE L R, POST L R */
+#define REC_RT_PAIRS (REC_RT_FX + 4 * SFX_SLOTS)
+#define REC_RT_OUT (REC_RT_PAIRS + 4)
+_Static_assert(REC_RT_OUT + 2 == REC_NROUTES, "sidecar.c's count of the recorder's routes");
+
+/* RECORDER's voice of each of the Rytm's: BD BT SD LT CH/OH MT/HT CY/CB RS/CP is upstream's order, which numbers the files */
+static const uint8_t rec_voice[TRK_VOICES] = { 0, 2, 7, 1, 3, 5, 4, 6 };
+
+static struct xl_part rec_part = { SC_ITEMS_RECORDER, 1, 1 };
+static uint16_t rec_count, rec_first;
+#define REC_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = REC_RANK, .nparts = 1, .control = XL_NONE, .parts = &rec_part, \
+                       .g_count = &rec_count, .g_first = &rec_first, .g_group = XW_NONE14 }
+
+static struct xb_page rec_page = { .inst = XW_NONE14, .page = XN_SCREEN };
+static struct {
+  uint16_t inst;                                        /* RECORDER's, XW_NONE14 while there is none */
+  uint16_t lib;                                         /* the Library that was told */
+  uint8_t due;                                          /* 'R' 'V' is */
+  uint8_t voices, fx;                                   /* what it said */
+  uint8_t font;                                         /* the next character of the font */
+  uint8_t lit, led[16];
+} rec = { .inst = XW_NONE14, .lib = XW_NONE14, .font = PL_FONT_LAST + 1 };
+
+/* --- the audio ------------------------------------------------------------------------------------------------------------ */
+
+static void rec_route(int n, int on, struct xw_end src, struct xw_end dst, uint16_t gain) {
+  struct xl_route *r = &sc_routes[REC_ROUTE + n];
+  if (rec.inst == XW_NONE14) on = 0;
+  if (on && r->gain != gain) { r->gain = gain; r->flags = 0; }   /* said again below */
+  trk_route(REC_ROUTE + n, on, src, dst);
+}
+static void rec_routes(void) {
+  uint16_t ret = xr_return();
+  int k, t, s;
+  for (k = 0; k < REC_CHANNELS; k++) {
+    struct xw_end ch = { 0, (uint16_t)k, 0 }, in = { 1, rec.inst, (uint8_t)k };
+    rec_route(k, 1, ch, in, XW_GAIN_UNITY);
+  }
+  for (t = 0; t < XR_TRACKS; t++) {                     /* a voice as its TRACK OUT gets it, at the voice gain */
+    uint16_t g = trk[t].group;
+    uint8_t v = rec_voice[trk_voice[t]];
+    struct xw_end l = { 1, g, 0 }, r = { 1, g, 1 };
+    struct xw_end il = { 1, rec.inst, (uint8_t)(REC_VOICE_L + v) }, ir = { 1, rec.inst, (uint8_t)(REC_VOICE_R + v) };
+    rec_route(REC_RT_VOICE + 2 * t, g != XW_NONE14, l, il, TRK_DRY_GAIN);
+    rec_route(REC_RT_VOICE + 2 * t + 1, g != XW_NONE14 && trk[t].out != OUT_TRK, r, ir, TRK_DRY_GAIN);
+  }
+  for (s = 0; s < SFX_SLOTS; s++)
+    for (k = 0; k < 4; k++) {
+      struct xw_end out = { 1, sfx[s].inst, (uint8_t)k }, in = { 1, rec.inst, (uint8_t)(REC_FX + 2 * s + (k & 1)) };
+      rec_route(REC_RT_FX + 4 * s + k, sfx[s].inst != XW_NONE14, out, in, XW_GAIN_UNITY);
+    }
+  for (k = 0; k < 4; k++) {
+    struct xw_end out = { 1, ret, (uint8_t)k }, in = { 1, rec.inst, (uint8_t)(REC_PAIRS + k) };
+    rec_route(REC_RT_PAIRS + k, ret != XW_NONE14, out, in, XW_GAIN_UNITY);
+  }
+  for (k = 0; k < 2; k++) {
+    struct xw_end out = { 1, rec.inst, (uint8_t)k }, in = { 0, (uint16_t)(SFX_CH_MAIN + k), 0 };
+    rec_route(REC_RT_OUT + k, 1, out, in, XW_GAIN_UNITY);
+  }
+}
+static void rec_grant(void) {
+  const struct xl_req *r = &sc_reqs[REC_REQ];
+  rec.inst = (r->st & XL_REQ_GRANTED) && rec_count ? rec_first : XW_NONE14;
+  rec_routes();
+}
+
+/* --- to Library ------------------------------------------------------------------------------------------------------------ */
+
+static void rec_again(void) {                           /* it is new, or a replay is over */
+  rec.due = 1;
+  rec.font = PL_FONT_FIRST;
+}
+static void rec_say(void) {
+  uint8_t m[5] = { 'R', 'V', 0, 0, fxin_on };
+  int t, v = 0;
+  for (t = 0; t < XR_TRACKS; t++)
+    if (trk[t].group != XW_NONE14 && trk[t].out != OUT_TRK) v |= 1 << rec_voice[trk_voice[t]];
+  if (!rec.due && rec.voices == v && rec.fx == m[4]) return;
+  m[2] = (uint8_t)(v & 0x7f);
+  m[3] = (uint8_t)(v >> 7);
+  if (!usr_send(m, 5)) return;
+  rec.due = 0;
+  rec.voices = (uint8_t)v;
+  rec.fx = m[4];
+}
+
+/* --- the page ---------------------------------------------------------------------------------------------------------------- */
+
+static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
+  if (inst == XW_NONE14 || inst != lib.inst) return;
+  if (!open) { xb_page_close(&rec_page); return; }
+  rec_page.inst = inst;
+  if (!xb_page_on_top(&rec_page)) xb_page_open(&rec_page);
+}
+static void rec_shortcut(uint8_t arg) {                 /* UP + T7; the core eats both keys */
+  uint8_t m[3] = { 'P', 'O', arg };
+  if (xb_page_on_top(&rec_page)) xb_page_close(&rec_page);
+  else usr_send(m, 3);
+}
+#define REC_SHORTCUT { PL_P_UP, REC_P_T7, XN_K_CALL, REC_CODE, rec_shortcut }   /* sc_decl's */
+
+/* 34 01 on, 16 colours: the page's LEDs. 1: it was that, from Library */
+static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
+  uint8_t b[80];
+  int n, k;
+  if (inst == XW_NONE14 || inst != lib.inst) return 0;
+  n = xw_unpack78(packed, len, b, sizeof b);
+  if (n < 3 || b[0] != 0x34) return 0;
+  rec.lit = b[2] == 1 && n >= 19;
+  for (k = 0; rec.lit && k < 16; k++) rec.led[k] = b[3 + k];
+  return 1;
+}
+void rec_leds(void);
+void rec_leds(void) {                                   /* after pl_leds: SEQ mode has its own under the page */
+  int k;
+  if (!rec.lit || !xb_page_on_top(&rec_page)) return;
+  for (k = 0; k < 16; k++) core_led(CORE_LED_TRIG(k), rec.led[k]);
+}
+
+/* --- the link ------------------------------------------------------------------------------------------------------------------ */
+
+static void rec_gone(void) {
+  xb_page_close(&rec_page);
+  rec.lit = 0;
+}
+static void rec_closed(int fresh) {
+  rec_gone();
+  if (fresh) rec.inst = rec.lib = XW_NONE14;
+}
+
+/* ev_tick, after trk_tick */
+void rec_tick(void *ctrl);
+void rec_tick(void *ctrl) {
+  (void)ctrl;
+  if (!sc_decl.on) return;
+  rec_routes();
+  if (rec.lib != lib.inst) {
+    rec_gone();
+    rec.lib = lib.inst;
+    rec_again();
+  }
+  if (lib.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
+  rec_say();
+  rec.font = (uint8_t)pp_font(rec.font, usr_send);
+}

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Sidecar client mod's items: one render service a machine, in sidecar.c's machine order (SC_PLAITS ...),
-# then SEND FX (sendfx.c), TRACK OUT (trackout.c), the control services Play (play.c) and Library (users.c), and the user
+# then SEND FX (sendfx.c), TRACK OUT (trackout.c), the control services Play (play.c) and Library (users.c), RECORDER (recorder.c), and the user
 # slots U1..U5 and UFX1..UFX4: places for hashes that Library names once the project is open. A hash of zeros is never offered.
 # Packed by expander-core's box/tools/pack.py; tools/build_client.py copies the services' AArch64 builds
 # (services/build/aarch64/*.exb) beside this file first. --hash-only builds D7's second elemod, which offers each
@@ -26,6 +26,8 @@ file = "trackout.exb"
 file = "play.exb"
 [[item]]
 file = "library.exb"
+[[item]]
+file = "recorder.exb"
 [[item]]
 hash = "0000000000000000000000000000000000000000000000000000000000000000"
 label = "U1"

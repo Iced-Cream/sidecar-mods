@@ -5,7 +5,7 @@ import ctypes
 
 import pytest
 
-from test_client import CODEC, LIB_REQ, NONE14, PLAY_REQ, REQ_GRANTED, w  # noqa: F401
+from test_client import ALWAYS, CODEC, LIB_REQ, NONE14, PLAY_REQ, REC_ROUTE, REQ_GRANTED, w  # noqa: F401
 
 KNOB = 555
 TYPE, ROUT, BASE, WID, P2, P3, P4, P5 = range(8)              # a slot's fields, and sc_field's order
@@ -38,7 +38,7 @@ def params(w, inst, since=0):
 
 def routes(w):
     """the mod's routes on the model runtime past its tracks': {route: (src, dst)}"""
-    return {r[1]: v[:2] for r, v in w.port.sess.routes.items() if r[0] == 0 and r[1] >= 12}
+    return {r[1]: v[:2] for r, v in w.port.sess.routes.items() if r[0] == 0 and 12 <= r[1] < REC_ROUTE}
 
 
 # --- the pages ---------------------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ def test_rout_reads_pre_and_post(w):
 
 def test_off_asks_for_nothing(w):
     assert w.lib.sc_sfx(0, 0) == w.lib.sc_sfx(1, 0) == NONE14
-    assert not [m for m in w.box.of("REQUEST") if m.req > PLAY_REQ and m.req != LIB_REQ]
+    assert not [m for m in w.box.of("REQUEST") if m.req not in ALWAYS]
     assert w.lib.sc_ret_inst() == NONE14
     assert not routes(w)
 

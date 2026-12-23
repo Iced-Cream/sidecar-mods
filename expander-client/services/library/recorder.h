@@ -22,6 +22,15 @@ enum PlayState : uint8_t { kNone = 0, kStopped, kPlaying, kStopping };
 constexpr int kChannels = 25, kSpeed = 4096, kWarn = 70;                 // KB/s a card is taken for (upstream's guess), per cent
 constexpr int kStreamChannels = 41;      // a take of everything (38) and, for a moment, a stereo file that still plays
 
+struct Shown {                             // what the REC page shows (rec_page.h)
+  uint8_t state, play;                     // State, PlayState
+  bool ready, fx;                          // there is a RECORDER; AUDIO IN has the FX return
+  uint32_t frames;                         // the take's
+  const char *take, *error, *sel, *channel, *play_error;
+  int ch_i, chs, take_i, takes, level;
+  uint32_t pos, len;                       // frames
+};
+
 struct Recorder {
   takes::Takes list;
 
@@ -44,6 +53,13 @@ struct Recorder {
 
   bool busy() const { return state == kRecording || state == kFinishing; }
 
+  // the REC page's
+  int recorder() const;                   // RECORDER's instance, -1 none
+  uint32_t sources() const { return mask; }
+  bool choose(uint32_t sources, const char** why);
+  bool meters() const;                    // RECORDER is asked for the box's peaks, for two seconds
+  Shown shown() const;
+
  private:
   struct Channel {
     char file[takes::kName];
@@ -64,7 +80,6 @@ struct Recorder {
   uint32_t local() const;
   bool stereo_file(int id) const;
   void file_of(char* out, unsigned cap, int id) const;
-  int recorder() const;                   // RECORDER's instance, -1 none
   bool tell(const void* d, int n) const { const int r = recorder(); return r >= 0 && exb_send(r, EXB_EV_MSG, 0, 0, d, n, 0) == 0; }
   bool remove(const char* take, const char** why);
   // the playback

@@ -29,23 +29,26 @@ CODEC = Codec()
 NONE14 = 0x3FFF
 RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
-PLAY_REQ, LIB_REQ = 12, 14
+PLAY_REQ, LIB_REQ, REC_REQ = 12, 14, 30
+ALWAYS = {PLAY_REQ, LIB_REQ, REC_REQ}         # asked for from the start
+REC_ROUTE = 84                               # the recorder's routes, from the start too: test_recorder.py
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
 USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
-ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY"]   # the machines' services, the mod's other four; then USERS, and the core's own
+ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER"]   # the machines' services, the mod's other five; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=4, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
-          make_blob("control", cost=2, size=3000, salt=10)]
+          make_blob("control", cost=2, size=3000, salt=10),
+          make_blob("render", ins=36, outs=2, cost=2, size=3100, salt=11)]
 BOX_RETURN = make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)
 KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
                        ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R"),
-                            *[(0, 0, 0, 0xFF, n) for n in ("BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB")]),
+                            *[(0, 0, 0, 0xFF, n) for n in ("BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB", "INPUT L", "INPUT R")]),
                        outs=((0, 0, 0, "MAIN L"), (0, 0, 0, "MAIN R"), (0, 0, 0, "FX L"), (0, 0, 0, "FX R"),
                              *[(0, 0, 0, f"V{v} IN") for v in range(8)]))
 # the Rytm's keys by name: the OS's codes, in the order of the profile's
@@ -106,6 +109,7 @@ class Box:
             self.lib.sfx_tick(None)                   # ev_tick
             self.lib.trk_tick(None)
             self.lib.pl_tick(None)
+            self.lib.rec_tick(None)
 
     def of(self, name, since=0):
         """the messages of that name, without the core's own requests and routes (owner 1)"""
@@ -191,7 +195,7 @@ def test_other_knobs_keep_the_looks_text(w, machine, k):
     assert w.lib.sc_text(machine, k, 64 << 8) is None
 
 def test_nothing_is_asked_until_a_track_plays_a_sidecar_machine(w):
-    assert {m.req for m in w.box.of("REQUEST")} == {PLAY_REQ, LIB_REQ}   # Play knows the patterns, Library the slots
+    assert {m.req for m in w.box.of("REQUEST")} == ALWAYS   # Play knows the patterns, Library the slots
     assert all(w.lib.sc_req(t, 0) & 1 == 0 for t in range(12))   # XL_REQ_ON cleared by the core at boot
 
 
@@ -214,7 +218,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     assert w.lib.sc_route(out, 0) & RS_UP
     assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
     assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold
-    others = [m for m in w.box.of("REQUEST") if m.req not in (track, 18 + track, PLAY_REQ, LIB_REQ)]
+    others = [m for m in w.box.of("REQUEST") if m.req not in {track, 18 + track} | ALWAYS]
     assert not others                                            # no other track asked
 
 
@@ -253,7 +257,7 @@ def test_a_track_leaving_sidecars_machines_lets_its_group_go(w):
     w.sim.run(1000)
     assert [m.req for m in w.box.of("RELEASE")] == [3, 21]        # the voice and its TRACK OUT
     assert not w.lib.sc_route(3, 0) & RS_UP                       # the route went with the group
-    assert not [r for r in w.port.sess.routes if r[0] == 0]
+    assert not [r for r in w.port.sess.routes if r[0] == 0 and r[1] < REC_ROUTE]
 
 
 def test_mute_ramps_the_tracks_route(w):
