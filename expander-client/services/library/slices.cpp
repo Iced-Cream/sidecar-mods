@@ -60,7 +60,13 @@ void Slices::init(pools::Pools* l, card::Index* i, voices::Voices* w) {
   memset(static_cast<void*>(this), 0, sizeof *this);
   list = l, idx = i, vs = w;
   pool = fs = es = lat = -1;
-  ids = (uint32_t)exb_now();
+}
+
+// a map's id, never 0. The first is the clock's, so that a Library started again gives none that a voice still has; init()
+// can't ask the clock
+uint32_t Slices::new_id() {
+  if (!ids) ids = (uint32_t)exb_now();
+  return ++ids ? ids : ++ids;
 }
 
 // ---- the voices
@@ -194,7 +200,7 @@ int Slices::slot_for(int code, uint64_t now) {
 }
 void Slices::changed(int s, uint64_t now) {   // upstream's map_touch
   Slot& x = slot[s];
-  x.none = false, x.id = ++ids, x.due |= x.has;
+  x.none = false, x.id = new_id(), x.due |= x.has;
   x.dirty = true, x.dirty_at = now + kSaveUs;
   if (!x.folder[0]) {
     struct exb_project p;
@@ -257,7 +263,7 @@ void Slices::take_map(int r) {             // upstream's map_read_done
     exb_log(o.num((uint32_t)x.m.n).raw(" slices").b);
     x.m.has_sha = false, info(&x, x.code);
     if (rank == 2) txt::copy(x.file, sizeof x.file, e.path), x.saved = true;
-    x.st = Slot::kHead, x.none = false, x.id = ++ids, x.due |= x.has;
+    x.st = Slot::kHead, x.none = false, x.id = new_id(), x.due |= x.has;
     if (load.upgraded) changed(fs, exb_now());
     alts_sync(fs);
   }
@@ -814,7 +820,7 @@ void Slices::alts_step(uint64_t now) {
       if (!len) continue;
       if (exb_send(pool, EXB_EV_MSG, 0, 0, m, len, 0) < 0) return (void)(retry_at = now + kRetryUs);
       if (y.st == voices::kNone) y.st = voices::kLoading, y.entry = voices::kNoEntry;
-      else y.pin = y.slot, x.due |= x.has, x.id = ++ids;   // the voices hear of it once it is held
+      else y.pin = y.slot, x.due |= x.has, x.id = new_id();   // the voices hear of it once it is held
       return;
     }
 }
@@ -833,7 +839,7 @@ void Slices::from_pool(const uint8_t* d, uint32_t len) {
       if (y.pin != kNoSlot) unpin_later(y.pin), y.pin = kNoSlot;
       y.st = ready ? voices::kReady : loading ? voices::kLoading : was ? voices::kNone : kGaveUp;
       y.slot = (uint16_t)s, y.frames = frames;
-      if (was) x.due |= x.has, x.id = ++ids;
+      if (was) x.due |= x.has, x.id = new_id();
     }
 }
 void Slices::pool_check() {
@@ -842,7 +848,7 @@ void Slices::pool_check() {
   for (Slot& x : slot) {
     if (x.st == Slot::kFree || !x.m.nalt) continue;
     for (Alt& a : x.alt) a.st = voices::kNone, a.pin = kNoSlot;
-    x.due |= x.has, x.id = ++ids;
+    x.due |= x.has, x.id = new_id();
   }
 }
 

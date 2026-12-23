@@ -91,7 +91,7 @@ struct Slices {
   card::Index* idx;
   voices::Voices* vs;
   int pool;                                // BOX POOL as this last saw it
-  uint32_t ids;
+  uint32_t ids;                            // the last given, 0 none yet
   int lat;                                 // chop=lat:N, -1 the estimate
   uint16_t next_tag;
   bool look;                               // INSTRUMENTS changed: samples without a map are looked for again
@@ -146,6 +146,7 @@ struct Slices {
   bool used(int s) const;
   void info(Slot* x, int code);
   void set_free(int s);
+  uint32_t new_id();
   void changed(int s, uint64_t now);       // by an edit
   void find_step(uint64_t now);
   bool match(const Slot& x, int code) const;
