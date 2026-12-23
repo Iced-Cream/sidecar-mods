@@ -191,6 +191,18 @@ it("notices a revoked token and asks for a pairing again; leaving gives the toke
   expect([client.paired, w.kept, w.tokens.size]).toEqual([false, null, 0]);
 });
 
+it("tells a service that takes the clock what time it is, each time that service says hello", async () => {
+  w.tokens.add(w.kept = "t1");
+  w.hello = () => w.from("h", 0, JSON.stringify({ ...HELLO, paths: ["/time"] }));
+  start();
+  await run();
+  w.hello();                                                     // made again
+  await run();
+  const told = w.sent.filter((t) => t.startsWith("15 q POST /time"));
+  expect(told).toHaveLength(2);
+  expect(told[1]).toBe(`15 q POST /time\nepoch=${Math.floor(Date.now() / 1000)}&tz=${-new Date().getTimezoneOffset()}`);
+});
+
 it("says when the pairing does not cover the log", async () => {
   w.grants = [];
   w.tokens.add(w.kept = "t1");

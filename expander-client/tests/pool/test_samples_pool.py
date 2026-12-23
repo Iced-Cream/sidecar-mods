@@ -35,6 +35,7 @@ REFS = Path(os.environ["REFS"])
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 K = CODEC.kind
+os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 LIBRARY = 14                                                      # services/common/requests.h
 SMP = 10                                                         # P11
 TOLERANCE = {"dsps": 1, "sampler": 0}

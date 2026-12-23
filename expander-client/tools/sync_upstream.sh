@@ -37,6 +37,7 @@ CORE=(
   song/song.h song/model.cpp song/json.cpp song/replay.cpp project_key.h project_key.cpp
   mod/target.h
   presets/md5.h
+  rec/rec_names.h rec/rec_names.cpp rec/rec_wav.h
   bundle/json.h bundle/json.cpp lib/sha256.h lib/sha256.cpp
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h

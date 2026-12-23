@@ -101,7 +101,7 @@ const goText = computed(() => {
 const stateText = computed(() => {
   const x = r.value;
   if (!x) return "";
-  if (!x.ready) return "Recording is off (cmdline recbuf=0, or no card).";
+  if (!x.ready) return "Recording is off: the Rytm's Sidecar has not started the recorder.";
   if (x.state === 1) return `Armed: waiting for PLAY${x.take ? ` (last: ${x.take})` : ""}`;
   if (x.state === 2) return x.take ?? "recording";
   if (x.state === 3) return `${x.take}: closing the files`;
