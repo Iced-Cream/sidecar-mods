@@ -4,6 +4,7 @@
 // "/Samples" is "/shared/Samples".
 //
 //   GET /fs/ls?path=P            {"path","entries":[{"n","d":0|1,"s":bytes,"t":"YYYY-MM-DD HH:MM","ro":0|2},..],"more":0|1}
+//                                "t" of a take's folder is from its name: the Expander has no clock (takes.h)
 //   POST /fs/del?path=P          a file, or an empty folder
 //   POST /fs/mkdir?path=P[&p=1]  p: no matter if it is there
 //   POST /fs/mv?path=P&to=P
@@ -14,6 +15,7 @@
 #pragma once
 #include "../common/web.h"
 #include "index.h"
+#include "takes.h"
 #include "text.h"
 
 namespace files_page {
@@ -204,7 +206,7 @@ class FilesPage {
         const int was = o_.n;
         if (count_) o_.ch(',');
         o_.raw("{\"n\":").json(x.name).raw(",\"d\":").num(x.dir ? 1 : 0).raw(",\"s\":").num64(x.size).raw(",\"t\":\"");
-        when(x.time), o_.raw("\",\"ro\":").num(x.dir && kept(full) ? 2 : 0).ch('}');
+        when(x.dir && txt::same_nocase(a.path, TAKES_FOLDER) ? takes::made(x.name, x.time) : x.time), o_.raw("\",\"ro\":").num(x.dir && kept(full) ? 2 : 0).ch('}');
         if (o_.full || count_ == kMost) more = true, o_.back(was);
         else ++count_;
       }

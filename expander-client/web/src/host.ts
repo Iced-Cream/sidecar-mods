@@ -399,6 +399,8 @@ export class Host {
     if (r.kind === "hello") {
       this.services.set(r.from, r.hello);
       this.parts.delete(r.from);
+      // upstream's page tells its clock once, as it pairs: too early for a service that says hello after that, or again
+      if (r.hello.paths.includes("/time")) void this.ask(r.from, "q", `POST /time\nepoch=${Math.floor(Date.now() / 1000)}&tz=${-new Date().getTimezoneOffset()}`);
       this.greet();
       this.changed();
     } else if (r.kind === "push") {

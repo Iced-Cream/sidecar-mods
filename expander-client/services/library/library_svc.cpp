@@ -12,7 +12,8 @@
 // The project's JUNO and 6-OP FM presets, and the card's: presets.h.
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
-// Not here yet: a bundle's patterns, kits and songs. The recorder and the sampler are parts of their own.
+// The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
+// Not here yet: a bundle's patterns, kits and songs. The sampler is a part of its own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -43,6 +44,10 @@
 //     'U' 'P' seq, flags, n, n times: slot 1..5, fingerprint's high and low 7 bits, count     what the project's sounds use, from
 //                                  its records on (0.5.3's message 0x25 after its version): it decides over what is kept
 //     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
+//   from the mod, about the recorder ("rec=.." and "play=.." are console lines, 'P' 'C', upstream's words):
+//     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
+//                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
+//   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
@@ -98,6 +103,10 @@
 //   GET /pool                    a bank of a list, asked for again every 2 s
 //   GET /fs/ls, POST /fs/..      the card's files (files_page.h)
 //   GET, POST /bundle/..         export and import (bundles.h)
+//   the commands "rec=...", "play=..."   the recorder, and its takes' playback; the answer in the log, a refusal in the
+//                                command's result too
+//   POST /time                   the browser's clock, for the takes' names: the Expander has none
+//   the page's status, unasked   its members "rec" and "play", twice a second at most
 #include "exb_desc.h"
 
 #include "bundles.h"
@@ -109,6 +118,7 @@
 #include "pool_page.h"
 #include "pools.h"
 #include "presets.h"
+#include "recorder.h"
 #include "slices.h"
 #include "tables.h"
 #include "text.h"
@@ -137,6 +147,7 @@ struct Library {
   slices::Slices cut;              // CHOP's slice maps
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
   user::Slots um;                 // which plugin each user slot plays
+  recorder::Recorder rec;         // the recorder and its takes
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -160,14 +171,14 @@ struct Library {
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
-    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && um.command(line, &o)) r = 1;
+      if (!r && (um.command(line, &o) || rec.command(line, &o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -205,6 +216,7 @@ struct Library {
       if (files.mine(m)) return files.ask(&web, m);
       if (pre.mine(m)) return pre.ask(&web, m);
       if (um.mine(m)) return um.ask(&web, m);
+      if (rec.mine(m)) return rec.ask(&web, m);
       if (bundle::Bundles::mine(m)) return bun ? bun->ask(&web, m) : (void)web.result(m, 507, "no memory for bundles");
       return vs.pool_stats(), pool.ask(&web, m);
     }
@@ -215,7 +227,8 @@ struct Library {
     if (!lists.command(line, playing(), &o) && !lib(&o)) {
       int r = pre.command(line, 0, true, &o);
       if (!r) r = cut.command(line, 0, true, &o);
-      const int u = r ? 0 : um.command(line, &o);
+      int u = r ? 0 : um.command(line, &o);
+      if (!r && !u) u = rec.command(line, &o);
       if (u < 0) return exb_log(text), (void)web.result(m, 409, text);
       if (u) r = 1;
       if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
@@ -231,6 +244,10 @@ struct Library {
     if (txt::starts(path, "/shared/")) came(path, e.b == 1);
   }
   void came(const char* path, bool there) {
+    rec.files(path);
+    changed(path, there);
+  }
+  void changed(const char* path, bool there) {
     idx.touched(path, there, exb_now());
     pre.card.changed(path, exb_now());
     if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -246,6 +263,7 @@ struct Library {
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
     um.start();
+    rec.start();
     if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
@@ -266,7 +284,7 @@ struct Library {
       if (e.type == EXB_EV_MSG) msg(e.a, (const uint8_t*)e.data, e.n);
       else if (e.type == EXB_EV_WEB) {
         web::Msg m;
-        if (e.b == EXB_WEB_OPEN) vs.pool_stats();
+        if (e.b == EXB_WEB_OPEN) vs.pool_stats(), rec.opened();
         if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), um.closed(e.a), bun ? bun->closed(e.a) : void();
         if (web.take(e, &m)) page(m);
       }
@@ -282,7 +300,7 @@ struct Library {
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
         if (adopt <= 0) adopted_all();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !rec.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -302,6 +320,7 @@ struct Library {
     cut.step(now, playing());
     pre.step(now, &web);
     um.step(now, &web);
+    rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
@@ -322,6 +341,8 @@ struct Library {
     if (j < at) at = j;
     const uint32_t l = um.due(now);
     if (l < at) at = l;
+    const uint32_t q = rec.due(now);
+    if (q < at) at = q;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
@@ -342,7 +363,11 @@ struct Library {
   static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
     return static_cast<Library*>(x)->ins.read(code, bank, path, confirm, take);
   }
-  static void file_moved(void* x, const char* path) { static_cast<Library*>(x)->pre.card.changed(path, exb_now()); }
+  static void file_moved(void* x, const char* path) { static_cast<Library*>(x)->pre.card.changed(path, exb_now()), static_cast<Library*>(x)->rec.files(path); }
+  static void take_file(void* x, const char* path, bool there) {
+    static_cast<Library*>(x)->changed(path, there);
+    if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
+  }
   static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
@@ -377,6 +402,7 @@ void* make(const struct exb_make*) {
   x->cut.init(&x->lists, &x->idx, &x->vs);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
+  x->rec.came = Library::take_file, x->rec.ctx = x, x->rec.init();
   x->files.moved = Library::file_moved, x->files.ctx = x;
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
@@ -390,11 +416,12 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, nullptr, nullp
 }  // namespace
 
 // The sample block: WAVETABLE's tables (tables.h). Without it the service does all else.
+// The streams' ring (5.9 MB, a second of every source) comes with the grant: a take never fails for want of memory
 // Bundles' memory is wanted, not needed: without it all else runs
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
             .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + 128,
-            .sample_bytes = 64, .sample_want = tables::kBlock};
+            .sample_bytes = 64, .sample_want = tables::kBlock, .stream_channels = recorder::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }
