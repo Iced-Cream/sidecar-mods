@@ -96,17 +96,22 @@ static int sm_word(const uint8_t *snd, int i) {
   else w = *(const uint16_t *)(snd + SC_LIVE_WORD(i));
   return w < 0 ? 0 : w;
 }
+/* the range of a knob with a bank in its fraction: index 0 to 127 of the bank word i is in */
+static const struct core_knob_face *sm_banked(struct core_knob_face *f, const uint8_t *snd, int i, int def) {
+  int bank = sm_word(snd, i) & 0xe0;
+  f->min = bank; f->max = 127 << 8 | bank; f->def = def << 8 | bank;
+  return f;
+}
 static int sm_mode(const uint8_t *snd) { return sc_zone(sm_word(snd, 20) & ~0xff, 7); }   /* DSP SAMPLE's mode */
 static const struct core_knob_face *sm_face(int32_t id, void *sound) {
-  static struct core_knob_face f[3], smp;
+  static struct core_knob_face f[3];
   const uint8_t *snd = sound ? sound : sm_sound(core_current_track());
   int k = id - SM_REC, m = sm_machine(snd);
   if (k < 0 || k > 7 || !sm_slot(m)) return 0;
   if (k == 2) {                                         /* OFF to 127 of the bank it is in: a turn stays in it at both ends */
-    int bank = sm_word(snd, 19) & 0xe0;
+    static struct core_knob_face smp;
     smp.label = sm_dsps_faces[2].label; smp.name = sm_dsps_faces[2].name;
-    smp.min = bank; smp.max = 127 << 8 | bank; smp.def = bank;
-    return &smp;
+    return sm_banked(&smp, snd, 19, 0);
   }
   if (m == SM_SAMPLER) return &sm_sampler_faces[k];
   if (k >= 4 && k <= 6) {

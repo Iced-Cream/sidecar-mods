@@ -307,7 +307,11 @@ static const struct core_machine_fns sc_fns_daisysp = { sc_text_daisysp, 0 };
 static int sc_text_dsps(int32_t k, int32_t v, char *buf) { return k == 1 ? sc_text_daisysp(k, v, buf) : 0; }
 static const struct core_machine_fns sc_fns_dsps = { sc_text_dsps, 0 };
 static const struct core_machine_fns sc_fns_fm = { sc_text_fm, 0 };
-static const struct core_machine_fns sc_fns_wavetable = { sc_text_wavetable, 0 };
+static const struct core_knob_face *sc_face_wavetable(int32_t k, void *sound) {   /* TBL stays in its bank, as SMP does */
+  static struct core_knob_face tbl;
+  return k == 1 ? sm_banked(&tbl, sound ? sound : sm_sound(core_current_track()), 10, 1) : 0;
+}
+static const struct core_machine_fns sc_fns_wavetable = { sc_text_wavetable, sc_face_wavetable };
 
 /* knobs[]' order: [0] is H */
 static const struct core_machine_look sc_looks_plaits[8] = { SC_LEVEL, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL,

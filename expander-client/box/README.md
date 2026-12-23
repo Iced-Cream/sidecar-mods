@@ -273,7 +273,8 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
-  to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. WAVETABLE's TBL does the same.
+  to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
+  WAVETABLE's TBL does the same.
 - **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
   the flag is set only while the selected track plays one of these two (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
 - **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.

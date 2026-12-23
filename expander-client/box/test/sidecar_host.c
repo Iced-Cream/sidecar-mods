@@ -407,6 +407,10 @@ const char *sc_smpl_label(int id, void *sound, int dst) {
   core_face_dst = 0;
   return f ? f->label : 0;
 }
+int sc_mach_face(int m, int k, int what) {              /* the machine's own face of knobs[k]: its range */
+  const struct core_knob_face *f = sc_entries[m]->fns->face ? sc_entries[m]->fns->face(k, 0) : 0;
+  return !f ? -1 : what ? f->max : f->min;
+}
 int sc_smpl_face(int id, int what) {
   const struct core_knob_face *f = sm_faces.face(id, 0);
   return !f ? -1 : what == 0 ? f->look : what == 1 ? f->max : what == 2 ? f->def : f->min;

@@ -151,3 +151,11 @@ def test_what_names_a_row_or_a_table_goes_out_without_the_glide(w, machine, inde
     t = w.box.of("TRIG", mark)[-1]
     got = dict(zip(t.param, t.value))
     assert got.pop(param) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}
+
+
+def test_wavetables_table_stays_in_its_bank_at_both_ends(lib):
+    lib.sc_set_machine(TRACK, SLOTS[5])
+    for bank in (0, 2, 7):
+        lib.core_param_set(TRACK, 10, 5 << 8 | bank << 5, 0)
+        assert (lib.sc_mach_face(5, 1, 0), lib.sc_mach_face(5, 1, 1)) == (bank << 5, 127 << 8 | bank << 5)
+    assert lib.sc_mach_face(5, 2, 0) == -1
