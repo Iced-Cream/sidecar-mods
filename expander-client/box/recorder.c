@@ -64,7 +64,9 @@ static void rec_routes(void) {
     rec_route(k, 1, ch, in, XW_GAIN_UNITY);
   }
   for (t = 0; t < XR_TRACKS; t++) {                     /* a voice as its TRACK OUT gets it, at the voice gain */
-    uint16_t g = trk[t].group;
+    /* A silent user slot is shut at its TRACK OUT, which is after this: the core still plays the machine it kept, unheard.
+       Up again as soon as the audio side has another kit, for the first notes. */
+    uint16_t g = usr_quiet(t) && usr_quiet_heard(t) ? XW_NONE14 : trk[t].group;
     uint8_t v = rec_voice[trk_voice[t]];
     struct xw_end l = { 1, g, 0 }, r = { 1, g, 1 };
     struct xw_end il = { 1, rec.inst, (uint8_t)(REC_VOICE_L + v) }, ir = { 1, rec.inst, (uint8_t)(REC_VOICE_R + v) };

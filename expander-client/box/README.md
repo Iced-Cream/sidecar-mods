@@ -178,6 +178,9 @@ RECORD, PLAY and STOP stay the Rytm's.
 | 164 to 167 | BOX RETURN's PRE and POST pairs | PRE and POST |
 | 168, 169 | the take that plays | MAIN |
 
+A track on a user slot with nothing to play isn't recorded: its routes go once the screen's side has the kit too, and come back
+with the next kit that plays.
+
 The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
 return.
 
@@ -366,6 +369,6 @@ own reverb too) and every sound.
 The user slots, 2026-12-23: 495 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
 `live`, 26 passed with expander-runtime b1f6fb7. The emulator check of 9d74796 passed flashed
 and with the full client from +Drive (3,963,890 bytes), without a Pi. No unit has run them.
-The recorder, 2026-12-23: 539 passed with the same expander-core and elekloader; `live` with RECORDER loaded too, on
+The recorder, 2026-12-23: 541 passed with the same expander-core and elekloader; `live` with RECORDER loaded too, on
 expander-runtime b1f6fb7 with its PR 115. The emulator passed takes and playback before Track OUT's newer routes came in.
 The runtime Play itself needs is newer (its README).

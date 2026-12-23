@@ -10,7 +10,7 @@ from test_play import p as play_answers  # noqa: F401
 from test_sendfx import CHORUS, play
 from test_trackout import DRY_GAIN, POST, PRE, TRK, UNIT, put
 from test_trackout import OUT as OUT_FIELD
-from test_users import lib
+from test_users import lib, note, pattern, plays, ui_follows  # noqa: F401
 
 T_ROUTE, FX_ROUTE, PAIR_ROUTE, OUT_ROUTE = 12, 36, 44, 48   # from REC_ROUTE
 VOICE_L, FX, PAIRS, VOICE_R = 12, 20, 24, 28
@@ -76,6 +76,19 @@ def test_a_voice_goes_in_by_upstreams_number_and_in_stereo_off_its_track(w, trac
     w.lib.fc_machine(track, 1)                                            # a stock machine: the core keeps the group, silent
     w.sim.run(1000)
     assert w.lib.sc_req(track, 1) == group and of() == {T_ROUTE + 2 * track: left}
+
+
+def test_a_silent_user_slot_is_not_recorded(plays):  # noqa: F811
+    w = plays
+    of = lambda: {k for k in routes(w) if T_ROUTE <= k < FX_ROUTE}
+    assert of() == {T_ROUTE}
+    pattern(w, 1, 36, 0)                                                  # the audio side is at an empty slot, then the UI too
+    note(w, 1, 36)
+    ui_follows(w, 1, 36, 0)
+    assert note(w, 1, 36, 62)[1] == [62] and not of()                     # the machine before plays on, shut
+    pattern(w, 0, 35, 0x1234)
+    w.sim.run(200)
+    assert of() == {T_ROUTE}                                              # before the UI is there
 
 
 def test_the_pairs_and_the_send_fx_go_in(w):  # noqa: F811
