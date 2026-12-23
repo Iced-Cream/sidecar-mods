@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/library/levels.cpp - see levels.h.
+// The service is built for size; this is its one piece of real work, whose floats are upstream's to the bit.
+#pragma GCC optimize("O2")
 #include "levels.h"
 
 #include <math.h>
