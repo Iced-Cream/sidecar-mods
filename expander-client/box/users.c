@@ -166,19 +166,6 @@ static void usr_there(int k) {                          /* slot k's service came
     if (uses && (sc_reqs[q].st & XL_REQ_ON)) usr_ask(q);
   }
 }
-/* The core asks for a track's new machine with the one before it as the second part, and a request with a dead item is
-   never sent: from an empty slot a track would come to no other machine. So a dead second part goes. */
-static void usr_parts(void) {
-  int t;
-  for (t = 0; t < XR_TRACKS; t++) {
-    struct xl_req *r = &sc_reqs[t];
-    if (!(r->st & XL_REQ_ON) || r->nparts != 2 || !usr_dead(&xb_link.t->items[r->parts[1].item])) continue;
-    r->nparts = 1;
-    r->parts[0].least = 1;
-    usr_ask(t);
-  }
-}
-
 static void usr_report(int k) {
   const struct xl_item *it = usr_item(k);
   uint8_t m[8] = { 'U', 'R', (uint8_t)k, USR_R_NONE }, i;
@@ -443,7 +430,6 @@ void usr_tick(void *ctrl) {
       if (it->state == XL_IT_HAVE && usr[k].ask) { usr[k].ask = 0; usr_there(k); }
       usr_report(k);
     }
-    usr_parts();
     if (lib.get && usr_send(get, 2)) lib.get = 0;
     usp_tick();
   }

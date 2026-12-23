@@ -330,6 +330,16 @@ it first came with until a replay no longer names those.
     make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.14.0> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
+    make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...
+
+`live` runs the mod with the real Play service and machines on expander-runtime's C runtime, from keys to notes: a sequenced
+MIDI and PLAITS track from the first step after PLAY, a pattern change, the SEQ page and its LEDs, FILL over it, a SONG take
+and a lost link. With the real Library, SEND FX and two of upstream's plugins it plays the user slots too: ACID assigned to
+U1 is heard on its track's own way into the Rytm and BBD in UFX1 on the FX return; a cleared slot, a sound made with another
+plugin and a file the card lacks are silent (`test_users_live.py`). With the real BOX POOL a
+WAV on the card, set in the SAMPLES list, plays through DSP SAMPLE and SAMPLER from the first trig, an eight second one to its
+end with no gap (`test_samples_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
+and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
 (elekloader fork branch upstream-main-1220): 299 passed; with the MIDI machine and elekloader branch
@@ -337,6 +347,7 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 459 passed with expander-core a1e9480, expander-runtime bb6cd20 and elekloader fork 7c1e199, the MIDI
-machine's newer tests among them. No unit has run them.
+The user slots, 2026-12-23: 485 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
+`live`, 26 passed with expander-runtime b1f6fb7. The emulator check of b28661c (before Track OUT's newer routes and the real
+Play came in) passed flashed and with the full client from +Drive. No unit has run them.
 The runtime Play itself needs is newer (its README).

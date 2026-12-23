@@ -114,19 +114,19 @@ static int32_t sc_src_ids[53][8] = { [45] = { 416, 417, 418, 419, 439, 440, 420,
 #include <analog-rytm-mk2/machines.h>
 static int sc_v_trig, sc_v_vel, sc_v_rel;
 #define core_voice_trigged(v) ((void)(v), sc_v_trig)
-#define core_voice_velocity(v) ((void)(v), sc_v_vel)
+#define core_voice_velocity(v) ((void)(v), sc_v_vel << 8)
 #define core_voice_released(v) ((void)(v), sc_v_rel)
 void fc_machine(int track, int machine);
 void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 static int sc_list_up;                                  /* stock's machine list is on top */
 static int usr_list_up(void) { return sc_list_up; }
-void sc_list(int up) { sc_list_up = up; }
+void sc_machine_list(int up) { sc_list_up = up; }
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
 /* the core's own item, BOX RETURN, in the same test payload */
 extern struct xl_mod xr_core;
-static struct xb_item sc_core_items[1];
+static struct xb_item sc_core_items[2];              /* BOX RETURN, and BOX POOL where a test has it */
 struct xb_decl xr_core_decl = { .mod = &xr_core, .items = sc_core_items, .nitems = 1, .payload = SC_PAYLOAD };
 struct xb_decl *const xb_decls[] = { &sc_decl, 0 };
 struct xr_mod *const xr_mods[] = { &sc_xr, 0 };
@@ -134,8 +134,9 @@ const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &s
   &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable, &sc_machine_dsps, &sc_machine_sampler,
   &sc_machine_u1, &sc_machine_u2, &sc_machine_u3, &sc_machine_u4, &sc_machine_u5 };
 
-void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {
-  struct xb_item *it = i < SC_ITEMS_COUNT && i >= 0 ? &sc_items[i] : &sc_core_items[0];
+void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {   /* -1 BOX RETURN, -2 BOX POOL */
+  struct xb_item *it = i < SC_ITEMS_COUNT && i >= 0 ? &sc_items[i] : &sc_core_items[-1 - i];
+  if (i == -2) xr_core_decl.nitems = 2;
   it->kind = XW_KIND_BLOB;
   memcpy(it->hash, hash, 32);
   it->size = size;
@@ -144,6 +145,8 @@ void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char
   memcpy(it->label.s, label, it->label.len);
   it->at = at;
 }
+void sc_item_version(int i, int v) { (i < SC_ITEMS_COUNT ? &sc_items[i] : &sc_core_items[0])->version = (uint16_t)v; }
+int sc_pool_inst(void) { return xr_pool(); }
 int sc_place(void) { return sc_decl.on ? sc_decl.place : -1; }
 int sc_session_state(void) { return sc_state; }
 int sc_req(int t, int what) {
@@ -431,4 +434,11 @@ int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 int sc_midi_entry(int what) {
   const struct core_machine *m = &sc_machine_midi;
   return what < 8 ? m->knobs[what].name != 0 : what == 8 ? m->slot : m->flags;
+}
+
+/* to Library, as its page's commands come from the box ('P' 'C') */
+int sc_to_library(const uint8_t *d, int n) {
+  uint8_t out[400];
+  struct xw_box_msg m = { lib.inst, XW_NONE14, d, (uint16_t)n };
+  return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }

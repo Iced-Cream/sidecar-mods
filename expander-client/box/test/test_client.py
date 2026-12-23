@@ -40,6 +40,7 @@ BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10)]
+BOX_POOL = None                                 # the core's sample pool, in the live tests that use it
 BOX_RETURN = make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)
 KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
@@ -74,7 +75,7 @@ class Box:
         lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
         lib.fc_keys(bytes(KEYS.values()), len(KEYS))      # the box's own key table, by the profile's codes
         payload, at = b"", []
-        for b in BLOBS + [BOX_RETURN]:
+        for b in BLOBS + [BOX_RETURN] + ([BOX_POOL] if BOX_POOL else []):
             at.append(len(payload))
             payload += b + bytes(-len(b) % 4)
         self.payload = payload
@@ -83,7 +84,9 @@ class Box:
             lib.sc_setup(i, sha(b), len(b), at[i], ITEMS[i].encode())
         for i, name in enumerate(USERS):
             lib.sc_setup(len(BLOBS) + i, bytes(32), 0, 0, name.encode())
-        lib.sc_setup(-1, sha(BOX_RETURN), len(BOX_RETURN), at[-1], b"BOX RETURN")
+        lib.sc_setup(-1, sha(BOX_RETURN), len(BOX_RETURN), at[len(BLOBS)], b"BOX RETURN")
+        if BOX_POOL:
+            lib.sc_setup(-2, sha(BOX_POOL), len(BOX_POOL), at[-1], b"BOX POOL")
         self.n = 0
         link.box = self
         sim.add(self)
