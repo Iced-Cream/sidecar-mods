@@ -66,11 +66,11 @@ STOCK = [64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8]    # TUN FIN SMP BR S
 
 
 def sample_words(p, values=None):
-    """the live sound's words 17..24, which the stand-in core_param_set does not write; without values, what was set"""
+    """words 17..24 as last set; the sound's own words don't have them yet, as on the box up to a second after a set"""
     if values is None:
         return [p.lib.core_param_value(TRACK, 17 + k) for k in range(8)]
-    p.lib.sc_track_sound.restype = ctypes.c_void_p
-    ctypes.memmove(p.lib.sc_track_sound(TRACK) + 0x14 + 34, (ctypes.c_uint16 * 8)(*values), 16)
+    for k, v in enumerate(values):
+        p.lib.core_param_set(TRACK, 17 + k, v, 0)
 
 
 def name(p, text):
@@ -93,9 +93,11 @@ def test_a_track_that_leaves_gets_its_sample_knobs_back(p):
     p.lib.sc_set_machine(TRACK, MIDI)                                     # again: what is kept stays
     p.lib.sc_set_machine(TRACK, 4)
     assert sample_words(p) == mine
-    sample_words(p, mine)
-    p.lib.sc_set_machine(TRACK, MIDI)                                     # NO in the machine list
-    assert sample_words(p) == vals
+    for _ in range(3):                                                    # the machine list's cursor, and NO
+        p.lib.sc_set_machine(TRACK, MIDI)
+        assert sample_words(p) == vals
+        p.lib.sc_set_machine(TRACK, 3)
+        assert sample_words(p) == mine
 
 
 @pytest.mark.parametrize("change", ["another sound", "another project", "kit loaded", "kit reloaded"])

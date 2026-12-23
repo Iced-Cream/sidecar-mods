@@ -133,7 +133,8 @@ static void mi_swap(int t, int keep, int give) {
   }
   if (!same) mi_old[t].has = 0;
   mi_old[t].snd = snd;
-  for (k = 0; k < 8; k++) mi_old[t].v[keep][k] = *(const uint16_t *)(snd + SC_LIVE_WORD(17 + k));
+  /* what was set last: the sound's own words follow up to a second later, and the machine list is faster */
+  for (k = 0; k < 8; k++) mi_old[t].v[keep][k] = (uint16_t)core_param_word(t, 17 + k);
   w = mi_old[t].has >> give & 1 ? mi_old[t].v[give] : mi_new[give];
   mi_old[t].has |= (uint8_t)(1u << keep);
   for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
