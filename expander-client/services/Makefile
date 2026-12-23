@@ -74,8 +74,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
-# For size: the client's file for the +Drive carries every service as hex, and the unit takes 3.7 MB. levels.cpp keeps -O2.
-library_FLAGS := -Os -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \

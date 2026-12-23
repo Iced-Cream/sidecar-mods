@@ -121,9 +121,6 @@ instruments, the least memory. `make pooltest` runs the four under the runtime's
 
 `library/` is the one control service that keeps what the project plays from the card (WP5.2's first part, WP5.1's SAMPLES
 before it), request 14 of the mod (`common/requests.h`). `library_svc.cpp`'s head has every message.
-It is built for size (`-Os`, but `levels.cpp`): 306 KB in place of 466, so that the client's file with every service fits the
-+Drive's upload. Step times in the simulated runtime were the same within their noise (two runs of 29,000 steps each); the step
-times below are from before.
 
 **The pool lists** (`pools.cpp`; upstream's `core/lib/pools.cpp`): SAMPLES, WAVETABLES and INSTRUMENTS, eight banks of 127
 rows each, with upstream's template, guards (a row in use asks, one playing wants the transport stopped), the list of rows
