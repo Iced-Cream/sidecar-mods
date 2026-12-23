@@ -6,10 +6,9 @@
 //
 // Parameters: P1 PAT P2 CUT P3 RES P4 ENV P5 ATK P6 DEC P7 REL P8 LEN (the Rytm's JUNO page; P9..P16 unused here).
 //
-// The project's JUNO list (upstream's junolib, kept by the library control service) reaches each instance as MSG:
-//   'J' 'N' n             the list holds n slots now (0: none, PAT picks a factory patch)
-//   'J' 'E' slot used b[18]   one slot's 18 bytes (the 106's sysex bytes); used 0: an empty slot (silent)
-// An instance holds the whole list, so a p-locked PAT plays at its trig with no round trip.
+// The project's JUNO list (upstream's junolib) is LIBRARY's; each instance asks it for the whole (../common/preset_list.h; a
+// row is the 106's 18 sysex bytes, an empty one is silent). A new instance's first events wait for it, 200 ms at most.
+//   'J' 'Q'                   LIBRARY asks what plays; answered with 'J' 'V' PAT k0..k5, the six sliders as they sound
 //
 // The knob sync (upstream's 15 to the Rytm): when the sound's PAT picks another patch, the patch's own six sliders
 // (CUT RES ENV ATK DEC REL) play until the box's knobs carry them or move, and the box is told to set them: this
@@ -19,12 +18,13 @@
 // first after make, or after a RESET).
 #include <new>
 
+#include "preset_list.h"
 #include "svc.h"
 #include "juno_voice.h"
 
 namespace {
 
-constexpr int kMaxList = 127;                       // presets/juno_lib.h
+constexpr int kMaxList = presets::kRows;
 constexpr int kJunoByte[6] = {5, 6, 7, 11, 12, 14};   // voices.cpp: the six the knobs carry
 const uint8_t kQuiet[18] = {0};
 
@@ -33,15 +33,14 @@ struct Juno {
   float in[16];               // P1..P16 as they play, the LFOs and MORPH on them
   float own[16];              // the box's P1..P16 as last sent: what the knob sync goes by
   float p[16];                // what plays: in, with the held six over P2..P7 while the sync holds
-  uint8_t list[kMaxList][18];
-  bool used[kMaxList];
-  int nlist;
+  presets::List<presets::kJunoBytes, presets::kJunoPiece> list;
   int pat, key;               // juno_pat (-1 none yet), juno_key
   uint8_t kb[18], hold[6], from[6], rytm[6];
   bool holding, fresh, live, trig_seen;
   uint8_t tell[8];            // a 'J' 'K' the control service has not answered yet
   bool telling;
   int wait;                   // chunks until it is sent again, 0: at the next (make cannot send)
+  bool asked;                 // LIBRARY wants to know what plays
 
   void init() {
     voice.Init(48000.0f);
@@ -49,29 +48,31 @@ struct Juno {
     holding = false;
     fresh = true;
     live = trig_seen = telling = false;
-    nlist = wait = 0;
+    list.init();
+    wait = 0;
+    asked = false;
     static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
     for (int k = 0; k < 16; ++k) in[k] = own[k] = p[k] = kInit[k];
   }
   // juno_pick: the patch PAT picks; its key (factory p, 128 + list slot)
   int pick(int pt, const uint8_t** b) const {
-    if (!nlist) {
+    if (!list.rows) {
       *b = juno::kPatches[pt & 127].b;
       return pt & 127;
     }
-    if (pt == 127 && nlist == kMaxList && used[126] && !memcmp(list[126], juno::kPatches[126].b, 18)) {
+    if (pt == 127 && list.rows == kMaxList && list.used[126] && !memcmp(list.b[126], juno::kPatches[126].b, 18)) {
       *b = juno::kPatches[127].b;   // a list seeded with the factory's rows: PAT 127 is still B88
       return 127;
     }
-    int slot = pt >= nlist ? nlist - 1 : pt;
-    *b = used[slot] ? list[slot] : kQuiet;
+    int slot = pt >= list.rows ? list.rows - 1 : pt;
+    *b = list.used[slot] ? list.b[slot] : kQuiet;
     return 128 + slot;
   }
   void select(int pt, bool sync, bool force) {   // juno_select
     pt = pt < 0 ? 0 : pt > 127 ? 127 : pt;
     const uint8_t* b;
     int k = pick(pt, &b);
-    voice.UsePatch(nlist && memcmp(b, juno::kPatches[pt & 127].b, 18) ? b : nullptr, "");
+    voice.UsePatch(list.rows && memcmp(b, juno::kPatches[pt & 127].b, 18) ? b : nullptr, "");
     if (sync) {
       pat = pt;
       if (force || k != key || memcmp(b, kb, 18) != 0) {
@@ -134,18 +135,24 @@ struct Juno {
     trig_seen = false;
   }
   void msg(int, const uint8_t* d, int n) {
-    if (n >= 3 && d[0] == 'J' && d[1] == 'N') {
-      nlist = d[2] > kMaxList ? kMaxList : d[2];
-      if (pat >= 0) select(pat, true, false);   // juno_relist
-    } else if (n >= 22 && d[0] == 'J' && d[1] == 'E' && d[2] < kMaxList) {
-      used[d[2]] = d[3] != 0;
-      memcpy(list[d[2]], d + 4, 18);
+    if (const int r = list.take('J', d, n); r >= 0) {
+      if (r && pat >= 0) select(pat, true, false);   // juno_relist
+    } else if (n == 2 && d[0] == 'J' && d[1] == 'Q') {
+      asked = true;
     } else if (n >= 8 && !memcmp(d, tell, 8)) {
       telling = false;
     }
   }
-  bool sounding() const { return live || telling; }
+  bool waits() const { return list.waits(); }
+  bool sounding() const { return live || telling || asked || list.asking; }
+  void say() {                // what plays, for LIBRARY's "save"
+    uint8_t m[9] = {'J', 'V', (uint8_t)(pat < 0 ? 0 : pat)};
+    for (int i = 0; i < 6; ++i) m[3 + i] = (uint8_t)(!(p[1 + i] > 0.0f) ? 0 : p[1 + i] >= 127.0f ? 127 : (int)(p[1 + i] + 0.5f));
+    asked = exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) != 0;
+  }
   bool render(int16_t* l, int16_t* r, bool) {
+    list.ask('J', (int)in[0]);
+    if (asked) say();
     if (telling && (!wait || !--wait) && exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, tell, 8, 0) == 0)
       wait = svc::kAskAgain;
     if (!live) {

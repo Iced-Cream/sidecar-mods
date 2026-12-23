@@ -35,6 +35,7 @@ CORE=(
   midim/midim.h midim/midim.cpp
   song/song.h song/model.cpp song/json.cpp song/replay.cpp project_key.h project_key.cpp
   mod/target.h
+  presets/md5.h
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h
   sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp ui/page_song.cpp

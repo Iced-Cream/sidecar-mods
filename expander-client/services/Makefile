@@ -68,6 +68,7 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
@@ -266,14 +267,14 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 # The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
 EXPANDER_CORE ?= ../../../expander-core
-pooltest: $(foreach s,juno dsps sampler granular chop msamp livein wavetable library,build/host/$(s).exb) build/host/levels_check build/host/slices_check
+pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable library,build/host/$(s).exb) build/host/levels_check build/host/slices_check
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: build/host/library.exb build/host/granular.exb build/host/msamp.exb
+test-library: $(foreach s,library granular msamp juno fm,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

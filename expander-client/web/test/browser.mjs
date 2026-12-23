@@ -140,6 +140,40 @@ try {
     await yes("Delete");
     await item("Mine/").waitFor({ state: "detached" });
   });
+  await check("the presets: a card's JUNO patch into the project's list, renamed, moved and deleted on the page", async () => {
+    await go("/log");
+    const said = async (words, answer) => {
+      await page.getByRole("textbox", { name: "Console" }).fill(words);
+      await page.getByRole("textbox", { name: "Console" }).press("Enter");   // (a note may lie over Send)
+      await see(answer);
+    };
+    await said("juno=save:0", "voice 0 does not play JUNO");
+    await go("/voices/presets");
+    const list = page.getByRole("region", { name: "JUNO list" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
+    await see("The 6-OP FM list is its ROM voices");
+    assert.equal(await list.getByRole("listitem").count(), 0);
+    assert.deepEqual(await tabs("Voices sections"), ["Presets"]);
+    const gen = await page.evaluate(async () => {                 // no page of upstream's shows the card's folders yet: asked as one would
+      const p = await window.xrt.page(), unit = (await p.boxes()).boxes[0].unit;
+      return await new Promise((ok) => {
+        p.listen(({ data: b }) => { if (b[0] === 14 && b[1] === 99 && b[3] === 100) ok(JSON.parse(new TextDecoder().decode(b.slice(12))).gen); },
+          (up) => up && p.send(unit, Uint8Array.from([14, 99, 0, 113, ...new TextEncoder().encode("GET /presets?k=juno&f=0")])));
+      });
+    });
+    await go("/log");
+    await said(`preset=juno:set:${gen}:0:1:2`, "JUNO 002 SET");   // (0 is /JUNO; after FACTORY comes Mine.syx)
+    await go("/voices/presets");
+    await item("Mine").getByRole("button", { name: "Up", exact: false }).click();
+    await list.getByRole("listitem").nth(1).filter({ hasText: "Mine" }).waitFor();
+    await item("Mine").getByRole("button", { name: "Rename" }).click();
+    await list.getByRole("textbox", { name: "New name" }).fill("My brass");
+    await list.getByRole("button", { name: "Save", exact: true }).click();
+    await item("My brass").waitFor();
+    await shot("4d-presets");
+    await item("My brass").getByRole("button", { name: "Delete" }).click();
+    await yes("Delete");
+    await item("My brass").waitFor({ state: "detached" });
+  });
   await check("a refused command says why", async () => {
     await go("/log");
     await see("line 7");
@@ -159,7 +193,7 @@ try {
           if (u32(b, 4) + b.length - 12 === u32(b, 8)) ok(parts);
         }, async (up) => {
           if (!up) return;
-          for (const to of [14, 15]) await p.send(unit, Uint8Array.from([to, to, 0, 113, ...new TextEncoder().encode("GET /lists")]));
+          for (const to of [14, 15]) await p.send(unit, Uint8Array.from([to, to, 0, 113, ...new TextEncoder().encode("GET /long")]));
         });
       });
     });

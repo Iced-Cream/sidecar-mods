@@ -21,7 +21,7 @@ NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 LIBRARY = 14                                                      # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
-BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp"}
+BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
 
@@ -156,7 +156,7 @@ class Lib(test_pages.Pages):
             f.seek(0)
             log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
         assert len(got) == 1 and got[0][3:4] == b"r"
-        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith("pool")]
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice "))]
 
     def bank(self, lst, bank):
         """The bank as the page gets it, its paths as they are on the card."""

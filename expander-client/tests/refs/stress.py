@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fx_cases as fx  # noqa: E402
 import sampled_cases as sc  # noqa: E402
-from check_refs import sample_rows, report, zone_value  # noqa: E402
+from check_refs import no_list, report, sample_rows, zone_value  # noqa: E402
 
 FRAMES = 48000
 HARD = 127
@@ -179,6 +179,8 @@ def pool_lines(service):
     (check_refs), an effect's inputs."""
     if service in EFFECTS:
         return [f"in {k} {noise()}" for k in range(EFFECTS[service])]
+    if service in ("juno", "fm"):
+        return no_list(service)
     if service not in ("dsps", "sampler", "granular", "chop", "msamp"):
         return []
     return sample_rows()

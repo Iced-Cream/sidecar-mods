@@ -118,6 +118,12 @@ MID = [64, 64, 64, 64, 64, 64, 64, 100, 64, 64, 64, 64, 64, 64, 64, 100]
 PLAITS_MODELS = [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20]
 
 
+def no_list(service):
+    """LIBRARY's answer that the project has no presets of its own for JUNO or 6-OP FM (services/common/preset_list.h): a
+    voice waits for it before its first note, for 200 ms where no LIBRARY is."""
+    return [f"msg 0 {(service[0].upper() + 'L').encode().hex()}{bytes([1, 0, 0, 0, 0, 0, 0]).hex()}"]
+
+
 def cases(service, refs):
     """(reference name, frames, case lines, channels compared) for each of render_refs' cases of this machine."""
     out = []
@@ -130,7 +136,7 @@ def cases(service, refs):
             out.append((f"machines/plaits_m{z:02d}_{PLAITS_MODELS[z]}", 36000, report(0, p, 48) + ["release 24000 48"], 1))
     if service == "juno":   # PAT, the knobs on their own (64), LEN 127 until the note-off
         for pat in range(0, 128, 8):
-            out.append((f"machines/juno_pat{pat:03d}", 36000, report(0, [pat, 64, 64, 64, 64, 64, 64, 127], 60) + ["release 24000 60"], 1))
+            out.append((f"machines/juno_pat{pat:03d}", 36000, no_list(service) + report(0, [pat, 64, 64, 64, 64, 64, 64, 127], 60) + ["release 24000 60"], 1))
     if service == "daisy":   # ENG in 3 zones, INP 0; no note-off
         for z in range(3):
             p = list(MID)
@@ -138,7 +144,7 @@ def cases(service, refs):
             out.append((f"machines/daisy_m{z}", 36000, report(0, p, 57), 1))
     if service == "fm":   # PAT TIM MOR DEC LPG TUN LEV LEN, the rest 64 (CHD 64 reads as OFF: the mono note)
         for pat in (0, 1, 2, 3, 4, 8, 16, 31):
-            out.append((f"machines/fm6_pat{pat:03d}", 36000, report(0, [pat, 64, 64, 64, 64, 64, 100, 127], 60) + ["release 24000 60"], 1))
+            out.append((f"machines/fm6_pat{pat:03d}", 36000, no_list(service) + report(0, [pat, 64, 64, 64, 64, 64, 100, 127], 60) + ["release 24000 60"], 1))
     if service == "md":   # every set: P9 ENGINE, P10 TYPE in its zones, P11 LEV 100, the rest 64; MD's layout (LAYOUT on)
         types = ["BD", "SD", "XT", "CP", "RS", "CB", "HH", "CY", "BD", "SD", "MT", "ML", "MA", "RS", "RC", "CC", "HH",
                  "BD", "SD", "XT", "CP", "RS", "CB", "CH", "OH", "CY", "MA", "CL", "XC", "B2"]
