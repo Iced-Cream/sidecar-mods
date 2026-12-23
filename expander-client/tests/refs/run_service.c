@@ -3,8 +3,8 @@
 // reference check (check_refs.py). The file is read, placed and started by the runtime's own loader (expander-runtime
 // runtime/exb_read.c, exb_load.c); its imports are this program's: the C memory and math functions of the C library
 // it is linked with (glibc, as the reference renders' build), exb_alloc out of the instance's memory, and exb_core
-// (the render core: 1, as the Pi's first render core), exb_part (a control instance, handle 900) and exb_send (each
-// send written to stderr).
+// (the render core: 1, as the Pi's first render core), exb_part (a control instance, handle 900), exb_send (each
+// send written to stderr) and the streams' reads and writes (none is open: 0 frames).
 //   run_service SERVICE.exb CASE OUT.f32
 // CASE, a text file, one item a line:
 //   frames N             how many frames to render (default 48000)
@@ -141,7 +141,7 @@ static const int16_t* my_pool_pcm(int slot, struct exb_pool_info* info) {
   return pool[slot].pcm;
 }
 // The input ports: float32 WAVs, each port one of a file's channels
-#define IN_PORTS 32
+#define IN_PORTS 40
 #define OUT_PORTS 32
 static struct { const float* x; uint32_t ch, frames; } input[IN_PORTS];
 static int input_load(int port, const char* path, uint32_t c) {
@@ -188,6 +188,8 @@ static uint64_t clk_now, clk_end;   // the current block's first frame, and the 
 #define MAXCK 64
 static struct { unsigned long long frame; unsigned state, starts, tempo, step; } cks[MAXCK];
 static int nck;
+static int no_write(int h, const float* const* planes, int frames) { return (void)h, (void)planes, (void)frames, 0; }   // no stream is open
+static int no_read(int h, float* const* planes, int frames) { return (void)h, (void)planes, (void)frames, 0; }
 static void my_clock(struct exb_clock* c) {
   if (nck) {
     memset(c, 0, sizeof *c);
@@ -229,6 +231,8 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   if (hash == exb_hash("exb_pool_info")) return (exb_fn)my_pool_info;
   if (hash == exb_hash("exb_pool_read")) return (exb_fn)my_pool_read;
   if (hash == exb_hash("exb_clock")) return (exb_fn)my_clock;
+  if (hash == exb_hash("exb_stream_write")) return (exb_fn)no_write;
+  if (hash == exb_hash("exb_stream_read")) return (exb_fn)no_read;
   exb_fn f = exb_plat_find(hash);
   if (!f) fprintf(stderr, "run_service: no import %s\n", name ? name->name : "?");
   return f;

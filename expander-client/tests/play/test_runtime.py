@@ -13,9 +13,10 @@ from test_blobs_run import running
 from test_screen import RYTM, Glass
 from world import CODEC
 
+os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 BLOB = Path(os.environ["PLAY_EXB"])
 NONE = CODEC.const["NONE14"]
-CLOCK, RECORDS, FILES, SAMPLES, SCREEN, WEB, NOTES = 1, 2, 4, 5, 6, 8, 10
+CLOCK, RECORDS, STREAMS, FILES, SAMPLES, SCREEN, WEB, NOTES = 1, 2, 3, 4, 5, 6, 8, 10
 
 
 class World:
@@ -75,7 +76,7 @@ def test_the_fill_page_has_the_rows_of_library(tmp_path, monkeypatch):
     blobs = [(CODEC.kind.BLOB, "PLAY", BLOB.read_bytes(), 1),
              (CODEC.kind.BLOB, "LIBRARY", BLOB.with_name("library.exb").read_bytes(), 1)]
     mod = Mod(3, items=blobs, requests=[ModReq(12, [], control="PLAY"), ModReq(14, [], control="LIBRARY")])
-    w = running(mod, services=(CLOCK, RECORDS, FILES, SAMPLES, SCREEN, WEB, NOTES), card_dir=tmp_path)
+    w = running(mod, services=(CLOCK, RECORDS, STREAMS, FILES, SAMPLES, SCREEN, WEB, NOTES), card_dir=tmp_path)
     w.screen = RYTM
     glass, (play, library) = Glass(w), (w.box.mods[0].grants[r].control for r in (12, 14))
 

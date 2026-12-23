@@ -120,7 +120,7 @@ int Index::add(const char* path) {   // the file of this path, live or not; -1 n
 void Index::gone(int i) {
   File& x = f[i];
   if (!(x.flags & kLive)) return;
-  if (!hashed(i)) --(x.flags & kUnreadable ? unreadable : unhashed);
+  if (!hashed(i)) x.flags & kUnreadable ? (void)--unreadable : to_hash(i, -1);
   x.flags &= (uint8_t)~(kLive | kUnreadable);
   --live, ++gen;
 }
@@ -143,7 +143,7 @@ void Index::seen_file(const char* path, uint64_t size, uint32_t time) {
   x.flags = (uint8_t)((x.flags | kLive) & ~kUnreadable);
   ++live, ++gen;
   if (!hashed(i)) {
-    ++unhashed;
+    to_hash(i, 1);
     if (i < next_hash) next_hash = i;
   }
 }
@@ -152,7 +152,7 @@ void Index::touched(const char* path, bool there, uint64_t now) {
   const int i = find(path);
   if (i >= 0) {   // whatever it was before
     if (i == hashing) stale = true;
-    if (hashed(i)) mark(i, now), drop_sha(i), ++unhashed;
+    if (hashed(i)) mark(i, now), drop_sha(i), to_hash(i, 1);
     gone(i);
     f[i].size = 0;
   }
@@ -166,7 +166,7 @@ void Index::renamed(const char* from, const char* to, uint64_t now) {
   seen_file(to, was.size, was.time);
   const int k = find(to);
   if (k < 0 || hashed(k)) return;
-  set_sha(k, was.sha), --unhashed, mark(k, now);
+  set_sha(k, was.sha), to_hash(k, -1), mark(k, now);
 }
 void Index::rescan(uint64_t now) { again = true, again_at = now + kSettle; }
 
@@ -230,15 +230,15 @@ void Index::hash_next(uint64_t now, bool playing) {
     memmove(asked, asked + 1, (size_t)--asked_n * sizeof asked[0]);
   }
   if (i < 0 && !playing) {
-    for (int k = 0; k < kLook && next_hash < files && !open(next_hash); ++k) ++next_hash;
-    if (next_hash < files && open(next_hash)) i = next_hash;
+    for (int k = 0; k < kLook && next_hash < files && (!open(next_hash) || take(next_hash)); ++k) ++next_hash;
+    if (next_hash < files && open(next_hash) && !take(next_hash)) i = next_hash;
   }
   if (i < 0) return;
   hash_job = exb_file_hash(f[i].path, sum);
   if (hash_job <= 0) {   // too many jobs, or a name it does not take: tried again, but not for ever
     hash_job = 0, hash_at = now + kAgain;
     if (++refused < 5) return hash_soon(i);
-    refused = 0, f[i].flags |= kUnreadable, --unhashed, ++unreadable, ++gen;
+    refused = 0, f[i].flags |= kUnreadable, to_hash(i, -1), ++unreadable, ++gen;
     return;
   }
   refused = 0;
@@ -322,7 +322,7 @@ bool Index::done(const struct exb_event& e) {
     hashing = kNone;
     File& x = f[i];
     if ((x.flags & (kLive | kHashed)) != kLive || stale) return true;
-    --unhashed;
+    to_hash(i, -1);
     if (e.b) x.flags |= kUnreadable, ++unreadable;
     else set_sha(i, sum), mark(i, exb_now());
     ++gen;

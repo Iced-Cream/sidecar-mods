@@ -18,7 +18,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the send FX's user plugins 30 and 31 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30 (not asked for yet), the send FX's user plugins 31 and 32 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -250,7 +250,7 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 | --- | --- | --- |
 | Where | machines 35 to 39 | send FX TYPE 64 to 67 |
 | Knobs | A..H are the plugin's P1..P8, 64 at first | P2..P5 are its P1..P4 |
-| Request | the track's voice group | 30 and 31, one a send FX |
+| Request | the track's voice group | 31 and 32, one a send FX |
 | Sound | as another machine's | send bus to the plugin, the plugin to SEND FX's inputs 3 and 4, so ROUTE, BASE, WID and the fades work as with the others |
 | Empty | reads `USER n ---`, silent | reads `!UFXn`, silent |
 | Not playable | reads `!NAME`, silent | reads `!NAME`, silent |

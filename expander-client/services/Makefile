@@ -41,9 +41,11 @@ COMMON_SRC := common/svc.cpp
 # The machine services, then the effect services (WP4.1) and the track's last stage (WP4.3)
 MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop msamp
 EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
+# the recorder's audio (its control part is in library): no reference renders, ../tests/library/test_recorder.py
+TAPS := recorder
 # the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play)
 CONTROLS := library play
-SERVICES := $(MACHINES) $(EFFECTS) $(CONTROLS)
+SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
@@ -69,7 +71,7 @@ msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
-  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp $(ENG)/Plaits/plaits/resources.cc \
+  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
@@ -108,6 +110,8 @@ masterfx_SRC := $(master_SRC)
 masterfx_FLAGS := $(FXINC) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
 masterfx_CSRC := $(NAM)/nam_a2lite.c
 trackout_SRC := trackout/trackout_svc.cpp
+recorder_SRC := recorder/recorder_svc.cpp library/rec_engine.cpp play/libc.cpp
+recorder_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 
 all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
@@ -131,7 +135,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp and slots_engine.cpp include them)
+build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp and rec_engine.cpp include them)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain
@@ -276,7 +280,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library granular msamp juno fm,build/host/$(s).exb)
+test-library: $(foreach s,library recorder granular msamp juno fm,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

@@ -82,12 +82,12 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define SC_LIVE_MACHINE 104                             /* a live sound's machine byte */
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
-   (control services, 13 and 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 and 31 the send FX's
-   user slots.
+   (control services, 13 and 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
+   recorder (not asked for yet), 31 and 32 the send FX's user slots.
    services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SFX_SLOTS 2
-#define SFX_USER_REQ (TRK_REQ + XR_TRACKS)
+#define SFX_USER_REQ (TRK_REQ + XR_TRACKS + 1)         /* after the recorder's */
 #define SC_NREQS (SFX_USER_REQ + SFX_SLOTS)
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then three a track out of its
    TRACK OUT (in a row, for the core's mute), then the right of each group, then
@@ -127,7 +127,7 @@ static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_R
                                             TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
                                             TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
                                             TRK_REQ_INIT(8), TRK_REQ_INIT(9), TRK_REQ_INIT(10), TRK_REQ_INIT(11),
-                                            SFX_USER_INIT(0), SFX_USER_INIT(1) };
+                                            SC_REQ_LATER, SFX_USER_INIT(0), SFX_USER_INIT(1) };
 static struct xl_route sc_routes[SC_NROUTES];
 
 static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */

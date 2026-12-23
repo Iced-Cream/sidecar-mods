@@ -150,7 +150,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
 - **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
-  the recorder and the sampler, and of a bundle what is named below.
+  the sampler, and of a bundle what is named below.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -213,7 +213,7 @@ sample, and edited with upstream's console words. V is the track, 0 to 11:
   start ("a region of another sample"), and plays GRID 16.
 - **LAZY's latency** without `lat:N` is CLOCK's lead and upstream's 96 frames for the key. Not checked by ear.
 - **A header over 64 KB** before a sample's data: its map plays but cannot be edited.
-- **RESAMPLE** (`resample`, `replace`) is the recorder's part, not here yet; slices that have a sample from it play it.
+- **RESAMPLE** (`resample`, `replace`) comes with the sampler, not here yet; slices that have a sample from it play it.
 - **Step times**: this service's own work 10 us at most in a step on a PC, about 30 us on a Pi 4 by the host x 3 rule, beside the
   runtime's for a message. Not measured on one.
 
@@ -369,6 +369,38 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
   are not here: loading a plugin is the runtime's, and a plugin's own presets come later.
 - **The Rytm's side** is the client's `box/users.c` (`../box/README.md`, "The user slots"): it offers the hash it hears, says what became
   of it (`'U' 'R'`), and tells what the project's sounds use (`'U' 'P'`). The Rytm's USER SLOTS page is a later part.
+
+**The recorder** (`recorder.h`, `takes.h`; upstream's `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp`): a take of up to 25
+files, one a source, that all start on the same frame, and its playback. The audio is the RECORDER service's (`recorder/`, request 30, a
+render service: 36 inputs, and OUT L/R for the box's MAIN); this one names and opens the files, as the runtime's streams, and tells it
+what to do (`common/rec_msg.h`).
+
+| Words | |
+|---|---|
+| `rec=start`, `arm`, `stop` | now; with the next PLAY, until STOP, again and again; the end |
+| `rec=ch:LIST`, `bits:16`, `bits:24`, `name:PREFIX`, `del:TAKE` | ids or names, `all`, `none`; without a prefix the project's name |
+| `play=start`, `stop`, `pause`, `take:N`, `ch:N`, `level:0..127`, `start:TAKE/NN`, `toggle:TAKE`, `scan` | |
+
+- **As 0.5.3's**: the words, the sources and their numbers, `/Recordings/<take>/<NN>_<NAME>.wav` with the same header, the takes' names
+  (upstream's own code, `rec_names.cpp`), and that a playback and a take never run together.
+- **A take starts with the block PLAY comes in.** RECORDER keeps what sounds until the files are open, 85 ms at most, and writes that first.
+  0.5.3 opens the files when it is armed.
+- **The streams hold a second** of every source (5.9 MB, which this service asks for with its grant, so a take cannot lack it), where 0.5.3 has
+  64 to 256 MB. A card that is away for longer leaves silence in the files, which keep their time; the page says how much.
+- **A power cut** costs what the runtime's streams lose: it repairs the files at the next start, with no `.recording` marker of ours.
+- **The Expander has no clock**: the page tells the time (`POST /time`) each time this service says hello, and until one has, takes are named
+  `<project>_take-001` on. The card's file dates mean nothing then, so a take's age is the date in its name, in the page's lists too.
+- **1024 takes** at most: with more in the folder, or when it cannot be read, no take starts, because a name could come twice.
+- **Playing from the middle** (after a change of channel) passes over the file as fast as the card reads: a stream has no way to
+  open at a frame.
+- **Takes are not hashed** by the card's index until a row of a pool names one of their files. So a take that a computer moved is found again
+  only if a row had it.
+- **SD card only**: no USB drives (`rec=vol:`), no free space and no measured speed on the page. The load it shows is of upstream's guess of 4 MB/s.
+- **Not here yet**: the sampler and the auto sampler, and CHOP's RESAMPLE.
+- **Not wired into the client yet**: request 30 with its routes, which voices are on PRE or POST (`'R' 'V'`) and the Rytm's REC page. Until
+  then the page says that recording is off. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
+- **Times**, on a PC: RECORDER's worst state 2.2 us a block of 14 frames, 25 sources with 38 channels and a playback, with a stand-in for the runtime's
+  packing into its streams. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

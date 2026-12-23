@@ -277,7 +277,7 @@ def fx(w, slot, u, ms=1500):
 
 def user_part(w, slot):
     """the instance of a send FX's plugin, None while it has none"""
-    got = [i for i, (key, part) in w.port.sess.inst.items() if key == (0, 30 + slot)]
+    got = [i for i, (key, part) in w.port.sess.inst.items() if key == (0, 31 + slot)]
     return got[0] if got else None
 
 
@@ -288,7 +288,7 @@ def test_a_user_effect_plays_the_slots_bus_into_the_send_fx(w, slot):
     inst = fx(w, slot, 1)
     user, ret = user_part(w, slot), w.lib.sc_ret_inst()
     assert inst != NONE14 and user is not None
-    req = [m for m in w.box.of("REQUEST") if m.req == 30 + slot][-1]
+    req = [m for m in w.box.of("REQUEST") if m.req == 31 + slot][-1]
     assert (req.rank, req.parts, req.least) == (10 + slot, 1, [1])
     r = 78 + 3 * slot
     got = routes(w)
