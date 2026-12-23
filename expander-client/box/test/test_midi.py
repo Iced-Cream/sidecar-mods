@@ -62,22 +62,13 @@ def test_a_new_midi_track_starts_with_its_ccs_off_and_quiet(p):
     assert p.lib.fc_sets() == n
 
 
-def test_a_midi_track_keeps_no_sample_reference(p):
-    """or loading its sound would move VAL3 to the slot the sample has then"""
-    empty = b"\xff" * 4 + bytes(12)
-    midi, stock = ((ctypes.c_uint8 * 152)(*[0x5a] * 152) for _ in range(2))
-    midi[104], stock[104] = MIDI, 3
-    p.lib.sc_kit_sound(4, midi)
-    p.lib.sc_kit_sound(5, stock)
-    p.lib.fc_port(0)                                                      # Play or not
-    p.sim.run(200)
-    p.lib.pl_tick(None)
-    got = bytes(midi)
-    assert got[124:140] == empty
-    assert got[:104] + got[105:124] + got[140:] == b"\x5a" * (152 - 17)
-    assert bytes(stock)[124:140] == b"\x5a" * 16
-    p.lib.sc_kit_sound(4, None)
-    p.lib.sc_kit_sound(5, None)
+def test_only_midi_sounds_keep_no_sample_reference(p):
+    """or loading one would move VAL3 to the slot the sample has then"""
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = MIDI
+    assert p.lib.mi_no_sample(snd) == 1
+    snd[104] = 3
+    assert p.lib.mi_no_sample(snd) == 0
 
 
 def test_a_trig_carries_its_values_and_its_release_ends_it(m):

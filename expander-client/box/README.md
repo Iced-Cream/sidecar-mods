@@ -222,16 +222,15 @@ Play which tracks are on it. Without Play the track is silent.
 The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in the
 same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the sample
 list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's `core_knob_no_lists`) makes it a plain knob on
-these tracks. Stock also keeps a reference to the slot's sample with the sound, and on loading a sound onto a track moves
-the word to the slot that sample has now, or loads the sample into a free one: 0.5.3's VAL3 changes with it when the sample
-has moved. `mi_no_sample` keeps the reference empty on MIDI tracks, so VAL3 comes back as saved. A sound 0.5.3 saved still
-has its reference, so its first load can change VAL3 as there. A track taken off the machine keeps VAL3 as its sample slot,
-without a reference until SMP is turned. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
+these tracks. Stock also keeps a reference to the slot's sample with the sound, and on loading a sound
+moves the word to the slot that sample has now, or loads the sample into a free one: 0.5.3's VAL3 changes with it when the
+sample has moved. `mi_no_sample` (core-ar2's `core_sound_no_samples`) leaves MIDI sounds without a reference, and those saved
+with one as they are, so VAL3 comes back as saved. A track newly put on the machine gets VAL and SEL at 0 (OFF), and says nothing until they are.
 
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it two
 of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that flag
-(elekloader fork PR 104) and `core_knob_no_lists`; with an older one the mod does not compile or link. Without fork PR 110
-values set while another track is selected are held to stock's sample ranges (VAL1 40..88).
+(elekloader fork PR 104), `core_knob_no_lists` and `core_sound_no_samples` (fork PR 110); with an older one the mod does
+not compile or link.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 

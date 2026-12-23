@@ -409,6 +409,19 @@
    ]
   },
   {
+   "to": "core_sound_no_samples",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_no_sample",
+     0
+    ]
+   ]
+  },
+  {
    "to": "core_params",
    "order": 52,
    "data": "00000000",

@@ -114,21 +114,6 @@ static void mi_told(int again) {        /* Play has the 33 */
   for (t = 0; t < 12; t++) if (fresh >> t & 1) mi.due[t] = 1;
   mi.on = (uint16_t)on;
 }
-/* VAL3's word is the sample slot's, so stock keeps a reference to the sample in that slot with the sound (16 bytes: size
-   and hash) and, when the sound is loaded onto a track, writes the slot the sample has now over the word. A MIDI track
-   plays no sample: its reference is kept empty, as stock's for an empty slot, and VAL3 stays as it was saved */
-#define SC_LIVE_SAMPLE 124
-static void mi_no_sample(void) {        /* UI task */
-  void *pat = core_current_pattern_item();
-  int t, k;
-  if (!pat) return;
-  for (t = 0; t < 12; t++) {
-    uint8_t *ref = core_pattern_sound(pat, t);
-    if (!mi_is(ref)) continue;
-    ref += SC_LIVE_SAMPLE;
-    for (k = 0; k < 16; k++) if (ref[k] != (k < 4 ? 0xff : 0)) ref[k] = k < 4 ? 0xff : 0;
-  }
-}
 /* ev_machine_set: a track newly on the machine starts with VAL1..SEL4 at 0. Stock gives the SRC knobs their defaults, but
    the sample words would keep the sample's: LEV 100 would send CC 99. sound is stock's object, not the live item, so the
    machine is read from the track's */
@@ -173,6 +158,8 @@ static const struct core_page *mi_info(int32_t page) {
 const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
 /* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
+/* VAL3's word is the sample slot's, and stock would move it with the sample as the sound is loaded */
+int mi_no_sample(const void *snd) { return mi_is(snd); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;
