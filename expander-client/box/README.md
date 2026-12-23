@@ -278,7 +278,7 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 | Knobs | A..H are the plugin's P1..P8, 64 at first | P2..P5 are its P1..P4 |
 | Request | the track's voice group | 31 and 32, one a send FX |
 | Sound | as another machine's | send bus to the plugin, the plugin to SEND FX's inputs 3 and 4, so ROUTE, BASE, WID and the fades work as with the others |
-| Empty | reads `USER n ---`, silent (`USER n` until Library has answered) | not in the TYPE list; a kit's own reads `!UFXn` (`UFXn` until Library has answered), silent |
+| Empty | reads `USER n ---`, silent (`USER n` until Library has answered); expander-core puts its `!` for a track with nothing to play in front while the selected track is on it | not in the TYPE list; a kit's own reads `!UFXn` (`UFXn` until Library has answered), silent |
 | Not playable | reads `!NAME`, silent | reads `!NAME`, silent |
 
 **Fingerprints**, as in 0.5.3: a sound put on a slot keeps 14 bits that name its plugin, in a sound field of core-ar2 (a 0.5.3 sound
@@ -320,6 +320,6 @@ expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to bot
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
 The user slots, 2026-12-23: 495 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
-`live`, 26 passed with expander-runtime b1f6fb7. The emulator check of b28661c (before Track OUT's newer routes and the real
-Play came in) passed flashed and with the full client from +Drive. No unit has run them.
+`live`, 26 passed with expander-runtime b1f6fb7. The emulator check of 9d74796 passed flashed
+and with the full client from +Drive (3,963,890 bytes), without a Pi. No unit has run them.
 The runtime Play itself needs is newer (its README).
