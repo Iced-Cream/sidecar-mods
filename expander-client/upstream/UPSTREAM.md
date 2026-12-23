@@ -10,6 +10,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `core/` | sidecar-firmware `core/`, the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `core/fx/` | the effects' DSP, part of the row above: `insert.h` (the INSERT chains), `send_fx.h` with `cloudseed_fx.h`, `rings_fx.h`, `tape_fx.h`, `halo_fx.h`, `stutter_fx.h` (the send FX), `sat_fx.h` (SAT), `limiter.h` (the master's), `knob_labels.h` | `ace19d7` | GPL-2.0-or-later; the MIT parts in them (Cloud Seed, Rings and others) are named in `core/fx/THIRD_PARTY_LICENSES.txt` |
 | `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
+| `teensy/libraries/RytmPlugins/src/` | sidecar-firmware's reader of a project's slot map and what decides which plugin a user slot plays (`rmp_slots`, `rmp_resolve`, and the loader and message files they include), the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
 | `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts, without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
 | `lvgl/` | lvgl/lvgl, the sources those pages reach and their headers (the list is in `tools/sync_upstream.sh`) | `c016f72` (9.4.0, the commit `pi/ui/fetch-lvgl.sh` pins) | MIT (`LICENCE.txt`) |
@@ -39,7 +40,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
-- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards and Library's Bundles are the port's
+- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
   (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 

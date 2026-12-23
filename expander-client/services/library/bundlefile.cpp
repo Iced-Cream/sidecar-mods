@@ -95,7 +95,12 @@ int ManifestWriter::step() {
     text(",\"created\":", m->created), text(",\"clock\":", m->clock);
     text(",\n\"sidecar\":{\"version\":", m->sidecar), text(",\"board\":", m->board);
     text("},\n\"project\":{\"rytm_name\":", m->rytm_name), text(",\"key\":", m->key);
-    o.raw("},\n\"prints\":[],\n\"fxprints\":[],\n\"slots\":[],\n\"fxslots\":[],\n\"global_info\":{\"sendfx_route\":\"\",\"fx_in\":\"\"}");
+    o.raw("},\n\"prints\":[],\n\"fxprints\":[],\n\"slots\":[");
+    for (int i = 0; i < m->n_slots; ++i) {
+      number(i ? ",{\"slot\":" : "{\"slot\":", (uint64_t)m->slot_no[i]), text(",\"id\":", m->slot_id[i]), text(",\"ver\":", m->slot_ver[i]);
+      text(",\"name\":", m->slot_name[i]), number(",\"fp\":", (uint64_t)m->slot_fp[i]), o.raw(",\"packages\":{}}");
+    }
+    o.raw("],\n\"fxslots\":[],\n\"global_info\":{\"sendfx_route\":\"\",\"fx_in\":\"\"}");
     number(",\n\"formats\":{\"sqp\":", (uint64_t)m->sqp), number(",\"song\":", (uint64_t)m->song);
     number(",\"slots\":", (uint64_t)m->slots);
     for (int i = 0; i < m->n_formats; ++i) o.raw(","), o.key(m->formats[i].name), o.num((uint64_t)m->formats[i].ver);
@@ -188,7 +193,7 @@ bool ManifestReader::member(const char* key) {
     }
     return true;
   }
-  if (txt::same(key, "slots")) {   // the user machines it wants: named to the user, not installed (user slots are not here yet)
+  if (txt::same(key, "slots")) {   // the user machines it wants (project/slots.txt is what counts)
     if (!j.arr_begin()) return bad("slots");
     while (j.arr_more()) {
       if (m->n_slots >= 5) return bad("too many slots");

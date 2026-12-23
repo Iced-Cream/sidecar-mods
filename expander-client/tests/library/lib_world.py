@@ -156,7 +156,7 @@ class Lib(test_pages.Pages):
             f.seek(0)
             log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
         assert len(got) == 1 and got[0][3:4] == b"r"
-        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice "))]
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U"))]
 
     def bank(self, lst, bank):
         """The bank as the page gets it, its paths as they are on the card."""

@@ -28,6 +28,8 @@ export interface XrtPage {
 }
 export interface Codes { by_code: boolean; shown: boolean; grants: string[] }
 export interface Xrt {
+  sha256(bytes: Uint8Array): Uint8Array;
+  hex(bytes: Uint8Array): string;
   page(): Promise<XrtPage | null>;
   pair(code: string, name: string): Promise<XrtPage>;
   codes(): Promise<Codes>;

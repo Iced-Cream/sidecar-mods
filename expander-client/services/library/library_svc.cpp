@@ -11,7 +11,8 @@
 // CHOP's slice maps, the instruments of a sample's slices, their edits and files: slices.h, slicefile.h.
 // The project's JUNO and 6-OP FM presets, and the card's: presets.h.
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
-// Not here yet: user slots, and a bundle's patterns, kits and songs. The recorder and the sampler are parts of their own.
+// Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
+// Not here yet: a bundle's patterns, kits and songs. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -30,6 +31,18 @@
 //   to the mod and to Play:
 //     'P' 'S' lists                the lists that changed, a bit each (3 JUNO's presets, 4 FM's): rows shown are to be asked for
 //                                  again
+//     'U' 'S' slot, state, u16 version, u16 tag, 32 bytes, label, name     (little endian; a text is its length and its bytes)
+//                                  what a user slot plays, slot 0..4 U1..U5, 5..8 UFX1..UFX4: each when a project opens, and each
+//                                  that changes. state 0 nothing, 1 the service with this sha256, to be offered by it with this
+//                                  version and label, 2 a plugin that is not installed (no sha256). tag: a machine's fingerprint
+//                                  (0.5.3's sound tag, rmp_plugin_fp), an effect's (what a kit names it by, fx_tag)
+//   from the mod, about the user slots:
+//     'U' 'G'                      all of them again, 'U' 'S' for each
+//     'U' 'R' slot, state, the sha256's first 4 bytes     what became of the offer: 1 it runs, 2 the card's library does not have
+//                                  it, 3 it was refused or shed for good, 0 none of these: for the page
+//     'U' 'P' seq, flags, n, n times: slot 1..5, fingerprint's high and low 7 bits, count     what the project's sounds use, from
+//                                  its records on (0.5.3's message 0x25 after its version): it decides over what is kept
+//     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
@@ -79,6 +92,9 @@
 //   the commands "juno=...", "fm=...", "preset=..."   upstream's, their answers in the log
 //   GET /lists, GET /presets     the project's presets and who plays them; the card's (presets.h)
 //   the command "lib"            how far the card's index is; "lib=rescan": read the card again ('P' 'C' takes both too)
+//   the command "um=..."         the user slots: upstream's assign, clear, put, empty, fx and rescan, and the page's add and remove
+//                                (known_plugins.h); its answer in the log, a refusal in the command's result too
+//   GET /um                      the installed plugins and the slots (user_slots.h)
 //   GET /pool                    a bank of a list, asked for again every 2 s
 //   GET /fs/ls, POST /fs/..      the card's files (files_page.h)
 //   GET, POST /bundle/..         export and import (bundles.h)
@@ -96,6 +112,7 @@
 #include "slices.h"
 #include "tables.h"
 #include "text.h"
+#include "user_slots.h"
 #include "voices.h"
 
 namespace {
@@ -119,6 +136,7 @@ struct Library {
   tables::Tables tabs;             // the WAVETABLES rows' levels
   slices::Slices cut;              // CHOP's slice maps
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
+  user::Slots um;                 // which plugin each user slot plays
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -142,13 +160,14 @@ struct Library {
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
-    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
+      if (!r && um.command(line, &o)) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -185,6 +204,7 @@ struct Library {
     if (m.kind == web::kQuery) {
       if (files.mine(m)) return files.ask(&web, m);
       if (pre.mine(m)) return pre.ask(&web, m);
+      if (um.mine(m)) return um.ask(&web, m);
       if (bundle::Bundles::mine(m)) return bun ? bun->ask(&web, m) : (void)web.result(m, 507, "no memory for bundles");
       return vs.pool_stats(), pool.ask(&web, m);
     }
@@ -195,6 +215,9 @@ struct Library {
     if (!lists.command(line, playing(), &o) && !lib(&o)) {
       int r = pre.command(line, 0, true, &o);
       if (!r) r = cut.command(line, 0, true, &o);
+      const int u = r ? 0 : um.command(line, &o);
+      if (u < 0) return exb_log(text), (void)web.result(m, 409, text);
+      if (u) r = 1;
       if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
     }
     if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
@@ -222,6 +245,7 @@ struct Library {
   }
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
+    um.start();
     if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
@@ -243,7 +267,7 @@ struct Library {
       else if (e.type == EXB_EV_WEB) {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats();
-        if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), bun ? bun->closed(e.a) : void();
+        if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), um.closed(e.a), bun ? bun->closed(e.a) : void();
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
@@ -253,11 +277,12 @@ struct Library {
         was.stop();
         lists.reload();
         pre.reload();
+        um.reload();
         if (bun) bun->project();
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
         if (adopt <= 0) adopted_all();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -276,6 +301,7 @@ struct Library {
     tabs.step(now);
     cut.step(now, playing());
     pre.step(now, &web);
+    um.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
@@ -294,10 +320,12 @@ struct Library {
     if (h < at) at = h;
     const uint32_t j = pre.due(now);
     if (j < at) at = j;
+    const uint32_t l = um.due(now);
+    if (l < at) at = l;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
-    else if ((web.busy() || pool.waiting() || files.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
+    else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
@@ -307,8 +335,8 @@ struct Library {
   static bool take_old(void* x, const char* key) {
     Library* y = static_cast<Library*>(x);
     if (!key) return y->was.start();
-    const bool presets = y->pre.import(key);   // (the key is both's)
-    return y->was.start(key) || presets;
+    const bool presets = y->pre.import(key), slots = y->um.import(key);   // (the key is all three's)
+    return y->was.start(key) || presets || slots;
   }
   static bool fill_bank(void* x, int list, int bank, const char* folder) { return static_cast<Library*>(x)->fill.start(list, bank, folder); }
   static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
@@ -333,7 +361,7 @@ void* make(const struct exb_make*) {
   Library* x = (Library*)exb_alloc(sizeof(Library));
   if (!x) return nullptr;
   x->bun = (bundle::Bundles*)exb_alloc(sizeof(bundle::Bundles));
-  if (x->bun) x->bun->init(&x->lists, &x->pre.lists, &x->idx), x->bun->came = Library::bundle_file, x->bun->ctx = x;
+  if (x->bun) x->bun->init(&x->lists, &x->pre.lists, &x->um, &x->idx), x->bun->came = Library::bundle_file, x->bun->ctx = x;
   x->idx.init();
   x->lists.init();
   x->lists.read_sfz = Library::read, x->lists.take_old = Library::take_old;
@@ -348,6 +376,7 @@ void* make(const struct exb_make*) {
   x->tabs.init(&x->lists);
   x->cut.init(&x->lists, &x->idx, &x->vs);
   x->pre.init(&x->adopt);
+  x->um.init(&x->adopt);
   x->files.moved = Library::file_moved, x->files.ctx = x;
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();

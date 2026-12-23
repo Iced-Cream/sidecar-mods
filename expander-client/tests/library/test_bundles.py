@@ -432,16 +432,33 @@ def test_presets_come_along(full, tmp_path):
     assert data["project/juno.txt"].decode() == juno and data["project/fm.txt"].decode() == fm
 
 
+def test_user_slots_come_along(full, tmp_path):
+    from test_user_slots import install, slots, tag
+    install(full, "org.synth", "1.1.0"), install(full, "org.echo", kind="effect", title="ECHO")
+    for c in ("um=assign:1:org.synth", "um=clear:3", "um=put:5:org.gone:2.0.0:Gone", "um=fx:2:org.echo"):
+        full.pool(c)
+    m, data = read(export(full)[0])
+    assert data["project/slots.txt"] == b"U1 org.synth 1.1.0\nU5 org.gone 2.0.0\n" and b"U3 empty 0 0 - -\n" in data["project/slots.inf"]
+    assert data["project/fxslots.txt"].decode() == f"\n{tag('ECHO'):04x} ECHO\torg.echo 1.0.0\n\n\n" and m["formats"]["slots"] == 1
+    assert [(s["slot"], s["id"], s["ver"], s["name"], s["packages"]) for s in m["slots"]] == [(1, "org.synth", "1.1.0", "ORG.SYNTH", {}), (5, "org.gone", "2.0.0", "Gone", {})]
+    y = other(tmp_path, export(full)[0].read_bytes())
+    install(y, "org.synth", "1.1.0"), y.pool("um=assign:2:org.synth")
+    plan, _ = bring_in(y, "here.sidecar.zip")
+    assert plan["slots"] == [["U1", "org.synth", "1.1.0", True], ["U5", "org.gone", "2.0.0", False], ["UFX2", "org.echo", "1.0.0", False]] and plan["slots_now"] == 1
+    assert slots(y) == {1: ("org.synth", "SET", "saved"), 3: ("", "EMPTY", "empty"), 5: ("org.gone", "MISSING", "imported"), "UFX2": ("org.echo", "MISSING")}
+
+
 def test_what_it_does_not_bring_yet_is_counted(x):
     d = b"x" * 10
     b = x.dir / "Expander/shared/Bundles"
     b.mkdir()
     (b / "a.sidecar.zip").write_bytes(made(
         [("project/seq/p000.sqp", "seq", d, None, {}), ("project/seq/p001.sqp", "seq", d, None, {}), ("project/songs/a.json", "song", d, None, {}),
-         ("project/lfo.txt", "project", d, None, {}), ("project/slots.txt", "project", d, None, {}), ("rytm/a.arprj", "rytm", d, None, {})],
+         ("project/lfo.txt", "project", d, None, {}), ("project/slots.txt", "project", b"U1 synth 1.0.0\n", None, {}), ("plugins/synth-1.0.0-a64.rmp", "package", d, None, {}), ("rytm/a.arprj", "rytm", d, None, {})],
         missing=["/Samples/gone.wav"], slots=[{"slot": 1, "id": "synth", "ver": "1.0.0"}]))
     plan = look(x, "a.sidecar.zip")
-    assert plan["not_yet"] == {"patterns": 2, "songs": 1, "kits": 1, "old_lists": 0, "rytm": 1, "machines": ["synth"]}
+    assert plan["not_yet"] == {"patterns": 2, "songs": 1, "kits": 1, "old_lists": 0, "rytm": 1, "packages": 1}
+    assert plan["slots"] == [["U1", "synth", "1.0.0", False]] and plan["slots_now"] == 0
     assert plan["missing"] == ["/Samples/gone.wav"] and plan["n_missing"] == 1
     assert post(x, "cancel")["phase"] == "CANCELLED"
 
@@ -492,6 +509,7 @@ def damaged():
     yield "a text", b"hello" * 20, "not a bundle"
     yield "newer", made([], min_reader=2), "newer Sidecar"
     yield "a damaged list", made([pool("A001 smple x\n")]), "SAMPLES"
+    yield "a damaged slot map", made([("project/slots.txt", "project", b"U1 synth\n", None, {})]), "user slots cannot be read"
     yield "a newer list", made([("project/samples.pool.txt", "pool", b"#sidecar samplepool 2\n", None, {})]), "newer"
     yield "outside", made([("files/../x.wav", "sample", d, ["/Samples/x.wav"], {})]), "unsafe"
     yield "twice", made([sample("/Samples/a.wav", d), ("files/b", "sample", d, ["/SAMPLES/A.wav"], {})]), "twice"
@@ -598,6 +616,27 @@ def test_0_5_3_reads_what_is_written_here(full, tmp_path):
     assert {n: here[n] for n in here if n.startswith("files/")} == {n: there[n] for n in there if n.startswith("files/")}
     for t in TEXTS:
         assert listed(here[t]) == listed(there[t]), t
+
+
+@needs_053
+def test_user_slots_go_to_0_5_3_and_back(full, tmp_path):
+    from test_user_slots import install, slots
+    install(full, "org.synth", "1.1.0"), install(full, "org.echo", kind="effect", title="ECHO")
+    for c in ("um=assign:1:org.synth", "um=clear:3", "um=put:5:org.gone:2.0.0:Gone", "um=fx:2:org.echo"):
+        full.pool(c)
+    f, _ = export(full)
+    d = tmp_path / "old"
+    (d / "Bundles").mkdir(parents=True)
+    (d / "Bundles/a.sidecar.zip").write_bytes(f.read_bytes())
+    old(d, "import", "/Bundles/a.sidecar.zip", "FROM HERE")
+    back = d / old(d, "export", "FROM HERE", EPOCH)[1:]
+    (_, here), (_, there) = read(f), read(back)
+    for t in ("project/slots.txt", "project/slots.inf", "project/fxslots.txt"):
+        assert here[t] == there[t], t
+    y = other(tmp_path, back)
+    plan, _ = bring_in(y, "here.sidecar.zip")
+    assert [s[:3] for s in plan["slots"]] == [["U1", "org.synth", "1.1.0"], ["U5", "org.gone", "2.0.0"], ["UFX2", "org.echo", "1.0.0"]]
+    assert slots(y) == {1: ("org.synth", "MISSING", "saved"), 3: ("", "EMPTY", "empty"), 5: ("org.gone", "MISSING", "imported"), "UFX2": ("org.echo", "MISSING")}
 
 
 @needs_053

@@ -68,7 +68,8 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
-  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp $(ENG)/Plaits/plaits/resources.cc \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
+  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
@@ -130,7 +131,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/*)   # (sfz_engine.cpp and slicefile.cpp include them)
+build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp and slots_engine.cpp include them)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain

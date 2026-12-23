@@ -6,7 +6,7 @@ The runtime, its web side, card and simulated box are the ones its own tests use
 follows this machine's, and what comes in on the port goes to it as the board's listener would hand it on. The host build
 has no board, so the heat, clock and kernel text of /api/status are made up below. Port 8101 is the test's hand on the Rytm and the
 network: /code asks for a pairing code, /allow lets browsers pair, /revoke forgets them, /down and /up are a board that
-does not answer, /unplug and /plug the box. LIBRARY is the real one (../services/library), with three files on the card; what
+does not answer, /unplug and /plug the box, /library?SHA256 whether the card's library has that file. LIBRARY is the real one (../services/library), with three files on the card; what
 the runtime logs ends up in this boot's log, as on a board."""
 import json
 import os
@@ -195,6 +195,8 @@ def hand(c):
                     W.api("DELETE", f"/api/pages/{p['mod']}/tokens/{k['id']}")
         elif what in ("/down", "/up"):
             down = what == "/down"
+        elif what.startswith("/library?"):
+            out = "yes" if (folder / "Expander" / "library" / f"{what[9:]}.exb").is_file() else "no"
         elif what in ("/unplug", "/plug"):
             W.w.box.off() if what == "/unplug" else W.w.box.boot()
     c.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(out)}\r\nConnection: close\r\n\r\n{out}".encode())

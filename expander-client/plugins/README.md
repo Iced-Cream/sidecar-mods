@@ -20,8 +20,9 @@ not tracked. Every other plugin's folder is left as it is.
 ## The catalogue
 
 `make catalog` writes `build/catalog/library/<sha256>.exb`, the names the expander's card library uses, and `index.json`, in
-the form of upstream's machine registry with board `expander`. To install, copy the files into `/Expander/library/` on the
-card, or run `xrt.py install FILE` (expander-runtime docs/CARD.md). `catalog.json` lists the services with the texts their
+the form of upstream's machine registry with board `expander`. To install, open Voices, User machines on Sidecar's page
+and choose the `.exb` files together with `index.json`: the page puts them in the card's library and tells Sidecar their ids and
+hashes. A file copied to the card, or sent with `xrt.py install`, is stored but not known to Sidecar. `catalog.json` lists the services with the texts their
 manifests lack: a new plugin for the catalogue needs a line there. Upstream's registry packages (`.rmp`) can't be installed
 on the expander; their sources, built here, can.
 

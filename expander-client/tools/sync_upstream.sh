@@ -10,6 +10,7 @@
 #   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and remote
 #   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
 #                      those include with services/display/lv_conf.h (asked of gcc -MM)
+#   upstream/teensy/libraries/RytmPlugins/src/   the user slots' map and resolver, the files listed in RMP below, unchanged
 #   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 #   upstream/third_party/mdkit/            mdkit's voices, for the mdkit plugin
@@ -65,6 +66,9 @@ LVGL=(
   stdlib/builtin/lv_tlsf stdlib/lv_mem themes/default/lv_theme_default themes/lv_theme tick/lv_tick
   widgets/label/lv_label
 )
+RMP=teensy/libraries/RytmPlugins/src   # which plugin a user slot plays (Library's user slots); its rmp_api.h reads sdk/rmp
+RMP_FILES=(rmp_slots.h rmp_slots.cpp rmp_resolve.h rmp_resolve.cpp rmp_loader.h rmp_loader.cpp rmp_proto.h rmp_proto.cpp rmp_format.h
+           rmp_manifest.h rmp_api.h)
 NAM=third_party/nam/embedded   # TONE3000's NAM A2-Lite engine (AMP): its Cortex-A76 build and its licence
 NAM_FILES=(LICENSE NOTICE engines/cortex-a76/a2lite/nam_a2lite.c engines/cortex-a76/a2lite/nam_a2lite.h)
 PLUGINS=(sc_acid sc_grain sc_metal sc_pluck sc_snare sc_wavepad nusaw vox hush1 raffo bp303 mdkit sophie modele mist
@@ -110,6 +114,11 @@ for f in "${NAM_FILES[@]}"; do
   [ -f "$SF/$NAM/$f" ] || { echo "sync_upstream.sh: $NAM/$f is not in $SF"; exit 1; }
   mkdir -p "$DEST/$NAM/$(dirname "$f")"
   cp "$SF/$NAM/$f" "$DEST/$NAM/$f"
+done
+mkdir -p "$DEST/$RMP"
+for f in "${RMP_FILES[@]}"; do
+  [ -f "$SF/$RMP/$f" ] || { echo "sync_upstream.sh: $RMP/$f is not in $SF"; exit 1; }
+  cp "$SF/$RMP/$f" "$DEST/$RMP/$f"
 done
 rm -rf "$DEST/sdk" "$DEST/plugins" "$DEST/third_party/mdkit"
 git -C "$SF" archive HEAD sdk/rmp "${PLUGINS[@]/#/plugins/}" "${MDKIT[@]/#/third_party/mdkit/}" | tar -x -C "$DEST"   # (tracked files only: no build output)

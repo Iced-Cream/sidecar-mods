@@ -60,6 +60,7 @@ class World {
     return page as unknown as XrtPage;
   }
   xrt: Xrt = {
+    sha256: (b) => b, hex: () => "",                    // (not the host's)
     page: async () => (this.kept ? this.page(this.kept) : null),
     pair: async (code) => { if (code !== "12345678") throw new Error("403 wrong code"); this.tokens.add("t1"); this.kept = "t1"; return this.page("t1"); },
     codes: async () => ({ by_code: true, shown: true, grants: this.grants }),
