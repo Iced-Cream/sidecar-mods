@@ -162,10 +162,12 @@ void mi_kit(int32_t kit, int32_t how) {
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track);
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
   int was, on;
-  (void)sound; (void)machine;
+  (void)sound;
   if (track < 0 || track > 11) return;
   on = mi_on(track);                    /* stock can return without writing */
   if (pre) {
+    /* the sample list, left open, would write its slot into VAL3: NO first, so that the sample's slot is what is kept */
+    if (machine == MI_SLOT && !on) core_sample_list_close(track, 1);
     mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)on << track);
     return;
   }
@@ -203,6 +205,9 @@ static const struct core_page *mi_info(int32_t page) {
 const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
 /* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
+/* ev_tick: a sample list still open over a MIDI sound that came with a kit or a pattern goes, and writes nothing */
+void mi_tick(void *ctrl);
+void mi_tick(void *ctrl) { (void)ctrl; if (mi_here()) core_sample_list_close(core_current_track(), 0); }
 /* VAL3's word is the sample slot's, and stock would move it with the sample as the sound is loaded */
 int mi_no_sample(const void *snd) { return mi_is(snd); }
 static int mi_text(struct core_text *c) {

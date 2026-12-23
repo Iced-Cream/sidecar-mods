@@ -243,10 +243,14 @@ project is loaded again; with nothing kept the sample gets stock's defaults. A s
 track's from the pool still gets the earlier one's. A track first put on the machine gets VAL and SEL at 0 (OFF), and
 says nothing until they are.
 
+A sample list left open would write its slot into VAL3 when it is left. As a track goes on the machine `mi_machine`
+closes it as NO does, so the sample's old slot is kept; over a MIDI sound that came with a kit or a pattern `mi_tick`
+closes it and nothing is written.
+
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it
 two of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that
-flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fork PR 110) and `core_param_word`; with
-an older one the mod does not compile or link.
+flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fork PR 110), `core_param_word` and
+`core_sample_list_close`; with an older one the mod does not compile or link.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 

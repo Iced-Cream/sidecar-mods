@@ -337,6 +337,16 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
+/* the sample list, open for a track on a slot: NO puts the slot back */
+static struct { int track, slot; } sc_list = { -1, 0 };
+void sc_list_open(int t, int slot) { sc_list.track = t; sc_list.slot = slot; }
+int sc_list_track(void) { return sc_list.track; }
+int core_sample_list_close(int32_t t, int32_t put_back) {
+  if (sc_list.track != t || t < 0) return 0;
+  sc_list.track = -1;
+  if (put_back) core_param_set(t, 19, sc_list.slot << 8, 1);
+  return 1;
+}
 /* a set reaches the sound's own words later (here never): only this gives it */
 int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned)i) & 0xffff; }
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
