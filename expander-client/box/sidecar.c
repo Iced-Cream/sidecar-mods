@@ -192,18 +192,18 @@ struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS
  * knobs[0]) on H and indices 10..16 on A..G, so P8 is index 9 and P1..P7 are 10..16: the knobs read A..H as
  * upstream's pages do, and `param` maps the block's words (index 9 first) back to P8, P1..P7. */
 #define SC_PARAM { 7, 0, 1, 2, 3, 4, 5, 6 }
-#define SC_MACH(i, nm, lb) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
-                             .base = nm, .base_label = lb, .name = nm, .label = lb }
+#define SC_MACH(i, nm, lb, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
+                             .base = nm, .base_label = lb, .name = nm, .label = lb, __VA_ARGS__ }
 static struct xr_machine sc_machines[SC_NMACH] = {
   SC_MACH(SC_PLAITS, "PLAITS", "PLTS"),
   SC_MACH(SC_JUNO, "JUNO", "JUNO"),
   SC_MACH(SC_DAISYSP, "DAISYSP", "DSP"),
   SC_MACH(SC_FM, "6-OP FM", "6OP"),
   SC_MACH(SC_MD, "MD", "MD"),
-  SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL"),
+  SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL", .jumps = 1 << 1),   /* TBL (P1) names a table */
   /* P9..P16 too, the sample words (samples.c); SAMPLER has no use for P1..P8 */
 #define SC_MACH16(i, nm, lb, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = { __VA_ARGS__ }, \
-                                    .nparam = 16, .base = nm, .base_label = lb, .name = nm, .label = lb }
+                                    .nparam = 16, .jumps = 1 << 10, .base = nm, .base_label = lb, .name = nm, .label = lb }
   SC_MACH16(SC_DSPS, "DSP SAMPLE", "DSPS", 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
   SC_MACH16(SC_SAMPLER, "SAMPLER", "SMPR", XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE,
             8, 9, 10, 11, 12, 13, 14, 15),

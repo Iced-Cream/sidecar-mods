@@ -80,7 +80,7 @@ def test_the_other_values_read_as_0_5_3s(lib):
     lib.sc_set_machine(TRACK, 45)
     text = lambda i, v: lib.sc_smpl_text(i, v).decode()  # noqa: E731
     assert [text(SMP, v) for v in (0, 7 << 5, 1 << 8, 127 << 8 | 7 << 5)] == ["OFF", "OFF", "A001", "H127"]
-    assert (lib.sc_smpl_face(SMP, 1), lib.sc_smpl_face(44, 1), lib.sc_smpl_face(44, 2)) == (0x7FE0, 120 << 8, 120 << 8)
+    assert (lib.sc_smpl_face(SMP, 1) & 0xFF1F, lib.sc_smpl_face(44, 1), lib.sc_smpl_face(44, 2)) == (0x7F00, 120 << 8, 120 << 8)
     lib.sc_set_machine(TRACK, 43)
     assert [text(42, (z * 128 + 8) // 9 << 8) for z in range(9)] == \
         ["FWD", "REV", "FLP", "RLP", "SLICE", "GRAIN", "STRCH", "PLUCK", "WAVE"]
@@ -123,3 +123,31 @@ def test_smp_is_no_slot_of_the_projects(p, lib):  # noqa: F811
     for slot, own in ((45, 1), (43, 1), (44, 0), (3, 0)):
         snd[104] = slot
         assert lib.mi_no_sample(snd) == own
+
+
+@pytest.mark.parametrize("machine", [45, 43])
+def test_smp_stays_in_its_bank_at_both_ends(lib, machine):
+    lib.sc_set_machine(TRACK, machine)
+    for bank in (0, 2, 7):
+        lib.core_param_set(TRACK, 19, 5 << 8 | bank << 5, 0)
+        assert (lib.sc_smpl_face(SMP, 3), lib.sc_smpl_face(SMP, 1)) == (bank << 5, 127 << 8 | bank << 5)
+
+
+def test_a_saved_lock_keeps_the_bank_only_on_these_machines_and_on_wavetables_table(lib):
+    assert lib.sc_fine(430) == 1 and lib.sc_fine(431) == 0
+    for machine, fine in ((45, 1), (0, 0), (43, 1), (MIDI, 0)):
+        lib.sc_set_machine(TRACK, machine)
+        lib.mi_tick(0)
+        assert lib.sc_fine(SMP) == fine
+
+
+@pytest.mark.parametrize("machine,index,param", [(DSPS, 19, 10), (SAMPLER, 19, 10), (5, 10, 0)])
+def test_what_names_a_row_or_a_table_goes_out_without_the_glide(w, machine, index, param):  # noqa: F811
+    on(w, 0, machine)
+    words = [0x0990] * 16
+    w.lib.fc_glide(0, index, 0x0A00, 0x0990)
+    mark = len(w.box.sent)
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(*words), 60)
+    t = w.box.of("TRIG", mark)[-1]
+    got = dict(zip(t.param, t.value))
+    assert got.pop(param) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}

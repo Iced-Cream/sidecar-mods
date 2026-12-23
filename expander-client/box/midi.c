@@ -214,7 +214,7 @@ const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && (mi_here() || sm_here()); }
 /* ev_tick: a sample list still open over a sound of these machines that came with a kit or a pattern goes, and writes nothing */
 void mi_tick(void *ctrl);
-void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
+void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); sm_fine(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
 /* The word is not a sample slot's here, and stock would move it with the sample as the sound is loaded */
 int mi_no_sample(const void *snd) { return mi_is(snd) || sm_slot(sm_machine(snd)); }
 static int mi_text(struct core_text *c) {

@@ -17,9 +17,11 @@
 #define SM_DSPS 45
 #define SM_SAMPLER 43
 #define SM_REC 39                       /* stock's SMPL page records 39..46: the sound's words 17..24 in order */
-#define SM_SMP_MAX 0x7fe0               /* index 127 of bank H */
 #ifndef SM_SRC_IDS                      /* machine m's record ids on the SRC page's A..H (core-ar2 machines.c); the host test gives its own */
 #define SM_SRC_IDS(m) ((int32_t *)(0x40288028u + 0x24u * (unsigned)(m) + 4))
+#endif
+#ifndef SM_FINE                         /* record id's fine flag: a saved p-lock keeps the word's fraction, in a second lock row */
+#define SM_FINE(id) (*(volatile int32_t *)(0x401bfbc8u + 0x34u * (unsigned)(id) + 0x14))
 #endif
 
 static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }
@@ -42,15 +44,24 @@ static const struct core_page *sm_info(int32_t page) {
 const struct core_page_fn sm_page = { 4, sm_info }, sm_page2 = { 5, sm_info };
 
 /* The SRC pages, at the first tick: the core has placed the machines' own records by then, flashed and from the +Drive. SMP
-   goes on DSP SAMPLE's A, and ENG, which the core put there, on its SMPL page. */
+   goes on DSP SAMPLE's A, and ENG, which the core put there, on its SMPL page. WAVETABLE's TBL has a bank in its fraction
+   too, so its record gets the fine flag (0.5.3's CU_KEEP); it is that machine's alone. */
 static void sm_pages(void) {
   static const uint8_t order[8] = { 2, 4, 5, 3, 0, 1, 6, 7 };   /* SMP STRT END PLAY TUNE FINE LOOP LEV */
   int32_t *dsps = SM_SRC_IDS(SM_DSPS), *sampler = SM_SRC_IDS(SM_SAMPLER);
   int k;
   if (dsps[0] == SM_REC + 2) return;
+  if (SM_SRC_IDS(SC_SLOT(SC_WAVETABLE))[0] > 0) SM_FINE(SM_SRC_IDS(SC_SLOT(SC_WAVETABLE))[0]) = 1;
   sm_dsps_page.ids[3] = dsps[0];
   dsps[0] = SM_REC + 2;
   for (k = 0; k < 8; k++) sampler[k] = SM_REC + order[k];
+}
+
+/* SMP's record is stock's, for every track's sample: its p-locks keep the bank (and take two of the pattern's 72 lock rows)
+   only while the selected track, the one knobs lock on, plays one of these. Each tick. */
+static void sm_fine(void) {
+  int f = sm_here() != 0;
+  if (SM_FINE(SM_REC + 2) != f) SM_FINE(SM_REC + 2) = f;
 }
 
 /* --- names, looks and value texts ----------------------------------------------------------------------------------------- */
@@ -63,7 +74,7 @@ static const char sm_labels[7][3][4] = { { "STA", "END", "LOP" }, { "STA", "END"
                                          { "POS", "---", "CYC" } };
 static const struct core_knob_face sm_dsps_faces[8] = {
   { 0 }, { 0 },
-  { .label = "SMP", .name = "Sample", .max = SM_SMP_MAX },
+  { .label = "SMP", .name = "Sample" },                 /* its range: sm_face */
   { .label = "MOD", .name = "Mode", .look = 41, .max = 127 << 8 },
   { .label = "STA", .name = "Start", .look = LOOK_DIAL, .max = 120 << 8 },
   { .label = "END", .name = "End", .look = LOOK_DIAL, .max = 120 << 8, .def = 120 << 8 },
@@ -71,25 +82,32 @@ static const struct core_knob_face sm_dsps_faces[8] = {
   { 0 } };
 static const struct core_knob_face sm_sampler_faces[8] = {
   { .label = "TUNE", .name = "Tune" }, { .label = "FINE", .name = "Fine Tune" },
-  { .label = "SMP", .name = "Sample", .max = SM_SMP_MAX },
+  { .label = "SMP", .name = "Sample" },
   { .label = "PLAY", .name = "Play Mode", .look = 41, .max = 127 << 8 },
   { .label = "STRT", .name = "Start", .look = LOOK_DIAL, .max = 120 << 8 },
   { .label = "END", .name = "End", .look = LOOK_DIAL, .max = 120 << 8, .def = 120 << 8 },
   { .label = "LOOP", .name = "Loop", .look = LOOK_DIAL, .max = 120 << 8 },
   { .label = "LEV", .name = "Level" } };
 
-/* DSP SAMPLE's mode in a sound: for the current track as last set, since the sound's own word follows a set later */
-static int sm_mode(const uint8_t *snd) {
+/* word i of a sound: for the current track as last set, since the sound's own word follows a set later */
+static int sm_word(const uint8_t *snd, int i) {
   int t = core_current_track(), w = -1;
-  if (!snd || snd == sm_sound(t)) w = core_param_word(t, 20);
-  else w = *(const uint16_t *)(snd + SC_LIVE_WORD(20));
-  return sc_zone(w < 0 ? 0 : w & ~0xff, 7);
+  if (!snd || snd == sm_sound(t)) w = core_param_word(t, i);
+  else w = *(const uint16_t *)(snd + SC_LIVE_WORD(i));
+  return w < 0 ? 0 : w;
 }
+static int sm_mode(const uint8_t *snd) { return sc_zone(sm_word(snd, 20) & ~0xff, 7); }   /* DSP SAMPLE's mode */
 static const struct core_knob_face *sm_face(int32_t id, void *sound) {
-  static struct core_knob_face f[3];
+  static struct core_knob_face f[3], smp;
   const uint8_t *snd = sound ? sound : sm_sound(core_current_track());
   int k = id - SM_REC, m = sm_machine(snd);
   if (k < 0 || k > 7 || !sm_slot(m)) return 0;
+  if (k == 2) {                                         /* OFF to 127 of the bank it is in: a turn stays in it at both ends */
+    int bank = sm_word(snd, 19) & 0xe0;
+    smp.label = sm_dsps_faces[2].label; smp.name = sm_dsps_faces[2].name;
+    smp.min = bank; smp.max = 127 << 8 | bank; smp.def = bank;
+    return &smp;
+  }
   if (m == SM_SAMPLER) return &sm_sampler_faces[k];
   if (k >= 4 && k <= 6) {
     struct core_knob_face *o = &f[k - 4];

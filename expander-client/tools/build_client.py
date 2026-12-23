@@ -18,6 +18,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -69,8 +70,9 @@ def main():
     mdir = out / "sidecar-mod"
     shutil.rmtree(mdir, ignore_errors=True)
     mdir.mkdir(parents=True)
-    for f in ("plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library"):
-        shutil.copy(a.services / f"{f}.exb", mdir / f"{f}.exb")
+    for item in tomllib.loads((BOX / "items.toml").read_text())["item"]:
+        if "file" in item:
+            shutil.copy(a.services / item["file"], mdir / item["file"])
     (mdir / "items.toml").write_text(items_toml(BOX / "items.toml", a.hash_only))
     subprocess.run([sys.executable, core / "box" / "tools" / "pack.py", mdir / "items.toml", "--out", mdir], check=True)
     mod = json.loads((BOX / "ar2" / "mod.src.json").read_text())
