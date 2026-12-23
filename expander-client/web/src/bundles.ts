@@ -8,7 +8,8 @@ export interface Plan {
   from: { name: string; key: string; created: string; sidecar: string };
   files: { all: number; write: number; reuse: number; relocated: number; left_out: number };
   lists: [name: string, rows: number, now: number][];
-  not_yet: { patterns: number; songs: number; kits: number; old_lists: number; rytm: number; machines: string[] };
+  not_yet: { patterns: number; songs: number; kits: number; old_lists: number; rytm: number; packages: number };
+  slots: [slot: string, id: string, version: string, installed: boolean][]; slots_now: number;
   n_missing: number; missing: string[];
 }
 
@@ -43,7 +44,11 @@ export function planLines(p: Plan, size: (n: number) => string): { text: string;
     n.old_lists && count(n.old_lists, "list of an older Sidecar", "lists of an older Sidecar"), n.rytm && "the Rytm's own project file",
   ].filter((s): s is string => !!s);
   if (left.length) out.push({ text: `In the bundle, but not brought in yet: ${and(left)}.`, warn: true });
-  if (n.machines.length) out.push({ text: `User machines it was made with, not installed here: ${n.machines.join(", ")}.`, warn: true });
+  if (p.slots.length) out.push({ text: `User slots: ${and(p.slots.map(([s, id, v]) => `${s} ${id} ${v}`))}.` });
+  if (p.slots_now) out.push({ text: `This replaces the ${count(p.slots_now, "user slot")} assigned in ${p.into}.`, warn: true });
+  const need = p.slots.filter(([, , , here]) => !here);
+  if (need.length) out.push({ text: `Not installed here: ${and([...new Set(need.map(([, id, v]) => `${id} ${v}`))])}. ${need.length === 1 ? "Its slot stays" : "Their slots stay"} silent until ${need.length === 1 ? "it is" : "they are"} installed (Voices, User machines).`, warn: true });
+  if (n.packages) out.push({ text: `${count(n.packages, "plugin file")} in the bundle cannot be used: made for Sidecar without the Expander.`, warn: true });
   if (f.left_out) out.push({ text: `${count(f.left_out, "file is", "files are")} left out: the names are too long for the card here.`, warn: true });
   if (p.n_missing) out.push({ text: `Missing in the bundle already when it was made: ${p.missing.join(", ")}${p.n_missing > p.missing.length ? ` and ${p.n_missing - p.missing.length} more` : ""}.`, warn: true });
   return out;

@@ -34,7 +34,7 @@ export const routes: RouteRecordRaw[] = [
   sections("/voices", "voices", "Voices", [
     { path: "voice", title: "Voice", component: () => import("./pages/voices/VoiceTab.vue") },
     { path: "modulation", title: "Modulation", component: () => import("./pages/voices/ModulationTab.vue") },
-    { path: "machines", title: "User machines", component: () => import("./pages/voices/MachinesCard.vue"), needs: "userslots" },
+    { path: "machines", title: "User machines", component: () => import("./expander/MachinesCard.vue") },
     { path: "presets", title: "Presets", component: () => import("./pages/voices/PresetsCard.vue") },
   ]),
   sections("/mix", "mix", "Mix", [

@@ -5,8 +5,10 @@
 //
 //   project  the one that is loaded on the Rytm, for both: its records are the only ones a service reaches (decided
 //            2026-12-23). An import fills it in, and loading it again without a save takes that back.
-//   carried  the pool lists with their files, and the JUNO and FM presets. Patterns, kits, scenes, songs and user machines
-//            are not yet (decided 2026-12-23): an import says how many of them it left out.
+//   carried  the pool lists with their files, the JUNO and FM presets, and which plugin each user slot plays. Patterns, kits,
+//            scenes and songs are not yet (decided 2026-12-23): an import says how many of them it left out.
+//   plugins  themselves are not in it: 0.5.3's packages cannot run here, and a service cannot read the card's library. The
+//            plan says which are not installed; a slot fills when its plugin is.
 //   card     the archive is written in the mod's own folder and moved to /shared/Bundles whole; an import's files are
 //            written there too, checked by their sha256, and moved when all are right. The folder goes at the next start.
 //   lists    a list the bundle does not have stays as it is in the project.
@@ -27,6 +29,7 @@
 #include "old_text.h"
 #include "pools.h"
 #include "preset_lists.h"
+#include "user_slots.h"
 
 namespace bundle {
 
@@ -39,7 +42,7 @@ struct Bundles {
   void (*came)(void* ctx, const char* path);
   void* ctx;
 
-  void init(pools::Pools* l, presets::Lists* p, card::Index* i);
+  void init(pools::Pools* l, presets::Lists* p, user::Slots* u, card::Index* i);
   void start() { if (!swept_) swept_ = true, st_ = kTidy; }   // the card is there: what a power cut left goes
   void project();                                     // EXB_EV_PROJECT, after the lists' reload()
   static bool mine(const web::Msg& m);
@@ -58,7 +61,7 @@ struct Bundles {
   enum Phase : uint8_t { pIdle = 0, pCollect, pHash, pWrite, pVerify, pPlan, pReady, pStage, pCommit, pLink, pDone, pFailed, pCancelled };
   enum Act : uint8_t { kReuse = 0, kPut, kLeft };
   enum What : uint8_t { kStatus, kShow, kExport, kVerify, kImport, kCancel };
-  static constexpr int kKept = 6;                     // the texts an import reads: three lists, the used rows, JUNO, FM
+  static constexpr int kKept = 9;                     // the texts an import reads: three lists, the used rows, JUNO, FM, the user slots' three
   struct Ask { web::Msg m; What what; uint32_t epoch; char path[card::kPath]; };
   struct Place {
     int16_t group;                                    // the instrument it moves with, -1 none
@@ -89,6 +92,7 @@ struct Bundles {
   void members(uint64_t now);
   void used();
   void preset_texts();
+  void slot_texts();
   bool text_entry(const char* name, const char* format);
   void sums(uint64_t now);
   void head();
@@ -120,6 +124,7 @@ struct Bundles {
   bool keep(uint64_t now);
   void next_text();
   void presets_in();
+  bool slots_in(rmp_slot_map* map, rmp_slot_entry fx[user::kFx]) const;
   void under(char* out, const char* path) const;      // in the project's own folder of samples
   void warn(const char* w);
 
@@ -130,6 +135,7 @@ struct Bundles {
 
   pools::Pools* lists_;
   presets::Lists* pre_;
+  user::Slots* um_;
   card::Index* idx_;
   bool swept_, importing_, playing_, dry_;
   uint8_t st_, phase_;

@@ -4,6 +4,7 @@
 // keeps pictures of the pages. Needs Playwright with its Chromium.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -32,6 +33,12 @@ function tone(n) {
   b.writeUInt32LE(48000, 24), b.writeUInt32LE(96000, 28), b.writeUInt16LE(2, 32), b.writeUInt16LE(16, 34), b.write("data", 36), b.writeUInt32LE(n, 40);
   for (let i = 0; i < n; i++) b[44 + i] = i % 251;
   return b;
+}
+// plugins as ../plugins/catalog.py gives them: files with an EXB's header (nothing here runs them), and their index.json
+function plugins(list) {
+  const exb = list.map(([id, , name]) => { const b = Buffer.alloc(4096); b.write("EXB1", 0), b.writeUInt16LE(0x400, 10), b.write(name, 12), b.write(id, 100); return b; });
+  const entries = list.map(([id, kind, name], i) => ({ board: "expander", id, kind, version: "1.0.0", compatible_from: "1.0.0", name, label: name, size: 4096, sha256: createHash("sha256").update(exb[i]).digest("hex") }));
+  return { exb, index: Buffer.from(JSON.stringify({ schema: 1, entries })) };
 }
 const yes = (name) => page.getByRole("dialog").getByRole("button", { name }).click();
 
@@ -178,7 +185,7 @@ try {
     const list = page.getByRole("region", { name: "JUNO list" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
     await see("The 6-OP FM list is its ROM voices");
     assert.equal(await list.getByRole("listitem").count(), 0);
-    assert.deepEqual(await tabs("Voices sections"), ["Presets"]);
+    assert.deepEqual(await tabs("Voices sections"), ["User machines", "Presets"]);
     const gen = await page.evaluate(async () => {                 // no page of upstream's shows the card's folders yet: asked as one would
       const p = await window.xrt.page(), unit = (await p.boxes()).boxes[0].unit;
       return await new Promise((ok) => {
@@ -199,6 +206,37 @@ try {
     await item("My brass").getByRole("button", { name: "Delete" }).click();
     await yes("Delete");
     await item("My brass").waitFor({ state: "detached" });
+  });
+  await check("user machines: two plugins installed from files, assigned, cleared, and one uninstalled", async () => {
+    await go("/voices/machines");
+    await see("Project ONE");
+    const { exb, index } = plugins([["org.synth", "machine", "SYNTH"], ["org.echo", "effect", "ECHO"]]);
+    const pick = page.getByLabel("Install plugins"), file = (name, buffer) => ({ name, mimeType: "application/octet-stream", buffer });
+    const list = page.getByRole("list", { name: "Installed plugins" }), slot = (list, n) => page.getByRole("list", { name: list }).getByRole("listitem").nth(n);
+    await pick.setInputFiles([file("a.exb", exb[0])]);
+    await see("together with their catalogue");
+    await pick.setInputFiles([file("index.json", index), file("bad.exb", Buffer.concat([exb[0], Buffer.from("x")]))]);
+    await see("bad.exb: not in the catalogue");
+    await pick.setInputFiles([file("index.json", index), file("a.exb", exb[0]), file("b.exb", exb[1])]);
+    await yes("Install");
+    await see("2 of 2 plugins are installed");
+    await list.getByText("org.echo").waitFor();
+    await page.getByLabel("U2 machine").selectOption("org.synth");
+    await slot("Machine slots", 1).getByText("on the card").waitFor();     // (ready when the mod's voice says so: no mod here)
+    await page.getByLabel("UFX1 effect").selectOption("org.echo");
+    await slot("Effect slots", 0).getByText("on the card").waitFor();
+    assert.equal(await page.getByLabel("U1 machine").getByRole("option", { name: "ECHO" }).count(), 0);
+    await shot("4f-machines");
+    const there = async (b) => (await hand(`library?${createHash("sha256").update(b).digest("hex")}`));
+    assert.deepEqual([await there(exb[0]), await there(exb[1])], ["yes", "yes"]);
+    await page.getByRole("button", { name: "Uninstall ECHO" }).click();
+    await page.getByRole("dialog").getByText("UFX1 in this project plays it").waitFor();
+    await yes("Uninstall");
+    await slot("Effect slots", 0).getByText("missing").waitFor();
+    assert.deepEqual([await there(exb[0]), await there(exb[1])], ["yes", "no"]);
+    await page.getByRole("button", { name: "Clear U2" }).click();
+    await yes("Clear");
+    await slot("Machine slots", 1).getByText("empty").waitFor();
   });
   await check("a refused command says why", async () => {
     await go("/log");

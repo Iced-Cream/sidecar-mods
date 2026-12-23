@@ -17,10 +17,10 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
-COMMANDS = ["pool", "lib", "juno", "fm", "preset"]
-PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets",
+COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um"]
+PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets", "/um",
          *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel"))]
-SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets"]
+SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines"]
 LOAD, SAVE = 2, 4                                                 # PROJECT's why
 TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT MT-HT CH-OH CY-CB".split())] + [
     [11, "builtin", "PAD"], [12, "builtin", "BELLS"]]
@@ -636,7 +636,7 @@ def said(x, what):
             os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
         f.seek(0)
         log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
-    return [ln for ln in log if ln.startswith(("pool", "msamp:", "presets:")) and not ln.endswith("on the card and built in")]
+    return [ln for ln in log if ln.startswith(("pool", "msamp:", "presets:", "um:")) and not ln.endswith("on the card and built in")]
 
 
 def read(x, line):

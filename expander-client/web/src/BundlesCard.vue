@@ -94,7 +94,7 @@ watch(paired, (p) => { if (p) { void load(); void poll(); } });
   <Card label="Bundles">
     <p v-if="!paired">Bundles need the pairing.</p>
     <template v-else>
-      <p>A bundle is one file with a project's samples, wavetables, instruments and presets, to keep or to give to another Sidecar.</p>
+      <p>A bundle is one file with a project's samples, wavetables, instruments, presets and user slots, to keep or to give to another Sidecar.</p>
       <p class="small">{{ NOT_YET }}</p>
       <div class="acts">
         <button type="button" :disabled="!!at || !!busy" @click="start('export', { epoch: Math.floor(Date.now() / 1000) })">Export the loaded project</button>

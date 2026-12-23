@@ -46,7 +46,8 @@ struct Manifest {
   int n_formats, sqp, song, slots;
   int n, n_paths, n_missing;
   int n_slots;                     // user machines it names
-  char slot_id[5][32], slot_ver[5][12];
+  char slot_id[5][32], slot_ver[5][12], slot_name[5][12];   // (the last three only written)
+  int slot_no[5], slot_fp[5];
   Entry e[kEntries];
   char path[kPaths][kCardPath];
   char missing[kMissing][kCardPath];

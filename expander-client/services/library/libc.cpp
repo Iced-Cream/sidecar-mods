@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/library/libc.cpp - the C library functions upstream's .sfz reader calls that none of blob/exb.h,
+// services/library/libc.cpp - the C library functions upstream's .sfz reader and slot resolver call that none of blob/exb.h,
 // ../common/svc.cpp and ../play/libc.cpp has: the blob's own (hidden) copies.
 #include <stddef.h>
 #include <stdint.h>
@@ -17,6 +17,11 @@ char* strstr(const char* s, const char* what) {
   for (; *s; ++s)
     if (!strncmp(s, what, n)) return const_cast<char*>(s);
   return nullptr;
+}
+size_t strnlen(const char* s, size_t most) {
+  size_t n = 0;
+  while (n < most && s[n]) ++n;
+  return n;
 }
 int strcasecmp(const char* a, const char* b) {
   const auto low = [](char c) { return c >= 'A' && c <= 'Z' ? c + 32 : (int)(uint8_t)c; };

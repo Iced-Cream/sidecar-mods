@@ -13,6 +13,8 @@ box pool, is checked by sound in `../pool`.
 - `test_presets.py` is the same for the JUNO and 6-OP FM presets: records, the voice that is saved, the mod's messages, a card that
   changes and a 0.5.3 project's lists. How they sound: `../pool/test_presets.py`.
 
+- `test_user_slots.py` has the user slots: assigning, installing and removing, records, projects, the messages to and from the mod, a
+  0.5.3 project's slots, `/um`. The plugins in it are made up: the Library never opens one.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader
@@ -31,7 +33,7 @@ box pool, is checked by sound in `../pool`.
 - `test_bundles.py` has project bundles: exports read with Python's `zipfile`, imports into another card and the same one, damaged
   files, cancels and other projects. With `SIDECAR_FIRMWARE=<sidecar-firmware>` every export is also checked by upstream's
   `tools/bundle.py`, and with `BUNDLE_ORACLE=<...>/core/build/bundle_oracle` too 0.5.3's own bundle job reads what is written
-  here, its fixture is read here, and both import the same bundle into 40 random cards, which come out with the same files.
+  here, its fixture is read here, user slots go there and back, and both import the same bundle into 40 random cards, which come out with the same files.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.
 

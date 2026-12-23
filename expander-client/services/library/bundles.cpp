@@ -18,16 +18,17 @@ constexpr uint32_t kRetryUs = 50000, kPollUs = 20000;
 constexpr int kTries = 200;
 const char kFolder[] = "library/bundle", kPart[] = "library/bundle/part", kShared[] = "/shared/Bundles/", kEnding[] = ".sidecar.zip";
 const char* const kNames[kLists] = {"SAMPLES", "WAVETABLES", "INSTRUMENTS"};
-const char* const kFormats[] = {"samplepool", "wtpool", "instpool", "poolused", "juno", "fm"};
+const char* const kFormats[] = {"samplepool", "wtpool", "instpool", "poolused", "juno", "fm", "slots", "slotnotes", "fxslots"};
 const char* const kEntryNames[] = {"project/samples.pool.txt", "project/wavetables.pool.txt", "project/instruments.pool.txt",
-                                   "project/pool-used.txt", "project/juno.txt", "project/fm.txt"};
-constexpr int kUsedText = 3, kPresetText = 4;
+                                   "project/pool-used.txt", "project/juno.txt", "project/fm.txt",
+                                   "project/slots.txt", "project/slots.inf", "project/fxslots.txt"};
+constexpr int kUsedText = 3, kPresetText = 4, kSlotText = 6, kNoteText = 7, kFxText = 8;
 
 uint32_t least(uint64_t a, uint64_t b) { return (uint32_t)(a < b ? a : b); }
 bool is_file(int kind) { return kind == kSample || kind == kTake || kind == kSfz; }
 bool is_text(int kind) { return kind == kPool || kind == kProject; }
 int text_of(const char* name) {
-  for (int w = 0; w < 6; ++w)
+  for (int w = 0; w <= kFxText; ++w)
     if (txt::same(name, kEntryNames[w])) return w;
   return -1;
 }
@@ -50,8 +51,8 @@ void staged(char out[40], int k) {
 }
 }  // namespace
 
-void Bundles::init(pools::Pools* l, presets::Lists* p, card::Index* i) {   // (the memory comes zeroed)
-  lists_ = l, pre_ = p, idx_ = i, waits_ = "";
+void Bundles::init(pools::Pools* l, presets::Lists* p, user::Slots* u, card::Index* i) {   // (the memory comes zeroed)
+  lists_ = l, pre_ = p, um_ = u, idx_ = i, waits_ = "";
 }
 
 // ---- the jobs
@@ -268,8 +269,35 @@ void Bundles::used() {
   else if (!text_entry(kEntryNames[kUsedText], kFormats[kUsedText])) return;
   to(kPresets);
 }
+void Bundles::slot_texts() {
+  Manifest& m = man_;
+  for (int w = kSlotText; w <= kFxText; ++w) {
+    const int h = w == kFxText;
+    if (um_->locked[h]) {
+      warn("its user slots are not in the bundle: they are locked");
+      continue;
+    }
+    if (!um_->holds(h)) continue;
+    char* t = text_ + text_n_;
+    const int cap = (int)(kTexts - text_n_);
+    text_at_ = text_n_, text_n_ += (uint32_t)(w == kSlotText ? um_->map_text(t, cap) : h ? um_->fx_text(t, cap) : um_->notes_text(t, cap));
+    if (text_n_ > text_at_ && !text_entry(kEntryNames[w], kFormats[w])) return;
+  }
+  for (int s = 0; s < user::kU && !um_->locked[0]; ++s) {   // named to who reads the manifest, as 0.5.3 does
+    const rmp_slot_entry& e = um_->map.slot[s];
+    if (!e.id[0]) continue;
+    const int k = m.n_slots++;
+    m.slots = 1, m.slot_no[k] = s + 1, m.slot_fp[k] = um_->notes.slot[s].fp;
+    txt::copy(m.slot_id[k], sizeof m.slot_id[k], e.id), txt::copy(m.slot_name[k], sizeof m.slot_name[k], um_->offer[s].name);
+    txt::Out o(m.slot_ver[k], sizeof m.slot_ver[k]);
+    user::version_text(&o, e.version);
+  }
+}
 void Bundles::preset_texts() {
   if (sub_ == presets::kKinds) {
+    if (!um_->ready()) return (void)(waits_ = "the project is being read");
+    slot_texts();
+    if (st_ != kPresets) return;                      // (it failed)
     uint64_t all = 0;
     for (int e = 0; e < man_.n; ++e) all += man_.e[e].size;
     if (all + (uint64_t)(man_.n + 1) * 2 * kAlign > kMost) return fail("too big for one bundle: the limit is 4 GB");
@@ -864,7 +892,11 @@ void Bundles::rows_in(uint64_t now) {
     return next_text();
   }
   if (list_ == kPresetText) {
-    if (dry_) return phase(pPlan, 0), got_ = false, to(kGroups);
+    if (dry_) {
+      rmp_slot_entry fx[user::kFx];
+      if (!slots_in(nullptr, fx)) return fail("the bundle's user slots cannot be read");
+      return phase(pPlan, 0), got_ = false, to(kGroups);
+    }
     return lists_->old_done(), got_ = false, to(kPresetsIn);
   }
   const char *t = text_ + text_off_[list_], *format = kFormats[list_];
@@ -962,9 +994,21 @@ void Bundles::row_in(const old::Line& o) {
   inst_ = o.code, inst_n_ = 0, inst_has_ = e.has_sha;
   memcpy(inst_sha_, e.sha, 32);
 }
+// The user slots it has, read into both; an empty one is no slot. False: they cannot be read
+bool Bundles::slots_in(rmp_slot_map* map, rmp_slot_entry fx[user::kFx]) const {
+  rmp_slot_map m;
+  char names[user::kFx][user::kName];
+  memset(&m, 0, sizeof m), memset(fx, 0, sizeof(rmp_slot_entry) * user::kFx);
+  if (has_[kSlotText] && !rmp_slots_parse(text_ + text_off_[kSlotText], text_len_[kSlotText], &m)) return false;
+  if (map) *map = m;
+  return !has_[kFxText] || user::Slots::parse_fx(text_ + text_off_[kFxText], (int)text_len_[kFxText], fx, names);
+}
 void Bundles::presets_in() {
-  if (sub_ < presets::kKinds && !pre_->ready()) return (void)(waits_ = "the project is being read");
+  if ((sub_ < presets::kKinds && !pre_->ready()) || !um_->ready()) return (void)(waits_ = "the project is being read");
   if (sub_ == presets::kKinds) {
+    if (has_[kSlotText] || has_[kNoteText])
+      um_->take_map(text_ + text_off_[kSlotText], has_[kSlotText] ? (int)text_len_[kSlotText] : 0, text_ + text_off_[kNoteText], has_[kNoteText] ? (int)text_len_[kNoteText] : 0);
+    if (has_[kFxText]) um_->take_fx(text_ + text_off_[kFxText], (int)text_len_[kFxText]);
     txt::Out o(msg_, sizeof msg_);
     o.raw("imported into ").raw(name_).raw(": ").num((uint32_t)n_put_).raw(" files written, ").num((uint32_t)n_reuse_);
     o.raw(" already on the card. Save the project on the Rytm to keep it; load it again to take the import back.");
@@ -1061,6 +1105,8 @@ void Bundles::act(const Ask& a, bool playing, txt::Out* o) {
       if (has_[w] && lists_->l[w].locked) no = "a list of this project is locked: see Pool";
     for (int k = 0; !no && k < presets::kKinds; ++k)
       if (has_[kPresetText + k] && pre_->l[k].locked) no = "a preset list of this project is locked";
+    if (!no && !um_->ready()) no = "the project is being read: try again";
+    if (!no && ((has_[kSlotText] && um_->locked[0]) || (has_[kFxText] && um_->locked[1]))) no = "the user slots of this project are locked";
     if (!no) phase(pStage, new_bytes_), to(kClear);
   }
   status_json(o, no);
@@ -1086,7 +1132,7 @@ void Bundles::plan_json(txt::Out* o) {
     else if (x.kind == kPackage) ++packs;
     else if (x.kind == kRytm) ++rytm;
     else if (x.kind == kPool) old_lists += w < 0;
-    else if (w < 0 && !txt::starts(x.name, "project/slots.") && !txt::same(x.name, "project/fxslots.txt")) ++other;
+    else if (w < 0) ++other;
   }
   o->raw("{\"ok\":true,\"bundle\":").json(file_ + 7).raw(",\"from\":{\"name\":").json(man_.rytm_name[0] ? man_.rytm_name : man_.key);
   o->raw(",\"key\":").json(man_.key).raw(",\"created\":").json(man_.created).raw(",\"sidecar\":").json(man_.sidecar);
@@ -1108,10 +1154,21 @@ void Bundles::plan_json(txt::Out* o) {
     first = false;
   }
   o->raw("],\"not_yet\":{\"patterns\":").num((uint32_t)seq).raw(",\"songs\":").num((uint32_t)songs).raw(",\"kits\":").num((uint32_t)other);
-  o->raw(",\"old_lists\":").num((uint32_t)old_lists).raw(",\"rytm\":").num((uint32_t)rytm).raw(",\"machines\":[");
-  for (int i = 0; i < man_.n_slots; ++i) o->raw(i ? "," : "").json(man_.slot_id[i]);
-  if (!man_.n_slots && packs) o->json("user machines");
-  o->raw("]},\"n_missing\":").num((uint32_t)man_.n_missing).raw(",\"missing\":[");
+  o->raw(",\"old_lists\":").num((uint32_t)old_lists).raw(",\"rytm\":").num((uint32_t)rytm).raw(",\"packages\":").num((uint32_t)packs);
+  o->raw("},\"slots\":[");                          // [the slot, its plugin's id and version, whether that is installed here]
+  rmp_slot_map map;
+  rmp_slot_entry fx[user::kFx];
+  slots_in(&map, fx), first = true;
+  for (int s = 0; s < user::kAll; ++s) {
+    const bool effect = s >= user::kU;
+    const rmp_slot_entry& e = effect ? fx[s - user::kU] : map.slot[s];
+    if (!e.id[0]) continue;
+    o->raw(first ? "[" : ",[").raw(effect ? "\"UFX" : "\"U").num((uint32_t)(effect ? s - user::kU : s) + 1).raw("\",").json(e.id).raw(",\"");
+    user::version_text(o, e.version), o->raw(um_->known.find(e.id, e.version, effect) >= 0 ? "\",true]" : "\",false]"), first = false;
+  }
+  int now = 0;
+  for (int s = 0; s < user::kAll; ++s) now += um_->offer[s].state && (has_[s < user::kU ? kSlotText : kFxText]);
+  o->raw("],\"slots_now\":").num((uint32_t)now).raw(",\"n_missing\":").num((uint32_t)man_.n_missing).raw(",\"missing\":[");
   for (int i = 0; i < man_.n_missing && i < 20; ++i) o->raw(i ? "," : "").json(man_.missing[i]);
   o->raw("]}");
 }

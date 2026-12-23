@@ -22,7 +22,7 @@ constexpr int kRowsBite = 16, kCodesBite = 128;   // a step's work
 // The longest answer: 127 rows of 380 characters (a name and a path of quotes only), 1016 unused rows of 5, and the head
 constexpr int kText = 56 * 1024;
 
-inline const char kHello[] = R"({"name":"Library","topics":[],"commands":["pool","lib","juno","fm","preset"],"paths":["/pool","/fs/ls","/fs/del","/fs/mkdir","/fs/mv","/lists","/presets","/bundle/status","/bundle/plan","/bundle/export","/bundle/verify","/bundle/import","/bundle/cancel"],"sections":["/library/pool","/library/files","/library/projects","/voices/presets"]})";
+inline const char kHello[] = R"({"name":"Library","topics":[],"commands":["pool","lib","juno","fm","preset","um"],"paths":["/pool","/fs/ls","/fs/del","/fs/mkdir","/fs/mv","/lists","/presets","/um","/bundle/status","/bundle/plan","/bundle/export","/bundle/verify","/bundle/import","/bundle/cancel"],"sections":["/library/pool","/library/files","/library/projects","/voices/presets","/voices/machines"]})";
 
 // The page names a card's file as 0.5.3 does, "/Samples/kick.wav" (pools.cpp on_card), and puts "/Samples/" before what
 // a row shows when it is to be replaced: a row's path goes there without it, other folders' as they are

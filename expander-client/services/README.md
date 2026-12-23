@@ -150,7 +150,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
 - **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
-  user slots, the recorder and the sampler, and of a bundle what is named below.
+  the recorder and the sampler, and of a bundle what is named below.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -318,7 +318,7 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 | `GET plan` | what the import would write, reuse, move, replace and leave out |
 | `POST import`, `POST cancel` | the import as planned, or not |
 
-- **In it**: the three lists, the rows seen playing, the JUNO and FM presets, and every sample and instrument they name, with the
+- **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
   instruments' own samples. **Not yet**: patterns, the LFO, INSERT and scene settings, songs and the sampler's unused takes. The page says so, and
   an import counts what the bundle has of them.
 - **The same format as 0.5.3's**, to the byte for the same contents: each reads what the other wrote. The service writes the ZIP
@@ -336,8 +336,9 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 - **Differs from 0.5.3**: contents the card has under another name are found when the index is whole, where 0.5.3 knows only
   what it has hashed so far. Samples that an instrument names with `../` move with it, and an instrument the card has already is
   copied when a sample it names goes elsewhere; in 0.5.3 both lose the sample. The same contents at two places are in a
-  bundle twice. A path over 120 characters with `/shared` gets a short name, or for an instrument is left out with its samples. User
-  machines are named, not installed. There is no backup of the project before an import.
+  bundle twice. A path over 120 characters with `/shared` gets a short name, or for an instrument is left out with its samples. The
+  plugins themselves are not in it: 0.5.3's packages (`.rmp`) cannot run here, and a service cannot read the card's library.
+  The plan says which are not installed, and a slot fills when its plugin is. There is no backup of the project before an import.
 - **As in 0.5.3**: a sample that two instruments name from where they are moves with the first, and the second may not find it.
 - **Limits**, upstream's: 4096 entries, 8192 paths, 4 GB. The page sends at most 64 MB; a longer one goes into
   `Expander/shared/Bundles` with a computer.
@@ -345,6 +346,29 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 - **Step times** for a bundle of 820 files, 254 of them moved, with 60 instruments of 100 samples each, on a cloud machine: all but 137 of
   40,000 steps took 25 us at most, about 75 us on a Pi 4 by the host x 3 rule. 42 took over 33 us there, 57 at the longest;
   that is most likely the machine's own scheduling, but it was not looked into. Not measured on a Pi.
+
+**The user slots** (`user_slots.h`, `known_plugins.h`; upstream's `core/user/um.cpp`): which plugin the machine slots U1 to U5
+and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
+
+| Words after `um=` | |
+|---|---|
+| `assign:1:<id>`, `clear:1`, `put:1:<id>:<version>:<name>`, `empty:1`, `fx:1:<id>` (`-` for none), `rescan` | 0.5.3's |
+| `add:<id>` and eight more fields with tabs between them, `remove:<sha256>` | from the page, once it put a plugin's file into the card's library, or before it takes it out |
+
+- **The hash goes page, Library, client mod** (decided 2026-12-21). A service cannot look into the card's library, and the file does
+  not say its plugin's id. So the page passes both, and a note of each plugin is kept in the mod's own folder
+  (`plugins/<hash>.txt`, 64 at most). A slot keeps the hash too, and the mod hears it when the project opens (`'U' 'S'`).
+- **Which slot plays what** is worked out by upstream's own code (`rmp_resolve.cpp`): the slots kept with the project, what its sounds
+  use, or for a project with neither, the slots of the one before it.
+- **Kept in the project's records**, 0x160 the machines and 0x161 the effects, with the pool lists' rules: saved, reloaded and copied
+  with the project, and one that is newer or damaged is locked and not written over. **A 0.5.3 project's slots** are taken over when it is
+  first opened, by the rules above, `pool=import:<key>` too.
+- **A slot whose plugin is not installed** keeps its name and shows as missing. It fills when that plugin is installed, in the same
+  version or a newer one that says it is compatible.
+- **Differs from 0.5.3**: `assign` refuses an effect for a machine slot, and `fx` a machine. `um=reload`, `save`, `presets` and `fxbudget`
+  are not here: loading a plugin is the runtime's, and a plugin's own presets come later.
+- **Not wired into the client yet**: it has to offer the hash it hears, say what became of it (`'U' 'R'`), and tell what the project's
+  sounds use (`'U' 'P'`). Until then the page shows an assigned slot as "on the card", not as ready. The Rytm's USER SLOTS page is a later part.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
