@@ -106,8 +106,10 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 #define core_text_draw sc_text_draw
 #define core_font_height(f) ((void)(f), 5)
 #define core_led sc_led_set
+/* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
+static int32_t sc_src_ids[53][8] = { [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 } };
+#define SM_SRC_IDS(m) sc_src_ids[m]
 /* midi.c's */
-volatile uint8_t core_sample_mute[8];
 #define MI_DISABLE fc_disable
 #include <analog-rytm-mk2/machines.h>
 static int sc_v_trig, sc_v_vel, sc_v_rel;
@@ -129,7 +131,7 @@ struct xb_decl xr_core_decl = { .mod = &xr_core, .items = sc_core_items, .nitems
 struct xb_decl *const xb_decls[] = { &sc_decl, 0 };
 struct xr_mod *const xr_mods[] = { &sc_xr, 0 };
 const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &sc_machine_juno,
-  &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable,
+  &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable, &sc_machine_dsps, &sc_machine_sampler,
   &sc_machine_u1, &sc_machine_u2, &sc_machine_u3, &sc_machine_u4, &sc_machine_u5 };
 
 void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {
@@ -381,6 +383,33 @@ int sc_midi_knob(int page, int k) {
 }
 int sc_midi_no_list(int id) { return mi_no_list(id); }
 const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_REC + k, 0); return f ? f->label : ""; }
+
+/* --- samples.c --- */
+int sc_src_id(int m, int k) { return sc_src_ids[m][k]; }
+int sc_smpl_id(int page, int k) {                       /* knob k of SMPL page 4 or 5, -1 where stock's page stays */
+  const struct core_page *p = (page == sm_page.page ? sm_page : sm_page2).info(page);
+  return p ? p->ids[k] : -1;
+}
+/* record id's label for a sound (0: the current track's), its look, range and default; a destination list's with dst */
+const char *sc_smpl_label(int id, void *sound, int dst) {
+  const struct core_knob_face *f;
+  core_face_dst = dst;
+  f = sm_faces.face(id, sound);
+  core_face_dst = 0;
+  return f ? f->label : 0;
+}
+int sc_smpl_face(int id, int what) {
+  const struct core_knob_face *f = sm_faces.face(id, 0);
+  return !f ? -1 : what == 0 ? f->look : what == 1 ? f->max : f->def;
+}
+const char *sc_smpl_text(int id, int value) {
+  static char buf[16];
+  struct core_text c = { 0, id, value, buf };
+  buf[0] = 0;
+  return sm_params.text(&c) == CORE_TEXT_DONE ? buf : 0;
+}
+int sc_samples(void) { return sc_decl.samples; }
+int sc_lib_inv(void) { return sc_reqs[LIB_REQ].inv ? sc_reqs[LIB_REQ].inv[0] : 0; }
 
 /* --- users.c ---------------------------------------------------------------------------------------------------------- */
 int sc_library(void) { return lib.inst; }

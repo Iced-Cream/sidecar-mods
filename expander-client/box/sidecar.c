@@ -20,9 +20,9 @@
  * the payload is read by the core (core_payload flashed, dl_payload_read from the +Drive).
  *
  * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages
- * (WP6.1), P9..P16 on the SMPL page (smpl_machines), the sample machines (DSP SAMPLE, SAMPLER, GRANULAR, CHOP,
- * MULTISAMPLE, LIVE IN: parked until the box pool), poly tracks (WP1.4's group plays N). The MIDI machine is midi.c's, the
- * user slots U1..U5 and UFX1..UFX4 users.c's.
+ * (WP6.1), the sample machines GRANULAR, CHOP, MULTISAMPLE and
+ * LIVE IN, poly tracks (WP1.4's group plays N). DSP SAMPLE's and SAMPLER's pages are
+ * samples.c's, the MIDI machine is midi.c's, the user slots U1..U5 and UFX1..UFX4 users.c's.
  *
  * Sounds saved by upstream 0.5.3 (decided 2026-12-20): see "0.5.3's sounds" at the end.
  *
@@ -43,26 +43,34 @@
 #endif
 
 /* A machine's slot: 0.5.3's own (0021's FM_MACHINE 40, JUNO_MACHINE 41, DD_MACHINE 42, EXT_MACHINE 44, WT_MACHINE
-   46, DSP_MACHINE 51, the user slots 35..39), so a kit saved with upstream 0.5.3 loads with the same machines (decided 2026-12-20). Each has
-   all eight knob records. The linker names each as the resource machine:<slot> and refuses a second claim; other
+   46, DSP_MACHINE 51, DSPS_MACHINE 45, SAMPLER 43, the user slots 35..39), so a kit saved with upstream 0.5.3 loads with the same machines (decided 2026-12-20). 45 and 43 lack some of
+   the eight knob records (below), the others have them all. The linker names each as the resource machine:<slot> and refuses a second claim; other
    mods' machines by count (machine_knobs) are given slots past these. */
-#define SC_SLOT(i) ((i) == 0 ? 44 : (i) == 1 ? 41 : (i) == 2 ? 51 : (i) == 3 ? 40 : (i) == 4 ? 42 : (i) == 5 ? 46 : 29 + (i))
+#define SC_SLOT(i) ((i) == 0 ? 44 : (i) == 1 ? 41 : (i) == 2 ? 51 : (i) == 3 ? 40 : (i) == 4 ? 42 : (i) == 5 ? 46 : \
+                    (i) == 6 ? 45 : (i) == 7 ? 43 : 27 + (i))
 
 /* The machines, in items.toml's order: machine i plays item i, and U1..U5 the items U1..U5. */
-enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_USER1, SC_NMACH = SC_USER1 + 5 };
+enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_DSPS, SC_SAMPLER, SC_USER1, SC_NMACH = SC_USER1 + 5 };
 _Static_assert(SC_ITEMS_SEND_FX == SC_USER1 && SC_ITEMS_TRACK_OUT == SC_USER1 + 1 && SC_ITEMS_PLAY == SC_USER1 + 2 &&
                SC_ITEMS_LIBRARY == SC_USER1 + 3,
                "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play and Library");
 _Static_assert(SC_ITEMS_U5 == SC_ITEMS_U1 + 4 && SC_ITEMS_UFX1 == SC_ITEMS_U1 + 5 && SC_ITEMS_UFX4 == SC_ITEMS_U1 + 8 &&
                SC_ITEMS_COUNT == SC_ITEMS_UFX4 + 1, "items.toml ends with U1..U5 and UFX1..UFX4");
 _Static_assert(SC_ITEMS_PLAITS == SC_PLAITS && SC_ITEMS_JUNO == SC_JUNO && SC_ITEMS_DAISYSP == SC_DAISYSP &&
-               SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE,
+               SC_ITEMS_6_OP_FM == SC_FM && SC_ITEMS_MD == SC_MD && SC_ITEMS_WAVETABLE == SC_WAVETABLE &&
+               SC_ITEMS_DSP_SAMPLE == SC_DSPS && SC_ITEMS_SAMPLER == SC_SAMPLER,
                "items.toml's order is the machines' order");
 
 /* a live sound's word for sound index i (see "0.5.3's sounds") */
 #define SC_LIVE_WORD(i) (0x14 + 2 * (i))
+#define SC_LIVE_MACHINE 104                             /* and its machine byte */
 
-/* value texts */
+/* value texts, from the sound's word (8.8): the zones are the services' (upstream's), value x n / 128 */
+static int sc_zone(int32_t value, int n) {
+  int32_t i = (value * n) >> 15;
+  return i < 0 ? 0 : i > n - 1 ? n - 1 : (int)i;
+}
+/* and what they write */
 static int sc_put(char *buf, const char *s) {
   int n = 0;
   while (s[n] && n < 11) { buf[n] = s[n]; n++; }
@@ -78,8 +86,6 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
   buf[n] = 0;
   return 1;
 }
-
-#define SC_LIVE_MACHINE 104                             /* a live sound's machine byte */
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
    (control services, 13 and 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
@@ -110,6 +116,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "trackout.c"
 #include "play.c"
 #include "play_pages.c"
+#include "samples.c"
 #include "midi.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
@@ -175,6 +182,8 @@ static const struct xn_page sc_pages[] = { TRK_PAGE };
 static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
                            .page_want = pl_page_want,
+                           .samples = 1,                /* Library's rows and the sample machines: the core's box sample pool */
+
                            .pages = sc_pages, .npages = sizeof sc_pages / sizeof sc_pages[0],
                            .keys = sc_keys, .nkeys = sizeof sc_keys / sizeof sc_keys[0] };
 
@@ -192,6 +201,12 @@ static struct xr_machine sc_machines[SC_NMACH] = {
   SC_MACH(SC_FM, "6-OP FM", "6OP"),
   SC_MACH(SC_MD, "MD", "MD"),
   SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL"),
+  /* P9..P16 too, the sample words (samples.c); SAMPLER has no use for P1..P8 */
+#define SC_MACH16(i, nm, lb, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = { __VA_ARGS__ }, \
+                                    .nparam = 16, .base = nm, .base_label = lb, .name = nm, .label = lb }
+  SC_MACH16(SC_DSPS, "DSP SAMPLE", "DSPS", 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
+  SC_MACH16(SC_SAMPLER, "SAMPLER", "SMPR", XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE,
+            8, 9, 10, 11, 12, 13, 14, 15),
 #define SC_USER(k) { .slot = USR_SLOT0 + (k), .item = SC_ITEMS_U1 + (k), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
                      .base = usr_base[k], .base_label = usr_label[k] }
   SC_USER(0), SC_USER(1), SC_USER(2), SC_USER(3), SC_USER(4),
@@ -211,7 +226,7 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
 /* What Play is told of a track (33): upstream's voice byte, the voice's number and the machine's flag */
 static int sc_voice_byte(int track) {
   static const uint8_t voice[12] = { 0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6 };
-  static const uint8_t flag[SC_NMACH] = { 0x00, 0x08, 0x10, 0x48, 0x40, 0x28, 0x50, 0x58, 0x60, 0x68, 0x70 };
+  static const uint8_t flag[SC_NMACH] = { 0x00, 0x08, 0x10, 0x48, 0x40, 0x28, 0x20, 0x20, 0x50, 0x58, 0x60, 0x68, 0x70 };
   const struct xr_machine *m = xr_track(track, 0, 0);
   if (mi_on(track)) return voice[track];                /* no flag is left for the MIDI machine: mi_tracks */
   return m >= sc_machines && m < sc_machines + SC_NMACH ? voice[track] | flag[m - sc_machines] : PL_NONE;
@@ -245,11 +260,6 @@ static int sc_voice_byte(int track) {
 #define SC_BIPOL { 40, 0 }
 #define SC_NAME { 41, 0 }
 
-/* value texts, from the sound's word (8.8): the zones are the services' (upstream's), value x n / 128 */
-static int sc_zone(int32_t value, int n) {
-  int32_t i = (value * n) >> 15;
-  return i < 0 ? 0 : i > n - 1 ? n - 1 : (int)i;
-}
 /* PLAITS' 17 models (0021's ext_engine_names, curated 2026-10-09) */
 static const char sc_plaits_eng[17][8] = { "VA VCF", "PHASDST", "WAVTERR", "STRMACH", "CHIPTUN", "VA", "WAVSHAP",
   "2OP FM", "GRANULR", "HARMONC", "WAVETBL", "CHORDS", "SPEECH", "SWARM", "PARTICL", "STRING", "MODAL" };
@@ -293,6 +303,8 @@ static int sc_text_wavetable(int32_t k, int32_t v, char *buf) {
 static const struct core_machine_fns sc_fns_plaits = { sc_text_plaits, 0 };
 static const struct core_machine_fns sc_fns_juno = { sc_text_juno, 0 };
 static const struct core_machine_fns sc_fns_daisysp = { sc_text_daisysp, 0 };
+static int sc_text_dsps(int32_t k, int32_t v, char *buf) { return k == 1 ? sc_text_daisysp(k, v, buf) : 0; }
+static const struct core_machine_fns sc_fns_dsps = { sc_text_dsps, 0 };
 static const struct core_machine_fns sc_fns_fm = { sc_text_fm, 0 };
 static const struct core_machine_fns sc_fns_wavetable = { sc_text_wavetable, 0 };
 
@@ -333,6 +345,18 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetab
          K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WARP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
 
+/* DSP SAMPLE: its slot has records for 9..12, 15 and 16, and core-ar2 lends it two of a TEST machine no mod fills. A shows SMP
+   and ENG is on the SMPL page (samples.c). MIX is 0 at first, 0.5.3's: the sample alone, the resonator an option. P6 has
+   0.5.3's label; its host never read it, and neither does the service */
+static const struct core_machine_look sc_looks_dsps[8] = { SC_LEVEL, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_TUNE };
+const struct core_machine sc_machine_dsps = { SC_SLOT(SC_DSPS), xr_engine, -1, 0xFF,
+  SC_FLAGS | CORE_MACHINE_DESTS | CORE_MACHINE_BORROW, sc_machines[SC_DSPS].name, sc_machines[SC_DSPS].label, {
+  K("Level", "LEV", 100), K("Engine", "ENG", 45), K("Structure", "STR", 64), K("Brightness", "BRI", 64),
+  K("Damping", "DMP", 64), K("Mix", "MIX", 0), K("Seed", "SEED", 64), KC("Tune", "TUN", 64) }, sc_looks_dsps, &sc_fns_dsps };
+/* SAMPLER: every knob is a sample word (samples.c), so the slot's own records show nowhere and stay stock's */
+const struct core_machine sc_machine_sampler = { SC_SLOT(SC_SAMPLER), xr_engine, -1, 0xFF, 0, sc_machines[SC_SAMPLER].name,
+  sc_machines[SC_SAMPLER].label, { { 0 } }, 0, 0 };
+
 /* the user slots: any plugin's P1..P8, so plain names and dials */
 #define SC_USER_ENTRY(sym, k) \
   SC_ENTRY(sym, SC_USER1 + (k), sc_looks_md, 0, K("Param 8", "P8", 64), K("Param 1", "P1", 64), K("Param 2", "P2", 64), \
@@ -371,7 +395,7 @@ const struct core_machine sc_machine_midi = { MI_SLOT, mi_engine, -1, 0xFF,
  * Upstream 0.5.3 kept P1..P8 at sound indices 9..16 (ext_render's report: block word k is P(k+1)) and patched the SRC
  * page to show index 9 on A. core-ar2 shows index 9 on H, so this mod keeps P8 at index 9 and P1..P7 at 10..16
  * (above). A sound 0.5.3 saved is turned round once as it loads (core-ar2 0.20's ev_store_adopt, on every load path:
- * project, library, pool, SysEx, copy): when its machine is one of these six or a user slot, index 9 takes its P8 (index 16) and
+ * project, library, pool, SysEx, copy): when its machine is one of these eight or a user slot, index 9 takes its P8 (index 16) and
  * 10..16 its P1..P7 (9..15).
  *   - Which sounds: only those handed over with no layout ID (id 0). 0.5.3 used no core storage, so its sounds carry
  *     none; this mod declares a sound field (sc_conv, set on each sound turned round), so every sound a build of it
@@ -384,7 +408,7 @@ const struct core_machine sc_machine_midi = { MI_SLOT, mi_engine, -1, 0xFF,
  *     kit saved by 0.5.3.
  *   - Patterns: 0.5.3's p-locks of P1..P8 are keyed by sound index too. core-ar2 0.38 hands each pattern of a project
  *     with no layout ID to the same handler once the whole project has loaded (STORE_PATTERN); for each track whose
- *     sound in the pattern's kit is one of these six machines, core_pattern_locks_map turns the track's locks round
+ *     sound in the pattern's kit is one of these machines, core_pattern_locks_map turns the track's locks round
  *     the same way (code 16 to 9, 9..15 to 10..16) and core writes them into the stored project, so it happens once.
  *     A trig's sound lock to a pool sound is not looked at: the kit's sound decides. */
 #ifndef SC_MARK                                         /* the host test counts the marks instead */

@@ -27,7 +27,8 @@
 static struct {
   volatile uint16_t on;                 /* the tracks Play has as MIDI */
   volatile uint8_t due[12];             /* all of a track's values are to be sent */
-  uint16_t is, was;                     /* the tracks on the machine; those that were before a machine is set */
+  uint16_t is;                          /* the tracks on the machine */
+  uint8_t was[12];                      /* what each track's sample words were before a machine is set (MI_SAMPLE ..) */
   uint8_t settle[12];
   struct { uint16_t sent[MI_P]; uint8_t track, hold, trig, rel, note, vel, seq; } v[8];   /* audio interrupt */
 } mi;
@@ -114,13 +115,18 @@ static void mi_told(int again) {        /* Play has the 33 */
   for (t = 0; t < 12; t++) if (fresh >> t & 1) mi.due[t] = 1;
   mi.on = (uint16_t)on;
 }
-/* A track's eight words change hands with the machine: the sample's are kept as it goes on, VAL1..SEL4 as it leaves, and
-   each side is given back what it had. Kept with the sound's address and name, and dropped as its kit is loaded again, so
-   that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8), VAL1..SEL4 0. RAM only */
+/* A track's eight sample words change hands with the machine: they are a sample's, this machine's VAL1..SEL4, or DSP SAMPLE's
+   and SAMPLER's P9..P16 (samples.c; one kind, so their sample stays from one to the other, as in 0.5.3). What a side had
+   is kept as the track leaves it and given back as it returns. Kept with the sound's address and name, and dropped as its kit
+   is loaded again, so that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8),
+   VAL1..SEL4 0, and P9..P16 0.5.3's, with SMP OFF. RAM only */
 #define MI_NAME 4                       /* a live sound's name, 16 bytes */
-enum { MI_SAMPLE, MI_VALS };
-static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[2][8]; } mi_old[12];
-static const uint16_t mi_new[2][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP BR STA END LOP LEV */
+enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_KINDS };
+static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[MI_KINDS][8]; } mi_old[12];
+static const uint16_t mi_new[MI_KINDS][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
+                                              { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV */
+static int mi_kind(int machine) { return machine == MI_SLOT ? MI_VALS : sm_slot(machine) ? MI_ROWS : MI_SAMPLE; }
+static int mi_kind_on(int t) { return mi_kind(sm_machine(sm_sound(t))); }
 static void mi_swap(int t, int keep, int give) {
   void *pat = core_current_pattern_item();
   const uint8_t *snd = pat ? core_pattern_sound(pat, t) : 0;
@@ -161,22 +167,23 @@ void mi_kit(int32_t kit, int32_t how) {
    the live item, so the machine is read from the track's */
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track);
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
-  int was, on;
+  int was, is;
   (void)sound;
   if (track < 0 || track > 11) return;
-  on = mi_on(track);                    /* stock can return without writing */
+  is = mi_kind_on(track);               /* stock can return without writing */
   if (pre) {
-    /* the sample list, left open, would write its slot into VAL3: NO first, so that the sample's slot is what is kept */
-    if (machine == MI_SLOT && !on) core_sample_list_close(track, 1);
-    mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)on << track);
+    /* the sample list, left open, would write its slot into word 19: NO first, so that the sample's slot is what is kept */
+    if (is == MI_SAMPLE && mi_kind(machine) != MI_SAMPLE) core_sample_list_close(track, 1);
+    mi.was[track] = (uint8_t)is;
     return;
   }
-  was = mi.was >> track & 1;
-  if (on == was) return;
-  if (!on) { mi_swap(track, MI_VALS, MI_SAMPLE); return; }
-  mi.settle[track] = MI_SETTLE;
-  mi.on &= (uint16_t)~(1u << track);
-  mi_swap(track, MI_SAMPLE, MI_VALS);
+  was = mi.was[track];
+  if (is == was) return;
+  if (is == MI_VALS) {
+    mi.settle[track] = MI_SETTLE;
+    mi.on &= (uint16_t)~(1u << track);
+  }
+  mi_swap(track, was, is);
 }
 
 /* --- the SMPL page: stock's records under this machine's names and range ------------------------------------------------ */
@@ -203,13 +210,13 @@ static const struct core_page *mi_info(int32_t page) {
   return mi_here() ? &p : 0;
 }
 const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
-/* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
-int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
-/* ev_tick: a sample list still open over a MIDI sound that came with a kit or a pattern goes, and writes nothing */
+/* VAL3's record is SMP's, whose knob opens the project's sample list: here it is a value, and on samples.c's machines a row */
+int mi_no_list(int32_t id) { return id == MI_REC + 2 && (mi_here() || sm_here()); }
+/* ev_tick: a sample list still open over a sound of these machines that came with a kit or a pattern goes, and writes nothing */
 void mi_tick(void *ctrl);
-void mi_tick(void *ctrl) { (void)ctrl; if (mi_here()) core_sample_list_close(core_current_track(), 0); }
-/* VAL3's word is the sample slot's, and stock would move it with the sample as the sound is loaded */
-int mi_no_sample(const void *snd) { return mi_is(snd); }
+void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
+/* The word is not a sample slot's here, and stock would move it with the sample as the sound is loaded */
+int mi_no_sample(const void *snd) { return mi_is(snd) || sm_slot(sm_machine(snd)); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;

@@ -31,11 +31,11 @@ RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
 PLAY_REQ, LIB_REQ = 12, 14
 PAYLOAD_ID = 0x5C1D0001
-SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
-LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
+SLOTS = [44, 41, 51, 40, 42, 46, 45, 43]     # 0.5.3's slots, in LABELS' order
+LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE", "DSP SAMPLE", "SAMPLER"]
 USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
 ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY"]   # the machines' services, the mod's other four; then USERS, and the core's own
-BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
+BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i if i < 6 else 20 + i) for i in range(8)]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
@@ -136,13 +136,13 @@ def on(w, track, machine):
 
 
 def blk(*words):
-    return (ctypes.c_uint16 * 8)(*(list(words) + [0] * (8 - len(words))))
+    return (ctypes.c_uint16 * 16)(*(list(words) + [0] * (16 - len(words))))
 
 
 def test_the_tables_name_upstreams_machines_on_every_track(w):
-    names = [w.lib.sc_name(m).decode() for m in range(6)]
+    names = [w.lib.sc_name(m).decode() for m in range(8)]
     assert names == LABELS
-    for m in range(6):
+    for m in range(8):
         assert (w.lib.sc_entry(m, 0), w.lib.sc_entry(m, 1), w.lib.sc_entry(m, 2), w.lib.sc_entry(m, 3)) == \
             (SLOTS[m], -1, 0xFF, 1)                     # its slot, no home, every voice, names the core's
     # A..H as upstream's pages: knobs[0] is H (sound index 9)
@@ -272,7 +272,7 @@ def test_mute_ramps_the_tracks_route(w):
 
 
 
-@pytest.mark.parametrize("machine,layout_id,turned", [(0, 0, True), (5, 0, True), (None, 0, False), (0, 77, False)])
+@pytest.mark.parametrize("machine,layout_id,turned", [(0, 0, True), (5, 0, True), (6, 0, True), (None, 0, False), (0, 77, False)])
 def test_a_sound_saved_by_053_is_turned_round_once_as_it_loads(w, machine, layout_id, turned):
     snd = (ctypes.c_uint8 * 152)()
     snd[104] = SLOTS[machine] if machine is not None else 3        # one of the six, or a stock machine

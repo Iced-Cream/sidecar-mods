@@ -19,6 +19,10 @@ file = "md.exb"
 [[item]]
 file = "wavetable.exb"
 [[item]]
+file = "dsps.exb"
+[[item]]
+file = "sampler.exb"
+[[item]]
 file = "sendfx.exb"
 [[item]]
 file = "trackout.exb"

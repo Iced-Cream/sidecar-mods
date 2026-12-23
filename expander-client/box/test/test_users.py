@@ -9,7 +9,7 @@ import pytest
 from test_client import GAIN_UNITY, LIB_REQ, NONE14, blk, make_blob, on, sha, w  # noqa: F401
 from test_sendfx import P2, TYPE, knob, params, play, put, routes, text
 
-PLAITS, JUNO, U1, U2 = 0, 1, 6, 7
+PLAITS, JUNO, U1, U2 = 0, 1, 8, 9
 EMPTY, PLAYS, GONE = 0, 1, 2
 NONE, RUNS, ABSENT, REFUSED = 0, 1, 2, 3
 UFX = 64

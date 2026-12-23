@@ -1,10 +1,10 @@
 {
- "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/users.c, box/sendfx.c, box/trackout.c, box/play.c and box/play_pages.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
+ "_comment": "The Sidecar client mod on the expander (port plan WP2.2), box/sidecar.c, box/users.c, box/samples.c, box/midi.c, box/sendfx.c, box/trackout.c, box/play.c and box/play_pages.c. tools/build_client.py adds the version, the include paths, the payload id and the payload. One elemod, flashed or loaded from +Drive /mods.",
  "id": "sidecar",
  "title": "Sidecar",
  "category": "Expander",
  "license": "GPL-3.0-or-later",
- "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE on every track, each played by its render service on the Pi through the track's voice. U1 to U5 play the plugins the project's user slots hold, and UFX1 to UFX4 are send FX. Two send FX a kit: SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; UP + TRIG, UP + T6 and UP + RIGHT open its SEQ, SONG and FILL pages. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
+ "description": "Sidecar's machines on the expander: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE and SAMPLER on every track, each played by its render service on the Pi through the track's voice. The two sample machines play the samples of the project's list on Library's page. U1 to U5 play the plugins the project's user slots hold, and UFX1 to UFX4 are send FX. Two send FX a kit: SEND FX 1 and 2 behind DELAY and REVERB on the FX track choose the effects, with P2 to P5 lockable. UP + AMP opens INSERT OUT: each voice's way out (TRK, PRE or POST) with its level, pan and width, saved with the kit. Sidecar's sequencer, Play, sequences tracks, plays their arpeggiators and chords and locks the Rytm's own sound; UP + TRIG, UP + T6 and UP + RIGHT open its SEQ, SONG and FILL pages. Kits, sends and p-locks of Sidecar 0.5.3 load with their values.",
  "device": "analog-rytm-mk2",
  "os": "1.74",
  "sources": [
@@ -385,6 +385,32 @@
     [
      0,
      "abs32",
+     "sym:sc_machine_dsps",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_sampler",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
      "sym:sc_machine_u1",
      0
     ]
@@ -451,6 +477,58 @@
      0,
      "abs32",
      "sym:sc_machine_midi",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_knob_faces",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sm_faces",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sm_page",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sm_page2",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sm_params",
      0
     ]
    ]

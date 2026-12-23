@@ -14,9 +14,10 @@ is host-tested the same way, with the test in the service's place; neither an em
 
 | Part | Where | What |
 | --- | --- | --- |
-| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
+| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE and SAMPLER as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46, DSP SAMPLE 45, SAMPLER 43) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
+| Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30 (not asked for yet), the send FX's user plugins 31 and 32 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -208,7 +209,7 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: the sample machines (parked until the box pool).
+- **Machines**: GRANULAR, CHOP, MULTISAMPLE and LIVE IN.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -258,6 +259,33 @@ flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fo
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
+## The sample machines (`samples.c`)
+
+DSP SAMPLE and SAMPLER play the samples of the project's list, as 0.5.3's do. The samples are on the Pi's card: Library puts them
+in the list (its web page, or `pool=smp:set:...`) and loads them into expander-core's box sample pool, and the voices play them from there.
+It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the voice's own sample silent).
+
+| | SRC, A..H | SMPL |
+| --- | --- | --- |
+| DSP SAMPLE (45) | SMP STR BRI DMP MIX SEED TUN LEV | SD SAMPLE: TUN FIN MOD ENG, STA END LOP LEV |
+| SAMPLER (43) | SMP STRT END PLAY TUNE FINE LOOP LEV | empty |
+
+- **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
+  the index and keeps the bank. It reads `A001`; 0 is OFF.
+- **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.
+- **The words.** P9..P16 are the sound's sample words 17..24 on stock's own records 39 to 46, with names of this mod's, so p-locks,
+  LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
+- **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
+  these two's, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
+- **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes these two
+  machines' entries at the first tick, after the core has placed its own.
+
+**Not there yet**
+- The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (the card browser, WP5.3 and 6.1). A bank
+  other than A comes from the web page's list or a 0.5.3 sound.
+- DEC, OUT's decay for these two on PRE and POST.
+- Emulator, listening check and unit run.
+
 ## The user slots (`users.c`)
 
 A plugin assigned to a slot on the Library's page plays from the Rytm. For the expander this replaces 0021-ext's machines 35 to
@@ -299,7 +327,7 @@ it first came with until a replay no longer names those.
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.11.0> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.14.0> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 NAMES = [("plaits.exb", "PLAITS"), ("juno.exb", "JUNO"), ("daisy.exb", "DAISYSP"), ("fm.exb", "6-OP FM"),
          ("md.exb", "MD"), ("wavetable.exb", "WAVETABLE"),
+         ("dsps.exb", "DSP SAMPLE"), ("sampler.exb", "SAMPLER"),
          ("sendfx.exb", "SEND FX"), ("trackout.exb", "TRACK OUT"), ("play.exb", "PLAY"),
          ("library.exb", "LIBRARY")]
 
