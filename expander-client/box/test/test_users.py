@@ -50,9 +50,16 @@ def set_machine(w, track, number):
     w.sim.run(1000)
 
 
+def shut(w, track, since=0):
+    """whether TRACK OUT was last told that no port plays (its fourth value), or None"""
+    said = [m.value[3 - m.first] for m in w.box.sent[since:]
+            if m.name == "PARAM" and m.inst == w.lib.sc_trk(track, 0) and m.first <= 3 < m.first + len(m.value)]
+    return said[-1] == 4 if said else None
+
+
 def item_of(w, track):
     """the label of the service that plays a track, None while its group reaches nothing"""
-    if not w.lib.sc_route(track, 4):
+    if not w.lib.sc_route(track, 4) or shut(w, track):
         return None
     inst = w.lib.sc_req(track, 5)
     key, part = w.port.sess.inst[inst]
@@ -229,6 +236,84 @@ def test_a_sound_made_with_another_plugin_is_silent_until_its_slot_is_chosen_aga
     w.lib.sc_tag_set(0, 0)                                        # an untagged sound plays on any plugin
     w.sim.run(500)
     assert item_of(w, 0) == "ACID"
+
+
+def pattern(w, kit, machine, tag):
+    """a pattern takes the audio side to a kit; the UI is still at the one before"""
+    w.lib.fc_play_kit(kit)
+    w.lib.sc_heard_sound(0, machine, tag)
+
+
+def ui_follows(w, kit, machine, tag):
+    w.lib.sc_ui_kit(kit)
+    w.lib.fc_kit_machine(0, machine)
+    w.lib.sc_tag_set(0, tag)
+    w.sim.run(1000)
+
+
+def note(w, kit, machine, n=60):
+    """the track's trig in that kit; what went out: whether TRACK OUT was shut ahead of it, and the notes"""
+    mark = len(w.box.sent)
+    w.lib.fc_copy_kit(0, kit)
+    w.lib.fc_audio_machine(0, machine)
+    w.lib.trk_block(1)
+    w.lib.fc_blocks(1)
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), n)
+    w.sim.run(50)
+    return shut(w, 0, mark), [m.note for m in w.box.of("TRIG", mark) if m.velocity]
+
+
+@pytest.fixture
+def plays(w):
+    """playing: kit 0 has ACID, in U1, on BD; U2 is empty"""
+    says(w, 0, PLAYS, plugin(1), tag=0x1234)
+    says(w, 1, EMPTY, label="", name="")
+    w.lib.xr_kit_ev(0, 2)
+    set_machine(w, 0, 35)
+    w.lib.fc_play(1)
+    assert note(w, 0, 35)[1] == [60] and item_of(w, 0) == "ACID"
+    return w
+
+
+@pytest.mark.parametrize("machine,tag", [(35, 0x0777), (36, 0x0777), (36, 0)], ids=["another", "empty", "untagged"])
+def test_a_pattern_change_to_a_silent_slot_and_back_is_right_from_the_first_note(plays, machine, tag):
+    w = plays
+    for _ in range(2):                                            # the second time the core has kept what it loaded
+        pattern(w, 1, machine, tag)
+        assert note(w, 1, machine)[0] is True                     # shut ahead of it
+        assert note(w, 1, machine, 62)[0] is None                 # and once
+        ui_follows(w, 1, machine, tag)
+        assert item_of(w, 0) is None
+        mark = len(w.box.sent)
+        pattern(w, 0, 35, 0x1234)
+        assert note(w, 0, 35, 64) == (False, [64])                # its routes had stayed: heard at once
+        ui_follows(w, 0, 35, 0x1234)
+        assert item_of(w, 0) == "ACID"
+        assert not [m for m in w.box.sent[mark:] if m.name in ("ROUTE", "UNROUTE")]
+
+
+def test_the_last_note_rings_on_until_the_silent_slots_first(plays):
+    w = plays
+    mark = len(w.box.sent)
+    pattern(w, 1, 36, 0)
+    w.lib.fc_blocks(40)
+    ui_follows(w, 1, 36, 0)
+    assert shut(w, 0, mark) is None
+    assert note(w, 1, 36)[0] is True
+
+
+def test_a_silent_track_is_still_silent_after_a_replay_and_opens_when_its_slot_is_filled(w):
+    says(w, 1, EMPTY, label="", name="")
+    on(w, 0, PLAITS)
+    set_machine(w, 0, 36)
+    assert item_of(w, 0) is None
+    mark = len(w.box.sent)
+    w.pi.restart()
+    w.sim.run(20_000)
+    assert shut(w, 0, mark) is True
+    assert item_of(w, 0) is None
+    says(w, 1, PLAYS, plugin(1))
+    assert item_of(w, 0) == "ACID" and shut(w, 0, mark) is False
 
 
 # Stock's machine list, as measured in the emulator (2026-12-23): the setter runs at each move of the cursor; NO closes the list

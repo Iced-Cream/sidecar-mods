@@ -30,6 +30,8 @@
 STORE_FIELD(sc_tag);                                    /* 14 bits, 0: untagged, which plays on any plugin */
 #define USR_TAG(snd) core_store_get(STORE(sc_tag), (snd), 0)
 #define USR_TAG_SET(snd, v) core_store_set(STORE(sc_tag), (snd), 0, (v))
+static uint8_t *usr_audio_sound(int t);                 /* trackout.c */
+#define USR_AUDIO_SOUND(t) usr_audio_sound(t)
 #define USR_POOL(i) ((void *)(0x41313c47u + 0x98u * (uint32_t)(i)))   /* the pool's sounds, core-ar2's sound.c */
 #endif
 #define USR_KIT_SOUND(kit, t) ((uint8_t *)(kit) + 42 + 152 * (t))     /* a live kit's, as expander-core's xr.c */
@@ -266,14 +268,17 @@ static void usr_list(void) {                            /* a tick */
   else if (usl.open) usl.left = USL_LINGER;
   else if (usl.snd[SC_LIVE_MACHINE] == usl.machine || (!usl.held && !--usl.left)) usl.snd = 0;
 }
-/* 1 while track t is on a slot that has nothing to play for its sound: silent, also while the core still keeps the machine
-   it was on before (trackout.c) */
-static int usr_quiet(int t) {
-  const struct xr_machine *m = xr_track(t, 0, 0);
-  const uint8_t *kit = core_current_kit_item();
-  int k = m >= &sc_machines[SC_USER1] && m < &sc_machines[SC_USER1 + USR_MACHINES] ? (int)(m - &sc_machines[SC_USER1]) : -1;
-  return k >= 0 && (usr_missing(k) || (kit && usr_other(k, USR_KIT_SOUND(kit, t))));
+static int usr_mute(const uint8_t *snd) {               /* on a slot that has nothing to play for it */
+  int k = usr_machine_of(snd);
+  return k >= 0 && (usr_missing(k) || usr_other(k, snd));
 }
+/* 1 while track t is silent for that, also while the core still keeps the machine it was on before (trackout.c). The UI's
+   kit, and the audio side's, which a pattern change moves on up to half a second sooner. */
+static int usr_quiet(int t) {
+  const uint8_t *kit = core_current_kit_item();
+  return kit && usr_mute(USR_KIT_SOUND(kit, t));
+}
+static int usr_quiet_heard(int t) { return usr_mute(USR_AUDIO_SOUND(t)); }
 
 static void usr_names(void) {
   const uint8_t *kit = core_current_kit_item();
