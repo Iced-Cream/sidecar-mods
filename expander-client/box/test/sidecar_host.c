@@ -26,10 +26,26 @@ static uint8_t sc_fields[SFX_HOST_FIELDS] = { [sfx1_wid] = 127, [sfx2_wid] = 127
 /* trackout.c's fields, eight voices each */
 enum { trk_out, trk_lev, trk_pan, trk_wid, TRK_HOST_FIELDS };
 #define TRK_FIELD(sym) (0x20000100u | (sym))
-static uint8_t sc_outs[TRK_HOST_FIELDS][8] = { [trk_lev] = { 100, 100, 100, 100, 100, 100, 100, 100 },
-  [trk_pan] = { 64, 64, 64, 64, 64, 64, 64, 64 }, [trk_wid] = { 64, 64, 64, 64, 64, 64, 64, 64 } };
-#define TRK_GET(field, kit, v) ((void)(kit), (unsigned)sc_outs[(field) & 0xff][v])
-#define TRK_SET(field, kit, v, x) ((void)(kit), (void)(sc_outs[(field) & 0xff][v] = (uint8_t)(x)))
+/* a set a kit: the box's core has one live kit in the test, so a kit here is its place in sc_kits, and stock's own pointer
+ * the kit the UI has (sc_ui_kit) */
+#define SC_KITS 128
+static uint8_t sc_outs[SC_KITS][TRK_HOST_FIELDS][8], sc_outs_set;
+static char sc_kits[SC_KITS];
+static int sc_ui;
+extern int32_t fc_audio_kit;
+#define TRK_AUDIO_KIT() fc_audio_kit
+#define TRK_KIT(k) ((void *)&sc_kits[(k) & 127])
+#define TRK_HEARD(kit) ((void)(kit), sc_ui == fc_audio_kit)
+static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
+  uintptr_t at = (uintptr_t)kit - (uintptr_t)sc_kits;
+  int k, v;
+  if (!sc_outs_set)
+    for (sc_outs_set = 1, k = 0; k < SC_KITS; k++)
+      for (v = 0; v < 8; v++) { sc_outs[k][trk_lev][v] = 100; sc_outs[k][trk_pan][v] = sc_outs[k][trk_wid][v] = 64; }
+  return &sc_outs[at < SC_KITS ? (int)at : sc_ui][field & 0xff][voice];
+}
+#define TRK_GET(field, kit, v) ((unsigned)*sc_out_at((kit), (field), (v)))
+#define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
@@ -342,10 +358,12 @@ int sc_midi_no_list(int id) { return mi_no_list(id); }
 const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_REC + k, 0); return f ? f->label : ""; }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
-int sc_out(int f, int voice) { return sc_outs[f][voice]; }
-void sc_out_set(int f, int voice, int v) { sc_outs[f][voice] = (uint8_t)v; }
+int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
+void sc_out_set(int f, int voice, int v) { *sc_out_at(0, (unsigned)f, voice) = (uint8_t)v; }
+void sc_out_kit(int kit, int f, int voice, int v) { *sc_out_at(&sc_kits[kit], (unsigned)f, voice) = (uint8_t)v; }
+void sc_ui_kit(int kit) { sc_ui = kit; }
 int sc_edited(void) { return sc_edits; }
-int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? trk[t].member : trk[t].group; }
+int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {

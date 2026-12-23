@@ -56,6 +56,10 @@
    "fn": "pl_words"
   },
   {
+   "event": "ev_param_block",
+   "fn": "trk_block"
+  },
+  {
    "event": "ev_analog_frame",
    "fn": "pl_frame"
   },

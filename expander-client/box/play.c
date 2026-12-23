@@ -134,6 +134,8 @@ static int pl_owes(int t) {
   pl.owed[t] = 0;
   return 1;
 }
+static int pl_sequences(int t) { return pl.on && (pl.mask >> t & 1); }
+
 static int pl_trig(int t, const struct xr_trig *g) {
   unsigned b = 1u << t, plays = pl.mask | (pl.pin & ~pl.arp);
   uint8_t m[6] = { 0x04, 1, (uint8_t)t, g->note, g->velocity, 0 };
