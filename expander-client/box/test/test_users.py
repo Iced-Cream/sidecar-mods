@@ -215,70 +215,120 @@ def test_a_sound_made_with_another_plugin_is_silent_until_its_slot_is_chosen_aga
     assert item_of(w, 0) == "ACID"
 
 
+# Stock's machine list, as measured in the emulator (2026-12-23): the setter runs at each move of the cursor; NO closes the list
+# and puts the first machine back some ticks later, if the cursor is on another; YES closes it and calls nothing; GLOBAL
+# closes it and leaves the machine.
 YES, NO = 0x44, 0x45
 
 
-def list_opens(w, view=1):
-    """stock's machine list over the main screen; the slot now holds another plugin than the sound's"""
+def shows(w, up):
+    w.lib.sc_list(up)
+    w.lib.fc_overlay(up)
+    w.sim.run(500)
+
+
+def list_opens(w):
+    """on a sound made with ACID, whose slot now holds BASS"""
     says(w, 0, PLAYS, plugin(1), tag=0x1234)
     set_machine(w, 0, 35)
     says(w, 0, PLAYS, plugin(2), tag=0x0777, label="BASS", name="BASS")
     says(w, 1, PLAYS, plugin(3), tag=0x0111, label="KEYS", name="KEYS")
     assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS"
-    w.lib.fc_overlay(view)
-    w.sim.run(500)
+    shows(w, 1)
 
 
-def list_ends(w, key, machine, closed_first):
-    """a key that closes the list, and stock's setter in the same event, before or after the list has gone"""
+def list_ends(w, key, back=None, after=0, hold=60):
+    """the key that closes the list; stock sets the machine `back`, `after` ms later"""
     w.lib.sc_key(key, 1)
-    if closed_first:
-        w.lib.fc_overlay(0)
-    if machine:
-        w.lib.sc_set_machine(0, machine)
+    w.lib.sc_list(0)
     w.lib.fc_overlay(0)
-    w.sim.run(60)
+    if back and not after:
+        w.lib.sc_set_machine(0, back)
+    w.sim.run(hold)
     w.lib.sc_key(key, 0)
+    if back and after:
+        w.sim.run(after)
+        w.lib.sc_set_machine(0, back)
     w.sim.run(1000)
 
 
-@pytest.mark.parametrize("closed_first", (False, True))
-@pytest.mark.parametrize("moves", ((), (36,), (36, 44, 35, 36), (44,)))
-def test_no_in_the_machine_list_leaves_the_fingerprint(w, moves, closed_first):
+@pytest.mark.parametrize("after, hold", ((0, 60), (40, 60), (400, 60), (1200, 60), (40, 5000)))
+@pytest.mark.parametrize("moves", ((36,), (36, 44), (36, 35, 36), (50,)))
+def test_no_in_the_machine_list_leaves_the_fingerprint(w, moves, after, hold):
     list_opens(w)
     for m in moves:
         set_machine(w, 0, m)
-    if moves and moves[-1] == 36:
+    if moves[-1] == 36:
         assert item_of(w, 0) == "KEYS"                            # the one under the cursor is heard
-    list_ends(w, NO, 35, closed_first)
+    list_ends(w, NO, 35, after, hold)
     assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS" and item_of(w, 0) is None
+    w.sim.run(3000)
+    set_machine(w, 0, 35)                                         # with no list open, as by CC 15: a choice
+    assert w.lib.sc_tag(0) == 0x0777 and item_of(w, 0) == "BASS"
 
 
-@pytest.mark.parametrize("closed_first", (False, True))
-@pytest.mark.parametrize("moves, last, tag", (((), 35, 0x0777), ((36, 35), None, 0x0777), ((36, 35), 35, 0x0777), ((36,), None, 0x0111)))
-def test_yes_in_the_machine_list_takes_the_slots(w, moves, last, tag, closed_first):
+@pytest.mark.parametrize("moves", ((), (36, 35), (35,)))
+def test_no_with_the_cursor_on_the_sounds_own_machine(w, moves):
     list_opens(w)
     for m in moves:
         set_machine(w, 0, m)
-    list_ends(w, YES, last, closed_first)
-    assert w.lib.sc_tag(0) == tag and item_of(w, 0) == ("KEYS" if tag == 0x0111 else "BASS")
-    set_machine(w, 0, 35)                                         # with no list open, as by CC 15: a choice
+    assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS"
+    list_ends(w, NO)
+    assert w.lib.sc_tag(0) == 0x1234 and item_of(w, 0) is None
+
+
+@pytest.mark.parametrize("moves, tag, plays", (((), 0x0777, "BASS"), ((36, 35), 0x0777, "BASS"), ((36,), 0x0111, "KEYS")))
+def test_yes_in_the_machine_list_takes_the_slots(w, moves, tag, plays):
+    list_opens(w)
+    for m in moves:
+        set_machine(w, 0, m)
+    list_ends(w, YES)
+    assert w.lib.sc_tag(0) == tag and item_of(w, 0) == plays
+
+
+def test_yes_on_another_machine_and_back_is_a_choice(w):
+    list_opens(w)
+    set_machine(w, 0, 44)
+    list_ends(w, YES)
+    shows(w, 1)
+    set_machine(w, 0, 35)
+    list_ends(w, YES)
     assert w.lib.sc_tag(0) == 0x0777
 
 
-def test_yes_that_opens_the_list_from_a_menu_is_not_a_choice(w):
+def test_a_list_left_on_another_slot_keeps_that_ones(w):
     list_opens(w)
-    w.lib.sc_key(YES, 1)
-    w.sim.run(60)
-    w.lib.sc_key(YES, 0)
     set_machine(w, 0, 36)
-    w.lib.sc_key(NO, 1)
-    w.lib.sc_set_machine(0, 35)                                   # back in the menu, still open
-    w.sim.run(1000)
-    assert w.lib.sc_tag(0) == 0x1234
-    w.lib.fc_overlay(0)
-    w.sim.run(1000)
-    assert w.lib.sc_tag(0) == 0x1234
+    shows(w, 0)                                                   # GLOBAL
+    w.sim.run(3000)
+    assert w.lib.sc_tag(0) == 0x0111 and item_of(w, 0) == "KEYS"
+    set_machine(w, 0, 35)
+    assert w.lib.sc_tag(0) == 0x0777
+
+
+def test_a_second_list_starts_from_what_the_first_left(w):
+    list_opens(w)
+    set_machine(w, 0, 36)
+    list_ends(w, YES)
+    shows(w, 1)
+    set_machine(w, 0, 35)
+    list_ends(w, NO, 36, 40)
+    assert w.lib.sc_tag(0) == 0x0111 and item_of(w, 0) == "KEYS"
+
+
+def test_yes_and_no_in_another_menu_change_nothing(w):
+    list_opens(w)
+    shows(w, 0)
+    w.lib.fc_overlay(1)
+    for key in (YES, NO):
+        w.lib.sc_key(key, 1)
+        w.sim.run(60)
+        w.lib.sc_key(key, 0)
+        w.sim.run(500)
+    assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS"
+    set_machine(w, 0, 36)                                         # the sound menu's MACHINE row: each step is a choice
+    set_machine(w, 0, 35)
+    assert w.lib.sc_tag(0) == 0x0777
 
 
 def test_a_machine_under_the_cursor_is_not_told_to_library(w):
@@ -288,7 +338,7 @@ def test_a_machine_under_the_cursor_is_not_told_to_library(w):
     set_machine(w, 0, 36)
     w.sim.run(8000)
     assert heard(w, "P", n) == []
-    list_ends(w, NO, 35, False)
+    list_ends(w, NO, 35, 40)
     w.sim.run(8000)
     assert heard(w, "P", n) and all(p[2:6] == [1, 1, 0x1234 >> 7, 0x1234 & 0x7F] for p in heard(w, "P", n))
 

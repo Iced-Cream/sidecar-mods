@@ -100,6 +100,9 @@ static int sc_v_trig, sc_v_vel, sc_v_rel;
 #define core_voice_released(v) ((void)(v), sc_v_rel)
 void fc_machine(int track, int machine);
 void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
+static int sc_list_up;                                  /* stock's machine list is on top */
+static int usr_list_up(void) { return sc_list_up; }
+void sc_list(int up) { sc_list_up = up; }
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];

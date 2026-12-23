@@ -211,7 +211,9 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
     python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.38> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
-The full payload is about 1.1 MB (the six machines' services), plus SEND FX and Play; the hash-only elemod carries none of it.
+The full payload is about 1.7 MB. The elemod holds it as hex, about 3.6 MB, and the +Drive's upload took 3,878,912 bytes at most in
+the emulator (2026-12-23): Library is built for size so that it fits, and there is room for about 120 KB more of services. The
+hash-only elemod carries none of it.
 
 ## The MIDI machine (`midi.c`)
 
@@ -257,7 +259,8 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 
 **Fingerprints**, as in 0.5.3: a sound put on a slot keeps 14 bits that name its plugin, in a sound field of core-ar2 (a 0.5.3 sound
 brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument. Only a choice changes it: the
-machine list plays the machine under its cursor, and NO gives the sound its own fingerprint back. The mod counts the
+machine list plays the machine under its cursor, YES takes that one (moved or not), and any other way out leaves the sound its
+own fingerprint. The mod counts the
 fingerprints in the project's kits and sound pool and sends them to Library (`'U' 'P'`), which finds the plugins of a
 project without a map by them.
 
@@ -282,6 +285,6 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 419 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
+The user slots, 2026-12-23: 445 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
 emulator or unit has run them.
 The runtime Play itself needs is newer (its README).
