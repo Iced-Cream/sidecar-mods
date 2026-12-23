@@ -158,6 +158,8 @@ static const struct core_page *mi_info(int32_t page) {
 const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
 /* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
+/* VAL3's word is the sample slot's, and stock would move it with the sample as the sound is loaded */
+int mi_no_sample(const void *snd) { return mi_is(snd); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;

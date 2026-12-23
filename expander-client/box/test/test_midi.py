@@ -62,6 +62,15 @@ def test_a_new_midi_track_starts_with_its_ccs_off_and_quiet(p):
     assert p.lib.fc_sets() == n
 
 
+def test_only_midi_sounds_keep_no_sample_reference(p):
+    """or loading one would move VAL3 to the slot the sample has then"""
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = MIDI
+    assert p.lib.mi_no_sample(snd) == 1
+    snd[104] = 3
+    assert p.lib.mi_no_sample(snd) == 0
+
+
 def test_a_trig_carries_its_values_and_its_release_ends_it(m):
     block(m)
     mark = len(m.box.sent)
