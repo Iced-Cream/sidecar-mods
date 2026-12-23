@@ -26,10 +26,26 @@ static uint8_t sc_fields[SFX_HOST_FIELDS] = { [sfx1_wid] = 127, [sfx2_wid] = 127
 /* trackout.c's fields, eight voices each */
 enum { trk_out, trk_lev, trk_pan, trk_wid, TRK_HOST_FIELDS };
 #define TRK_FIELD(sym) (0x20000100u | (sym))
-static uint8_t sc_outs[TRK_HOST_FIELDS][8] = { [trk_lev] = { 100, 100, 100, 100, 100, 100, 100, 100 },
-  [trk_pan] = { 64, 64, 64, 64, 64, 64, 64, 64 }, [trk_wid] = { 64, 64, 64, 64, 64, 64, 64, 64 } };
-#define TRK_GET(field, kit, v) ((void)(kit), (unsigned)sc_outs[(field) & 0xff][v])
-#define TRK_SET(field, kit, v, x) ((void)(kit), (void)(sc_outs[(field) & 0xff][v] = (uint8_t)(x)))
+/* a set a kit: the box's core has one live kit in the test, so a kit here is its place in sc_kits, and stock's own pointer
+ * the kit the UI has (sc_ui_kit) */
+#define SC_KITS 128
+static uint8_t sc_outs[SC_KITS][TRK_HOST_FIELDS][8], sc_outs_set;
+static char sc_kits[SC_KITS];
+static int sc_ui;
+extern int32_t fc_audio_kit;
+#define TRK_AUDIO_KIT() fc_audio_kit
+#define TRK_KIT(k) ((void *)&sc_kits[(k) & 127])
+#define TRK_HEARD(kit) ((void)(kit), sc_ui == fc_audio_kit)
+static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
+  uintptr_t at = (uintptr_t)kit - (uintptr_t)sc_kits;
+  int k, v;
+  if (!sc_outs_set)
+    for (sc_outs_set = 1, k = 0; k < SC_KITS; k++)
+      for (v = 0; v < 8; v++) { sc_outs[k][trk_lev][v] = 100; sc_outs[k][trk_pan][v] = sc_outs[k][trk_wid][v] = 64; }
+  return &sc_outs[at < SC_KITS ? (int)at : sc_ui][field & 0xff][voice];
+}
+#define TRK_GET(field, kit, v) ((unsigned)*sc_out_at((kit), (field), (v)))
+#define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
@@ -96,13 +112,13 @@ volatile uint8_t core_sample_mute[8];
 #include <analog-rytm-mk2/machines.h>
 static int sc_v_trig, sc_v_vel, sc_v_rel;
 #define core_voice_trigged(v) ((void)(v), sc_v_trig)
-#define core_voice_velocity(v) ((void)(v), sc_v_vel)
+#define core_voice_velocity(v) ((void)(v), sc_v_vel << 8)
 #define core_voice_released(v) ((void)(v), sc_v_rel)
 void fc_machine(int track, int machine);
 void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 static int sc_list_up;                                  /* stock's machine list is on top */
 static int usr_list_up(void) { return sc_list_up; }
-void sc_list(int up) { sc_list_up = up; }
+void sc_machine_list(int up) { sc_list_up = up; }
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -126,6 +142,7 @@ void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char
   memcpy(it->label.s, label, it->label.len);
   it->at = at;
 }
+void sc_item_version(int i, int v) { (i < SC_ITEMS_COUNT ? &sc_items[i] : &sc_core_items[0])->version = (uint16_t)v; }
 int sc_place(void) { return sc_decl.on ? sc_decl.place : -1; }
 int sc_session_state(void) { return sc_state; }
 int sc_req(int t, int what) {
@@ -331,6 +348,16 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
+/* the sample list, open for a track on a slot: NO puts the slot back */
+static struct { int track, slot; } sc_list = { -1, 0 };
+void sc_list_open(int t, int slot) { sc_list.track = t; sc_list.slot = slot; }
+int sc_list_track(void) { return sc_list.track; }
+int core_sample_list_close(int32_t t, int32_t put_back) {
+  if (sc_list.track != t || t < 0) return 0;
+  sc_list.track = -1;
+  if (put_back) core_param_set(t, 19, sc_list.slot << 8, 1);
+  return 1;
+}
 /* a set reaches the sound's own words later (here never): only this gives it */
 int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned)i) & 0xffff; }
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
@@ -365,13 +392,22 @@ int sc_user_item(int k) { return usr_item(k)->state; }
 int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
-int sc_out(int f, int voice) { return sc_outs[f][voice]; }
-void sc_out_set(int f, int voice, int v) { sc_outs[f][voice] = (uint8_t)v; }
+int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
+void sc_out_set(int f, int voice, int v) { *sc_out_at(0, (unsigned)f, voice) = (uint8_t)v; }
+void sc_out_kit(int kit, int f, int voice, int v) { *sc_out_at(&sc_kits[kit], (unsigned)f, voice) = (uint8_t)v; }
+void sc_ui_kit(int kit) { sc_ui = kit; }
 int sc_edited(void) { return sc_edits; }
-int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? trk[t].member : trk[t].group; }
+int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {
   const struct core_machine *m = &sc_machine_midi;
   return what < 8 ? m->knobs[what].name != 0 : what == 8 ? m->slot : m->flags;
+}
+
+/* to Library, as its page's commands come from the box ('P' 'C') */
+int sc_to_library(const uint8_t *d, int n) {
+  uint8_t out[400];
+  struct xw_box_msg m = { lib.inst, XW_NONE14, d, (uint16_t)n };
+  return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }

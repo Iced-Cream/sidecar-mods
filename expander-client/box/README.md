@@ -18,7 +18,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30). Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30 (not asked for yet), the send FX's user plugins 31 and 32 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30 (not asked for yet), the send FX's user plugins 31 and 32 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -150,7 +150,7 @@ and mutes.
 
 ## Track OUT (`trackout.c`)
 
-Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.7.0 (`xr_outs`).
+Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.11.0 (`xr_mod`'s `hit`, `xr_away`, `xr_old_kit`).
 
 **The page** opens on UP + AMP for the selected track, and NO leaves it. As in 0.5.3, keys
 that open a stock screen (AMP, FLTR, YES, ...) do nothing while it is open. It follows the selected track; on the FX track it
@@ -176,13 +176,23 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
 
 | Route | From | To |
 | --- | --- | --- |
-| t, 66 + t | the voice group, L and R | the service's IN L and IN R |
-| 30 + 3t | TRK, or OUT L | the voice's own input, or BOX RETURN's PRE or POST L |
-| 31 + 3t | OUT R | PRE or POST R; off on TRK |
-| 32 + 3t | FEED | BOX RETURN's stem of the voice, for its SEND FX 1 and 2; off on TRK |
+| t, 102 + t | the voice group, L and R | the service's IN L and IN R |
+| 30 + 6t | TRK | the voice's own input |
+| 31 + 6t, 32 + 6t | PRE L and R | BOX RETURN's PRE pair |
+| 33 + 6t | FEED | BOX RETURN's stem of the voice, for its SEND FX 1 and 2 |
+| 34 + 6t, 35 + 6t | POST L and R | BOX RETURN's POST pair |
 
-- A change of OUT re-aims the routes, and the machine is told to render in stereo or mono (its parameter 16).
-- A track mute takes the three outs to 0 together (`xr_outs`), so the feed goes with them.
+- OUT is the service's parameter, and the machine is told to render in stereo or mono (its parameter 16). A route is there for
+  each OUT that some kit of the project gives the voice (the mod looks through one kit a tick), since a kit's first note can't wait
+  for one. The box has 128 routes: twelve tracks that each use all three OUTs, with both send FX, take 126.
+- **A kit change** (decided 2026-12-23): a track keeps the old kit's OUT, LEV, PAN and WID until its first note in the new kit,
+  so a note that still rings stays where it is. The new values go ahead of that note's TRIG in the same audio block, marked as
+  a hit's (`services/README.md`, HIT). 0.5.3 took them up to 50 ms after the change. They count at once when no such note
+  will come: a kit loaded whole (LOAD KIT, RELOAD KIT), a track Play sequences, a second after the change while the box is
+  stopped (a keyboard's notes don't pass here), and a knob turned on the page.
+- **A kit without a Sidecar machine on the track** leaves the machine and its TRACK OUT loaded (expander-core 0.11.0). At the track's
+  first trig there the core sends the note's release and the service shuts its outputs; the first note back opens them.
+- A track mute takes the outs to 0 together (`xr_outs`), so the feed goes with them.
 - No route carries the INSERT flag. If the runtime refuses or sheds the service, the voice plays straight into its track with
   a route gain of 0.35: at its usual level on TRK, without the limit.
 - PRE and POST need BOX RETURN. While the Pi has not granted it, the track plays on TRK.
@@ -237,10 +247,14 @@ project is loaded again; with nothing kept the sample gets stock's defaults. A s
 track's from the pool still gets the earlier one's. A track first put on the machine gets VAL and SEL at 0 (OFF), and
 says nothing until they are.
 
+A sample list left open would write its slot into VAL3 when it is left. As a track goes on the machine `mi_machine`
+closes it as NO does, so the sample's old slot is kept; over a MIDI sound that came with a kit or a pattern `mi_tick`
+closes it and nothing is written.
+
 Slot 50 is stock's HH TEST, which has no parameter records for PROG and PB. core-ar2's `CORE_MACHINE_BORROW` lends it
 two of a TEST machine that no mod fills, so all eight take p-locks, LFOs and CC 16 to 23. It needs core-ar2 with that
-flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fork PR 110) and `core_param_word`; with
-an older one the mod does not compile or link.
+flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fork PR 110), `core_param_word` and
+`core_sample_list_close`; with an older one the mod does not compile or link.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
 
@@ -285,9 +299,17 @@ it first came with until a replay no longer names those.
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.8.0> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.13.1> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
+    make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...
+
+`live` runs the mod with the real Play service and machines on expander-runtime's C runtime, from keys to notes: a sequenced
+MIDI and PLAITS track from the first step after PLAY, a pattern change, the SEQ page and its LEDs, FILL over it, a SONG take
+and a lost link. With the real Library, SEND FX and two of upstream's plugins it plays the user slots too: ACID assigned to
+U1 is heard on its track's own way into the Rytm and BBD in UFX1 on the FX return; a cleared slot, a sound made with another
+plugin and a file the card lacks are silent (`test_users_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.13.1
+and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
 (elekloader fork branch upstream-main-1220): 299 passed; with the MIDI machine and elekloader branch
@@ -295,6 +317,7 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 459 passed with expander-core a1e9480, expander-runtime bb6cd20 and elekloader fork 7c1e199, the MIDI
-machine's newer tests among them. No unit has run them.
+The user slots, 2026-12-23: 485 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
+`live`, 26 passed with expander-runtime b1f6fb7. The emulator check of b28661c (before Track OUT's newer routes and the real
+Play came in) passed flashed and with the full client from +Drive. No unit has run them.
 The runtime Play itself needs is newer (its README).

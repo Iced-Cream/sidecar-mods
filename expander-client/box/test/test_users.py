@@ -10,6 +10,7 @@ from test_client import GAIN_UNITY, LIB_REQ, NONE14, blk, make_blob, on, sha, w 
 from test_sendfx import P2, TYPE, knob, params, play, put, routes, text
 
 PLAITS, JUNO, U1, U2 = 0, 1, 6, 7
+USER_ROUTE = 12 + 18 + 6 * 12 + 12                                # SFX_ROUTE_USER
 EMPTY, PLAYS, GONE = 0, 1, 2
 NONE, RUNS, ABSENT, REFUSED = 0, 1, 2, 3
 UFX = 64
@@ -181,7 +182,22 @@ def test_a_track_moved_to_an_empty_slot_is_silent_and_moves_on_from_it(w):
     assert item_of(w, 0) is None                                  # not PLAITS under another name
     on(w, 0, JUNO)
     assert item_of(w, 0) == "JUNO"
-    assert [m for m in w.box.of("REQUEST") if m.req == 0][-1].parts == 1
+    assert not w.port.sess.item_by_label("U1")                     # the core leaves the empty slot out of the parts
+
+
+def test_a_slot_filled_while_a_track_that_had_another_machine_is_on_it_plays(w):
+    on(w, 0, PLAITS)                                              # it stays loaded beside
+    set_machine(w, 0, 35)
+    assert item_of(w, 0) is None
+    says(w, 0, PLAYS, plugin(1))
+    assert item_of(w, 0) == "ACID"
+    says(w, 0, PLAYS, plugin(2), label="VOX", name="VOX")
+    assert item_of(w, 0) == "VOX"
+    on(w, 0, PLAITS)
+    says(w, 0, PLAYS, plugin(3), label="ODD", name="ODD")         # while the track is elsewhere, the slot's machine kept
+    assert item_of(w, 0) == "PLAITS"
+    set_machine(w, 0, 35)
+    assert item_of(w, 0) == "ODD"
 
 
 def test_a_slot_filled_while_a_track_is_on_it_plays(w):
@@ -222,7 +238,7 @@ YES, NO = 0x44, 0x45
 
 
 def shows(w, up):
-    w.lib.sc_list(up)
+    w.lib.sc_machine_list(up)
     w.lib.fc_overlay(up)
     w.sim.run(500)
 
@@ -240,7 +256,7 @@ def list_opens(w):
 def list_ends(w, key, back=None, after=0, hold=60):
     """the key that closes the list; stock sets the machine `back`, `after` ms later"""
     w.lib.sc_key(key, 1)
-    w.lib.sc_list(0)
+    w.lib.sc_machine_list(0)
     w.lib.fc_overlay(0)
     if back and not after:
         w.lib.sc_set_machine(0, back)
@@ -418,7 +434,7 @@ def test_a_user_effect_plays_the_slots_bus_into_the_send_fx(w, slot):
     assert inst != NONE14 and user is not None
     req = [m for m in w.box.of("REQUEST") if m.req == 31 + slot][-1]
     assert (req.rank, req.parts, req.least) == (10 + slot, 1, [1])
-    r = 78 + 3 * slot
+    r = USER_ROUTE + 3 * slot
     got = routes(w)
     assert [got[r + k] for k in range(3)] == [((1, ret, 4 + slot), (1, user, 0)), ((1, user, 0), (1, inst, 3)), ((1, user, 1), (1, inst, 4))]
     assert w.lib.sc_route(r, 3) == GAIN_UNITY
@@ -437,7 +453,7 @@ def test_leaving_a_user_effect_keeps_it_a_second_for_the_fade(w):
     assert play(w, 0, 1, 400) == inst and user_part(w, 0) is not None   # CHORUS
     w.sim.run(1500)
     assert user_part(w, 0) is None and w.lib.sc_sfx(0, 0) == inst
-    assert not [r for r in routes(w) if r >= 78]
+    assert not [r for r in routes(w) if r >= USER_ROUTE]
 
 
 def test_one_user_effect_after_another(w):
@@ -447,7 +463,7 @@ def test_one_user_effect_after_another(w):
     fx(w, 0, 1)
     key, part = w.port.sess.inst[user_part(w, 0)]
     assert w.port.sess.items[w.port.sess.reqs[key].asked[part][0]].label == "PHASER"
-    assert routes(w)[78][1] == (1, user_part(w, 0), 0)
+    assert routes(w)[USER_ROUTE][1] == (1, user_part(w, 0), 0)
 
 
 def test_the_type_list_has_the_filled_slots_and_marks_what_cannot_play(w):
@@ -476,4 +492,4 @@ def test_a_user_effect_that_goes_and_comes_back(w):
     assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None
     w.pi.restart()
     w.sim.run(20_000)
-    assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None and len([r for r in routes(w) if r >= 78]) == 3
+    assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None and len([r for r in routes(w) if r >= USER_ROUTE]) == 3

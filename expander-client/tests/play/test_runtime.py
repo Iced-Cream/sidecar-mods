@@ -50,7 +50,8 @@ def test_a_take_is_a_file_in_the_mod_s_folder(tmp_path):
     s.transport(1)
     folder = tmp_path / "Expander/boxes/00001000/00010003/songs/SONG TEST"
     for step in range(64):                                                 # eight seconds at 120 BPM
-        s.w.box.send("CLOCK", stamp=NONE, step=step)
+        if step % 16 == 0:                                                 # a mark a bar, as the box sends them
+            s.w.box.send("CLOCK", stamp=NONE, step=step)
         s.w.run(125)
         if step == 40:                                                     # the journal is on the card while it plays
             assert [p.name for p in folder.iterdir()] == ["take-001.jsonl"]

@@ -142,7 +142,9 @@ def fx_candidates(service):
     send FX also over each of its own TYPEs. TYPEs and modes are searched one after the other: they are stages in a row."""
     if service == "trackout":   # at rest, and an LFO on each value a millisecond, on a stereo track and at PAN's far side
         return [("at rest", fx.track(127, 90, 100)),
-                ("three LFOs", [ln for i in range(330) for ln in fx.track(100 + i % 28, 64 + i % 64, 64 + i % 64, 144 * i)])]
+                ("three LFOs", [ln for i in range(330) for ln in fx.track(100 + i % 28, 64 + i % 64, 64 + i % 64, 144 * i)]),
+                ("LFOs and OUT", [ln for i in range(330) for ln in fx.par(0, (100 + i % 28) * 128, (64 + i % 64) * 128, (64 + i % 64) * 128,
+                                                                         1 + i % 3, frame=144 * i)])]
     master, send = service.startswith("master"), service.startswith("sendfx")
     slots = [0, 7, 14, 21] if master else [10, 16] if send else [0, 6]
     eq, scs = (28, [32, 41]) if master else (6, [22]) if send else (12, [16])

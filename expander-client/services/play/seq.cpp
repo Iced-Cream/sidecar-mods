@@ -1021,7 +1021,7 @@ void plan() {
     bool here = in_mask(r), there = (nm >> r & 1) && pred_abs[r] >= 0;
     if (!here && !there) continue;
     StepClock& c = clk[r];
-    if (!c.on || c.period <= 0) continue;
+    if (!c.on || c.period <= 0 || restart[r]) continue;   // (a switch's mark is still to come: the clock is the old pattern's)
     Track* t = here ? track_of(*cur, r, false) : nullptr;
     Track* nt = there ? track_of(*nxt, r, false) : nullptr;
     Ratio q = rat_of(t), nq = rat_of(nt);   // P2: the track's own step clock (1:1 FOLLOW)

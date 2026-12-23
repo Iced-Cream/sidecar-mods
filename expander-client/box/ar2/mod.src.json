@@ -48,6 +48,10 @@
    "fn": "pl_tick"
   },
   {
+   "event": "ev_tick",
+   "fn": "mi_tick"
+  },
+  {
    "event": "ev_seq_step",
    "fn": "pl_step"
   },
@@ -58,6 +62,10 @@
   {
    "event": "ev_param_block",
    "fn": "pl_words"
+  },
+  {
+   "event": "ev_param_block",
+   "fn": "trk_block"
   },
   {
    "event": "ev_analog_frame",
