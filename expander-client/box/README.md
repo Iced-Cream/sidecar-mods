@@ -6,11 +6,11 @@ reads the payload with `core_payload` or `dl_payload_read`).
 
 ## State (2026-12-22)
 
-The skeleton (machines, P1..P8, looks, 0.5.3's sounds and patterns) passed its emulator gates. The send FX (WP4.2) are
-host-tested against expander-runtime's model runtime, flashed and +Drive, and compiled for the Rytm; their elemod build
-and emulator gate have not run yet, and no unit run has. Track OUT (WP4.3) is host-tested the same way and compiled for
-the Rytm: no elemod build, emulator gate, listening check or unit run yet. Play's side (WP3.2a) is host-tested the same way,
-with the test in the service's place; neither an emulator nor a unit has run it.
+The skeleton (machines, P1..P8, looks, 0.5.3's sounds and patterns) and the send FX (WP4.2) passed their emulator
+gates; no unit run of the send FX has. Since that gate the tracks' sends moved to expander-core 0.8.0 (host-tested and
+compiled for the Rytm only): AMPLITUDE 2 and the sends' p-locks need a new emulator pass. Track OUT (WP4.3) is
+host-tested the same way and compiled for the Rytm: no emulator gate, listening check or unit run yet. Play's side (WP3.2a)
+is host-tested the same way, with the test in the service's place; neither an emulator nor a unit has run it.
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ with the test in the service's place; neither an emulator nor a unit has run it.
 | Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT and Play (`services/`), packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
-| Send FX (WP4.2) | `sendfx.c` | The pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
+| Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
 | Records (Q46) | none here | Per-kit and per-pattern Sidecar data are the Pi's item records, keyed by expander-core on `core_x_id` + scope + core-ar2's handles and passed to the services by LIVE; the mod keeps no record versions |
 
 What 0021 did that is now expander-core's: the report and its USB MIDI sending, the voice byte (the voice route
@@ -37,26 +37,25 @@ mod runs per block (`play.c`'s locks and pins, `sendfx.c`) returns at once while
 ## The send FX (`sendfx.c`)
 
 For the expander it replaces upstream's 0025-sendfx-report, 0029-sendfx-ui and 0030-fx-in. It needs core-ar2 0.38 with
-`ev_ob_send` and `core_pattern_old_locks`, and expander-core 0.6.0 (`xr_return_want`).
+`ev_ob_send` and `core_pattern_old_locks`, and expander-core 0.8.0 (`xr_send_fx`, `xr_return_want`).
 
 **Pages**, on the keys 0.5.3 used:
 
 | Key | Second press | Knobs |
 | --- | --- | --- |
-| AMP, drum tracks | AMPLITUDE 2 | SFX1, SFX2 |
+| AMP, drum tracks | AMPLITUDE 2 (expander-core's) | SFX1, SFX2 |
 | DELAY, FX track | SEND FX 1 | TYPE, ROUT, P2..P5, BASE, WID |
 | REVERB, FX track | SEND FX 2 | the same |
 
 P2..P5 take 0.5.3's labels, names and steps for each TYPE, from tables in the mod instead of messages from the host.
 A TYPE the Pi can't play reads `!NAME`. BASE and WID are new on the box: 0.5.3 kept them on the host.
 
-**Where the values live.** The sends stay in the sound's index 0 (SFX1 in bits 8..14, SFX2 in bits 1..7), where 0.5.3 and
-expander-core have them; expander-core alone sends them to BOX RETURN. The rest are core-ar2 kit fields. TYPE, ROUT and
+**Where the values live.** The tracks' sends are expander-core's whole: page, values (the sound's index 0, as in 0.5.3), p-locks
+and sending (its docs/RYTM-LAYER.md). This mod only says that it has send FX (`xr_send_fx`). The effects' values are core-ar2 kit fields. TYPE, ROUT and
 P2..P4 travel with the kit everywhere. P5, BASE and WID did not fit a kit's 55 spare bits: they stay with the kit in its
 project, and read as their defaults (0, 0, 127) after a SysEx dump or a move to another project.
 
-**P-locks**, as 0.5.3: SFX1 and SFX2 (one stock lock for the pair, so clearing one clears both) and P2..P5. TYPE, ROUT,
-BASE and WID take none.
+**P-locks**, as 0.5.3: P2..P5. TYPE, ROUT, BASE and WID take none.
 
 **Kits and patterns saved by 0.5.3** keep their settings and p-locks: turned into the fields once, as a project with no
 layout ID loads. A kit counts as 0.5.3's when none of its 12 sounds carries an ID, whatever ID an earlier build left beside it.
@@ -231,17 +230,13 @@ A sound lock to a MIDI sound on a track that is not on the machine sends nothing
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.7.0> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.8.0> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
 
-Checked 2026-12-22 with expander-core branch box-return-want, expander-runtime e23edd5 and core-ar2 0.38 (elekloader fork
-branch core-ar2-ob-send-event): 172 passed. The emulator gate of the same day (expander-runtime 231a0f8) passed flashed and
-on +Drive, a 0.5.3 project's move to both included. Not run on a unit: PRE and POST sides (the emulator crosses them for
-stock's own reverb too) and every sound.
-
-Checked again 2026-12-22 with Track OUT, expander-core branch track-out-mute (0.7.0), expander-runtime e23edd5 and core-ar2
-0.38 (elekloader fork branch upstream-main-1220): 220 passed. The emulator gate has not run with it.
-
-Checked again 2026-12-22 with Play and the MIDI machine too, expander-core branch track-trigs-to-mod (0.9.0) and elekloader branch
-core-ar2-lend-knobs: 323 passed. The runtime Play itself needs is newer (its README).
+Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
+(elekloader fork branch upstream-main-1220): 299 passed. The emulator gate of the same day (expander-runtime 231a0f8,
+expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
+Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
+own reverb too) and every sound.
+The runtime Play itself needs is newer (its README).
