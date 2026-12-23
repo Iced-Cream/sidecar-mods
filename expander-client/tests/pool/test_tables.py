@@ -4,7 +4,6 @@ WAVETABLES list, LIBRARY that works its frames out into levels in its own sample
 levels' numbers are ../library/levels_check.cpp's to check; the built-in tables' sound ../refs has. So a file with a
 built-in's frames has to sound as the built-in does."""
 import math
-import os
 import struct
 import subprocess
 
@@ -36,11 +35,7 @@ class Tables(Track):
         self.folder.mkdir(parents=True)
         for k in range(5):
             wav(self.folder / f"h{k + 1}.wav", [[0] * k + [1]])
-        os.environ["PLAT_HOST_MEMORY"] = "128"                    # the simulated expander's: four tables are 30 MB
-        try:
-            super().__init__(tmp_path, tracks=tracks, machines=("wavetable",), **kw)
-        finally:
-            del os.environ["PLAT_HOST_MEMORY"]
+        super().__init__(tmp_path, tracks=tracks, machines=("wavetable",), **kw)
 
     def rows(self):
         self.control = self.mod.grants[LIBRARY].control

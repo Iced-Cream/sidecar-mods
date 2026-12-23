@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The runtime's host build with Sidecar's page on it, on this machine's port 8100, for browser.mjs or to look at:
-  python3 serve.py EXPANDER_RUNTIME BUNDLE.zip [DISPLAY.exb [LIBRARY.exb]]
+  python3 serve.py EXPANDER_RUNTIME BUNDLE.zip [DISPLAY.exb [LIBRARY.exb [RECORDER.exb]]]
 The runtime, its web side, card and simulated box are the ones its own tests use (tests/test_pages.py); here its clock
 follows this machine's, and what comes in on the port goes to it as the board's listener would hand it on. The host build
 has no board, so the heat, clock and kernel text of /api/status are made up below. Port 8101 is the test's hand on the Rytm and the
 network: /code asks for a pairing code, /allow lets browsers pair, /revoke forgets them, /down and /up are a board that
-does not answer, /unplug and /plug the box, /library?SHA256 whether the card's library has that file. LIBRARY is the real one (../services/library), with three files on the card; what
+does not answer, /unplug and /plug the box, /library?SHA256 whether the card's library has that file. LIBRARY is the real one (../services/library), with three files on the card, and so is
+RECORDER, whose MASTER hears clicks from the box; what
 the runtime logs ends up in this boot's log, as on a board."""
 import json
 import os
@@ -21,7 +22,7 @@ import traceback
 import wave
 
 RT, BUNDLE = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
-DISPLAY, LIBRARY = ([pathlib.Path(a).resolve() for a in sys.argv[3:5]] + [None, None])[:2]
+DISPLAY, LIBRARY, RECORDER = ([pathlib.Path(a).resolve() for a in sys.argv[3:6]] + [None] * 3)[:3]
 os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1", PLAT_HOST_MEMORY="128")   # (Library asks for more than a test's usual 16 MB)
 sys.path[:0] = [str(RT / "tests"), str(RT)]
 os.chdir(RT)
@@ -38,8 +39,16 @@ def mod(bundle, owner=3):
     if LIBRARY:
         items.append((tp.K.BLOB, "LIBRARY", LIBRARY.read_bytes(), 1))
         requests.append(tp.ModReq(14, [], control="LIBRARY"))
-    m = tp.Mod(owner, items=items, requests=requests)
+    if RECORDER:
+        items.append((tp.K.BLOB, "RECORDER", RECORDER.read_bytes(), 1))
+        requests.append(tp.ModReq(30, [["RECORDER", 1, 1]]))
+    m = tp.Mod(owner, items=items, requests=requests, routes=routes)
     return m
+
+
+def routes(grants):
+    g = grants.get(30)
+    return {p: ((0, p, 0), (1, g.handles(0)[0], p), tp.t.UNITY) for p in (0, 1)} if g and sum(g.counts) else {}
 
 
 tp.page_mod = mod
@@ -53,6 +62,7 @@ class World(tp.Pages):
         self.pi, self.mod, self.slot = self.w.pi, self.w.box.mods[0], 0
         self.h = self.mod.grants[15 if DISPLAY else 0].control
         self.settle()
+        self.pi.input(self.w.port, 0, 480, 0.5)
         if LIBRARY:
             self.w.box.set_project(0x11, "ONE", count=0, why=0)   # its lists are the project's
             self.settle(500)

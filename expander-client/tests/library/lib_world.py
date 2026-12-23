@@ -15,15 +15,20 @@ import world
 from sim.box import Mod, ModReq
 from world import CODEC
 
+os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 needs_c = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_RUNTIME=c")
 SERVICES, CORE = Path(os.environ["SERVICES_BUILD"]), Path(os.environ["CORE_SERVICES_BUILD"])
 NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-LIBRARY = 14                                                      # services/common/requests.h
+LIBRARY, RECORDER = 14, 30                                        # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
 BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
+
+
+def PORT_GAIN(p):
+    return world.UNITY * (p + 8) // 64
 
 
 def u14(v):
@@ -35,17 +40,24 @@ def code(row):
 
 
 class Lib(test_pages.Pages):
-    def __init__(self, card, machine="GRANULAR"):
+    def __init__(self, card, machine="GRANULAR", recorder=False):
+        """`recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN)."""
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
+        def routes(g):
+            out = {p: ((1, g[0].group, p), (0, p, 0), world.UNITY) for p in (0, 1) if g.get(0) and g[0].group != NONE}
+            if g.get(RECORDER) and sum(g[RECORDER].counts):
+                h = g[RECORDER].handles(0)[0]
+                out.update({10 + p: ((0, 0, 0), (1, h, p), PORT_GAIN(p)) for p in range(36)})
+                out.update({50 + p: ((1, h, p), (0, p, 0), world.UNITY) for p in (0, 1)})
+            return out
         bundle = test_pages.bundle_bytes(card)
         mod = Mod(4, items=[blob(machine, SERVICES / f"{BLOB[machine]}.exb"), blob("LIBRARY", SERVICES / "library.exb"),
-                            (K.WEB, "~T WEB", bundle, 1)],
-                  requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")],
-                  routes=lambda g: {p: ((1, g[0].group, p), (0, p, 0), world.UNITY) for p in (0, 1)
-                                    if g.get(0) and g[0].group != NONE},
+                            (K.WEB, "~T WEB", bundle, 1)] + [blob("RECORDER", SERVICES / "recorder.exb")] * recorder,
+                  requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")]
+                  + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder, routes=routes,
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         mod.ident = SIDECAR
         self.w = t.running(core, mod, card_dir=card, services=(1, 2, 3, 4, 5, 8), pages_key=test_pages.KEY)
@@ -57,7 +69,8 @@ class Lib(test_pages.Pages):
         _, self.token, self.secret = self.pair()
         self.client = test_pages.lines(test_pages.open_channel(self, self.token, self.secret, 6))[0]["client"]
         self.w.run(50)
-        self.asked, self.hello = 0, self.heard()
+        self.asked, self.pushed = 0, []
+        self.hello = self.heard()
         self.select("H011" if machine == "GRANULAR" else "-")   # the mod tells a new voice its knobs: SRC as it starts
 
     # ---- the box's side
@@ -113,7 +126,9 @@ class Lib(test_pages.Pages):
     def heard(self):
         out, waiting = self.pi.http_pump(6)
         assert waiting
-        return [base64.b64decode(m["data"]) for m in test_pages.lines(out) if "data" in m]
+        got = [base64.b64decode(m["data"]) for m in test_pages.lines(out) if "data" in m]
+        self.pushed += [m for m in got if m[3:4] == b"p"]         # topics' news, the status unasked
+        return [m for m in got if m[3:4] != b"p"]
 
     def page(self, method, target, token, secret, **kw):          # its port: the only page there is
         return self.raw(method, target, port=test_pages.PORT, k=token, key=secret, **kw)
@@ -156,7 +171,7 @@ class Lib(test_pages.Pages):
             f.seek(0)
             log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
         assert len(got) == 1 and got[0][3:4] == b"r"
-        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U"))]
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U", "rec", "play"))]
 
     def bank(self, lst, bank):
         """The bank as the page gets it, its paths as they are on the card."""

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb LIBRARY.exb
+// browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb LIBRARY.exb RECORDER.exb
 // The runtime is its host build (serve.py), the services on the other end of the channel t_display.cpp and the real LIBRARY. SHOTS=<folder>
 // keeps pictures of the pages. Needs Playwright with its Chromium.
 import assert from "node:assert/strict";
@@ -146,6 +146,41 @@ try {
     await item("Mine/").getByRole("button", { name: "Delete" }).click();
     await yes("Delete");
     await item("Mine/").waitFor({ state: "detached" });
+  });
+  await check("the recorder: a take of two channels, named by this browser's clock, played, downloaded and deleted", async () => {
+    await go("/rec/recorder");
+    assert.deepEqual(await tabs("Rec sections"), ["Recorder", "Takes"]);
+    await see("idle · Ready");
+    await page.getByRole("button", { name: "BD" }).first().click();
+    await see("2 files");
+    await page.getByRole("button", { name: "Record", exact: false }).first().click();
+    await see("recording · one_20");
+    await page.waitForTimeout(1500);
+    await shot("4f-recorder");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await see("idle · Last take: one_20");
+    await page.getByRole("radio", { name: "Arm (PLAY starts it)" }).click();
+    await page.getByRole("button", { name: "Arm", exact: false }).first().click();
+    await see("Armed: waiting for PLAY (last: one_20");
+    await page.getByRole("button", { name: "Disarm" }).click();
+    await see("idle · Last take");
+    await go("/rec/takes");
+    await see("2 files");
+    await page.getByText(/^20\d\d-\d\d-\d\d \d\d:\d\d · 2 files/).waitFor();
+    await page.getByRole("button", { name: "MASTER" }).click();
+    await see("Playing one_20");
+    await shot("4g-takes");
+    await page.getByRole("button", { name: "Stop playback" }).click();
+    await see("Playback: a channel button plays it");
+    const got = [];
+    page.on("download", (d) => got.push(d));
+    await page.getByRole("button", { name: "Download" }).click();
+    for (let k = 0; k < 80 && got.length < 2; k++) await page.waitForTimeout(100);
+    const wav = readFileSync(await got[0].path());
+    assert.ok(wav.length > 512 + 48000 * 6 && wav.readUInt32LE(508) === wav.length - 512, `${wav.length}`);
+    await page.getByRole("button", { name: "Delete" }).click();
+    await yes("Delete");
+    await see("No takes yet");
   });
   await check("bundles: the project exported, downloaded, sent back under another name and imported, then deleted", async () => {
     await go("/library/projects");

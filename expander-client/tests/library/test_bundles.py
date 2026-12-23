@@ -115,11 +115,6 @@ def inst(x, row, path):
     assert x.row("inst", row)[0]
 
 
-@pytest.fixture(autouse=True)
-def memory(monkeypatch):
-    monkeypatch.setenv("PLAT_HOST_MEMORY", "128")                  # the simulated expander's: a bundle's 8 MB are only wanted
-
-
 @pytest.fixture
 def x(tmp_path):
     sound(tmp_path, "kick", "snare", "Drums/one", "Drums/Deep/two", "far")

@@ -40,8 +40,10 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
+- `patches/rec-names.patch` (`core/rec/`): whether AUDIO IN has the FX return is said with each call instead of kept in a global, which
+  a service may not have, and the includes are relative. Same names.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
-  (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
+  (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
 The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine

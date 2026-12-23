@@ -220,6 +220,19 @@ index 1ba0b97..980c599 100644
      <p v-if="lineMsg" role="status" class="warm">{{ lineMsg }}</p>
    </Card>
  </template>
+diff --git a/web-next/src/pages/rec/RecorderCard.vue b/web-next/src/pages/rec/RecorderCard.vue
+index 0b7897e..cdadb55 100644
+--- a/web-next/src/pages/rec/RecorderCard.vue
++++ b/web-next/src/pages/rec/RecorderCard.vue
+@@ -101,7 +101,7 @@ const goText = computed(() => {
+ const stateText = computed(() => {
+   const x = r.value;
+   if (!x) return "";
+-  if (!x.ready) return "Recording is off (cmdline recbuf=0, or no card).";
++  if (!x.ready) return "Recording is off: the Rytm's Sidecar has not started the recorder.";
+   if (x.state === 1) return `Armed: waiting for PLAY${x.take ? ` (last: ${x.take})` : ""}`;
+   if (x.state === 2) return x.take ?? "recording";
+   if (x.state === 3) return `${x.take}: closing the files`;
 diff --git a/web-next/src/router.ts b/web-next/src/router.ts
 index 83259fb..aa0fa90 100644
 --- a/web-next/src/router.ts

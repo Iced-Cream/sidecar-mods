@@ -20,6 +20,11 @@ inline bool starts(const char* s, const char* with) {
     if (*s++ != *with++) return false;
   return true;
 }
+inline bool starts_nocase(const char* s, const char* with) {
+  while (*with)
+    if (lower((uint8_t)*s++) != lower((uint8_t)*with++)) return false;
+  return true;
+}
 inline bool ends_nocase(const char* s, const char* with) {   // and something before it
   const size_t n = strlen(s), k = strlen(with);
   return n > k && same_nocase(s + n - k, with);

@@ -1,0 +1,65 @@
+--- a/core/rec/rec_names.h
++++ b/core/rec/rec_names.h
+@@ -18,11 +18,9 @@
+ const uint32_t kInMask = ((1u << kInChannels) - 1) << kIn;   // the 12 IN channels as mono files ("stems")
+ 
+ struct Source { const char* name; uint8_t width; uint8_t side; uint8_t ch; };   // side: from out_block; ch: its first
+-const Source& source(int id);
+ // IN L/R (ids 11, 12) carry the Rytm's FX return (rytm-mods 0030-fx-in, core::fxin) while set: named FX_L / FX_R
+-// (11_FX_L.wav, 12_FX_R.wav). "fx_l" / "fx_r" parse either way.
+-void set_fxin(bool on);
+-bool fxin();
++// (11_FX_L.wav, 12_FX_R.wav). "fx_l" / "fx_r" parse either way. (Port: the caller says so each time, no global.)
++const Source& source(int id, bool fxin = false);
+ // "all", "none", or a comma list of ids or names (case-insensitive: master, main_l, bd, rs-cp, in_l, voice1, fx1, ...);
+ // "+id"/"-id" add or remove. False: an unknown entry (err says which).
+ bool parse_list(const char* s, uint32_t* mask, char* err, unsigned errlen);
+@@ -37,7 +35,7 @@
+ int take_number(const char* name, const char* prefix);  // NNN of "<prefix>_NNN", else -1
+ void take_name(char* out, unsigned cap, const char* prefix, int n);
+ void take_dir(char* out, unsigned cap, const char* take);           // /Recordings/<take>
+-void file_path(char* out, unsigned cap, const char* take, int id);  // /Recordings/<take>/<NN>_<NAME>.wav
++void file_path(char* out, unsigned cap, const char* take, int id, bool fxin = false);  // /Recordings/<take>/<NN>_<NAME>.wav
+ bool is_wav_name(const char* name);                                  // *.wav / *.WAV
+ 
+ // The Pi's take names (docs/BACKLOG.md 5d): "<slug>_<YYYY-MM-DD_HHMM>" with a wall clock (local time), "_2", "_3" ...
+--- a/core/rec/rec_names.cpp
++++ b/core/rec/rec_names.cpp
+@@ -1,9 +1,9 @@
+ // core/rec/rec_names.cpp - see rec_names.h.
+-#include "rec/rec_names.h"
++#include "rec_names.h"
+ 
+ #include <string.h>
+ 
+-#include "platform.h"
++#include "../platform.h"
+ 
+ namespace rec {
+ 
+@@ -17,12 +17,9 @@
+ };
+ 
+ static const Source kFxIn[2] = {{"FX_L", 1, 0, 10}, {"FX_R", 1, 0, 11}};   // ids 11, 12 while the FX return is on IN L/R
+-static volatile bool s_fxin;
+-CORE_COLD void set_fxin(bool on) { s_fxin = on; }
+-CORE_COLD bool fxin() { return s_fxin; }
+ 
+-CORE_COLD const Source& source(int id) {
+-  if (s_fxin && (id == kIn + 10 || id == kIn + 11)) return kFxIn[id - (kIn + 10)];
++CORE_COLD const Source& source(int id, bool fxin) {
++  if (fxin && (id == kIn + 10 || id == kIn + 11)) return kFxIn[id - (kIn + 10)];
+   return kSrc[id < 0 || id >= kSources ? 0 : id];
+ }
+ 
+@@ -123,8 +120,8 @@
+ 
+ CORE_COLD void take_name(char* out, unsigned cap, const char* prefix, int n) { sniprintf(out, cap, CORE_STR("%s_%03d"), prefix, n); }
+ CORE_COLD void take_dir(char* out, unsigned cap, const char* take) { sniprintf(out, cap, CORE_STR("/Recordings/%s"), take); }
+-CORE_COLD void file_path(char* out, unsigned cap, const char* take, int id) {
+-  sniprintf(out, cap, CORE_STR("/Recordings/%s/%02d_%s.wav"), take, id, source(id).name);
++CORE_COLD void file_path(char* out, unsigned cap, const char* take, int id, bool fxin) {
++  sniprintf(out, cap, CORE_STR("/Recordings/%s/%02d_%s.wav"), take, id, source(id, fxin).name);
+ }
+ 
+ CORE_COLD bool is_wav_name(const char* name) {

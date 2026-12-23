@@ -7,6 +7,8 @@
 //           The runtime reads the card; a step takes a bounded bite of what it gave.
 //   hashes  by the runtime too (exb_file_hash), one file at a time: first what a row or a pick asks for, then the rest.
 //           While the box plays only the first. A file whose size and time are as the index has them is not hashed again.
+//           A take of the recorder's (Recordings/) only when a row or a pick asks: gigabytes nobody may ever pick. One that
+//           a computer moved is therefore not found again by its content, unless a row had it.
 //   kept    in the mod's own folder in shards of 128 files, "library/000" on, each written whole when something in it
 //           changed: no log to compact, and a power cut loses the last few hashes at most.
 //   room    for 16384 files and 1024 folders; what is beyond is played by its path, UNVERIFIED (upstream: 400000).
@@ -89,6 +91,8 @@ struct Index {
   void status(txt::Out* o) const;
 
  private:
+  bool take(int i) const { return txt::starts_nocase(f[i].path, "/shared/Recordings/"); }   // not hashed unasked, not counted
+  void to_hash(int i, int by) { unhashed += take(i) ? 0 : by; }
   int slot();
   int add(const char* path);
   void drop_sha(int i);

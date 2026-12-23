@@ -52,7 +52,8 @@ long strtol(const char* s, char** end, int base) {   // glibc's atoi is an inlin
 }
 long long llround(double x) { return x < 0 ? -(long long)(0.5 - x) : (long long)(x + 0.5); }
 
-// Integers, strings and characters: %d %u %x %c %s %%, with l and ll, a width, leading zeros and a precision. The length written
+// Integers, strings and characters: %d %u %x %c %s %%, with l and ll, a width, leading zeros and a precision (* takes it
+// from the arguments). The length written
 // (without the end), at most cap - 1.
 int vsniprintf(char* out, size_t cap, const char* f, va_list ap) {
   size_t n = 0;
@@ -69,7 +70,9 @@ int vsniprintf(char* out, size_t cap, const char* f, va_list ap) {
     int width = 0, longs = 0, prec = -1;
     if (*f == '0') pad = '0', ++f;
     for (; *f >= '0' && *f <= '9'; ++f) width = width * 10 + (*f - '0');
-    if (*f == '.')
+    if (*f == '.' && f[1] == '*')
+      prec = va_arg(ap, int), f += 2;
+    else if (*f == '.')
       for (prec = 0, ++f; *f >= '0' && *f <= '9'; ++f) prec = prec * 10 + (*f - '0');
     for (; *f == 'l'; ++f) ++longs;
     if (*f == 's') {
