@@ -150,7 +150,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
 - **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
-  bundles, user slots, the recorder and the sampler.
+  user slots, the recorder and the sampler, and of a bundle what is named below.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -306,6 +306,45 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
   silence. `GET /lists` has no sample RAM figures, no `pool`, and names no machine but JUNO and FM.
 - **Step times** with 200 JUNO patches, 10 JUNO banks and 100 DX7 banks on the card and two full lists, the least of nine host runs: 15 us
   at most, about 46 us on a Pi 4 by the host x 3 rule. Not measured on one.
+
+**Bundles** (`bundles.h`, `bundlefile.h`; upstream's `core/bundle`): the project loaded on the Rytm as one file,
+`/Bundles/<name> <date>.sidecar.zip` on the card, and such a file into the loaded project.
+
+| `/bundle/...` | |
+|---|---|
+| `GET status` | the job, how far it is, what it waits for, how it ended |
+| `POST export` | `epoch=`: the browser's clock, for the name and the date. Without it the name has a number |
+| `POST verify` | `path=/Bundles/...`: checks the whole archive and works out the import. Nothing is changed |
+| `GET plan` | what the import would write, reuse, move, replace and leave out |
+| `POST import`, `POST cancel` | the import as planned, or not |
+
+- **In it**: the three lists, the rows seen playing, the JUNO and FM presets, and every sample and instrument they name, with the
+  instruments' own samples. **Not yet**: patterns, the LFO, INSERT and scene settings, songs and the sampler's unused takes. The page says so, and
+  an import counts what the bundle has of them.
+- **The same format as 0.5.3's**, to the byte for the same contents: each reads what the other wrote. The service writes the ZIP
+  itself, because `EXB_JOB_PACK` puts the sizes behind the data and 0.5.3 refuses that.
+- **Only the loaded project** (decided 2026-12-23), so there is no list of projects, no Delete and no trash. An import fills in
+  the loaded project's records: saved on the Rytm it stays, and loading the project again without saving takes it back. The
+  files it wrote stay on the card.
+- **A list the bundle has replaces the project's**, one it does not have leaves it as it is. Refused while the Rytm plays, or while
+  a list is locked. Another project ends the job; the same one loaded again starts the lists' part over.
+- **Where a file goes**, as in 0.5.3: its own place when that is free or has the same contents, else the file with the same contents that the
+  card's index knows, else `/Samples/Projects/<project>/...`. An instrument moves together with the samples it names from
+  where it is, and one that names a file from the root on is changed to name its new place. Nothing on the card is written over.
+- **Checked before anything changes**: every entry's CRC, the texts' sha256 and a dry run of the lists. Then each file is written into the service's own
+  folder, `library/bundle`, its sha256 compared, and only then moved. What a power cut left there goes at the next start.
+- **Differs from 0.5.3**: contents the card has under another name are found when the index is whole, where 0.5.3 knows only
+  what it has hashed so far. Samples that an instrument names with `../` move with it, and an instrument the card has already is
+  copied when a sample it names goes elsewhere; in 0.5.3 both lose the sample. The same contents at two places are in a
+  bundle twice. A path over 120 characters with `/shared` gets a short name, or for an instrument is left out with its samples. User
+  machines are named, not installed. There is no backup of the project before an import.
+- **As in 0.5.3**: a sample that two instruments name from where they are moves with the first, and the second may not find it.
+- **Limits**, upstream's: 4096 entries, 8192 paths, 4 GB. The page sends at most 64 MB; a longer one goes into
+  `Expander/shared/Bundles` with a computer.
+- **Memory**: 8 MB, as wanted memory. Without it the service does all else, and the page hears "no memory for bundles".
+- **Step times** for a bundle of 820 files, 254 of them moved, with 60 instruments of 100 samples each, on a cloud machine: all but 137 of
+  40,000 steps took 25 us at most, about 75 us on a Pi 4 by the host x 3 rule. 42 took over 33 us there, 57 at the longest;
+  that is most likely the machine's own scheduling, but it was not looked into. Not measured on a Pi.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

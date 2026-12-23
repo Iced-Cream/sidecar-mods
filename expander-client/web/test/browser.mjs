@@ -88,7 +88,7 @@ try {
     await go("/library/pool");
     const row = page.getByRole("row", { name: /A001/ });
     await row.getByText("kick", { exact: true }).waitFor();
-    assert.deepEqual(await tabs("Library sections"), ["Pool", "Files"]);
+    assert.deepEqual(await tabs("Library sections"), ["Pool", "Files", "Bundles"]);
     await row.getByRole("button", { name: "Replace" }).click();
     assert.equal(await row.getByRole("textbox").inputValue(), "/Samples/kick.wav");
     await row.getByRole("textbox").fill("/Samples/snare.wav");
@@ -139,6 +139,32 @@ try {
     await item("Mine/").getByRole("button", { name: "Delete" }).click();
     await yes("Delete");
     await item("Mine/").waitFor({ state: "detached" });
+  });
+  await check("bundles: the project exported, downloaded, sent back under another name and imported, then deleted", async () => {
+    await go("/library/projects");
+    await see("Not in a bundle yet: the project's patterns");
+    await see("None yet");
+    const list = page.getByRole("list", { name: "Bundles on the card" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
+    await page.getByRole("button", { name: "Export the loaded project" }).click();
+    await see("is on the card");
+    await item(/^ONE \d{8}-\d{4}\.sidecar\.zip/).waitFor();
+    const [got] = await Promise.all([page.waitForEvent("download"), item("ONE ").getByRole("button", { name: "Download" }).click()]);
+    const zip = readFileSync(await got.path());
+    assert.ok(got.suggestedFilename().endsWith(".sidecar.zip") && zip.includes("manifest.json") && zip.includes("files/Samples/snare.wav"));
+    await page.getByLabel("Import from this computer").setInputFiles({ name: "a.zip", mimeType: "application/zip", buffer: zip });
+    await see("a.zip is not a bundle");
+    await page.getByLabel("Import from this computer").setInputFiles({ name: "Back.sidecar.zip", mimeType: "application/zip", buffer: zip });
+    const plan = page.getByRole("region", { name: "Import" });
+    await plan.getByText("into ONE, the project loaded on the Rytm").waitFor();
+    await plan.getByText("This replaces the").waitFor();
+    await shot("4e-bundles");
+    await plan.getByRole("button", { name: "Import into ONE" }).click();
+    await see("imported into ONE: 0 files written");
+    await item("Back").getByRole("button", { name: "Delete" }).click();
+    await yes("Delete");
+    await item("Back").waitFor({ state: "detached" });
+    await page.getByLabel("Import from this computer").setInputFiles({ name: "Bad.sidecar.zip", mimeType: "application/zip", buffer: zip.subarray(0, 900) });
+    await see("not a bundle", { exact: false });
   });
   await check("the presets: a card's JUNO patch into the project's list, renamed, moved and deleted on the page", async () => {
     await go("/log");

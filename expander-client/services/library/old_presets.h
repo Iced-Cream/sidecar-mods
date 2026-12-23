@@ -15,6 +15,7 @@ namespace old {
 
 constexpr int kPresetLine = 344, kJunoLine = 96;   // with the end (upstream's buffers)
 void preset_line(int kind, const char* s, presets::Row* r);   // what a line says; r->used false: an empty row
+void preset_row(presets::Lists* l, int kind, const char* s);   // ... into the list's next row (there is one)
 
 struct Presets {
   enum St : uint8_t { kIdle = 0, kWait, kIndex, kFile };

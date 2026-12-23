@@ -4,15 +4,16 @@ import { beforeEach, expect, it } from "vitest";
 import { Api } from "../lib/api";
 import { createFs } from "../lib/fs";
 import { CHUNK, uploadFile } from "../lib/upload";
-import { CardFiles, LONGEST } from "./files";
+import { AHEAD, CardFiles, LONGEST } from "./files";
 import type { XrtPage } from "./xrt";
 
 const card = new Map<string, Uint8Array>();
-let refuse = "", puts = 0;
+let refuse = "", puts = 0, gets = 0;
 const page = {
   call: async (_m: string, target: string, _b: unknown, h: Record<string, string>) => {
     const u = new URL(target, "http://x"), file = card.get(`${u.searchParams.get("folder")} ${u.searchParams.get("path")}`);
     if (u.pathname !== "/_x/get" || !file) throw new Error("404 no such file");
+    gets++;
     const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(h.Range)!;
     return new Response(file.slice(+a, +b + 1), { status: 206 });
   },
@@ -25,7 +26,7 @@ const page = {
 
 let files: CardFiles, api: Api;
 beforeEach(() => {
-  card.clear(), refuse = "", puts = 0, files = new CardFiles();
+  card.clear(), refuse = "", puts = 0, gets = 0, files = new CardFiles();
   api = new Api({ token: () => "t", fetchFn: async (t, i) => (await files.answer(page, i?.method ?? "GET", String(t), i?.body)) ?? new Response("404 the Library's") });
 });
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7) & 255);
@@ -38,6 +39,14 @@ it("sends a file whole, once its last piece is there, and reads it back", async 
   expect(card.get("/shared /Samples/a b&c.wav")).toEqual(b);
   expect(seen.at(-1)).toBe(1);
   expect(new Uint8Array(await (await createFs(api).get("/Samples/a b&c.wav", b.length)).arrayBuffer())).toEqual(b);
+});
+it("reads a long file with few requests, and one that changed anew", async () => {
+  const b = bytes(2 * AHEAD + 70001), read = async (n: number) => new Uint8Array(await (await createFs(api).get("/long.wav", n)).arrayBuffer());
+  card.set("/shared /long.wav", b);
+  expect(Buffer.compare(await read(b.length), b)).toBe(0);
+  expect(gets).toBe(3);
+  card.set("/shared /long.wav", b.slice(5, 99));
+  expect(await read(94)).toEqual(b.slice(5, 99));
 });
 it("sends an empty file", async () => {
   expect(await uploadFile(api, file(bytes(0)), "/e.wav")).toBe("done, 0 bytes");

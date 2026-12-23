@@ -47,6 +47,16 @@ void preset_line(int kind, const char* s, Row* r) {
   r->have = tab && hex(tab + 1, presets::kFmBytes, r->b);
 }
 
+void preset_row(presets::Lists* l, int kind, const char* s) {
+  presets::Lists::List& x = l->l[kind];
+  Row* r = &x.row[x.n];
+  preset_line(kind, s, r);
+  if (r->used && !r->have)                     // of before 0.4.0: a ROM bank's voice is here, a card's comes with the card's index
+    for (int b = 0; b < presets::kRomBanks; ++b)
+      if (!memcmp(r->md5, l->rom_md5[b], 16)) memcpy(r->b, presets::rom_voice(b * presets::kBank + r->voice), presets::kFmBytes), r->have = true;
+  ++x.n;
+}
+
 void Presets::init(presets::Lists* lists, const int* adopt_job) {
   memset(static_cast<void*>(this), 0, sizeof *this);
   l = lists, adopt = adopt_job;
@@ -105,14 +115,7 @@ bool Presets::done(const struct exb_event& e) {
 void Presets::line() {
   text[n] = 0, n = 0;
   if (st == kFile) {
-    presets::Lists::List& x = l->l[kind];
-    Row* r = &x.row[x.n];
-    preset_line(kind, text, r);
-    if (r->used && !r->have)                   // of before 0.4.0: a ROM bank's voice is here, a card's comes with the card's index
-      for (int b = 0; b < presets::kRomBanks; ++b)
-        if (!memcmp(r->md5, l->rom_md5[b], 16)) memcpy(r->b, presets::rom_voice(b * presets::kBank + r->voice), presets::kFmBytes), r->have = true;
-    ++x.n;
-    return;
+    return preset_row(l, kind, text);
   }
   char k[kKey], m[kKey];
   if (!project(text, k, m) || txt::same(k, "@000")) return;

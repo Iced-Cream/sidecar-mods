@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { expect, it } from "vitest";
+import { planLines, progress, running, type Job, type Plan } from "./bundles";
+
+const job = (o: Partial<Job>): Job => ({ ok: true, job: "import", phase: "VERIFY", done: 0, total: 0, key: "ONE", file: "", msg: "", waiting: "", bytes: 0, ...o });
+const plan = (o: Partial<Plan> = {}): Plan => ({
+  ok: true, bundle: "/Bundles/a.sidecar.zip", into: "TWO", new_bytes: 2048, reused_bytes: 0, from: { name: "ONE", key: "ONE", created: "2025-12-23T10:00:00Z", sidecar: "0.5.3" },
+  files: { all: 1, write: 1, reuse: 0, relocated: 0, left_out: 0 }, lists: [["SAMPLES", 3, 0]],
+  not_yet: { patterns: 0, songs: 0, kits: 0, old_lists: 0, rytm: 0, machines: [] }, n_missing: 0, missing: [], ...o,
+});
+const text = (p: Plan) => planLines(p, (n) => `${n} B`).map((l) => l.text);
+
+it("says how far a job is and what it waits for", () => {
+  expect(progress(job({ done: 1, total: 3 }))).toBe("Checking the bundle 33 %");
+  expect(progress(job({ phase: "PLAN", waiting: "the card is being read" }))).toBe("Comparing it with the card, waiting: the card is being read");
+  expect([job({}), job({ phase: "READY" }), job({ phase: "FAILED" }), null].map(running)).toEqual([true, false, false, false]);
+});
+it("a plain plan is three lines", () => {
+  expect(text(plan())).toEqual(["From ONE, exported 2025-12-23 10:00 UTC, into TWO, the project loaded on the Rytm.", "1 file to write (2048 B), 0 already on the card.", "Lists: SAMPLES (3)."]);
+});
+it("warns of what is replaced and of what does not come", () => {
+  const t = text(plan({
+    lists: [["SAMPLES", 3, 4], ["WAVETABLES", 1, 1]], files: { all: 4, write: 1, reuse: 1, relocated: 1, left_out: 2 }, n_missing: 3, missing: ["/a.wav", "/b.wav"],
+    not_yet: { patterns: 2, songs: 1, kits: 0, old_lists: 0, rytm: 1, machines: ["synth"] },
+  })).join("\n");
+  for (const s of ["replaces the 4 rows of SAMPLES and the 1 row of WAVETABLES in TWO", "not brought in yet: 2 pattern files, 1 song and the Rytm's own project file", "not installed here: synth",
+    "2 files are left out", "/a.wav, /b.wav and 1 more"]) expect(t).toContain(s);
+});

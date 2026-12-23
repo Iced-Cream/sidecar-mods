@@ -18,8 +18,9 @@ pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
 COMMANDS = ["pool", "lib", "juno", "fm", "preset"]
-PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets"]
-SECTIONS = ["/library/pool", "/library/files", "/voices/presets"]
+PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets",
+         *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel"))]
+SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets"]
 LOAD, SAVE = 2, 4                                                 # PROJECT's why
 TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT MT-HT CH-OH CY-CB".split())] + [
     [11, "builtin", "PAD"], [12, "builtin", "BELLS"]]

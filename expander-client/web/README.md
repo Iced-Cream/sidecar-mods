@@ -24,7 +24,8 @@ Sidecar's control services. Upstream's client, pages and stores stay as they are
 |---|---|
 | `src/host.ts` | The connection: status, log, commands, topics and queries, and the pairing's life |
 | `src/channel.ts` | The messages to and from the control services (below) |
-| `src/files.ts` | Upload and download in Library's Files, over the runtime's own page files |
+| `src/files.ts` | Upload and download in Library's Files and Bundles, over the runtime's own page files |
+| `src/bundles.ts`, `BundlesCard.vue` | Library's Bundles, in the place of upstream's Projects |
 | `src/runtime.ts` | The runtime's status as the members upstream's page reads |
 | `src/served.ts` | Which pages and sections show |
 | `src/pairing.ts`, `PairCard.vue` | Pairing by the code on the Rytm |
@@ -49,6 +50,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Update | The Expander's own boot file; Sidecar's parts come with the mod |
 | Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
 | Library's Files | The card's shared folder, so "/" is `/Expander/shared`. A file goes in one request once its pieces are there, at most 64 MB. Files Sidecar did not write are shown, but not renamed or deleted. No "free" figure. Of `Go to`, the folders the card does not have say so |
+| Library's Projects | Bundles, `src/BundlesCard.vue`: the project loaded on the Rytm to the card, and import, download and delete of the card's bundles. No list of projects, Delete or trash (decided 2026-12-23). A bundle from this computer goes to the card first, at most 64 MB |
 | Classic page | Left out |
 
 ## The channel

@@ -10,7 +10,8 @@
 // A WAVETABLES row's file worked out into the levels WAVETABLE plays: tables.h, levels.h.
 // CHOP's slice maps, the instruments of a sample's slices, their edits and files: slices.h, slicefile.h.
 // The project's JUNO and 6-OP FM presets, and the card's: presets.h.
-// Not here yet: bundles, user slots. The recorder and the sampler are parts of their own.
+// Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
+// Not here yet: user slots, and a bundle's patterns, kits and songs. The recorder and the sampler are parts of their own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -80,8 +81,10 @@
 //   the command "lib"            how far the card's index is; "lib=rescan": read the card again ('P' 'C' takes both too)
 //   GET /pool                    a bank of a list, asked for again every 2 s
 //   GET /fs/ls, POST /fs/..      the card's files (files_page.h)
+//   GET, POST /bundle/..         export and import (bundles.h)
 #include "exb_desc.h"
 
+#include "bundles.h"
 #include "files_page.h"
 #include "fill.h"
 #include "index.h"
@@ -116,6 +119,7 @@ struct Library {
   tables::Tables tabs;             // the WAVETABLES rows' levels
   slices::Slices cut;              // CHOP's slice maps
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
+  bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
@@ -181,6 +185,7 @@ struct Library {
     if (m.kind == web::kQuery) {
       if (files.mine(m)) return files.ask(&web, m);
       if (pre.mine(m)) return pre.ask(&web, m);
+      if (bundle::Bundles::mine(m)) return bun ? bun->ask(&web, m) : (void)web.result(m, 507, "no memory for bundles");
       return vs.pool_stats(), pool.ask(&web, m);
     }
     if (m.kind != web::kCommand) return;                        // (no topics)
@@ -200,10 +205,12 @@ struct Library {
     char path[card::kPath];
     if (!e.data || e.n >= sizeof path) return;
     txt::copy(path, sizeof path, (const char*)e.data, e.n);
-    if (!txt::starts(path, "/shared/")) return;
-    idx.touched(path, e.b == 1, exb_now());
+    if (txt::starts(path, "/shared/")) came(path, e.b == 1);
+  }
+  void came(const char* path, bool there) {
+    idx.touched(path, there, exb_now());
     pre.card.changed(path, exb_now());
-    if (e.b == 1) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
+    if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
   }
   // "lib" and "lib=...": the card's index. False: not one of them
   bool lib(txt::Out* o) {
@@ -212,6 +219,10 @@ struct Library {
     else if (!line[3] || txt::same(line + 3, "=status")) idx.status(o);
     else o->raw("lib=status|rescan");
     return true;
+  }
+  void adopted_all() {
+    idx.start(), pre.card.start(exb_now());
+    if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
     const uint32_t c = (lists.ready() ? lists.take_changed() : 0) | pre.changed << pools::kLists;
@@ -232,7 +243,7 @@ struct Library {
       else if (e.type == EXB_EV_WEB) {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats();
-        if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a);
+        if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), bun ? bun->closed(e.a) : void();
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
@@ -242,12 +253,13 @@ struct Library {
         was.stop();
         lists.reload();
         pre.reload();
+        if (bun) bun->project();
         exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
         if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
-        if (adopt <= 0) idx.start(), pre.card.start(exb_now());
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+        if (adopt <= 0) adopted_all();
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
-        idx.start(), pre.card.start(exb_now());   // (not before: a 0.5.3 card's folders are in the shared folder now)
+        adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
       }
     }
@@ -264,6 +276,7 @@ struct Library {
     tabs.step(now);
     cut.step(now, playing());
     pre.step(now, &web);
+    if (bun) bun->step(&web, now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
@@ -281,8 +294,10 @@ struct Library {
     if (h < at) at = h;
     const uint32_t j = pre.due(now);
     if (j < at) at = j;
+    const uint32_t k = bun ? bun->due(now) : ~0u;
+    if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
-    else if ((web.busy() || pool.waiting() || files.waiting() || untold) && at > kSendUs) at = kSendUs;
+    else if ((web.busy() || pool.waiting() || files.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
@@ -300,6 +315,7 @@ struct Library {
     return static_cast<Library*>(x)->ins.read(code, bank, path, confirm, take);
   }
   static void file_moved(void* x, const char* path) { static_cast<Library*>(x)->pre.card.changed(path, exb_now()); }
+  static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
     if (list == pools::kInstr) static_cast<Library*>(x)->ins.refound(code);
@@ -316,6 +332,8 @@ struct Library {
 void* make(const struct exb_make*) {
   Library* x = (Library*)exb_alloc(sizeof(Library));
   if (!x) return nullptr;
+  x->bun = (bundle::Bundles*)exb_alloc(sizeof(bundle::Bundles));
+  if (x->bun) x->bun->init(&x->lists, &x->pre.lists, &x->idx), x->bun->came = Library::bundle_file, x->bun->ctx = x;
   x->idx.init();
   x->lists.init();
   x->lists.read_sfz = Library::read, x->lists.take_old = Library::take_old;
@@ -343,8 +361,10 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, nullptr, nullp
 }  // namespace
 
 // The sample block: WAVETABLE's tables (tables.h). Without it the service does all else.
+// Bundles' memory is wanted, not needed: without it all else runs
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
+            .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + 128,
             .sample_bytes = 64, .sample_want = tables::kBlock};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};

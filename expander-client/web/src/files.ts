@@ -8,6 +8,9 @@ import type { XrtPage } from "./xrt";
 /** The longest file the runtime takes from a page. */
 export const LONGEST = 64 << 20;
 
+/** One request asks for this much: the runtime takes 256 requests a minute, and upstream's page asks for 64 KB at a time. */
+export const AHEAD = 4 << 20;
+
 interface Coming { parts: Blob[]; got: number; total: number }
 
 const words = (code: number, text: string) => new Response(`${code} ${text}`);   // refusals too come as HTTP 200 (upstream's fsweb)
@@ -15,6 +18,7 @@ const FOLDER = "/shared";
 
 export class CardFiles {
   private coming = new Map<string, Coming>();
+  private ahead = new Map<string, { off: number; data: ArrayBuffer }>();   // a download under way: what came, but was not asked for yet
 
   /** Upstream's request, or null when it is not one of these. */
   async answer(page: XrtPage, method: string, target: string, body: unknown): Promise<Response | null> {
@@ -28,9 +32,19 @@ export class CardFiles {
 
   private async get(page: XrtPage, path: string, off: number, len: number): Promise<Response> {
     const q = new URLSearchParams({ folder: FOLDER, path }).toString();
+    const had = off ? this.ahead.get(path) : undefined;            // (from its start on a file is read anew)
     try {
-      return await page.call("GET", `/_x/get?${q}`, undefined, { Range: `bytes=${off}-${off + len - 1}` });
+      let a = had && off >= had.off && off < had.off + had.data.byteLength ? had : null;
+      if (!a) {
+        const want = Math.max(len, AHEAD);
+        a = { off, data: await (await page.call("GET", `/_x/get?${q}`, undefined, { Range: `bytes=${off}-${off + want - 1}` })).arrayBuffer() };
+      }
+      const piece = a.data.slice(off - a.off, off - a.off + len);
+      if (off - a.off + piece.byteLength < a.data.byteLength) this.ahead.set(path, a);
+      else this.ahead.delete(path);
+      return new Response(piece, { status: 206 });
     } catch (e) {
+      this.ahead.delete(path);
       return new Response((e as Error).message, { status: status(e) });
     }
   }
