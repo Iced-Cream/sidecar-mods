@@ -6,11 +6,16 @@
 //
 //   IN L/R    the track as its machine or INSERT sends it, both sides also when it is mono (R = L)
 //   OUT TRK   for OUT = TRK, the track's own channel: mono, kVoiceGain, the -12 dBFS soft limit. LEV, PAN and WID are not in it
-//   OUT L/R   for OUT = PRE or POST, into the box return's pair (which limits the sum): kVoiceGain, WID, PAN, LEV
+//   PRE L/R   for OUT = PRE, into the box return's pair (which limits the sum): kVoiceGain, WID, PAN, LEV
+//   POST L/R  the same for OUT = POST
 //   OUT FEED  for the send FX while OUT is PRE or POST, into the box return's STEM input: the half sum x kVoiceGain x LEV
 //
-// All of them play all the time, and the box routes the ones its OUT choice needs. The crossfade of an OUT change and the
-// mute gate are those routes' gains.
+// OUT says which of them play: a change fades over 5 ms, so the box routes all of them once and the OUT of a new kit can
+// arrive with its first note, ahead of the TRIG. Left at ALL every port plays. The mute gate is the routes' gains.
+//
+// HIT, sent last in a PARAM, says that the values with it belong to a note that starts now (not upstream's, decided
+// 2026-12-23): what was playing goes to them in about 1 ms, and a way out that was shut opens at once, so the note's
+// attack is whole.
 //
 // LEV, PAN, WID are upstream's 0..127 x 128, as a machine's P1..P16, so the MODULATION service moves them as it moves those
 // (exb_mod_scale). The steps between two of upstream's values play. A move reaches the pair over a 3 ms one-pole; FEED takes LEV at once, as upstream.
@@ -22,18 +27,27 @@
 
 namespace {
 
-enum { P_LEV, P_PAN, P_WID, P_COUNT };
+enum { P_LEV, P_PAN, P_WID, P_OUT, P_HIT, P_COUNT };
+enum { VALUES = P_OUT };                                    // the first three are knobs
+enum { OUT_ALL, OUT_TRK, OUT_PRE, OUT_POST, OUT_NONE };     // P_OUT
+enum { G_TRK, G_PRE, G_POST, GATES };
 constexpr int kStep = 128;
 constexpr int kGainQ = (int)(0.35f * 32768.0f + 0.5f);      // voices.h kVoiceGain, as render_voices applies it (Q15)
 constexpr float kGain = (float)kGainQ * (1.0f / 32768.0f);
 constexpr float kSmoothMs = 3.0f;                           // out.h
+constexpr float kHitMs = 0.25f;                             // a hit's: there in 1 ms (98 %)
+constexpr float kFadeMs = 5.0f, kHitFadeMs = 1.0f;          // OUT's, linear: upstream's gate, and a hit's
 constexpr float kLimit = 0.25f, kKnee = 0.7f;               // main_out.h: -12 dBFS, linear to 70 % of it
 constexpr uint32_t kTail = 4800;                            // silent this long: asleep
 
 struct Inst {
-  float v[P_COUNT];          // 0..127
+  float v[VALUES];           // 0..127
   float tm[4], m[4];         // the matrix [L<-l, L<-r, R<-l, R<-r]: its target, and as it plays
-  float ks;
+  float ks, ks_hit, k;       // the glide's coefficient a sample: a knob's, a hit's, and the one that plays
+  float g[GATES], gt[GATES]; // OUT's gates as they play, and their targets
+  float dg, dg_hit, step;    // their step a sample: a knob's, a hit's, and the one that plays
+  bool open;                 // every gate is open and stays so: nothing to multiply
+  bool gating;               // some gate is under way
   bool set, settled;         // m holds a target (else it starts at one, no glide); m is its target
   bool moved, pair;          // a new target is due; the voice is a real stereo pair
   bool worst;                // stress(): every path every sample
@@ -63,6 +77,23 @@ void target(Inst& x) {       // out::Mixer::Matrix
   x.moved = false;
 }
 
+void out(Inst& x, uint32_t v) {
+  x.gt[G_TRK] = v == OUT_ALL || v == OUT_TRK;
+  x.gt[G_PRE] = v == OUT_ALL || v == OUT_PRE;
+  x.gt[G_POST] = v == OUT_ALL || v == OUT_POST;
+  x.gating = memcmp(x.g, x.gt, sizeof x.g) != 0;
+  x.open = false;
+  x.step = x.dg;
+}
+
+// A note starts now with the values as they are: see HIT above
+void hit(Inst& x) {
+  if (x.g[G_PRE] == 0.0f && x.g[G_POST] == 0.0f) x.set = false;   // the pair was silent: nothing to glide from
+  for (int k = 0; k < GATES; ++k)
+    if (x.gt[k] > x.g[k]) x.g[k] = x.gt[k];
+  x.k = x.ks_hit, x.step = x.dg_hit;
+}
+
 inline float limit(float x, bool always) {
   float a = x < 0.0f ? -x : x;
   const float k = kKnee * kLimit;
@@ -76,7 +107,13 @@ void* make(const exb_make* m) {
   if (!x) return nullptr;
   new (x) Inst();
   x->v[P_LEV] = 100.0f, x->v[P_PAN] = x->v[P_WID] = 64.0f;
-  x->ks = 1.0f - expf(-1.0f / (kSmoothMs * 0.001f * (float)m->rate));
+  x->k = x->ks = 1.0f - expf(-1.0f / (kSmoothMs * 0.001f * (float)m->rate));
+  x->ks_hit = 1.0f - expf(-1.0f / (kHitMs * 0.001f * (float)m->rate));
+  x->step = x->dg = 1000.0f / (kFadeMs * (float)m->rate);
+  x->dg_hit = 1000.0f / (kHitFadeMs * (float)m->rate);
+  for (int k = 0; k < GATES; ++k) x->g[k] = x->gt[k] = 1.0f;
+  x->open = true;
+  x->next = ~0ull;                                         // the first block has nothing to fade from
   x->moved = true;
   return x;
 }
@@ -86,14 +123,18 @@ int process(void* inst, const exb_block* b) {
   const uint32_t n = b->frames;
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
-    if (e.type == EXB_EV_PARAM && e.a < P_COUNT) {
+    if (e.type == EXB_EV_PARAM && e.a < VALUES) {
       const float v = (float)e.b * (1.0f / kStep);
-      x.v[e.a] = v > 127.0f ? 127.0f : v, x.moved = true;
+      x.v[e.a] = v > 127.0f ? 127.0f : v, x.moved = true, x.k = x.ks;
+    } else if (e.type == EXB_EV_PARAM && e.a == P_OUT) {
+      out(x, e.b);
+    } else if (e.type == EXB_EV_PARAM && e.a == P_HIT && e.b) {
+      hit(x);
     } else if (e.type == EXB_EV_RESET) {
       x.set = x.pair = false, x.moved = true;
     }
   }
-  if (b->frame != x.next) x.set = false;                  // not called for a while: nothing to glide from
+  if (b->frame != x.next) x.set = false, memcpy(x.g, x.gt, sizeof x.g), x.gating = false;   // not called for a while: nothing to glide from
   x.next = b->frame + n;
 
   const float *l = b->in[0], *r = b->in[1];
@@ -108,14 +149,14 @@ int process(void* inst, const exb_block* b) {
   if (x.moved || x.worst) target(x);
   if (!x.set) memcpy(x.m, x.tm, sizeof x.m), x.set = x.settled = true;
 
-  float *trk = b->out[0], *ol = b->out[1], *orr = b->out[2], *feed = b->out[3];
+  float *trk = b->out[0], *ol = b->out[1], *orr = b->out[2], *feed = b->out[3], *pl = b->out[4], *pr = b->out[5];
   const float lv = x.v[P_LEV] * (1.0f / 100.0f);
   for (uint32_t i = 0; i < n; ++i) {
     if (!x.settled || x.worst) {
       bool at = true;
       for (int k = 0; k < 4; ++k) {
         const float d = x.tm[k] - x.m[k];
-        x.m[k] = fabsf(d) < 1e-5f ? x.tm[k] : x.m[k] + d * x.ks;
+        x.m[k] = fabsf(d) < 1e-5f ? x.tm[k] : x.m[k] + d * x.k;
         at = at && x.m[k] == x.tm[k];
       }
       x.settled = at;
@@ -124,27 +165,46 @@ int process(void* inst, const exb_block* b) {
     trk[i] = limit(mono, x.worst);
     ol[i] = x.m[0] * p + x.m[1] * q, orr[i] = x.m[2] * p + x.m[3] * q;
     feed[i] = mono * lv;
+    pl[i] = ol[i], pr[i] = orr[i];
+    if (x.open) continue;
+    if (x.gating) {
+      x.gating = false;
+      for (int k = 0; k < GATES; ++k) {
+        const float d = x.gt[k] - x.g[k];
+        x.g[k] = fabsf(d) <= x.step ? x.gt[k] : x.g[k] + (d > 0.0f ? x.step : -x.step);
+        x.gating |= x.g[k] != x.gt[k];
+      }
+    }
+    const float pre = x.g[G_PRE], post = x.g[G_POST], pair = pre + post;
+    trk[i] *= x.g[G_TRK];
+    ol[i] *= pre, orr[i] *= pre, pl[i] *= post, pr[i] *= post;
+    feed[i] *= pair < 1.0f ? pair : 1.0f;                  // PRE to POST leaves the send FX's feed as it is
   }
+  x.open = !x.gating && x.g[G_TRK] == 1.0f && x.g[G_PRE] == 1.0f && x.g[G_POST] == 1.0f;
   x.quiet = sounds ? 0 : x.quiet < kTail ? x.quiet + n : x.quiet;
   return x.quiet < kTail;
 }
 
 // The worst state (Q32): PAN off the centre with its law worked out every block, the matrix gliding, the limit's knee on
-// every sample
+// every sample, and a gate that never arrives
 void stress(void* inst) {
   Inst& x = *(Inst*)inst;
   x.v[P_LEV] = 127.0f, x.v[P_PAN] = 90.0f, x.v[P_WID] = 100.0f;
   x.worst = x.moved = true;
+  x.open = false, x.gating = true, x.gt[G_POST] = 0.0f, x.dg = x.dg_hit = x.step = 1e-9f;
 }
 
 const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
 
 }  // namespace
 
-EXB_DESC = {.name = "TRACK OUT", .version = 1, .kind = EXB_KIND_RENDER, .in_count = 2, .out_count = 4, .queue = 32,
+EXB_DESC = {.name = "TRACK OUT", .version = 2, .kind = EXB_KIND_RENDER, .in_count = 2, .out_count = 6, .queue = 32,
             .inst_bytes = sizeof(Inst) + 64};
-EXB_PORTS = {{"IN L", 0}, {"IN R", EXB_PORT_PAIR}, {"TRK", 0}, {"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}, {"FEED", 0}};
+EXB_PORTS = {{"IN L", 0}, {"IN R", EXB_PORT_PAIR}, {"TRK", 0}, {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"FEED", 0},
+             {"POST L", 0}, {"POST R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "LEV", .def = 100 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
               {.name = "PAN", .def = 64 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
-              {.name = "WID", .def = 64 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep}};
+              {.name = "WID", .def = 64 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
+              {.name = "OUT", .def = OUT_ALL, .mod = EXB_MOD_OFF, .hi = OUT_NONE},
+              {.name = "HIT", .def = 0, .mod = EXB_MOD_OFF, .hi = 1}};
 EXB_ENTRY { return &kRender; }

@@ -71,6 +71,7 @@ by two inputs. `check_user_fx.py` checks that return against upstream's fade, ro
 # TRACK OUT (WP4.3)
 
     check_fx.py --refs <WP0.1 renders> --more <WP4.1 renders> trackout
+    check_trackout.py                       OUT and HIT, which upstream has no renders of: a constant goes in, the gains come out
 
 - **WP0.1's `out/` renders** are sums of eight PLAITS voices through upstream's output stage. The check plays each voice
   (`inputs/eight_*.f32`, before kVoiceGain, from upstream's key bus) through the service, adds them up and applies the box return's

@@ -181,7 +181,8 @@ def test_a_track_moved_to_an_empty_slot_is_silent_and_moves_on_from_it(w):
     assert item_of(w, 0) is None                                  # not PLAITS under another name
     on(w, 0, JUNO)
     assert item_of(w, 0) == "JUNO"
-    assert [m for m in w.box.of("REQUEST") if m.req == 0][-1].parts == 1
+    part = [m for m in w.box.of("REQUEST") if m.req == 0][-1].part
+    assert len(part) == 2 and part[0] == part[1] + JUNO - PLAITS   # JUNO, and PLAITS kept loaded: nothing of the slot's
 
 
 def test_a_slot_filled_while_a_track_is_on_it_plays(w):
@@ -418,7 +419,7 @@ def test_a_user_effect_plays_the_slots_bus_into_the_send_fx(w, slot):
     assert inst != NONE14 and user is not None
     req = [m for m in w.box.of("REQUEST") if m.req == 31 + slot][-1]
     assert (req.rank, req.parts, req.least) == (10 + slot, 1, [1])
-    r = 78 + 3 * slot
+    r = 114 + 3 * slot
     got = routes(w)
     assert [got[r + k] for k in range(3)] == [((1, ret, 4 + slot), (1, user, 0)), ((1, user, 0), (1, inst, 3)), ((1, user, 1), (1, inst, 4))]
     assert w.lib.sc_route(r, 3) == GAIN_UNITY
@@ -437,7 +438,7 @@ def test_leaving_a_user_effect_keeps_it_a_second_for_the_fade(w):
     assert play(w, 0, 1, 400) == inst and user_part(w, 0) is not None   # CHORUS
     w.sim.run(1500)
     assert user_part(w, 0) is None and w.lib.sc_sfx(0, 0) == inst
-    assert not [r for r in routes(w) if r >= 78]
+    assert not [r for r in routes(w) if r >= 114]
 
 
 def test_one_user_effect_after_another(w):
@@ -447,7 +448,7 @@ def test_one_user_effect_after_another(w):
     fx(w, 0, 1)
     key, part = w.port.sess.inst[user_part(w, 0)]
     assert w.port.sess.items[w.port.sess.reqs[key].asked[part][0]].label == "PHASER"
-    assert routes(w)[78][1] == (1, user_part(w, 0), 0)
+    assert routes(w)[114][1] == (1, user_part(w, 0), 0)
 
 
 def test_the_type_list_has_the_filled_slots_and_marks_what_cannot_play(w):
@@ -476,4 +477,4 @@ def test_a_user_effect_that_goes_and_comes_back(w):
     assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None
     w.pi.restart()
     w.sim.run(20_000)
-    assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None and len([r for r in routes(w) if r >= 78]) == 3
+    assert text(w, 0, TYPE) == "BBD" and user_part(w, 0) is not None and len([r for r in routes(w) if r >= 114]) == 3
