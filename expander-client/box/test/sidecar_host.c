@@ -331,6 +331,8 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
+/* a set reaches the sound's own words later (here never): only this gives it */
+int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned)i) & 0xffff; }
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
   sc_kit_sounds[t] = (uint8_t *)core_current_kit_item() + 42 + 152 * t;
   mi_machine(1, 0, m, t);
@@ -339,6 +341,7 @@ void sc_set_machine(int t, int m) {                     /* stock's setter with i
   mi_machine(0, 0, m, t);
   usr_machine(0, 0, m, t);
 }
+void *sc_track_sound(int t) { return (uint8_t *)core_current_kit_item() + 42 + 152 * t; }
 const char *sc_midi_text(int smpl, int k, int value) {
   static char buf[16];
   struct core_text c = { 0, MI_REC + k, value, buf };

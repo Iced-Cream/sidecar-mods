@@ -62,6 +62,83 @@ def test_a_new_midi_track_starts_with_its_ccs_off_and_quiet(p):
     assert p.lib.fc_sets() == n
 
 
+STOCK = [64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8]    # TUN FIN SMP BR STA END LOP LEV
+
+
+def sample_words(p, values=None):
+    """words 17..24 as last set; the sound's own words don't have them yet, as on the box up to a second after a set"""
+    if values is None:
+        return [p.lib.core_param_value(TRACK, 17 + k) for k in range(8)]
+    for k, v in enumerate(values):
+        p.lib.core_param_set(TRACK, 17 + k, v, 0)
+
+
+def name(p, text):
+    p.lib.sc_track_sound.restype = ctypes.c_void_p
+    ctypes.memmove(p.lib.sc_track_sound(TRACK) + 4, text.ljust(16, b"\0"), 16)
+
+
+def test_a_track_that_leaves_gets_its_sample_knobs_back(p):
+    mine = [70 << 8, 60 << 8, 5 << 8, 1 << 8, 2 << 8, 90 << 8, 1 << 8, (80 << 8) + 128]
+    name(p, b"KICK")
+    p.lib.sc_set_machine(TRACK, 3)
+    n = p.lib.fc_sets()
+    p.lib.sc_set_machine(TRACK, 4)                                        # between stock's machines nothing is set
+    assert p.lib.fc_sets() == n
+    sample_words(p, mine)
+    p.lib.sc_set_machine(TRACK, MIDI)
+    assert sample_words(p) == [0] * 8
+    vals = [k << 8 for k in range(1, 9)]
+    sample_words(p, vals)
+    p.lib.sc_set_machine(TRACK, MIDI)                                     # again: what is kept stays
+    p.lib.sc_set_machine(TRACK, 4)
+    assert sample_words(p) == mine
+    for _ in range(3):                                                    # the machine list's cursor, and NO
+        p.lib.sc_set_machine(TRACK, MIDI)
+        assert sample_words(p) == vals
+        p.lib.sc_set_machine(TRACK, 3)
+        assert sample_words(p) == mine
+
+
+@pytest.mark.parametrize("change", ["another sound", "another project", "kit loaded", "kit reloaded"])
+def test_another_sounds_knobs_are_not_given(p, change):
+    name(p, b"KICK")
+    p.lib.sc_set_machine(TRACK, 3)
+    sample_words(p, [7 << 8] * 8)
+    p.lib.sc_set_machine(TRACK, MIDI)
+    if change == "another sound":
+        name(p, b"SNARE")
+    elif change == "another project":
+        p.lib.mi_project(1)
+    else:
+        p.lib.mi_kit(0, 1)
+        p.lib.mi_kit(0, 1 if change == "kit loaded" else 4)
+    p.lib.sc_set_machine(TRACK, 3)
+    assert sample_words(p) == STOCK
+
+
+def test_a_pattern_with_another_kit_drops_nothing(p):
+    name(p, b"KICK")
+    p.lib.sc_set_machine(TRACK, 3)
+    sample_words(p, [7 << 8] * 8)
+    p.lib.sc_set_machine(TRACK, MIDI)
+    kit, other = 0, 200                                                   # the stand-in has one kit
+    for k in (kit, other, kit):
+        p.lib.mi_kit(k, 1)
+    p.lib.mi_kit(other, 4)
+    p.lib.sc_set_machine(TRACK, 3)
+    assert sample_words(p) == [7 << 8] * 8
+
+
+def test_only_midi_sounds_keep_no_sample_reference(p):
+    """or loading one would move VAL3 to the slot the sample has then"""
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = MIDI
+    assert p.lib.mi_no_sample(snd) == 1
+    snd[104] = 3
+    assert p.lib.mi_no_sample(snd) == 0
+
+
 def test_a_trig_carries_its_values_and_its_release_ends_it(m):
     block(m)
     mark = len(m.box.sent)
