@@ -143,7 +143,7 @@ def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
     assert told(p, mark, STEP, 2)[-1][:2] == [0, 5]               # for the player the old one still sounds
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 0)
-    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0]]
+    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0] + [0, 0, 0]]
     p.lib.sc_patterns(5, 5, 5)
     p.sim.run(300)
     assert told(p, mark, STEP, 2)[-1][:2] == [5, 127]
@@ -158,7 +158,7 @@ def test_a_jump_that_keeps_the_position_is_told_with_it(p):
     for _ in range(24):
         p.lib.sc_clock(0, 0)
     p.lib.sc_clock(0x1FFF, 7)
-    assert told(p, mark, STEP, 3)[0][3:] == two(7)
+    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 1]    # and which sixteenth since PLAY it is
 
 
 def test_a_change_while_stopped_needs_no_switch(p):

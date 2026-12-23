@@ -80,7 +80,7 @@ From the mod:
 | op | bytes | what |
 |---|---|---|
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
-| `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern sounds from here on, starting at that sixteenth of its own |
+| `2D` | `03 <to> <item> <sixteenth, two bytes> [<since PLAY, three bytes>]` | the queued pattern sounds from here on, starting at that sixteenth of its own. The last three are the sixteenth this is, counted as the clock marks; without them Play takes the nearest to now |
 | `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
 | `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
 | `45` | `<track> <lo> <hi>` | upstream's arpeggiator code |

@@ -78,7 +78,8 @@ static struct {
   volatile uint16_t next_item;          /* the queued pattern's item as last looked up, and the pattern */
   volatile uint8_t next;
   volatile uint8_t busy;                /* the UI task is saying which pattern plays */
-  uint8_t sw[8], sw_due;                /* a 2D 03 that did not go yet */
+  uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
+  uint8_t sw[11], sw_due;               /* a 2D 03 that did not go yet */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
   uint8_t held[12], owed[12];
 } pl = { .inst = XW_NONE14, .pat = -1, .next = PL_NONE, .next_item = XW_NONE14 };
@@ -281,7 +282,9 @@ static int pl_pos(int t) {              /* the sixteenth a track's step starts a
 void pl_step(uint32_t steps, uint32_t trigs);
 void pl_step(uint32_t steps, uint32_t trigs) {
   int t, first = -1, zero = 0, to = core_pattern_now(), pos;
+  uint32_t s;
   (void)trigs;
+  if (steps & CORE_SEQ_FIRST) pl.tick = 0;
   if (!pl.from || (steps & CORE_SEQ_FIRST) || to < 0) return;
   for (t = 0; t < 12; t++) {
     if (!(steps >> t & 1)) continue;
@@ -294,13 +297,16 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   t = pl.next == to ? pl.next_item : XW_NONE14;
   pl.sw[4] = pl_hi((unsigned)t); pl.sw[5] = pl_lo((unsigned)t);
   pl.sw[6] = pl_hi((unsigned)pos); pl.sw[7] = pl_lo((unsigned)pos);
+  s = (pl.tick + 12) / 24;              /* the sixteenth since PLAY, as the CLOCK marks count them */
+  pl.sw[8] = (uint8_t)(s >> 14 & 0x7f); pl.sw[9] = pl_hi(s); pl.sw[10] = pl_lo(s);
   pl.sw_due = 1;
 }
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
-  if (pl.sw_due && !pl.busy && (!pl.on || pl_send(pl.sw, 8))) { pl.sw_due = 0; pl.from = 0; }
+  if (pl.sw_due && !pl.busy && (!pl.on || pl_send(pl.sw, 11))) { pl.sw_due = 0; pl.from = 0; }
   if (pl.from_ticks < 0xffff) pl.from_ticks++;
+  pl.tick = play ? pl.tick + 1 : 0;
   if (now != pl.pat && now >= 0) {
     if (play && pl.pat >= 0 && !pl.from) { pl.from = (uint16_t)(0x100 | pl.pat); pl.from_ticks = 0; }
     pl.pat = now;
