@@ -192,6 +192,7 @@ it("notices a revoked token and asks for a pairing again; leaving gives the toke
 });
 
 it("tells a service that takes the clock what time it is, each time that service says hello", async () => {
+  vi.setSystemTime(1_800_000_000_000);                           // a whole second: run() must not cross into the next
   w.tokens.add(w.kept = "t1");
   w.hello = () => w.from("h", 0, JSON.stringify({ ...HELLO, paths: ["/time"] }));
   start();
