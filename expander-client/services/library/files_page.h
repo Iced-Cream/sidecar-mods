@@ -40,6 +40,28 @@ class FilesPage {
 
   void init(card::Index* idx) { idx_ = idx, n_ = 0, job_ = 0, at_ = kIdle; }
 
+  static int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
+  // A query's value as a name on the card. False: not a path of the page's (upstream's path_ok)
+  static bool path_of(const char* v, int n, char out[card::kPath]) {
+    int k = 7;
+    memcpy(out, "/shared", 8);
+    for (int i = 0; i < n; ++i) {
+      int c = (uint8_t)v[i];
+      if (c == '+') c = ' ';
+      if (c == '%') {
+        if (i + 2 >= n || hex(v[i + 1]) < 0 || hex(v[i + 2]) < 0) return false;
+        c = hex(v[i + 1]) * 16 + hex(v[i + 2]), i += 2;
+      }
+      if (c < 0x20 || c == 0x7F || c == '\\' || c == ':' || k + 1 >= card::kPath) return false;
+      if (k == 7 && c != '/') return false;
+      if (c == '/' && k > 7 && out[k - 1] == '/') return false;
+      if (c == '.' && out[k - 1] == '.' && (k < 9 || out[k - 2] == '/')) return false;
+      out[k++] = (char)c;
+    }
+    if (k > 7 && out[k - 1] == '/') --k;   // ("/" is the shared folder)
+    out[k] = 0;
+    return n > 0;
+  }
   static bool mine(const web::Msg& m) {
     for (int k = 0; k + 4 <= m.n && m.text[k] != '?'; ++k)
       if (!memcmp(m.text + k, "/fs/", 4)) return true;
@@ -130,28 +152,6 @@ class FilesPage {
     char path[card::kPath], to[card::kPath];
   };
 
-  static int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
-  // A query's value as a name on the card. False: not a path of the page's (upstream's path_ok)
-  static bool path_of(const char* v, int n, char out[card::kPath]) {
-    int k = 7;
-    memcpy(out, "/shared", 8);
-    for (int i = 0; i < n; ++i) {
-      int c = (uint8_t)v[i];
-      if (c == '+') c = ' ';
-      if (c == '%') {
-        if (i + 2 >= n || hex(v[i + 1]) < 0 || hex(v[i + 2]) < 0) return false;
-        c = hex(v[i + 1]) * 16 + hex(v[i + 2]), i += 2;
-      }
-      if (c < 0x20 || c == 0x7F || c == '\\' || c == ':' || k + 1 >= card::kPath) return false;
-      if (k == 7 && c != '/') return false;
-      if (c == '/' && k > 7 && out[k - 1] == '/') return false;
-      if (c == '.' && out[k - 1] == '.' && (k < 9 || out[k - 2] == '/')) return false;
-      out[k++] = (char)c;
-    }
-    if (k > 7 && out[k - 1] == '/') --k;   // ("/" is the shared folder)
-    out[k] = 0;
-    return n > 0;
-  }
   void next() {
     at_ = kIdle, --n_;
     for (int i = 0; i < n_; ++i) asks_[i] = asks_[i + 1];

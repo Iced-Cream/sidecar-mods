@@ -28,6 +28,13 @@ box pool, is checked by sound in `../pool`.
 - `make -C ../../services check-slices` reads and writes CHOP's slice maps in pieces, 12,000 random and damaged ones, and
   cuts samples from windows of their frames, against upstream's functions on the whole. The edits: `../pool/test_slices.py`.
 
+- `test_bundles.py` has project bundles: exports read with Python's `zipfile`, imports into another card and the same one, damaged
+  files, cancels and other projects. With `SIDECAR_FIRMWARE=<sidecar-firmware>` every export is also checked by upstream's
+  `tools/bundle.py`, and with `BUNDLE_ORACLE=<...>/core/build/bundle_oracle` too 0.5.3's own bundle job reads what is written
+  here, its fixture is read here, and both import the same bundle into 40 random cards, which come out with the same files.
+- `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
+  pieces, against upstream's `zip.cpp` and `manifest.cpp`.
+
 What the comparison leaves out, because it differs on purpose:
 
 - of the presets: what `../../services/README.md` lists as differing, and a tab in a damaged list's name, which is a space here
@@ -42,5 +49,9 @@ What the comparison leaves out, because it differs on purpose:
 The presets' twin, with the services built first:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/preset_twin CXX=g++ CC=gcc
+
+0.5.3's bundle job:
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/bundle_oracle CXX=g++ CC=gcc
 
 `<sidecar-firmware>` is `ace19d7` with the project's Linux patch (WP0.1) and its engines set up.

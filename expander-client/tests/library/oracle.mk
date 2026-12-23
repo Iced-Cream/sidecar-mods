@@ -10,3 +10,6 @@ PRESETS := presets.cpp preset_lists.cpp preset_index.cpp old_presets.cpp
 $(B)/preset_twin: $(POOLS_TESTS)preset_twin.cpp $(wildcard $(SERVICES)/library/*preset* $(SERVICES)/common/*.h) $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -g -fsanitize=address,undefined -fno-sanitize=vptr -ffunction-sections -Wl,--gc-sections -I../pi/engine -I$(SERVICES)/common -I$(SERVICES)/build/rt/blob -o $@ $< \
 	  $(addprefix $(SERVICES)/library/,$(PRESETS)) ../pi/engine/presetweb.cpp $(CORE_OBJ) $(B)/libengines.a
+# and 0.5.3's own bundle job over a card folder (test_bundles.py), linked from the objects:  ... build/bundle_oracle
+$(B)/bundle_oracle: tests/demo/bundle_tool.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

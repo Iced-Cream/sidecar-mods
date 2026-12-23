@@ -56,7 +56,7 @@ export const routes: RouteRecordRaw[] = [
   sections("/library", "library", "Library", [
     { path: "pool", title: "Pool", component: () => import("./pages/library/PoolCard.vue"), needs: "pools" },
     { path: "files", title: "Files", component: () => import("./pages/library/FilesCard.vue") },
-    { path: "projects", title: "Projects", component: () => import("./pages/library/ProjectsCard.vue"), needs: "project" },
+    { path: "projects", title: "Bundles", component: () => import("./expander/BundlesCard.vue") },
   ]),
   sections("/settings", "settings", "Settings", [
     { path: "look", title: "Look", component: () => import("./pages/settings/LookCard.vue") },

@@ -68,7 +68,7 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
-  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp $(ENG)/Plaits/plaits/resources.cc \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
@@ -295,4 +295,12 @@ build/host/slices_check: ../tests/library/slices_check.cpp $(wildcard library/sl
 check-slices: build/host/slices_check
 	build/host/slices_check time
 
-.PHONY: pooltest test-library check-levels check-slices
+# and its bundle files against 0.5.3's own writer and reader (../tests/library/bundle_check.cpp): UPSTREAM=<sidecar-firmware>
+build/host/bundle_check: ../tests/library/bundle_check.cpp ../tests/library/bundle_twin.cpp library/bundlefile.cpp library/bundlefile.h $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) -w -I$(UPSTREAM)/core -I$(UPSTREAM)/core/host -c -o build/host/bundle_twin.o ../tests/library/bundle_twin.cpp
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/bundle_check.cpp build/host/bundle_twin.o library/bundlefile.cpp play/libc.cpp -lm
+check-bundles: build/host/bundle_check
+	build/host/bundle_check time
+
+.PHONY: pooltest test-library check-levels check-slices check-bundles

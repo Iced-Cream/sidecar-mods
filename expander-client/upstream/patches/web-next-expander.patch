@@ -221,7 +221,7 @@ index 1ba0b97..980c599 100644
    </Card>
  </template>
 diff --git a/web-next/src/router.ts b/web-next/src/router.ts
-index 83259fb..dafa8cf 100644
+index 83259fb..d18b10c 100644
 --- a/web-next/src/router.ts
 +++ b/web-next/src/router.ts
 @@ -1,6 +1,7 @@
@@ -241,7 +241,13 @@ index 83259fb..dafa8cf 100644
      children: list.map((c) => ({ path: c.path, component: c.component!, meta: { title: c.title, needs: c.needs } })),
    };
  }
-@@ -60,14 +61,13 @@ export const routes: RouteRecordRaw[] = [
+@@ -55,19 +56,18 @@ export const routes: RouteRecordRaw[] = [
+   sections("/library", "library", "Library", [
+     { path: "pool", title: "Pool", component: () => import("./pages/library/PoolCard.vue"), needs: "pools" },
+     { path: "files", title: "Files", component: () => import("./pages/library/FilesCard.vue") },
+-    { path: "projects", title: "Projects", component: () => import("./pages/library/ProjectsCard.vue"), needs: "project" },
++    { path: "projects", title: "Bundles", component: () => import("./expander/BundlesCard.vue") },
+   ]),
    sections("/settings", "settings", "Settings", [
      { path: "look", title: "Look", component: () => import("./pages/settings/LookCard.vue") },
      { path: "audio", title: "Audio", component: () => import("./pages/settings/AudioCard.vue") },

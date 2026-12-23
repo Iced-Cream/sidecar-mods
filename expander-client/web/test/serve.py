@@ -22,7 +22,7 @@ import wave
 
 RT, BUNDLE = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 DISPLAY, LIBRARY = ([pathlib.Path(a).resolve() for a in sys.argv[3:5]] + [None, None])[:2]
-os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1")
+os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1", PLAT_HOST_MEMORY="128")   # (Library asks for more than a test's usual 16 MB)
 sys.path[:0] = [str(RT / "tests"), str(RT)]
 os.chdir(RT)
 import test_pages as tp  # noqa: E402

@@ -39,7 +39,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
-- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing and Settings cards are the port's
+- `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards and Library's Bundles are the port's
   (`../web/src`), a page or section shows once something serves it, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
