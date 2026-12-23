@@ -3,7 +3,7 @@
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout with xr_send_fx, xr_mod's trig and xl_cbs' msg_now (0.9.0), RUNTIME expander-runtime at the commit its
+# EXPANDER_CORE is an expander-core checkout with xr_mod's hit and xr_old_kit (0.11.0), RUNTIME expander-runtime at the commit its
 # link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word and core_sample_list_close).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime

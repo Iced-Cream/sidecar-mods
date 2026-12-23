@@ -84,11 +84,12 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
    services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SC_NREQS (TRK_REQ + XR_TRACKS)
-/* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then three a track out of its
-   TRACK OUT (in a row, for the core's mute), then the right of each group. */
+/* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then six a track out of its
+   TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R), then the right of each group. */
 #define TRK_ROUTE_IN_L(t) (t)
-#define TRK_ROUTE_OUT(t) (SFX_ROUTE + SFX_NROUTES + 3 * (t))
-#define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + 3 * XR_TRACKS + (t))
+#define TRK_NOUTS 6
+#define TRK_ROUTE_OUT(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * (t))
+#define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * XR_TRACKS + (t))
 #define SC_NROUTES TRK_ROUTE_IN_R(XR_TRACKS)
 
 /* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
@@ -187,7 +188,8 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
                                                         /* trackout.c routes the groups and names the outs (xr_outs) */
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
   { 0 },
-  pl_trig, 0, { 0 } };                                  /* the trigs of Play's tracks */
+  pl_trig, 0, { 0 },                                    /* the trigs of Play's tracks */
+  trk_hit };                                            /* TRACK OUT's values go ahead of a hit */
 
 /* What Play is told of a track (33): upstream's voice byte, the voice's number and the machine's flag */
 static int sc_voice_byte(int track) {
