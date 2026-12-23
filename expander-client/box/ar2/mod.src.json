@@ -86,6 +86,10 @@
    "fn": "pl_leds"
   },
   {
+   "event": "ev_machine_set",
+   "fn": "mi_machine"
+  },
+  {
    "event": "std_clip",
    "fn": "pl_clip"
   }
@@ -335,6 +339,84 @@
      0,
      "abs32",
      "sym:sc_machine_wavetable",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_midi",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_knob_faces",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_faces",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_page",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_page_fns",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_page2",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_knob_no_lists",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_no_list",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_params",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_params",
      0
     ]
    ]

@@ -69,7 +69,7 @@ def test_play_is_asked_for_and_told_everything_once_it_answers(w):  # noqa: F811
     w.sim.run(1500)
     ops = [b[0] for b in told(w, mark)]
     assert HELLO not in ops
-    assert told(w, mark, 0x33) == [[127] * 12]
+    assert told(w, mark, 0x33) == [[127] * 12 + [0, 0]]
     assert [b[0] for b in told(w, mark, 0x45)] == list(range(12))
     assert told(w, mark, 0x64, 1) == [list(b"~T LINK")]
     assert [b[0] for b in told(w, mark, STEP, 4)] == list(range(12)) + [127]
@@ -96,7 +96,7 @@ def test_what_changes_on_the_box_is_said_alone(p):
     assert said("sc_fill", 1) == [[STEP, 12, 1]]
     assert said("sc_fill", 0) == [[STEP, 12, 0]]
     assert said("fc_select", 3) == [[0x49, 2, 3]]
-    assert said("fc_machine", 4, SLOTS[3]) == [[0x33] + [127] * 4 + [1 | 0x48] + [127] * 7]   # 6-OP FM on BT
+    assert said("fc_machine", 4, SLOTS[3]) == [[0x33] + [127] * 4 + [1 | 0x48] + [127] * 7 + [0, 0]]   # 6-OP FM on BT
 
 
 def test_seq_mode_is_grid_recording_on_a_track_play_sequences(p):

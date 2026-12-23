@@ -77,6 +77,8 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
   return 1;
 }
 
+#define SC_LIVE_MACHINE 104                             /* a live sound's machine byte */
+
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
    (control services, these three not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT.
    services/common/requests.h has the same numbers for the services. */
@@ -98,6 +100,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "trackout.c"
 #include "play.c"
 #include "play_pages.c"
+#include "midi.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
 
@@ -191,6 +194,7 @@ static int sc_voice_byte(int track) {
   static const uint8_t voice[12] = { 0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6 };
   static const uint8_t flag[SC_NMACH] = { 0x00, 0x08, 0x10, 0x48, 0x40, 0x28 };
   const struct xr_machine *m = xr_track(track, 0, 0);
+  if (mi_on(track)) return voice[track];                /* no flag is left for the MIDI machine: mi_tracks */
   return m >= sc_machines && m < sc_machines + SC_NMACH ? voice[track] | flag[m - sc_machines] : PL_NONE;
 }
 
@@ -310,6 +314,30 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetab
          K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WARP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));
 
+/* the MIDI machine (midi.c): no xr machine, so an engine and names of its own. 0 is OFF on every knob but CHAN. Slot 50
+   has no records for PROG and PB: core-ar2 lends it two of a TEST machine no mod fills (CORE_MACHINE_BORROW) */
+static int mi_src_text(int32_t k, int32_t value, char *buf) {
+  static const char dst[4][5] = { "OFF", "DIN", "USBC", "USBA" };
+  int v = value >> 8;
+  if (v < 0) v = 0;
+  if (k == 1) return sc_put(buf, dst[sc_zone(value, 4)]);
+  if (k == 2) return sc_num(buf, 0, sc_zone(value, 16) + 1, 1);
+  if (!v) return sc_put(buf, "OFF");
+  if (k == 5) return sc_num(buf, 0, v, 1);              /* PROG as a synth counts them */
+  if (k == 6) {                                         /* PB, 64 the centre */
+    if (v == 64) return sc_put(buf, "0");
+    buf[0] = v < 64 ? '-' : '+';
+    return sc_num(buf, 1, v < 64 ? 64 - v : v - 64, 1);
+  }
+  return sc_num(buf, 0, k == 3 || k == 4 ? v - 1 : (v - 1) * 127 / 126, 1);   /* a bank; AT and MW as they are sent */
+}
+static const struct core_machine_fns mi_fns = { mi_src_text, 0 };
+static const struct core_machine_look mi_looks[8] = { SC_DIAL, SC_NAME, SC_NAME, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL, SC_DIAL };
+const struct core_machine sc_machine_midi = { MI_SLOT, mi_engine, -1, 0xFF,
+  SC_FLAGS | CORE_MACHINE_DESTS | CORE_MACHINE_BORROW, "MIDI", "MIDI", {
+  K("Mod Wheel", "MW", 0), K("Destination", "DST", 32), K("Channel", "CHAN", 0), K("Bank", "BANK", 0),
+  K("Sub Bank", "SBNK", 0), K("Program", "PROG", 0), K("Pitch Bend", "PB", 0), K("Aftertouch", "AT", 0) }, mi_looks, &mi_fns };
+
 /* --- 0.5.3's sounds ----------------------------------------------------------------------------------------------
  * Upstream 0.5.3 kept P1..P8 at sound indices 9..16 (ext_render's report: block word k is P(k+1)) and patched the SRC
  * page to show index 9 on A. core-ar2 shows index 9 on H, so this mod keeps P8 at index 9 and P1..P7 at 10..16
@@ -330,7 +358,6 @@ SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetab
  *     sound in the pattern's kit is one of these six machines, core_pattern_locks_map turns the track's locks round
  *     the same way (code 16 to 9, 9..15 to 10..16) and core writes them into the stored project, so it happens once.
  *     A trig's sound lock to a pool sound is not looked at: the kit's sound decides. */
-#define SC_LIVE_MACHINE 104
 #ifndef SC_MARK                                         /* the host test counts the marks instead */
 STORE_FIELD(sc_conv);
 #define SC_MARK(live) core_store_set(STORE(sc_conv), (live), 0, 1)
@@ -339,7 +366,7 @@ void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id)
 static int sc_mine(int m) {
   int k;
   for (k = 0; k < SC_NMACH; k++) if (m == SC_SLOT(k)) return 1;
-  return 0;
+  return m == MI_SLOT;
 }
 /* a lock of code c moves to sc_turn[c]: P8 (16) to 9, P1..P7 (9..15) to 10..16, the rest stay */
 static const unsigned char sc_turn[42] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 9, 17, 18, 19, 20, 21,

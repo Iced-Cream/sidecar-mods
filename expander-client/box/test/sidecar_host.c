@@ -85,6 +85,16 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 #define core_text_draw sc_text_draw
 #define core_font_height(f) ((void)(f), 5)
 #define core_led sc_led_set
+/* midi.c's */
+volatile uint8_t core_sample_mute[8];
+#define MI_DISABLE fc_disable
+#include <analog-rytm-mk2/machines.h>
+static int sc_v_trig, sc_v_vel, sc_v_rel;
+#define core_voice_trigged(v) ((void)(v), sc_v_trig)
+#define core_voice_velocity(v) ((void)(v), sc_v_vel)
+#define core_voice_released(v) ((void)(v), sc_v_rel)
+void fc_machine(int track, int machine);
+void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -299,9 +309,46 @@ int sc_led(int led) {                                   /* the colour the mod sh
 }
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }
 
+/* --- midi.c: a block of voice v playing track t; words are the sound's 9..24 ------------------------------------------- */
+void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *words) {
+  extern void fc_seq_trig(int on);
+  uint16_t b[MI_P];
+  memcpy(b, words, sizeof b);
+  sc_owner[v] = (uint8_t)t;
+  fc_seq_trig(seq);
+  sc_v_trig = vel > 0; sc_v_vel = vel; sc_v_rel = rel;
+  mi_engine(v, 0, b, note << 16);
+  sc_v_trig = sc_v_rel = 0;
+}
+int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
+void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
+  sc_kit_sounds[t] = (uint8_t *)core_current_kit_item() + 42 + 152 * t;
+  mi_machine(1, 0, m, t);
+  fc_machine(t, m);
+  mi_machine(0, 0, m, t);
+}
+const char *sc_midi_text(int smpl, int k, int value) {
+  static char buf[16];
+  struct core_text c = { 0, MI_REC + k, value, buf };
+  buf[0] = 0;
+  return (smpl ? mi_text(&c) : mi_src_text(k, value, buf)) ? buf : "";
+}
+/* the record on knob k of stock's page (4 or 5) as this mod gives it, 0 where stock's stays; whether id keeps its list */
+int sc_midi_knob(int page, int k) {
+  const struct core_page *p = (page == mi_page.page ? mi_page : mi_page2).info(page);
+  return p ? p->ids[k] : 0;
+}
+int sc_midi_no_list(int id) { return mi_no_list(id); }
+const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_REC + k, 0); return f ? f->label : ""; }
+
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return sc_outs[f][voice]; }
 void sc_out_set(int f, int voice, int v) { sc_outs[f][voice] = (uint8_t)v; }
 int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? trk[t].member : trk[t].group; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
+/* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
+int sc_midi_entry(int what) {
+  const struct core_machine *m = &sc_machine_midi;
+  return what < 8 ? m->knobs[what].name != 0 : what == 8 ? m->slot : m->flags;
+}

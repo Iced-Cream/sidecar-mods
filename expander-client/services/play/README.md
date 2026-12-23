@@ -112,8 +112,8 @@ SONG's commands are `song=` and one of `arm`, `disarm`, `replay`, `confirm`, `ca
 answers with upstream's status text. The Rytm's own knobs and mutes reach SONG as MIDI (`EXB_EV_MIDI` from the box), so the
 mod makes a note route from the box to Play.
 
-The client mod's half is `../../box/play.c`, and `play_pages.c` for the pages. It does not send the MIDI machine's `43` and
-`44` or the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
+The client mod's half is `../../box/play.c`, `play_pages.c` for the pages and `midi.c` for the MIDI machine's `43` and
+`44`. It does not send the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
 
 With Library, which Play finds as request 14 of its own mod:
 
