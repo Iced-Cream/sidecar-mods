@@ -75,6 +75,14 @@ static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
+/* users.c's: a sound's fingerprint where 0.5.3 had it in the live sound, and the pool */
+static uint8_t sc_pool[128][152];
+#define USR_TAG(snd) ((unsigned)(((uint8_t *)(snd))[110] << 8 | ((uint8_t *)(snd))[111]))
+#define USR_TAG_SET(snd, v) ((void)(((uint8_t *)(snd))[110] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[111] = (uint8_t)(v)))
+#define USR_POOL(i) ((void *)sc_pool[i])
+/* the sound the audio side has for track t: the UI's kit, or, while the UI is still at another, one made for the test */
+static uint8_t sc_heard[12][152];
+#define USR_AUDIO_SOUND(t) (sc_ui == fc_audio_kit ? USR_KIT_SOUND(core_current_kit_item(), t) : sc_heard[t])
 /* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
@@ -111,6 +119,9 @@ static int sc_v_trig, sc_v_vel, sc_v_rel;
 #define core_voice_released(v) ((void)(v), sc_v_rel)
 void fc_machine(int track, int machine);
 void fc_disable(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
+static int sc_list_up;                                  /* stock's machine list is on top */
+static int usr_list_up(void) { return sc_list_up; }
+void sc_machine_list(int up) { sc_list_up = up; }
 #include "../sidecar.c"
 
 struct xb_item sc_items[SC_ITEMS_COUNT];
@@ -121,10 +132,11 @@ struct xb_decl xr_core_decl = { .mod = &xr_core, .items = sc_core_items, .nitems
 struct xb_decl *const xb_decls[] = { &sc_decl, 0 };
 struct xr_mod *const xr_mods[] = { &sc_xr, 0 };
 const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &sc_machine_juno,
-  &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable };
+  &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable,
+  &sc_machine_u1, &sc_machine_u2, &sc_machine_u3, &sc_machine_u4, &sc_machine_u5 };
 
 void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {
-  struct xb_item *it = i < SC_ITEMS_COUNT ? &sc_items[i] : &sc_core_items[0];
+  struct xb_item *it = i < SC_ITEMS_COUNT && i >= 0 ? &sc_items[i] : &sc_core_items[0];
   it->kind = XW_KIND_BLOB;
   memcpy(it->hash, hash, 32);
   it->size = size;
@@ -312,6 +324,7 @@ int fc_key(uint32_t code, uint32_t down);
 int fc_enc(int32_t idx, int32_t delta);
 int sc_key(int code, int down) {
   uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  usr_key(0, ev);
   return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
 }
 int sc_enc(int i, int d) {
@@ -353,8 +366,10 @@ int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
   sc_kit_sounds[t] = (uint8_t *)core_current_kit_item() + 42 + 152 * t;
   mi_machine(1, 0, m, t);
+  usr_machine(1, 0, m, t);
   fc_machine(t, m);
   mi_machine(0, 0, m, t);
+  usr_machine(0, 0, m, t);
 }
 void *sc_track_sound(int t) { return (uint8_t *)core_current_kit_item() + 42 + 152 * t; }
 const char *sc_midi_text(int smpl, int k, int value) {
@@ -371,6 +386,15 @@ int sc_midi_knob(int page, int k) {
 int sc_midi_no_list(int id) { return mi_no_list(id); }
 const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_REC + k, 0); return f ? f->label : ""; }
 
+/* --- users.c ---------------------------------------------------------------------------------------------------------- */
+int sc_library(void) { return lib.inst; }
+int sc_tag(int t) { return (int)USR_TAG(USR_KIT_SOUND(core_current_kit_item(), t)); }
+void sc_tag_set(int t, int v) { USR_TAG_SET(USR_KIT_SOUND(core_current_kit_item(), t), v); }
+void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)machine; USR_TAG_SET(sc_heard[t], tag); }
+void sc_pool_sound(int i, int machine, int tag) { sc_pool[i][104] = (uint8_t)machine; USR_TAG_SET(sc_pool[i], tag); }
+int sc_user_item(int k) { return usr_item(k)->state; }
+int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
+
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
 void sc_out_set(int f, int voice, int v) { *sc_out_at(0, (unsigned)f, voice) = (uint8_t)v; }
@@ -383,4 +407,11 @@ int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 int sc_midi_entry(int what) {
   const struct core_machine *m = &sc_machine_midi;
   return what < 8 ? m->knobs[what].name != 0 : what == 8 ? m->slot : m->flags;
+}
+
+/* to Library, as its page's commands come from the box ('P' 'C') */
+int sc_to_library(const uint8_t *d, int n) {
+  uint8_t out[400];
+  struct xw_box_msg m = { lib.inst, XW_NONE14, d, (uint16_t)n };
+  return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }

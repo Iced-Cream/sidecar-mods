@@ -29,16 +29,18 @@ CODEC = Codec()
 NONE14 = 0x3FFF
 RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
-PLAY_REQ = 12
+PLAY_REQ, LIB_REQ = 12, 14
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
-ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "BOX RETURN"]   # the machines' services, the mod's other three, the core's own
+USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
+ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY"]   # the machines' services, the mod's other four; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
-BLOBS += [make_blob("render", ins=3, outs=4, cost=2, size=2700, salt=6),
+BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
-          make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)]
+          make_blob("control", cost=2, size=3000, salt=10)]
+BOX_RETURN = make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)
 KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
@@ -72,13 +74,16 @@ class Box:
         lib.fc_profile(PROFILE, len(PROFILE), sha(PROFILE))
         lib.fc_keys(bytes(KEYS.values()), len(KEYS))      # the box's own key table, by the profile's codes
         payload, at = b"", []
-        for b in BLOBS:
+        for b in BLOBS + [BOX_RETURN]:
             at.append(len(payload))
             payload += b + bytes(-len(b) % 4)
         self.payload = payload
         lib.fc_payload(PAYLOAD_ID, payload, len(payload), int(drive))
         for i, b in enumerate(BLOBS):
             lib.sc_setup(i, sha(b), len(b), at[i], ITEMS[i].encode())
+        for i, name in enumerate(USERS):
+            lib.sc_setup(len(BLOBS) + i, bytes(32), 0, 0, name.encode())
+        lib.sc_setup(-1, sha(BOX_RETURN), len(BOX_RETURN), at[-1], b"BOX RETURN")
         self.n = 0
         link.box = self
         sim.add(self)
@@ -98,6 +103,7 @@ class Box:
         self.n += 1
         if self.n % 5 == 0:
             self.lib.fc_tick()
+            self.lib.usr_tick(None)
             self.lib.sfx_tick(None)                   # ev_tick
             self.lib.trk_tick(None)
             self.lib.pl_tick(None)
@@ -186,7 +192,7 @@ def test_other_knobs_keep_the_looks_text(w, machine, k):
     assert w.lib.sc_text(machine, k, 64 << 8) is None
 
 def test_nothing_is_asked_until_a_track_plays_a_sidecar_machine(w):
-    assert {m.req for m in w.box.of("REQUEST")} == {PLAY_REQ}       # Play runs from the start: it knows the patterns
+    assert {m.req for m in w.box.of("REQUEST")} == {PLAY_REQ, LIB_REQ}   # Play knows the patterns, Library the slots
     assert all(w.lib.sc_req(t, 0) & 1 == 0 for t in range(12))   # XL_REQ_ON cleared by the core at boot
 
 
@@ -209,7 +215,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     assert w.lib.sc_route(out, 0) & RS_UP
     assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
     assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold
-    others = [m for m in w.box.of("REQUEST") if m.req not in (track, 18 + track, PLAY_REQ)]
+    others = [m for m in w.box.of("REQUEST") if m.req not in (track, 18 + track, PLAY_REQ, LIB_REQ)]
     assert not others                                            # no other track asked
 
 

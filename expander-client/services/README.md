@@ -367,8 +367,8 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
   version or a newer one that says it is compatible.
 - **Differs from 0.5.3**: `assign` refuses an effect for a machine slot, and `fx` a machine. `um=reload`, `save`, `presets` and `fxbudget`
   are not here: loading a plugin is the runtime's, and a plugin's own presets come later.
-- **Not wired into the client yet**: it has to offer the hash it hears, say what became of it (`'U' 'R'`), and tell what the project's
-  sounds use (`'U' 'P'`). Until then the page shows an assigned slot as "on the card", not as ready. The Rytm's USER SLOTS page is a later part.
+- **The Rytm's side** is the client's `box/users.c` (`../box/README.md`, "The user slots"): it offers the hash it hears, says what became
+  of it (`'U' 'R'`), and tells what the project's sounds use (`'U' 'P'`). The Rytm's USER SLOTS page is a later part.
 
 **The recorder** (`recorder.h`, `takes.h`; upstream's `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp`): a take of up to 25
 files, one a source, that all start on the same frame, and its playback. The audio is the RECORDER service's (`recorder/`, request 30, a
@@ -420,7 +420,7 @@ voices their slots.
   a list changed (`'P' 'S'`), again until its queue takes it.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
   with the voice's handle. The mod sets the six knobs; the client does not do that yet.
-- **Not wired into the client yet**: its request, the INVITE below, and the six knobs.
+- **Not wired into the client yet**: the INVITE below, and the six knobs. The client asks for this service (request 14).
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
@@ -479,7 +479,9 @@ Ports and parameters are listed at the head of each source. The pieces that matt
 - **Limits**: each SEND FX limits its own return, where upstream limits the two together. The PRE and POST limits after the
   mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
 - **All Sound Off** is the one-byte message `01`.
-- Not here: the voices' sends (the box return's parameters) and user send FX (WP8).
+- **User send FX** (TYPE 64 to 67): the plugin is an instance of its own; its return comes in by SEND FX's inputs USER L and R and
+  takes the TYPE fade, the return's chain, BASE, WIDTH, ROUTE and the limit (`../tests/refs/check_user_fx.py`).
+- Not here: the voices' sends (the box return's parameters).
 
 `make test` checks them against upstream 0.5.3 (`../tests/refs/README.md`):
 

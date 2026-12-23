@@ -241,6 +241,7 @@ test: all build/aarch64/run_service
 	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
 	python3 ../tests/refs/check_fx.py --refs $(FX_REFS) --more $(FX_MORE) --qemu $(QEMU) --build build $(EFFECTS)
+	python3 ../tests/refs/check_user_fx.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_trackout.py --qemu $(QEMU) --build build
 
 # Play against upstream's sequencer (../tests/play/README.md)

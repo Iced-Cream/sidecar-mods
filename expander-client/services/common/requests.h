@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/common/requests.h - the client mod's request numbers its services know each other by (exb_part,
-// EXB_CONTROL_OF), decided 2026-12-22. The client mod's sc_reqs has to have them in these places. 31 and up are
+// EXB_CONTROL_OF), decided 2026-12-22. The client mod's sc_reqs has to have them in these places. 33 and up are
 // free: the inserts and the master.
 #pragma once
 
@@ -13,4 +13,5 @@ constexpr int kDisplay = 15;
 constexpr int kSendFx = 16;           // 16, 17: send FX 1 and 2
 constexpr int kTrackOut = 18;         // 18..29: each track's TRACK OUT, part 0 (parameters 0 LEV, 1 PAN, 2 WID)
 constexpr int kRecorder = 30;         // the recorder's taps and the playback of its takes (part 0, one instance)
+constexpr int kSendFxUser = 31;       // 31, 32: the plugin of send FX 1 and 2 while a user slot plays there
 }  // namespace req

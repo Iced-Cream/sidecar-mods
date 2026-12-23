@@ -19,6 +19,7 @@ struct Host {
   Sends* sends = nullptr;           // the send TYPEs as inserts (sends.h); null: they play dry
   void* self = nullptr;             // the instance, for `bus`
   void (*bus)(Host*, float (*y)[2], int n) = nullptr;   // the send FX's return chain
+  const float* user[2] = {nullptr, nullptr};            // the send FX's user slot: its plugin's return, at the call under way's first frame
 };
 extern Host* g_cur[EXB_CORES];
 extern Host g_none;                 // outside process(): nothing there

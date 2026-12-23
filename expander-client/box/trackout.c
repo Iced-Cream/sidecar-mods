@@ -65,6 +65,12 @@ static int trk_value(void *kit, int voice, int f) {
 #define TRK_HEARD(kit) ((kit) == TRK_KIT(TRK_AUDIO_KIT()))
 #endif
 #define TRK_KITS 128
+#ifndef SC_HOST
+static uint8_t *usr_audio_sound(int t) {
+  void *kit = TRK_KIT(TRK_AUDIO_KIT());
+  return kit ? USR_KIT_SOUND(kit, t) : 0;
+}
+#endif
 
 /* Contexts: requests, grants and routes are the UI task's. What the services are told is the audio interrupt's alone
    (trk_hit, trk_block), so that a hit's values can go ahead of it; the UI task asks for it with `look`. */
@@ -78,7 +84,7 @@ static struct {
   volatile uint8_t look;                                /* a value, a grant or BOX RETURN may have changed */
   uint8_t out;                                          /* the OUT that plays: PRE and POST need BOX RETURN */
   /* the audio interrupt's */
-  uint8_t shut, late;                                   /* the track left Sidecar's machines; the kit was new at the last block too */
+  uint8_t shut, late;                                   /* the track left Sidecar's machines, or is silent; the kit was new at the last block too */
   int16_t kit;                                          /* the kit whose values it has, -1 none yet */
   uint16_t sent[TRK_NVALUES];
   struct { uint16_t first; uint8_t n, st; } told[SC_NMACH];   /* the machine instances that know OUT ST; n 0: free */
@@ -194,10 +200,26 @@ static int trk_send(int t, int hit) {
   trk[t].due = 0;
   return 1;
 }
+/* No port plays, until trk_adopt opens it with every value. 0: the send was refused. */
+static int trk_close(int t) {
+  uint16_t none = TRK_SHUT;
+  if (!trk_param(trk[t].inst, TRK_V_OUT, 1, &none)) return 0;
+  trk[t].sent[TRK_V_OUT] = none;
+  trk[t].shut = 1;
+  return 1;
+}
+/* A user slot with nothing to play is shut here and not by its routes, which the UI task would take down after the first
+   notes and put up again after the next kit's. Without a service there are only the routes (trk_track). */
+static int trk_silent(int t) { return trk[t].inst != XW_NONE14 && usr_quiet_heard(t); }
 /* The audio side's kit is the track's from here on. A way out that was shut opens at once, note or not: its first note may
    be a block away. */
 static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
   trk[t].kit = (int16_t)TRK_AUDIO_KIT();
+  if (trk_silent(t)) {
+    if ((!trk[t].shut || trk[t].due) && !trk_close(t)) return 0;
+    trk[t].adopt = trk[t].late = trk[t].due = 0;
+    return 1;
+  }
   if (!trk_send(t, hit || trk[t].shut) || !trk_stereo(t, first, n, trk[t].out != OUT_TRK)) return 0;
   trk[t].adopt = trk[t].late = trk[t].shut = 0;
   return 1;
@@ -207,13 +229,7 @@ static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
 static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
   if (on) return trk_adopt(t, 1, first, n) ? XR_HIT_DONE : XR_HIT_LATER;
   if (trk[t].inst == XW_NONE14) return XR_HIT_CORE;     /* the voice goes straight to its track, or nowhere */
-  {
-    uint16_t none = TRK_SHUT;
-    if (!trk_param(trk[t].inst, TRK_V_OUT, 1, &none)) return XR_HIT_LATER;
-    trk[t].sent[TRK_V_OUT] = none;
-    trk[t].shut = 1;
-  }
-  return XR_HIT_DONE;
+  return trk_close(t) ? XR_HIT_DONE : XR_HIT_LATER;
 }
 
 /* ev_param_block, before the voices' engines: what is not a hit's. At most one track is looked at a block. */
@@ -235,7 +251,7 @@ void trk_block(uint32_t pre) {
     t = at;
     at = (uint8_t)(at + 1 < XR_TRACKS ? at + 1 : 0);
     if (trk[t].inst == XW_NONE14 && !trk[t].member) continue;
-    if (trk[t].shut && xr_away(t)) { trk[t].look = 0; continue; }
+    if (trk[t].shut && (xr_away(t) || (trk_silent(t) && !trk[t].due))) { trk[t].look = 0; continue; }
     fresh = trk[t].shut || trk[t].kit != kit;
     if (!fresh && !trk[t].look) continue;
     /* A new kit's values wait for its first note, unless nothing can ring on: a fresh service; or no trig will come: Play
@@ -277,6 +293,7 @@ static void trk_track(int t) {
   }
   if (!(voice->st & XL_REQ_GRANTED)) trk[t].group = XW_NONE14;
   else if (!(voice->st & (XL_REQ_DUE | XL_REQ_ASKING))) trk[t].group = voice->g_group;   /* else: keep what plays */
+  if (trk[t].inst == XW_NONE14 && usr_quiet(t)) trk[t].group = XW_NONE14;   /* (with a service: trk_silent) */
   trk_routes(t);
   if (!xr_track(t, &member, &owner) || owner != sc_decl.place || member == XW_NONE14) trk[t].member = 0;
   else trk[t].member = (uint32_t)(voice->g_first[0] == member && voice->g_count[0] ? voice->g_count[0] : 1) << 16 | member;

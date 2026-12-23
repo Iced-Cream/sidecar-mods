@@ -6,13 +6,14 @@
 //   SEND FX INS  they take the send TYPEs too (SVC_SENDS): asked for only where the kit has one there
 //
 // Inputs: IN, the send bus (the box return service's, mono); STEMS, the plain sum of the eight stems, which STUTTER alone
-// plays; KEY, the return chain's sidechain. Outputs: the PRE pair and the POST pair, one of them silent by ROUTE (a change
+// plays; KEY, the return chain's sidechain; USER L and R, the return of the plugin a user slot plays (TYPE 64..67, UFX1..UFX4):
+// an instance of its own, which has the send bus and this slot's P2..P5 from the box. Outputs: the PRE pair and the POST pair, one of them silent by ROUTE (a change
 // crosses over in 8 ms), each through upstream's soft limits (-6 dBFS PRE, -12 dBFS POST; STUTTER, an insert, past them).
 // Upstream limits the two FX together, here each has its own.
 //
 // Nothing is delayed (latency 0), and a return keeps its send's polarity and time: in phase on PRE as in 0.5.3.
-// Parameters: 0 TYPE (upstream's ids: 1 CHORUS 2 COMB 5 SPACE 6 RINGS 8 CLOUD 15 STUTTER 16 CRUSH 17 RINGMOD 18 HALO;
-// another one is silent), 1 ROUTE (0..63 PRE, 64..127 POST), 2..5 P2..P5, 6 BASE 7 WIDTH 8 LOW 9 HIGH (the return's EQ), then
+// Parameters: 0 TYPE (upstream's ids: 1 CHORUS 2 COMB 5 SPACE 6 RINGS 8 CLOUD 15 STUTTER 16 CRUSH 17 RINGMOD 18 HALO, 64..67
+// the user slots; another one is silent), 1 ROUTE (0..63 PRE, 64..127 POST), 2..5 P2..P5, 6 BASE 7 WIDTH 8 LOW 9 HIGH (the return's EQ), then
 // the return's insert slots and sidechain, numbered as chain.h's without the EQ. One STUTTER at a time is the box's to keep.
 // All Sound Off is the one-byte message 01. SPACE and STUTTER take their clock from the runtime's.
 #include "chain.h"
@@ -97,6 +98,7 @@ int process(void* inst, const exb_block* b) {
   const uint32_t n = b->frames;
   const bool stutter = x.k.knob[0][kType] == fx::kStutter;
   bool sounds = stutter || !fxs::Quiet::silent(b->in[0], n);
+  if (x.k.knob[0][kType] >= fx::kFirstUser) sounds = sounds || !fxs::Quiet::silent(b->in[3], n) || !fxs::Quiet::silent(b->in[4], n);
   fxs::pieces(b, [&](uint32_t) { ++x.c.h.trigs; }, [&](uint32_t at, uint32_t left) {
     while (left) {
       const int m = left < (uint32_t)fx::SendFx::kMaxFrames ? (int)left : fx::SendFx::kMaxFrames;
@@ -105,6 +107,7 @@ int process(void* inst, const exb_block* b) {
       memset(stems, 0, sizeof stems[0] * (size_t)m);
       for (int i = 0; i < m; ++i) stems[i][0] = b->in[1][at + i], send[i][0] = b->in[0][at + i], send[i][1] = send[i][2] = 0.0f;
       x.c.h.key_end = b->in[2] + at + m;
+      x.c.h.user[0] = b->in[3] + at, x.c.h.user[1] = b->in[4] + at;
       x.f->Process(stems, m, pre, x.k, post, nullptr, send);
       for (int i = 0; i < m; ++i)
         b->out[0][at + i] = pre[i][0], b->out[1][at + i] = pre[i][1], b->out[2][at + i] = post[i][0], b->out[3][at + i] = post[i][1];
@@ -137,10 +140,10 @@ constexpr uint32_t kBytes = sizeof(Inst) + sizeof(fx::SendFx) + 128;
 
 }  // namespace
 
-EXB_DESC = {.name = SVC_NAME, .version = 1, .kind = EXB_KIND_RENDER, .in_count = 3, .out_count = 4, .queue = 128,
+EXB_DESC = {.name = SVC_NAME, .version = 1, .kind = EXB_KIND_RENDER, .in_count = 5, .out_count = 4, .queue = 128,
             .inst_bytes = kBytes};
-EXB_PORTS = {{"IN", 0}, {"STEMS", 0}, {"KEY", 0}, {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"POST L", 0}, {"POST R", EXB_PORT_PAIR}};
-EXB_PARAMS = {FX_STEP("TYPE", 0, 18), FX_P("ROUTE", 0, EXB_MOD_CONT), FX_P("P2", 64, EXB_MOD_CONT), FX_P("P3", 64, EXB_MOD_CONT),
+EXB_PORTS = {{"IN", 0}, {"STEMS", 0}, {"KEY", 0}, {"USER L", 0}, {"USER R", EXB_PORT_PAIR}, {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"POST L", 0}, {"POST R", EXB_PORT_PAIR}};
+EXB_PARAMS = {FX_STEP("TYPE", 0, 67), FX_P("ROUTE", 0, EXB_MOD_CONT), FX_P("P2", 64, EXB_MOD_CONT), FX_P("P3", 64, EXB_MOD_CONT),
               FX_P("P4", 64, EXB_MOD_CONT), FX_P("P5", 64, EXB_MOD_CONT), FX_P("BASE", 0, EXB_MOD_CONT), FX_P("WIDTH", 127, EXB_MOD_CONT),
               FX_P("LOW", 64, EXB_MOD_CONT), FX_P("HIGH", 64, EXB_MOD_CONT), FX_SLOT("A"), FX_SLOT("B"), FX_SC("SC")};
 EXB_ENTRY { return &kRender; }

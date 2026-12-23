@@ -8,7 +8,8 @@ from pathlib import Path
 
 NAMES = [("plaits.exb", "PLAITS"), ("juno.exb", "JUNO"), ("daisy.exb", "DAISYSP"), ("fm.exb", "6-OP FM"),
          ("md.exb", "MD"), ("wavetable.exb", "WAVETABLE"),
-         ("sendfx.exb", "SEND FX"), ("trackout.exb", "TRACK OUT"), ("play.exb", "PLAY")]
+         ("sendfx.exb", "SEND FX"), ("trackout.exb", "TRACK OUT"), ("play.exb", "PLAY"),
+         ("library.exb", "LIBRARY")]
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
@@ -17,4 +18,6 @@ for f, name in NAMES:
     head = b"EXB1" + bytes(6) + struct.pack("<H", 1) + name.encode().ljust(16, b"\0")
     (out / f).write_bytes(head + bytes(64))
     toml += ["[[item]]", f'file = "{f}"']
+for n in ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]:
+    toml += ["[[item]]", f'hash = "{"0" * 64}"', f'label = "{n}"', "version = 1"]
 (out / "items.toml").write_text("\n".join(toml) + "\n")
