@@ -211,8 +211,8 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
     python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.38> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
-The full payload is about 1.7 MB. The elemod holds it as hex, about 3.6 MB, and the +Drive's upload took 3,878,912 bytes at most in
-the emulator (2026-12-23): Library is built for size so that it fits, and there is room for about 120 KB more of services. The
+The full payload is about 1.9 MB, which the elemod holds as hex (4 MB). It needs the Drive Loader that writes an upload straight
+to the store (elekloader fork, 2026-12-23); an older one takes 3,878,912 bytes at most. The
 hash-only elemod carries none of it.
 
 ## The MIDI machine (`midi.c`)
@@ -295,6 +295,6 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 445 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
-emulator or unit has run them.
+The user slots, 2026-12-23: 459 passed with expander-core a1e9480, expander-runtime bb6cd20 and elekloader fork 7c1e199, the MIDI
+machine's newer tests among them. No unit has run them.
 The runtime Play itself needs is newer (its README).
