@@ -81,6 +81,11 @@
    "order": 4
   },
   {
+   "event": "ev_key",
+   "fn": "usr_key",
+   "order": 3
+  },
+  {
    "event": "ev_enc",
    "fn": "pl_enc",
    "order": 4

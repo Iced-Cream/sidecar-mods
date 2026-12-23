@@ -301,6 +301,7 @@ int fc_key(uint32_t code, uint32_t down);
 int fc_enc(int32_t idx, int32_t delta);
 int sc_key(int code, int down) {
   uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  usr_key(0, ev);
   return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
 }
 int sc_enc(int i, int d) {

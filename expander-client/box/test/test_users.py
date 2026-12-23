@@ -215,6 +215,84 @@ def test_a_sound_made_with_another_plugin_is_silent_until_its_slot_is_chosen_aga
     assert item_of(w, 0) == "ACID"
 
 
+YES, NO = 0x44, 0x45
+
+
+def list_opens(w, view=1):
+    """stock's machine list over the main screen; the slot now holds another plugin than the sound's"""
+    says(w, 0, PLAYS, plugin(1), tag=0x1234)
+    set_machine(w, 0, 35)
+    says(w, 0, PLAYS, plugin(2), tag=0x0777, label="BASS", name="BASS")
+    says(w, 1, PLAYS, plugin(3), tag=0x0111, label="KEYS", name="KEYS")
+    assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS"
+    w.lib.fc_overlay(view)
+    w.sim.run(500)
+
+
+def list_ends(w, key, machine, closed_first):
+    """a key that closes the list, and stock's setter in the same event, before or after the list has gone"""
+    w.lib.sc_key(key, 1)
+    if closed_first:
+        w.lib.fc_overlay(0)
+    if machine:
+        w.lib.sc_set_machine(0, machine)
+    w.lib.fc_overlay(0)
+    w.sim.run(60)
+    w.lib.sc_key(key, 0)
+    w.sim.run(1000)
+
+
+@pytest.mark.parametrize("closed_first", (False, True))
+@pytest.mark.parametrize("moves", ((), (36,), (36, 44, 35, 36), (44,)))
+def test_no_in_the_machine_list_leaves_the_fingerprint(w, moves, closed_first):
+    list_opens(w)
+    for m in moves:
+        set_machine(w, 0, m)
+    if moves and moves[-1] == 36:
+        assert item_of(w, 0) == "KEYS"                            # the one under the cursor is heard
+    list_ends(w, NO, 35, closed_first)
+    assert w.lib.sc_tag(0) == 0x1234 and name(w, U1) == "!BASS" and item_of(w, 0) is None
+
+
+@pytest.mark.parametrize("closed_first", (False, True))
+@pytest.mark.parametrize("moves, last, tag", (((), 35, 0x0777), ((36, 35), None, 0x0777), ((36, 35), 35, 0x0777), ((36,), None, 0x0111)))
+def test_yes_in_the_machine_list_takes_the_slots(w, moves, last, tag, closed_first):
+    list_opens(w)
+    for m in moves:
+        set_machine(w, 0, m)
+    list_ends(w, YES, last, closed_first)
+    assert w.lib.sc_tag(0) == tag and item_of(w, 0) == ("KEYS" if tag == 0x0111 else "BASS")
+    set_machine(w, 0, 35)                                         # with no list open, as by CC 15: a choice
+    assert w.lib.sc_tag(0) == 0x0777
+
+
+def test_yes_that_opens_the_list_from_a_menu_is_not_a_choice(w):
+    list_opens(w)
+    w.lib.sc_key(YES, 1)
+    w.sim.run(60)
+    w.lib.sc_key(YES, 0)
+    set_machine(w, 0, 36)
+    w.lib.sc_key(NO, 1)
+    w.lib.sc_set_machine(0, 35)                                   # back in the menu, still open
+    w.sim.run(1000)
+    assert w.lib.sc_tag(0) == 0x1234
+    w.lib.fc_overlay(0)
+    w.sim.run(1000)
+    assert w.lib.sc_tag(0) == 0x1234
+
+
+def test_a_machine_under_the_cursor_is_not_told_to_library(w):
+    list_opens(w)
+    w.sim.run(6000)
+    n = len(w.box.sent)
+    set_machine(w, 0, 36)
+    w.sim.run(8000)
+    assert heard(w, "P", n) == []
+    list_ends(w, NO, 35, False)
+    w.sim.run(8000)
+    assert heard(w, "P", n) and all(p[2:6] == [1, 1, 0x1234 >> 7, 0x1234 & 0x7F] for p in heard(w, "P", n))
+
+
 def test_a_053_sound_keeps_its_fingerprint_and_is_turned_round(w):
     snd, src = (ctypes.c_uint8 * 152)(), (ctypes.c_uint8 * 162)()
     word = lambda i: ctypes.c_uint16.from_buffer(snd, 0x14 + 2 * i)  # noqa: E731

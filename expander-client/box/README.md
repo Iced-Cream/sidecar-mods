@@ -252,11 +252,12 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 | Knobs | A..H are the plugin's P1..P8, 64 at first | P2..P5 are its P1..P4 |
 | Request | the track's voice group | 31 and 32, one a send FX |
 | Sound | as another machine's | send bus to the plugin, the plugin to SEND FX's inputs 3 and 4, so ROUTE, BASE, WID and the fades work as with the others |
-| Empty | reads `USER n ---`, silent | reads `!UFXn`, silent |
+| Empty | reads `USER n ---`, silent (`USER n` until Library has answered) | not in the TYPE list; a kit's own reads `!UFXn` (`UFXn` until Library has answered), silent |
 | Not playable | reads `!NAME`, silent | reads `!NAME`, silent |
 
 **Fingerprints**, as in 0.5.3: a sound put on a slot keeps 14 bits that name its plugin, in a sound field of core-ar2 (a 0.5.3 sound
-brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument. The mod counts the
+brings its own). A sound whose slot now holds another plugin is silent, never the wrong instrument. Only a choice changes it: the
+machine list plays the machine under its cursor, and NO gives the sound its own fingerprint back. The mod counts the
 fingerprints in the project's kits and sound pool and sends them to Library (`'U' 'P'`), which finds the plugins of a
 project without a map by them.
 
@@ -281,6 +282,6 @@ core-ar2-knob-no-list, 321 passed. The emulator gate of the same day (expander-r
 expander-core 0.6.0) passed flashed and on +Drive, a 0.5.3 project's move to both included, before the sends moved and
 Track OUT and Play came. Not run on a unit: PRE and POST sides (the emulator crosses them for stock's
 own reverb too) and every sound.
-The user slots, 2026-12-23: 383 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
+The user slots, 2026-12-23: 419 passed with expander-core 53d0f31, expander-runtime bb6cd20 and elekloader fork 76f5cef; no
 emulator or unit has run them.
 The runtime Play itself needs is newer (its README).

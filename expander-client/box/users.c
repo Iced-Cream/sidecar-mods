@@ -15,8 +15,11 @@
  *
  * The messages are listed at the head of services/library/library_svc.cpp. All of this runs in the UI task.
  */
+#include <analog-rytm-mk2/keys.h>
 #include <analog-rytm-mk2/moments.h>
+#include <analog-rytm-mk2/screen.h>
 #include <analog-rytm-mk2/ui.h>
+#include <std1.h>
 
 #define USR_MACHINES 5
 #define USR_FX 4
@@ -196,14 +199,54 @@ static int usr_other(int k, const uint8_t *snd) {       /* the sound was made wi
   unsigned tag = USR_TAG((void *)snd);
   return usr[k].state != USR_EMPTY && tag && usr[k].tag && tag != usr[k].tag;
 }
+/* Stock's machine list sets the machine under its cursor on the track at every move, to be heard, and NO sets the first one
+   again. So while a list is open the sound's own fingerprint is kept here, and a sound that is back on its machine without a
+   YES gets it back: only a choice changes it. */
+static struct {
+  uint8_t *snd;                                         /* 0: nothing kept */
+  uint32_t project;
+  uint16_t tag;
+  uint8_t machine;
+  uint8_t open;                                         /* a menu was open at the last tick (NO may close it, then set) */
+  uint8_t key;                                          /* KEYID_YES or KEYID_NO since the last tick */
+} usl;
+
 /* ev_machine_set: a track put on a slot takes the fingerprint of the plugin that is in it */
 void usr_machine(uint32_t pre, void *sound, int32_t machine, int32_t track);
 void usr_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
   void *pat = core_current_pattern_item();
-  uint8_t *snd = !pre && pat && track >= 0 && track < XR_TRACKS ? core_pattern_sound(pat, track) : 0;
+  uint8_t *snd = pat && track >= 0 && track < XR_TRACKS ? core_pattern_sound(pat, track) : 0;
   int k = usr_machine_of(snd);
   (void)sound;
+  if (!snd) return;
+  if (pre) {
+    if (usl.snd || !(usl.open || (core_stock_overlay() & CORE_OVERLAY_VIEW))) return;
+    usl.snd = snd;
+    usl.project = xb_link.project;
+    usl.machine = snd[SC_LIVE_MACHINE];
+    usl.tag = (uint16_t)USR_TAG(snd);
+    return;
+  }
   if (k >= 0 && machine == USR_SLOT0 + k) USR_TAG_SET(snd, usr[k].tag);
+}
+/* ev_key, which leaves every key to stock */
+int32_t usr_key(void *brain, void *ev);
+int32_t usr_key(void *brain, void *ev) {
+  const uint32_t *e = (const uint32_t *)ev;
+  unsigned code = e[3] & 0xff;
+  (void)brain;
+  if ((e[4] & KEY_PRESS) && !(e[4] & KEY_REPEAT) && (code == KEYID_YES || code == KEYID_NO)) usl.key = (uint8_t)code;
+  return 0;
+}
+static void usr_list(void) {                            /* a tick: is the list done, and how */
+  int open = (core_stock_overlay() & CORE_OVERLAY_VIEW) != 0;
+  if (usl.snd && (usl.key || !open)) {
+    if (usl.key != KEYID_YES && usl.project == xb_link.project && usl.snd[SC_LIVE_MACHINE] == usl.machine)
+      USR_TAG_SET(usl.snd, usl.tag);
+    usl.snd = 0;
+  }
+  usl.open = (uint8_t)open;
+  usl.key = 0;
 }
 /* 1 while track t is on a slot that has nothing to play for its sound: silent, also while the core still keeps the machine
    it was on before (trackout.c) */
@@ -312,6 +355,7 @@ static void usp_tick(void) {
     usp.whole = usp.step = 0;
     usp.due = 1;                                        /* the same list is news about another project */
   }
+  if (usl.snd) { usp.whole = usp.step = 0; return; }    /* a machine under the list's cursor is not the project's */
   if (usp.settle) { usp.settle--; return; }
   if (!usp.step) usp.now.n = usp.now.more = 0;
   if (usp.step < USP_STEPS - 1) {
@@ -359,6 +403,7 @@ void usr_tick(void *ctrl) {
     for (k = 0; k < USR_SLOTS; k++) usr_item(k)->state = XL_IT_FAILED;
     lib.init = 1;
   }
+  usr_list();
   if (xl_state(&xb_link) == XL_OPEN) {                  /* a replay names the items itself */
     for (k = 0; k < USR_SLOTS; k++) {
       const struct xl_item *it = usr_item(k);
