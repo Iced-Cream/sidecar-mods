@@ -460,8 +460,8 @@ static int pl_say_sound(void) {
   if (!pl_say(pl_was.machines, m, 16)) return 0;
   mi_told(again);
   if (pl.kit) {
-    m[0] = 0x3b;
-    if (!pl_send(m, 2)) return 0;
+    m[0] = 0x3b; m[2] = 1;              /* 1: from the coming pattern's start */
+    if (!pl_send(m, pl.from ? 3 : 2)) return 0;
     pl.kit = 0;
   }
   for (t = 0; t < 12; t++) {

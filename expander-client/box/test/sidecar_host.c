@@ -257,7 +257,7 @@ void sc_fxin(int32_t gd_pre, int32_t gr_pre, int32_t gd_post, int32_t gr_post, c
 
 /* --- play.c: the clock, the patterns and the Rytm's MIDI OUT as the test sets them ------------------------------------- */
 static int sc_now = -1, sc_next = -1, sc_shown, sc_step[13], sc_din_n;
-static uint8_t sc_din_b[64];
+static uint8_t sc_din_b[4096];
 int core_pattern_now(void) { return sc_now; }
 int core_pattern_next(void) { return sc_next; }
 int core_current_pattern(void) { return sc_shown; }

@@ -90,10 +90,14 @@ class Box:
     def receive(self, link, data):
         assert self.lib.fc_sysex(data, len(data)) == 1
 
+    voice = None
+
     def tick(self):
         for _ in range(15):
             self.lib.trk_block(1)                     # ev_param_block, ahead of the core's
             self.lib.sc_blocks_midi(1)                # ... and pl_words' part of it for the MIDI machine
+            if self.voice:
+                self.voice()                          # a voice's code, as stock runs it after its first trig
             self.lib.fc_blocks(1)
             self.lib.sfx_block()                      # ev_render_out
         self.n += 1

@@ -1148,6 +1148,7 @@ void on_switch(int to, int item, int pos) {
   rytm_dump::pattern_changed(to);
   restart_all();
   for (int r = 0; r < kRytmTracks; ++r) restart_skip[r] = skip[r];
+  midi::switched();
   place(s, pos);
 }
 
@@ -1492,6 +1493,7 @@ void set_bpm(double b) {
   if (b > 0 && b != bpm) bpm = b, base16 = -1;
 }
 bool behind() { return (int64_t)hframes < stream_next() + kAhead; }
+int64_t switch_frame() { return transport == kPlay && pred_to >= 0 ? fol.to_host(pred_frame) - latency - kBlock : -1; }
 void rewind() {
   int64_t next = stream_next(), h = next - next % kBlock;
   if ((int64_t)hframes > h && (nev || slide_any || arp::stats().running)) return;

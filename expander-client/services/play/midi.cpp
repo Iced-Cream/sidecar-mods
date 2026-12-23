@@ -24,7 +24,7 @@ constexpr int kEveryDevice = 0x7E, kComputer = 0x7F;   // exb_midi_out's
 constexpr int kPadCh = 32;               // a live note's source: 32 + the track (poly.h's own channels are below)
 constexpr uint32_t kBusyMs = 1200;       // steps go on this long after the last message: a refused note-off is tried for 1 s
 constexpr uint32_t kAgainMs = 1000;      // note-offs the mod did not take: not sooner again
-enum Kind : uint8_t { kWords, kLock, kTrig, kTrigOff, kOn, kOff };
+enum Kind : uint8_t { kKit, kComing, kWords, kLock, kTrig, kTrigOff, kOn, kOff };
 struct Op {
   uint16_t mask;
   uint8_t kind, r, note, vel, ch;        // kOff's note 0xFF: every one of ch
@@ -35,7 +35,11 @@ struct Track {
   uint8_t vi;
   uint16_t word[16];                     // the box's
   uint16_t mask, val[16];                // the locks that have come due
+  uint16_t next[16];                     // the coming pattern's words
+  uint8_t nx;                            // kNot, kHere: they wait to know when; kPut: for their frame
 };
+enum : uint8_t { kNot, kHere, kPut };
+uint8_t kit_nx;                          // the coming pattern's kit_switched, as Track::nx
 struct Voice {                           // the sequencer's notes held, oldest first (inst.cpp's VP)
   uint8_t held[32];
   int n;
@@ -67,9 +71,22 @@ void report(int r, int note, int vel) {
   midim::report(t.vi, note, vel, p);
   stir();
 }
+bool take_coming(int r) {                // false: newer words came
+  Track& t = tk[r];
+  if (t.nx != kPut) return false;
+  for (int k = 0; k < 16; ++k) t.word[k] = t.next[k];
+  t.nx = kNot;
+  return t.stale = true;
+}
 void run(const Op& o) {
   const Track& t = tk[o.r];
   switch (o.kind) {
+    case kKit:
+      if (kit_nx == kPut) kit_nx = kNot, midim::kit_switched();
+      break;
+    case kComing:
+      if (!take_coming(o.r)) return;
+    [[fallthrough]];
     case kWords: {                       // (of two tracks on a voice, the one that plays has its words there)
       int now = voice::on(t.vi);
       if (t.stale && (now < 0 || now == o.r)) voice::track(t.vi, o.r), report(o.r, -1, 0);
@@ -131,7 +148,8 @@ void settle(int r) {
     bool head = i == w0;
     Op o = take(i);
     if (head) i = w0;
-    if (o.kind != kTrig && o.kind != kOn && o.kind != kWords) run(o);
+    if (o.kind != kTrig && o.kind != kOn && o.kind != kWords && o.kind != kComing) run(o);
+    if (o.kind == kComing) take_coming(r);
   }
 }
 void drop_held(Voice& v, int i) {
@@ -143,7 +161,7 @@ void drop_held(Voice& v, int i) {
 void reset() {
   memset(tk, 0, sizeof tk), memset(vo, 0, sizeof vo);
   for (Voice& v : vo) v.track = -1;
-  w0 = nw = 0, busy_ = again = false;
+  w0 = nw = 0, busy_ = again = false, kit_nx = kNot;
   for (int k = 0; k < kWait; ++k) spare[k] = (uint8_t)k;
   midim::reset(), midim::set_out(out), midim::link_state(true);
 }
@@ -157,8 +175,23 @@ int word(int r, int k) { return tk[r].word[k & 15]; }
 void words(int r, const uint8_t* p) {
   Track& t = tk[r];
   for (int k = 0; k < 16; ++k) t.word[k] = (uint16_t)((p[2 * k] & 0x7F) << 7 | (p[2 * k + 1] & 0x7F));
-  t.stale = true;
+  t.stale = true, t.nx = kNot;
 }
+// The box has the coming pattern's kit up to a step before it sounds: its words wait for the switch, which is a frame when
+// seq has predicted it, else the box's word that it has come
+void coming(int r, const uint8_t* p) {
+  Track& t = tk[r];
+  for (int k = 0; k < 16; ++k) t.next[k] = (uint16_t)((p[2 * k] & 0x7F) << 7 | (p[2 * k + 1] & 0x7F));
+  if (t.nx == kNot) t.nx = kHere;
+  stir();
+}
+void coming_kit() { kit_nx = kit_nx == kPut ? kPut : kHere, stir(); }
+static void place_coming(int64_t f) {
+  if (kit_nx == kHere) kit_nx = kPut, put(kKit, 0, 0, 0, 0, f);
+  for (int r = 0; r < kTracks; ++r)
+    if (tk[r].nx == kHere) tk[r].nx = kPut, put(kComing, r, 0, 0, 0, f);
+}
+void switched() { place_coming(stream_next()); }
 void said(int r, int64_t f) { put(kWords, r, 0, 0, 0, f); }
 void lock(int r, uint16_t mask, const uint16_t* val, int64_t f) {
   Op* o = put(kLock, r, 0, 0, 0, f);
@@ -200,7 +233,7 @@ void leave(int vi) {
   stir();
 }
 void stop() {
-  flush(), forget_held();
+  switched(), flush(), forget_held();
   midim::stop();
   stir();
 }
@@ -210,12 +243,15 @@ void kit_switched() {
 }
 void link_lost(bool lost) {
   flush(), forget_held();
+  kit_nx = kNot;
+  for (Track& t : tk) t.nx = kNot;
   midim::link_lost();
   if (lost) midim::resync();
   stir();
 }
 void refused() { again = true, again_ms = now_ms(); }
 void tick(uint32_t ms) {
+  if (int64_t f = seq::switch_frame(); f >= 0) place_coming(f);
   while (nw > w0 && wait[w0].f <= stream_next()) run(take(w0));
   if (again && ms - again_ms >= kAgainMs) again = false, midim::resync(), stir();
   midim::tick(ms);

@@ -180,6 +180,49 @@ def test_a_sequenced_track_plays_from_the_first_step(s):
     assert steps(s, 34) == [0, 4, 16, 20, 32]
 
 
+@pytest.mark.parametrize("trig", [False, True], ids=["no trig", "a stock trig first"])
+@pytest.mark.parametrize("queued", [True, False], ids=["queued", "not known before"])
+def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued):
+    """A01's kit is on channel 1, A02's on 9, with a note on every step of both. Stock has A02's kit from A01's last step on"""
+    one, two = OFF[:1] + [1] + OFF[2:], OFF[:1] + [64] + OFF[2:]
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):    # closed, open on A02, the track is Play's there too
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if n or k not in (1, 5):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    set_all(s, one)
+    s.sim.run(600)
+    if trig:                                                        # the voice's code goes on with the words it has: A01's
+        block(s, one, 60, 100)
+        s.box.voice = lambda: block(s, one)
+        s.sim.run(100)
+        block(s, one, rel=1)
+        s.sim.run(100)
+    got, n0 = [], [len(s.din())]
+
+    def each(k):
+        d = s.din()[n0[0]:]
+        n0[0] += len(d)
+        got.extend([k - 1, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+        if k == 6 and queued:
+            s.lib.sc_patterns(0, 1, 0)
+        if k == 15:
+            s.lib.sc_patterns(1, 1, 0)
+            set_all(s, two)
+        if k == 16:
+            s.lib.fc_play_kit(1)                                    # no trig brings the track its words
+        if k == 17 and trig:
+            s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
+    s.play(34, each)
+    assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
+
+
 def test_a_pattern_plays_until_the_next_one_sounds(s):
     """A02 has no steps: queued in the first bar it is there from the second, and A01 comes back in the third"""
     got, n = [], [0]
