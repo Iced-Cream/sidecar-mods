@@ -156,7 +156,7 @@ struct Library {
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
   bool ready;                      // the lists were, at the last step
-  bool stepped;                    // the page's globals are this instance's
+  bool stepped;                    // since this instance started; the page's globals are its own from then on
   web::Page web;
   pool_page::PoolPage pool;
   char line[400];                  // a console line

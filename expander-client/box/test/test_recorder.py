@@ -73,9 +73,9 @@ def test_a_voice_goes_in_by_upstreams_number_and_in_stereo_off_its_track(w, trac
         assert to_library(w, b"RV", mark) == ([[*bits, 0]] if out == PRE else [])
     put(w, OUT_FIELD, UNIT[track], TRK)
     assert of() == {T_ROUTE + 2 * track: left} and to_library(w, b"RV")[-1] == [0, 0, 0]
-    w.lib.fc_machine(track, 1)                                            # a stock machine
+    w.lib.fc_machine(track, 1)                                            # a stock machine: the core keeps the group, silent
     w.sim.run(1000)
-    assert of() == {}
+    assert w.lib.sc_req(track, 1) == group and of() == {T_ROUTE + 2 * track: left}
 
 
 def test_the_pairs_and_the_send_fx_go_in(w):  # noqa: F811

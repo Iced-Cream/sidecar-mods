@@ -65,7 +65,7 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
     mi.v[voice].trig = 1;
     mi.v[voice].rel = 0;
     mi.v[voice].note = (uint8_t)(pitch >> 16 & 0x7f);
-    mi.v[voice].vel = (uint8_t)(core_voice_velocity(voice) & 0x7f);
+    mi.v[voice].vel = (uint8_t)(core_voice_velocity(voice) >> 8 & 0x7f);   /* the track's word is velocity << 8 */
     if (!mi.v[voice].vel) mi.v[voice].vel = 1;
     mi.v[voice].seq = (uint8_t)(core_trig_step(t, &step) && step.known);
   } else if (core_voice_released(voice)) mi.v[voice].rel = 1;
@@ -114,22 +114,69 @@ static void mi_told(int again) {        /* Play has the 33 */
   for (t = 0; t < 12; t++) if (fresh >> t & 1) mi.due[t] = 1;
   mi.on = (uint16_t)on;
 }
-/* ev_machine_set: a track newly on the machine starts with VAL1..SEL4 at 0. Stock gives the SRC knobs their defaults, but
-   the sample words would keep the sample's: LEV 100 would send CC 99. sound is stock's object, not the live item, so the
-   machine is read from the track's */
+/* A track's eight words change hands with the machine: the sample's are kept as it goes on, VAL1..SEL4 as it leaves, and
+   each side is given back what it had. Kept with the sound's address and name, and dropped as its kit is loaded again, so
+   that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8), VAL1..SEL4 0. RAM only */
+#define MI_NAME 4                       /* a live sound's name, 16 bytes */
+enum { MI_SAMPLE, MI_VALS };
+static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[2][8]; } mi_old[12];
+static const uint16_t mi_new[2][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP BR STA END LOP LEV */
+static void mi_swap(int t, int keep, int give) {
+  void *pat = core_current_pattern_item();
+  const uint8_t *snd = pat ? core_pattern_sound(pat, t) : 0;
+  const uint16_t *w;
+  int k, same = mi_old[t].snd == snd;
+  if (!snd) return;
+  for (k = 0; k < 16; k++) {
+    same &= mi_old[t].name[k] == snd[MI_NAME + k];
+    mi_old[t].name[k] = snd[MI_NAME + k];
+  }
+  if (!same) mi_old[t].has = 0;
+  mi_old[t].snd = snd;
+  /* what was set last: the sound's own words follow up to a second later, and the machine list is faster */
+  for (k = 0; k < 8; k++) mi_old[t].v[keep][k] = (uint16_t)core_param_word(t, 17 + k);
+  w = mi_old[t].has >> give & 1 ? mi_old[t].v[give] : mi_new[give];
+  mi_old[t].has |= (uint8_t)(1u << keep);
+  for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
+}
+static void mi_drop(int32_t kit) {      /* -1: every kit */
+  const uint8_t *item = kit < 0 ? 0 : core_kit_item(kit);
+  int t;
+  for (t = 0; t < 12; t++)
+    if (kit < 0 || mi_old[t].snd == item + 42 + 152 * t) mi_old[t].has = 0;
+}
+void mi_project(int32_t how);
+void mi_project(int32_t how) { (void)how; mi_drop(-1); }                       /* ev_project */
+/* ev_kit: a select of the kit that was selected already is a load over it; one of another is a pattern change too, and the
+   kit left keeps its sounds */
+void mi_kit(int32_t kit, int32_t how);
+void mi_kit(int32_t kit, int32_t how) {
+  static int32_t last = -1;
+  if (how == CORE_KIT_RELOADED || how == CORE_KIT_PUSHED || (how == CORE_KIT_SELECTED && kit == last)) mi_drop(kit);
+  if (how == CORE_KIT_SELECTED) last = kit;
+}
+/* ev_machine_set: a track newly on the machine starts with VAL1..SEL4 at 0, or as they were. Stock gives the SRC
+   knobs their defaults, but the sample words would keep the sample's: LEV 100 would send CC 99. The machine list sets every
+   machine its cursor passes and the first one again on NO: neither may cost a track its words. sound is stock's object, not
+   the live item, so the machine is read from the track's */
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track);
 void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
-  int k;
+  int was, on;
   (void)sound;
   if (track < 0 || track > 11) return;
+  on = mi_on(track);                    /* stock can return without writing */
   if (pre) {
-    mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)mi_on(track) << track);
+    /* the sample list, left open, would write its slot into VAL3: NO first, so that the sample's slot is what is kept */
+    if (machine == MI_SLOT && !on) core_sample_list_close(track, 1);
+    mi.was = (uint16_t)((mi.was & ~(1u << track)) | (unsigned)on << track);
     return;
   }
-  if (machine != MI_SLOT || !mi_on(track) || (mi.was >> track & 1)) return;
+  was = mi.was >> track & 1;
+  if (on == was) return;
+  if (!on) { mi_swap(track, MI_VALS, MI_SAMPLE); return; }
   mi.settle[track] = MI_SETTLE;
   mi.on &= (uint16_t)~(1u << track);
-  for (k = 0; k < 8; k++) core_param_set(track, 17 + k, 0, 0);
+  mi_swap(track, MI_SAMPLE, MI_VALS);
 }
 
 /* --- the SMPL page: stock's records under this machine's names and range ------------------------------------------------ */
@@ -158,6 +205,11 @@ static const struct core_page *mi_info(int32_t page) {
 const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  /* the SAMPLE view's two pages, of one layout */
 /* VAL3's record is SMP's, whose knob opens the sample list: here it is a value */
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && mi_here(); }
+/* ev_tick: a sample list still open over a MIDI sound that came with a kit or a pattern goes, and writes nothing */
+void mi_tick(void *ctrl);
+void mi_tick(void *ctrl) { (void)ctrl; if (mi_here()) core_sample_list_close(core_current_track(), 0); }
+/* VAL3's word is the sample slot's, and stock would move it with the sample as the sound is loaded */
+int mi_no_sample(const void *snd) { return mi_is(snd); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;

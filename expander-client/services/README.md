@@ -527,17 +527,24 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 |---|---|---|
 | in 0, 1 | IN L, IN R | the machine or INSERT. Route both, also for a mono track (they send R = L) |
 | out 0 | TRK | OUT = TRK: to the track's own channel. Mono, the voice gain (0.35), upstream's -12 dBFS soft limit. LEV, PAN and WID are not in it |
-| out 1, 2 | OUT L, OUT R | OUT = PRE or POST: to the box return's PRE or POST pair, which trims and limits the sum |
-| out 3 | FEED | with OUT L/R only: to the box return's STEM input of this track, in the place of the Rytm's silent stem. The half sum x LEV |
+| out 1, 2 | PRE L, PRE R | OUT = PRE: to the box return's PRE pair, which trims and limits the sum |
+| out 4, 5 | POST L, POST R | OUT = POST: the same signal, to its POST pair |
+| out 3 | FEED | on PRE and POST: to the box return's STEM input of this track, in the place of the Rytm's silent stem. The half sum x LEV |
 
 | parameter | default | value | plays |
 |---|---|---|---|
 | 0 LEV | 12800 | 0..127 x 128 | 100 is unity |
 | 1 PAN | 8192 | 0..127 x 128 | 64 is the centre. A balance when L and R differ, else equal power with the centre at unity |
 | 2 WID | 8192 | 0..127 x 128 | 0 mono, 64 as rendered, 127 twice the side |
+| 3 OUT | 0 | 0..4 | which outputs play: 0 all, 1 TRK, 2 PRE, 3 POST, 4 none |
+| 4 HIT | 0 | 0, 1 | 1, last in a PARAM: a note starts with the values in it |
 
-- **All outputs play all the time.** A change of OUT is only routes: re-aim, and the runtime's ramp takes the place of
-  upstream's 8 ms crossfade. The machine's and INSERT's OUT ST goes with it: 0 on TRK, 1 on PRE and POST.
+- **OUT is a parameter** (version 2): route the outputs a track may come to once, and a change crossfades over 5 ms in here (upstream:
+  8 ms). So it needs no answer of the runtime's and can go ahead of a note. FEED holds from PRE to POST. The machine's and
+  INSERT's OUT ST goes with it: 0 on TRK, 1 on PRE and POST.
+- **HIT** (decided 2026-12-23, not upstream's): what played before goes to the new values in about 1 ms, and an output that was shut
+  opens at once, with its own side and level from the first sample. Send it with a TRIG whose track takes other values,
+  before the TRIG; a knob's values go without it and glide.
 - **Values are x 128**, like a machine's P1..P16 and unlike the other effects' plain 0..127, so MODULATION's LFOs and MORPH
   move them with `exb_mod_scale` as they move a machine's. Values between two of upstream's steps play.
 - **The voice gain is here and nowhere else.** A track routed past this service plays 9 dB too loud: use a route gain of
@@ -546,14 +553,15 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 - **The mute gate** is the core's route gain. Give it the route of FEED as well.
 - **DEC** stays in the DSP SAMPLE and SAMPLER services (parameter 17). Upstream runs it inside the machine, from the trig
   and ahead of the inserts; here it would need the trigs and would sit after them.
-- **As upstream**, a LEV move glides over 3 ms in OUT L/R but steps in FEED. Whether a pair is real stereo is read from the
+- **As upstream**, a LEV move glides over 3 ms in PRE and POST but steps in FEED. Whether a pair is real stereo is read from the
   sound, and silence keeps the last answer, so PAN's law does not flip in a tail.
-- **Differs**: upstream rounds a voice to int16 after the gain, this keeps the float.
+- **Differs**: upstream rounds a voice to int16 after the gain, this keeps the float; OUT's crossfade is 5 ms and linear; HIT.
 
 `make test` checks it against 0.5.3: WP0.1's 13 renders that hold a track output (sums of up to eight voices; the check adds the
 tracks up and applies the box return's trim and limit) and 9 new ones, 22 of 22 within upstream's rounding (2 steps of 32768
 for one track; half a step a track, times its gain, for the sums). EXB 3 KB, image 64 KB, instance under 1 KB, latency 0.
-`stress()` runs the limiter's knee on every sample with the matrix gliding: 3.1 times the costliest candidate, whose
+`check_trackout.py` checks OUT and HIT, which upstream has nothing for.
+`stress()` runs the limiter's knee on every sample with the matrix gliding and OUT under way: 1.5 times the costliest candidate, whose
 sound seldom reaches the knee.
 
 ## Coupling: where upstream's shared state went

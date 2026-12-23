@@ -287,7 +287,7 @@ def trackout_refs(service):
     pans, routes = (0, 20, 40, 64, 64, 90, 110, 127), (0, 1, 2, 0, 1, 2, 1, 2)
 
     def case(name, to, route=None, lev=100, pan=None, wid=64, trim=0):
-        c = Case(service, f"out/{name}_{('trksum', 'pre', 'post')[to]}", 36000, [], {}, [0] if to == trk else [1, 2], 4,
+        c = Case(service, f"out/{name}_{('trksum', 'pre', 'post')[to]}", 36000, [], {}, [0] if to == trk else [1, 2], 6,
                  skip=0 if to == trk else 384)              # (upstream comes off TRK over 8 ms at the start)
         c.eight = Eight([v for v in range(8) if (route or [to] * 8)[v] == to], [track(lev, (pan or [64] * 8)[v], wid) for v in range(8)],
                         lev / 100 * (2 ** 0.5 if pan else 1), None if to == trk else 0.5 if to == pre else 0.25, trim)
@@ -300,7 +300,7 @@ def trackout_refs(service):
 
 def trackout_more(service):
     def case(name, lines, inputs=TONES):
-        return Case(service, f"out/{name}", 72000, lines, inputs, [0, 1, 2, 3], 4, more=True)
+        return Case(service, f"out/{name}", 72000, lines, inputs, [0, 1, 2, 3], 6, more=True)
     mono, change = {0: "more:tone_l", 1: "more:tone_l"}, {0: "more:change_l", 1: "more:change_r"}
     knobs = [ln for i in range(110) for ln in par((0, 1, 2, 1, 0, 2)[i % 6], (i * 53 + 17) % 128 * 128, frame=1200 + 612 * i)]
     sweep = [ln for i in range(1400) for ln in par(i % 3, (20 + i * 7 % 100, abs(i % 254 - 127), i * 3 % 128)[i % 3] * 128, frame=48 * i)]   # LFOs' pace

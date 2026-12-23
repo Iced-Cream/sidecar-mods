@@ -49,6 +49,10 @@
   },
   {
    "event": "ev_tick",
+   "fn": "mi_tick"
+  },
+  {
+   "event": "ev_tick",
    "fn": "rec_tick"
   },
   {
@@ -62,6 +66,10 @@
   {
    "event": "ev_param_block",
    "fn": "pl_words"
+  },
+  {
+   "event": "ev_param_block",
+   "fn": "trk_block"
   },
   {
    "event": "ev_analog_frame",
@@ -80,9 +88,22 @@
    "fn": "pl_kit"
   },
   {
+   "event": "ev_project",
+   "fn": "mi_project"
+  },
+  {
+   "event": "ev_kit",
+   "fn": "mi_kit"
+  },
+  {
    "event": "ev_key",
    "fn": "pl_key",
    "order": 4
+  },
+  {
+   "event": "ev_key",
+   "fn": "usr_key",
+   "order": 3
   },
   {
    "event": "ev_enc",
@@ -490,6 +511,19 @@
      0,
      "abs32",
      "sym:mi_no_list",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_sound_no_samples",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:mi_no_sample",
      0
     ]
    ]

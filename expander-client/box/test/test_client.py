@@ -31,7 +31,7 @@ RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
 PLAY_REQ, LIB_REQ, REC_REQ = 12, 14, 30
 ALWAYS = {PLAY_REQ, LIB_REQ, REC_REQ}         # asked for from the start
-REC_ROUTE = 84                               # the recorder's routes, from the start too: test_recorder.py
+REC_ROUTE = 120                              # the recorder's routes, from the start too: test_recorder.py
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46]             # 0.5.3's slots: PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE"]
@@ -39,7 +39,7 @@ USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
 ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER"]   # the machines' services, the mod's other five; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i) for i in range(6)]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
-          make_blob("render", ins=2, outs=4, cost=1, size=2600, salt=8),
+          make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10),
           make_blob("render", ins=36, outs=2, cost=2, size=3100, salt=11)]
@@ -99,8 +99,9 @@ class Box:
         assert self.lib.fc_sysex(data, len(data)) == 1
 
     def tick(self):
-        self.lib.fc_blocks(15)
         for _ in range(15):
+            self.lib.trk_block(1)                     # ev_param_block, ahead of the core's
+            self.lib.fc_blocks(1)
             self.lib.sfx_block()                      # ev_render_out
         self.n += 1
         if self.n % 5 == 0:
@@ -214,7 +215,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     stage = w.lib.sc_trk(track, 0)                               # its TRACK OUT, between the group and the voice's input
     assert w.lib.sc_route(track, 0) & RS_UP
     assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, stage)
-    out = 30 + 3 * track
+    out = 30 + 6 * track
     assert w.lib.sc_route(out, 0) & RS_UP
     assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
     assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold
@@ -245,19 +246,22 @@ def test_a_machine_change_on_a_track_asks_for_the_new_service(w):
     on(w, 2, 0)
     on(w, 2, 4)
     asks = [m for m in w.box.of("REQUEST") if m.req == 2]
-    assert any(m.parts == 2 and m.least == [0, 1] for m in asks)  # MD first, refusable, PLAITS kept beside it
-    assert asks[-1].parts == 1
+    assert (asks[-1].parts, asks[-1].least) == (2, [0, 0])        # MD first, refusable, PLAITS loaded beside it
     assert w.port.sess.item_by_label("MD").loaded
 
 
-def test_a_track_leaving_sidecars_machines_lets_its_group_go(w):
+def test_a_kit_without_a_tracks_machine_leaves_it_loaded(w):
     on(w, 3, 2)
-    assert w.lib.sc_req(3, 0) & REQ_GRANTED
-    w.lib.fc_machine(3, 1)                                        # a stock machine
+    member = w.lib.sc_req(3, 5)
+    mark = len(w.box.sent)
+    w.lib.fc_kit_machine(3, 1)                                    # a stock machine
     w.sim.run(1000)
-    assert [m.req for m in w.box.of("RELEASE")] == [3, 21]        # the voice and its TRACK OUT
-    assert not w.lib.sc_route(3, 0) & RS_UP                       # the route went with the group
-    assert not [r for r in w.port.sess.routes if r[0] == 0 and r[1] < REC_ROUTE]
+    assert not w.box.of("RELEASE") and not w.box.of("REQUEST", mark)
+    assert w.lib.sc_route(3, 0) & RS_UP
+    w.lib.fc_kit_machine(3, SLOTS[2])                             # and back, with the first trig ahead of any pass
+    mark = len(w.box.sent)
+    w.lib.fc_voice(4, 3, 1, 100, 0, blk(1 << 8), 60)
+    assert [(m.inst, m.note) for m in w.box.of("TRIG", mark)] == [(member, 60)]
 
 
 def test_mute_ramps_the_tracks_route(w):

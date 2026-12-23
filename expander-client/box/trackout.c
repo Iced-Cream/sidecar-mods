@@ -8,11 +8,14 @@
  *   - the values are the kit's, one set a voice as upstream's (RS and CP share one, MT and HT, CH and OH, CY and CB);
  *   - each track on a Sidecar machine has its own TRACK OUT service (services/README.md "TRACK OUT"), after its voice
  *     group. TRK needs it as much as PRE and POST: it holds the voice gain and the track's limit;
- *   - OUT is only routes, re-aimed: the runtime's ramp takes the place of upstream's crossfade;
+ *   - OUT is the service's: it fades between its ports, each with its own route, so a new OUT needs no answer of the Pi's;
+ *   - after a kit change a track keeps the old kit's values until its first note in the new one, which they go ahead of, in
+ *     the same audio block (decided 2026-12-23; 0.5.3 took them up to 50 ms after the change);
  *   - the core's track mute gates every route a track leaves by, its feed for the send FX too (xr_outs);
  *   - the page is drawn here and opens on UP + AMP, as upstream's.
  */
 #include <analog-rytm-mk2/load.h>
+#include <analog-rytm-mk2/seq.h>
 #include <analog-rytm-mk2/screen.h>
 #include "xb_screen.h"
 
@@ -39,28 +42,47 @@ static int trk_value(void *kit, int voice, int f) {
   return f == TRK_OUT && v >= OUT_COUNT ? OUT_TRK : v;
 }
 
-/* --- the link: a request and six routes a track --------------------------------------------------------------------- */
+/* --- the link: a request and eight routes a track ------------------------------------------------------------------- */
 
 /* the service's ports and parameters */
 #define TRK_IN_L 0
 #define TRK_IN_R 1
 #define TRK_P_TRK 0
-#define TRK_P_L 1
-#define TRK_P_R 2
+#define TRK_P_PRE 1                                     /* and 2 */
 #define TRK_P_FEED 3
-#define TRK_NPARAM 3                                    /* LEV PAN WID, 0..127 x 128 */
+#define TRK_P_POST 4                                    /* and 5 */
+#define TRK_NVALUES 4                                   /* LEV PAN WID, 0..127 x 128, and OUT: 1 + OUT_*, or TRK_SHUT */
+#define TRK_V_OUT 3
+#define TRK_SHUT 4                                      /* no port plays */
+#define TRK_NPARAM 5                                    /* and HIT, last: a note starts with these values */
 #define TRK_OUT_ST 16                                   /* the machines' own switch: 1 renders in stereo */
 #define TRK_CH_VOICE 4                                  /* the box's outs: MAIN L/R, FX L/R, then the eight voice inputs */
 #define TRK_DRY_GAIN 2867                               /* the voice gain, 0.35 of XW_GAIN_UNITY, when no service applies it */
 
+#ifndef SC_HOST
+#define TRK_AUDIO_KIT() (*(const volatile int32_t *)0x800067b8)   /* the kit the audio side plays */
+#define TRK_KIT(k) core_kit_item(k)
+#define TRK_HEARD(kit) ((kit) == TRK_KIT(TRK_AUDIO_KIT()))
+#endif
+#define TRK_KITS 128
+
+/* Contexts: requests, grants and routes are the UI task's. What the services are told is the audio interrupt's alone
+   (trk_hit, trk_block), so that a hit's values can go ahead of it; the UI task asks for it with `look`. */
 static struct {
   uint16_t group;                                       /* the track's voice group, XW_NONE14 while it has none */
-  uint16_t inst;                                        /* its TRACK OUT, XW_NONE14 while it has none */
-  uint16_t member;                                      /* the playing machine instance that was told OUT ST */
-  uint8_t st;                                           /* what it was told */
-  uint8_t due;                                          /* send LEV, PAN and WID again */
+  volatile uint16_t inst;                               /* its TRACK OUT, XW_NONE14 while it has none */
+  volatile uint32_t member;                             /* its kit's machine's instances: count << 16 | first, 0 none */
+  volatile uint8_t due;                                 /* a fresh service: every value again */
+  volatile uint8_t forget;                              /* fresh machine instances: OUT ST again */
+  volatile uint8_t adopt;                               /* the audio side's kit counts from now, not from its first note */
+  volatile uint8_t look;                                /* a value, a grant or BOX RETURN may have changed */
   uint8_t out;                                          /* the OUT that plays: PRE and POST need BOX RETURN */
-  uint16_t sent[TRK_NPARAM];
+  /* the audio interrupt's */
+  uint8_t shut, late;                                   /* the track left Sidecar's machines; the kit was new at the last block too */
+  int16_t kit;                                          /* the kit whose values it has, -1 none yet */
+  uint16_t sent[TRK_NVALUES];
+  struct { uint16_t first; uint8_t n, st; } told[SC_NMACH];   /* the machine instances that know OUT ST; n 0: free */
+  uint8_t told_at;
 } trk[XR_TRACKS];
 
 static struct xl_part trk_part[XR_TRACKS] = {
@@ -84,28 +106,49 @@ static void trk_route(int n, int on, struct xw_end src, struct xw_end dst) {
   xl_route(&xb_link, sc_decl.place, (uint16_t)n);
 }
 
-/* Track t's routes: the group into the service, and the service out by OUT. With the service refused (no room, or a Pi
+/* The OUTs a voice can come to: those its kits name, a bit each. A route waits for each, since the first note in another
+   kit can't wait for one, and only for those, since the box has 128 routes. One kit is read a tick. */
+static uint8_t trk_uses[TRK_VOICES], trk_found[TRK_VOICES], trk_scan;
+static void trk_look_through(void) {
+  void *kit = TRK_KIT(trk_scan);
+  int v;
+  for (v = 0; kit && v < TRK_VOICES; v++) trk_found[v] |= (uint8_t)(1u << trk_value(kit, v, TRK_OUT));
+  if (++trk_scan < TRK_KITS) return;
+  trk_scan = 0;
+  for (v = 0; v < TRK_VOICES; v++) { trk_uses[v] = trk_found[v]; trk_found[v] = 0; }
+}
+
+/* Track t's routes: the group into the service, and the service's ports out. With the service refused (no room, or a Pi
    that lacks it) the voice goes straight to its track at the voice gain; while it is still asked for, nothing plays. */
 static void trk_routes(int t) {
   uint16_t g = trk[t].group, i = trk[t].inst, ret = xr_return();
   int dry = i == XW_NONE14 && ((sc_reqs[TRK_REQ + t].st & XL_REQ_NOITEM) ||
                                ((sc_reqs[TRK_REQ + t].st & (XL_REQ_GRANTED | XL_REQ_DUE | XL_REQ_ASKING)) == XL_REQ_GRANTED));
-  int up = g != XW_NONE14 && i != XW_NONE14, off = trk[t].out != OUT_TRK, n = TRK_ROUTE_OUT(t);
-  uint8_t unit = trk_voice[t], port = trk[t].out == OUT_PRE ? XR_RET_PRE : XR_RET_POST;
+  int up = g != XW_NONE14 && i != XW_NONE14, n = TRK_ROUTE_OUT(t), v = trk_voice[t], k, k_pre, k_post;
+  unsigned uses = trk_uses[v] | trk_found[v] | 1u << trk[t].out | 1u << trk_value(core_current_kit_item(), v, TRK_OUT) |
+                  1u << trk_value(TRK_KIT(TRK_AUDIO_KIT()), v, TRK_OUT);
   struct xw_end gl = { 1, g, 0 }, gr = { 1, g, 1 }, il = { 1, i, TRK_IN_L }, ir = { 1, i, TRK_IN_R };
-  struct xw_end trk_o = { 1, i, TRK_P_TRK }, l = { 1, i, TRK_P_L }, r = { 1, i, TRK_P_R }, feed = { 1, i, TRK_P_FEED };
-  struct xw_end voice = { 0, (uint16_t)(TRK_CH_VOICE + unit), 0 };
-  struct xw_end rl = { 1, ret, port }, rr = { 1, ret, (uint8_t)(port + 1) }, stem = { 1, ret, (uint8_t)(XR_RET_STEM + unit) };
+  struct xw_end trk_o = { 1, i, TRK_P_TRK }, feed = { 1, i, TRK_P_FEED };
+  struct xw_end voice = { 0, (uint16_t)(TRK_CH_VOICE + v), 0 }, stem = { 1, ret, (uint8_t)(XR_RET_STEM + v) };
   dry = dry && g != XW_NONE14;
-  if (up || dry) xr_outs(sc_decl.place, t, (uint16_t)n, 3, dry ? TRK_DRY_GAIN : XW_GAIN_UNITY);   /* the gains, before they go on */
+  k_pre = up && ret != XW_NONE14 && uses >> OUT_PRE & 1;
+  k_post = up && ret != XW_NONE14 && uses >> OUT_POST & 1;
+  if (up || dry) xr_outs(sc_decl.place, t, (uint16_t)n, TRK_NOUTS, dry ? TRK_DRY_GAIN : XW_GAIN_UNITY);   /* the gains, before they go on */
   sc_routes[TRK_ROUTE_IN_L(t)].gain = sc_routes[TRK_ROUTE_IN_R(t)].gain = XW_GAIN_UNITY;
   trk_route(TRK_ROUTE_IN_L(t), up, gl, il);
   trk_route(TRK_ROUTE_IN_R(t), up, gr, ir);
   if (dry) trk_route(n, 1, gl, voice);
-  else trk_route(n, up, off ? l : trk_o, off ? rl : voice);
-  trk_route(n + 1, up && off, r, rr);
-  trk_route(n + 2, up && off, feed, stem);
+  else trk_route(n, up && (ret == XW_NONE14 || uses >> OUT_TRK & 1), trk_o, voice);
+  for (k = 0; k < 2; k++) {
+    struct xw_end pre = { 1, i, (uint8_t)(TRK_P_PRE + k) }, post = { 1, i, (uint8_t)(TRK_P_POST + k) };
+    struct xw_end to_pre = { 1, ret, (uint8_t)(XR_RET_PRE + k) }, to_post = { 1, ret, (uint8_t)(XR_RET_POST + k) };
+    trk_route(n + 1 + k, k_pre, pre, to_pre);
+    trk_route(n + 4 + k, k_post, post, to_post);
+  }
+  trk_route(n + 3, k_pre || k_post, feed, stem);
 }
+
+static int pl_sequences(int t);                         /* play.c: Play has the track's notes, and no trig comes for them */
 
 static int trk_param(uint16_t inst, uint16_t first, int n, const uint16_t *v) {
   uint8_t out[32];
@@ -113,46 +156,132 @@ static int trk_param(uint16_t inst, uint16_t first, int n, const uint16_t *v) {
   return xl_send(&xb_link, out, xw_enc_box_param(out, sizeof out, &m));
 }
 
-/* Track t as the kit and the grants have it now. A send the ring refuses is tried again at the next tick. */
-static void trk_track(int t, void *kit) {
-  struct xl_req *voice = &sc_reqs[t], *r = &sc_reqs[TRK_REQ + t];
+/* --- what the services are told: the audio interrupt's --------------------------------------------------------------- */
+
+/* The machine's instances render in stereo or not. 0: a send was refused. */
+static int trk_stereo(int t, uint16_t first, uint8_t n, uint8_t st) {
+  uint16_t on = st ? 16383 : 0;                         /* a switch of the machine services: on from 8192 */
+  int k, i;
+  if (trk[t].forget) {
+    trk[t].forget = 0;
+    for (k = 0; k < SC_NMACH; k++) trk[t].told[k].n = 0;
+  }
+  if (!n || first == XW_NONE14) return 1;
+  for (k = 0; k < SC_NMACH && (!trk[t].told[k].n || trk[t].told[k].first != first); k++) {}
+  if (k == SC_NMACH) {
+    k = trk[t].told_at;
+    trk[t].told_at = (uint8_t)((k + 1) % SC_NMACH);
+    trk[t].told[k].n = 0;
+  } else if (trk[t].told[k].n >= n && trk[t].told[k].st == st) return 1;
+  for (i = 0; i < n; i++) if (!trk_param((uint16_t)(first + i), TRK_OUT_ST, 1, &on)) return 0;
+  trk[t].told[k].first = first; trk[t].told[k].n = n; trk[t].told[k].st = st;
+  return 1;
+}
+/* The values of trk[t].kit, when the service has others. 0: a send was refused. */
+static int trk_send(int t, int hit) {
+  uint16_t w[TRK_NPARAM], inst = trk[t].inst;
+  void *kit = trk[t].kit >= 0 ? TRK_KIT(trk[t].kit) : 0;
   int v = trk_voice[t], k, change = trk[t].due;
-  uint16_t w[TRK_NPARAM], member = XW_NONE14;
-  uint8_t owner, st;
-  if (!(voice->st & XL_REQ_ON)) {                       /* no Sidecar machine on it */
+  trk[t].out = (uint8_t)(xr_return() == XW_NONE14 || inst == XW_NONE14 ? OUT_TRK : trk_value(kit, v, TRK_OUT));
+  if (inst == XW_NONE14) return 1;
+  for (k = 0; k < TRK_V_OUT; k++) w[k] = (uint16_t)(trk_value(kit, v, TRK_LEV + k) << 7);
+  w[TRK_V_OUT] = (uint16_t)(1 + trk[t].out);
+  w[TRK_NVALUES] = 1;
+  for (k = 0; k < TRK_NVALUES; k++) change |= w[k] != trk[t].sent[k];
+  if (!change) return 1;
+  if (!trk_param(inst, 0, hit ? TRK_NPARAM : TRK_NVALUES, w)) return 0;
+  for (k = 0; k < TRK_NVALUES; k++) trk[t].sent[k] = w[k];
+  trk[t].due = 0;
+  return 1;
+}
+/* The audio side's kit is the track's from here on. A way out that was shut opens at once, note or not: its first note may
+   be a block away. */
+static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
+  trk[t].kit = (int16_t)TRK_AUDIO_KIT();
+  if (!trk_send(t, hit || trk[t].shut) || !trk_stereo(t, first, n, trk[t].out != OUT_TRK)) return 0;
+  trk[t].adopt = trk[t].late = trk[t].shut = 0;
+  return 1;
+}
+
+/* struct xr_mod's `hit`: ahead of a note, or as the track goes to a kit without Sidecar's machines */
+static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
+  if (on) return trk_adopt(t, 1, first, n) ? XR_HIT_DONE : XR_HIT_LATER;
+  if (trk[t].inst == XW_NONE14) return XR_HIT_CORE;     /* the voice goes straight to its track, or nowhere */
+  {
+    uint16_t none = TRK_SHUT;
+    if (!trk_param(trk[t].inst, TRK_V_OUT, 1, &none)) return XR_HIT_LATER;
+    trk[t].sent[TRK_V_OUT] = none;
+    trk[t].shut = 1;
+  }
+  return XR_HIT_DONE;
+}
+
+/* ev_param_block, before the voices' engines: what is not a hit's. At most one track is looked at a block. */
+#define TRK_STOPPED 1500                                /* a second of blocks */
+void trk_block(uint32_t pre);
+void trk_block(uint32_t pre) {
+  static uint8_t at;
+  static int32_t was = -1;
+  static uint32_t since;
+  int32_t kit = TRK_AUDIO_KIT();
+  int k, t, settled;
+  if (!pre || !sc_decl.on || xl_state(&xb_link) != XL_OPEN) return;
+  if (kit != was) { was = kit; since = core_block; }
+  /* stopped: the next note may be a keyboard's, which the box does not see */
+  settled = !core_transport() && core_block - since > TRK_STOPPED;
+  for (k = 0; k < XR_TRACKS; k++) {
+    int fresh, mine;
+    uint32_t m;
+    t = at;
+    at = (uint8_t)(at + 1 < XR_TRACKS ? at + 1 : 0);
+    if (trk[t].inst == XW_NONE14 && !trk[t].member) continue;
+    if (trk[t].shut && xr_away(t)) { trk[t].look = 0; continue; }
+    fresh = trk[t].shut || trk[t].kit != kit;
+    if (!fresh && !trk[t].look) continue;
+    /* A new kit's values wait for its first note, unless nothing can ring on: a fresh service; or no trig will come: Play
+       sequences the track; or stock gave the track the whole kit at once (LOAD, RELOAD KIT), which shows a block later. */
+    mine = trk[t].shut || trk[t].adopt || trk[t].due || trk[t].kit < 0 || settled || pl_sequences(t) || trk[t].late;
+    if (fresh && !mine) {
+      trk[t].late = !xr_old_kit(t);
+      continue;
+    }
+    trk[t].look = 0;
+    m = trk[t].member;
+    if (!trk_adopt(t, 0, (uint16_t)m, (uint8_t)(m >> 16))) trk[t].look = 1;
+    return;
+  }
+}
+
+/* --- the UI task's side ---------------------------------------------------------------------------------------------- */
+
+/* Track t's requests and routes, as the grants have them now. */
+static void trk_track(int t) {
+  struct xl_req *voice = &sc_reqs[t], *r = &sc_reqs[TRK_REQ + t];
+  uint16_t member = XW_NONE14;
+  uint8_t owner;
+  if (!(voice->st & XL_REQ_ON)) {                       /* no Sidecar machine loaded for it */
     if (!(r->st & XL_REQ_ON)) return;
-    trk[t].group = trk[t].inst = trk[t].member = XW_NONE14;
+    trk[t].group = trk[t].inst = XW_NONE14;
+    trk[t].member = 0;
+    trk[t].kit = -1;
+    trk[t].shut = 0;
     trk_routes(t);
     xl_release(&xb_link, sc_decl.place, (uint8_t)(TRK_REQ + t));
     return;
   }
   if (!(r->st & XL_REQ_ON)) {
-    trk[t].inst = trk[t].member = XW_NONE14;
+    trk[t].inst = XW_NONE14;
+    trk[t].forget = 1;
     r->st |= XL_REQ_ON | XL_REQ_DUE;
     xl_request(&xb_link, sc_decl.place, (uint8_t)(TRK_REQ + t));
   }
   if (!(voice->st & XL_REQ_GRANTED)) trk[t].group = XW_NONE14;
   else if (!(voice->st & (XL_REQ_DUE | XL_REQ_ASKING))) trk[t].group = voice->g_group;   /* else: keep what plays */
   if (usr_quiet(t)) trk[t].group = XW_NONE14;           /* a user slot with nothing to play: users.c */
-  trk[t].out = (uint8_t)(xr_return() == XW_NONE14 || trk[t].inst == XW_NONE14 ? OUT_TRK : trk_value(kit, v, TRK_OUT));
   trk_routes(t);
-  if (xl_state(&xb_link) != XL_OPEN) return;
-  if (trk[t].inst != XW_NONE14) {
-    for (k = 0; k < TRK_NPARAM; k++) {
-      w[k] = (uint16_t)(trk_value(kit, v, TRK_LEV + k) << 7);
-      change |= w[k] != trk[t].sent[k];
-    }
-    if (change && trk_param(trk[t].inst, 0, TRK_NPARAM, w)) {
-      for (k = 0; k < TRK_NPARAM; k++) trk[t].sent[k] = w[k];
-      trk[t].due = 0;
-    }
-  }
-  if (!xr_track(t, &member, &owner) || owner != sc_decl.place) return;
-  st = trk[t].out != OUT_TRK;
-  if (member != XW_NONE14 && (member != trk[t].member || st != trk[t].st)) {
-    uint16_t on = st ? 16383 : 0;                       /* a switch of the machine services: on from 8192 */
-    if (trk_param(member, TRK_OUT_ST, 1, &on)) { trk[t].member = member; trk[t].st = st; }
-  }
+  if (!xr_track(t, &member, &owner) || owner != sc_decl.place || member == XW_NONE14) trk[t].member = 0;
+  else trk[t].member = (uint32_t)(voice->g_first[0] == member && voice->g_count[0] ? voice->g_count[0] : 1) << 16 | member;
+  trk[t].look = 1;
 }
 
 /* A GRANT for a track's voice (req 0..11) or its service. */
@@ -160,15 +289,17 @@ static void trk_grant(int t, int service) {
   const struct xl_req *r = &sc_reqs[TRK_REQ + t];
   if (service) {
     uint16_t inst = (r->st & XL_REQ_GRANTED) && trk_count[t] ? trk_first[t] : XW_NONE14;
-    if (inst != trk[t].inst || !(r->g_flags & 1)) trk[t].due = 1;   /* another instance, or not KEPT */
+    int again = inst != trk[t].inst || !(r->g_flags & 1);   /* another instance, or not KEPT */
+    if (again) trk[t].shut = 0;                         /* it starts open: nothing of the track plays into it yet */
     trk[t].inst = inst;
-  } else if (!(sc_reqs[t].g_flags & 1)) trk[t].member = XW_NONE14;
-  trk_track(t, SFX_AUDIO_KIT());
+    if (again) trk[t].due = 1;
+  } else trk[t].forget = 1;                             /* the list of machines changed: a handle may be another's now */
+  trk_track(t);
 }
 /* every value again: after a replay */
 static void trk_again(void) {
   int t;
-  for (t = 0; t < XR_TRACKS; t++) { trk[t].due = 1; trk[t].member = XW_NONE14; }
+  for (t = 0; t < XR_TRACKS; t++) trk[t].due = trk[t].forget = 1;
 }
 
 /* --- the page: INSERT OUT -------------------------------------------------------------------------------------------
@@ -301,7 +432,11 @@ static void trk_enc(int32_t e, int32_t delta, int32_t func) {
   if (to == v) return;
   TRK_SET(trk_field[e], kit, voice, to);
   core_project_edited();
-  for (t = 0; t < XR_TRACKS; t++) if (trk_voice[t] == voice) trk_track(t, SFX_AUDIO_KIT());
+  for (t = 0; t < XR_TRACKS; t++)
+    if (trk_voice[t] == voice) {
+      if (TRK_HEARD(kit)) trk[t].adopt = 1;     /* a knob turned is heard, first note or not */
+      trk_track(t);
+    }
 }
 static void trk_shown(int32_t on) { if (on) trk_pg.touched = -1; }
 /* The keys the page takes and does nothing with, as 0.5.3's mask (sidecar-firmware core/ui/remote.cpp, kCatchKeys): those
@@ -324,7 +459,6 @@ static struct xb_page trk_page = { .draw = trk_draw, .enc = trk_enc, .shown = tr
 /* ev_tick (UI task, about 20 a second): the kit, the selected track and the machines may have changed */
 void trk_tick(void *ctrl);
 void trk_tick(void *ctrl) {
-  void *kit = SFX_AUDIO_KIT();
   int t = core_current_track(), k;
   uint32_t now;
   (void)ctrl;
@@ -338,5 +472,6 @@ void trk_tick(void *ctrl) {
     if (now != trk_pg.shown) { trk_pg.shown = now; xb_page_redraw(&trk_page); }
   }
   if (!sc_decl.on) return;
-  for (t = 0; t < XR_TRACKS; t++) trk_track(t, kit);
+  trk_look_through();
+  for (t = 0; t < XR_TRACKS; t++) trk_track(t);
 }

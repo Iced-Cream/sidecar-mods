@@ -143,7 +143,9 @@ bool from_mod(int op, const uint8_t* b, int n) {
       if (n >= 2 && b[0] == 2 && b[1] < seq::kRytmTracks && b[1] != selected) seq::selected_track(selected = b[1]);
       return true;
     case 0x31:
-      if (n >= 3) key(b[0] << 7 | b[1], b[2] != 0);
+      if (n < 3) return true;
+      if (open_ && (b[0] << 7 | b[1]) == kUp) up = b[2] != 0;   // held, for UP + RIGHT: the page's own UP comes as its key
+      else key(b[0] << 7 | b[1], b[2] != 0);
       return true;
     case 0x32:
       if (n >= 3) seq::ui_enc(b[0], (int)b[1] - 64, b[2] != 0, open_ && !over);
