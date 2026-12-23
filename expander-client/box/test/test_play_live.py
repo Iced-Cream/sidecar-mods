@@ -4,6 +4,7 @@ services' host builds shipped, loaded and granted, and what a player does from k
 expander-core's stand-in, so its screen, its dumps and its sound are not in it. Skipped without a built runtime or the
 services' host builds (test/Makefile, `live`)."""
 import ctypes
+import hashlib
 import json
 import os
 import sys
@@ -16,7 +17,7 @@ from test_midi import OFF, block
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
-FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play"]
+FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -85,14 +86,23 @@ def why(w):
     return [(round(t), side, str(m)[:200]) for t, side, m, _ in w.link.log if getattr(m, "name", "") not in ("BEAT", "CHUNK", "BEAT_ACK")][-60:]
 
 
+@pytest.fixture
+def installed():
+    """blobs in the card's library before the runtime reads it"""
+    return []
+
+
 @pytest.fixture(params=[False, True], ids=["flashed", "drive"])
-def w(request, tmp_path, monkeypatch):
-    monkeypatch.setattr(tc, "BLOBS", [(SERVICES / f"{f}.exb").read_bytes() for f in FILES] + [RET.read_bytes()])
+def w(request, tmp_path, monkeypatch, installed):
+    monkeypatch.setattr(tc, "BLOBS", [(SERVICES / f"{f}.exb").read_bytes() for f in FILES])
+    monkeypatch.setattr(tc, "BOX_RETURN", RET.read_bytes())
     monkeypatch.setattr(tc, "PROFILE", PROFILE)
     w = W()
     w.sim = Sim()
     card = tmp_path / "card"
-    card.mkdir()
+    (card / "Expander" / "library").mkdir(parents=True)
+    for b in installed:
+        (card / "Expander" / "library" / f"{hashlib.sha256(b).hexdigest()}.exb").write_bytes(b)
     w.card = card
     rtloop.lib().rt_test_loop_full(32 << 20)                      # a kernel's services and its room for blobs
     w.pi = rtloop.LoopPi(w.sim, 1, ins=len(DESC["in"]), outs=len(DESC["out"]), card=card)
