@@ -265,6 +265,17 @@ struct Library {
     else o->raw("lib=status|rescan");
     return true;
   }
+  // The mod is on the card: its files can be read. EXB_EV_PROJECT says it, but only to who is there: a Library that starts
+  // after it (the blob is still on its way from the box as the mod is declared) asks in its first step
+  void card_in() {
+    exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
+    if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
+    if (adopt <= 0) adopted_all();
+  }
+  static bool records_in() {
+    uint8_t b;
+    return exb_rec_get(1, 0, &b, 1) != -2 && exb_rec_get(0, 0, &b, 1) != -2;
+  }
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
     um.start();
@@ -282,7 +293,8 @@ struct Library {
     if (exb_part(req::kPlay, -1, &play, &count) != 0 || exb_send(play, EXB_EV_MSG, 0, 0, p, sizeof p, 0) == 0) untold = 0;
   }
   void step(const struct exb_step* s) {
-    if (!stepped) stepped = true, rec_page::begin();   // (make() may not write globals)
+    const bool first = !stepped;
+    if (first) stepped = true, rec_page::begin();   // (make() may not write globals)
     vs.start();
     bool wake = false;
     for (uint32_t i = 0; i < s->n_events; ++i) {
@@ -304,15 +316,14 @@ struct Library {
         pre.reload();
         um.reload();
         if (bun) bun->project();
-        exb_web_folder("/shared", 1, 1);   // (what the page may change there is what its mod may)
-        if (!adopted) adopted = true, adopt = exb_job(EXB_JOB_ADOPT, nullptr, nullptr);   // (nothing to do: it ends OK)
-        if (adopt <= 0) adopted_all();
+        card_in();
       } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !rec.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
       }
     }
+    if (first && !adopted && records_in()) card_in();
     if (wake) vs.wake();
     const uint64_t now = exb_now();
     idx.step(now, playing());

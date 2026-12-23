@@ -128,6 +128,20 @@ def test_everything_at_once_each_file_its_source_all_from_one_frame(x):
     assert s["drops"] == s["silence"] == 0 and s["error"] == "" and len(s["peak"]) == 25
 
 
+def test_a_library_that_starts_after_the_project_came_in_records_too(x):
+    """EXB_EV_PROJECT goes to who is there; a box that first sends the blob has a Library seconds later (seen with a Rytm
+    in the emulator: no take until a project was loaded)."""
+    x.mod.release(LIBRARY)
+    x.w.run(500)
+    x.mod.set_counts(LIBRARY, [])
+    x.w.run(500)
+    x.library = x.mod.grants[LIBRARY].control
+    x.indexed()                                                   # it read the card, and no project was loaded since
+    take = x.take()
+    assert take == "one_take-001" and x.files(take) == ["00_MASTER.wav"]
+    check(x.takes / take / "00_MASTER.wav", (0, 1))
+
+
 def test_play_and_stop_start_and_end_an_armed_take(x):
     x.said("rec=arm")
     x.w.run(400)
