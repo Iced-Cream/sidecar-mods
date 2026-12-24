@@ -97,6 +97,14 @@ inline bool rytm_word(Tid t, int* track, int* word) {
   *word = kind_of(t) == kRs ? p : kind_of(t) == kRa ? (p <= 16 ? 25 + p : 31 + p) : p <= 28 ? 9 + p : p == 31 ? 8 : p - 24;
   return true;
 }
+// ... and back: 0 for a number that is none
+inline Tid rytm_tid(int track, int word) {
+  const Kind k = track == 12 ? kRfx : word <= 24 ? kRs : kRa;
+  const int p = k == kRs ? word : k == kRa ? word - 25 : word >= 9 ? word - 9 : word == 8 ? 31 : word + 24;
+  if (track < 0 || track > 12 || word < 1 || word > 41 || (k == kRfx && (word > 37 || word < 5 || word == 7))) return 0;
+  const Tid t = tid(k, k == kRfx ? 0 : track, p);
+  return valid(t) ? t : 0;
+}
 // a list among them (MUL WAV MOD SMP LOP FTYP; the compressor's): it takes a whole value or none, never an offset
 inline bool override_only(Tid t) {
   int tr, w;

@@ -87,6 +87,21 @@ static uint8_t sc_heard[12][152];
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
 static int sc_leds[128];
+/* modulation.c's: the QUICK PERF knob */
+static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
+#define MD_QP_POS sc_qp_pos
+#define MD_QP_STAMP sc_qp_stamp
+#define MD_QP_MUTED sc_qp_muted
+/* scene_lock.c's: a parameter's word is its id here but for the SRC records the tests turn, and what the view's kit has */
+static int sc_codes[1024], sc_view_value, sc_knob_id;
+static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
+static int32_t sl_value(void *view, int32_t id) { (void)view; (void)id; return sc_view_value; }
+static int32_t sl_knob(int k) { (void)k; return sc_knob_id; }
+#define SL_CODE(id) sl_code(id)
+static char sc_line[20];
+static int sc_redraws;
+void core_redraw(void) { sc_redraws++; }
+void core_fill(void *fb, int x, int y, int w, int h, int on) { (void)fb; (void)x; (void)y; (void)w; (void)h; (void)on; }
 static uint8_t *sc_bits;
 static int sc_text_width(int font, const char *s) {
   int w = 0;
@@ -99,6 +114,7 @@ static void sc_bitmap_init(void *bmp, int w, int h, void *bits, void *mask) {
 }
 static void sc_text_draw(void *bmp, int font, int x, int y, int align, const char *s) {
   int k;
+  if (align == (CORE_ALIGN_LEFT | CORE_TEXT_INVERT) && x == 2 && font == CORE_FONT_MAIN) { strncpy(sc_line, s, sizeof sc_line - 1); return; }
   if (!sc_bits) { core_text_draw(bmp, font, x, y, align, s); return; }  /* trackout.c's: the stand-in core's log */
   if (font != CORE_FONT_MAIN || x || y != 59 || align) return;
   for (k = 0; k < sc_text_width(font, s); k++) sc_bits[8 * k + 7] = (uint8_t)((*s + k) & 31);
@@ -382,6 +398,12 @@ int sc_play(int what) {
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
+int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0; }
+/* the QUICK PERF knob as stock has it, then n blocks */
+void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
+  sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
+  while (n-- > 0) { md_block(1); md_block(0); }
+}
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];
   int n = 2;
@@ -389,6 +411,22 @@ int sc_md_line(const char *text) {
   struct xw_box_msg m = { md.inst, XW_NONE14, d, (uint16_t)n };
   return xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }
+/* scene_lock.c: a knob of a page of the Rytm's turned (delta 8.8) or pushed, whose parameter `id` has word `code` and the value
+ * `v` in the kit: 1 the mod took it. Then the header's line as a frame shows it */
+int sc_page_turn(int id, int code, int v, int delta) {
+  if (id > 0 && id < 1024) sc_codes[id] = code + 1;
+  sc_view_value = v;
+  int32_t ev[6] = { 0, 0, 0, 0, delta / 256, 0 };
+  sc_knob_id = id;
+  if (sl_enc(0, ev)) return 1;
+  return id > PARAM_STOCK_LAST ? 0 : sl_turn(0, id, delta, 0);   /* a mod's own: its core_params entry's */
+}
+int sc_push(int id, int code, int knob, int flags) {
+  if (id > 0 && id < 1024) sc_codes[id] = code + 1;
+  return sl_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0);
+}
+const char *sc_header(void) { sc_line[0] = 0; sl_draw(0, 0); return sc_line; }
+int sc_frames_asked(void) { return sc_redraws; }
 int sc_track_voices(int t) { return sc_xr.voices[t]; }
 
 /* --- play_pages.c: keys and turns through the mod's handler, then the screen stack's, as the box runs them; 1 taken ------- */
@@ -396,6 +434,7 @@ int fc_key(uint32_t code, uint32_t down);
 int fc_enc(int32_t idx, int32_t delta);
 int sc_key(int code, int down) {
   uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  if (sl_key(0, ev)) return 1;
   usr_key(0, ev);
   return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
 }
@@ -408,6 +447,8 @@ int sc_led(int led) {                                   /* the colour the mod sh
   for (k = 0; k < 128; k++) sc_leds[k] = -1;
   pl_leds();
   rec_leds();
+  md_leds();
+  sl_leds();
   return sc_leds[led];
 }
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }

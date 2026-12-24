@@ -34,7 +34,7 @@
 #define PL_P_TRIG 21                    /* the same keys in the profile's codes (expander-core box/ar2/profile.toml) */
 #define PL_P_T6 5
 #define PL_P_UP 29
-#define PL_UP_TRIGS (1u << 5 | 1u << 6 | 1u << 9 | 1u << 10 | 1u << 11 | 1u << 12)   /* UP + T6, T7, T10 to T13: pages (status.c) */
+#define PL_UP_TRIGS (1u << 5 | 1u << 6 | 1u << 9 | 1u << 10 | 1u << 11 | 1u << 12 | 1u << 13)   /* UP + T6, T7, T10 to T14: pages (status.c, modulation.c) */
 #define PL_CODE_SONG 6                  /* 49 01 */
 #define PL_CODE_FILL 16
 #define PL_FONT_FIRST 0x20
@@ -268,7 +268,7 @@ static int pp_msg(const uint8_t *b, int n) {
 
 /* --- the font ------------------------------------------------------------------------------------------------------------
  * Stock's text routine draws each character into a bitmap of the mod's, whose pixels go to Play, and to
- * Library for its page (recorder.c). A byte of the bitmap is 8
+ * Library and Modulation for theirs (recorder.c, modulation.c). A byte of the bitmap is 8
  * rows of a column, the bottom 8 first, bit 0 the top row of them. */
 static int pp_font(int first, int (*send)(const uint8_t *d, int n)) {   /* the next ones: the first that is left */
   static uint8_t bits[16 * 8];

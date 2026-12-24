@@ -477,10 +477,10 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
-| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B and MIDI LEARN. MODULATION has the controllers (`common/learn_msg.h`) |
+| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
-SONG and FILL are Play's pages, on an instance of their own. LEFT, RIGHT and MENU reach them through the mod (`'P' 'O'`), and
-SIDECAR is under them when they close.
+SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
+the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close.
 
 - **Pairing a browser**: YES on WEB UI asks the runtime for a code (`exb_web_pair`). It shows there and on SIDECAR for its two
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
@@ -716,7 +716,18 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
   LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the pages; the lines
+- **The LFO and MORPH pages** are drawn here and shown by Library's page code (`mod_pages.h`, `page_list.h`): upstream's
+  `page_lfo.cpp` and `page_morph.cpp` unedited, over the service's own state (`page_state.h`, `shim/`). UP + LFO, UP + T14 or the
+  MENU's rows open them; the other one's keys go over to it, its own keys and NO close it. The LFO page shows the selected track's two (`'L' 'K'`). They are pages of
+  pixels as every other one of Sidecar's, not declared ones: a declared page has no trig keys, which MORPH's scenes and the LFO's steps are. A picture makes the Rytm
+  draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
+- **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
+  MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, and grows with `Mod::moves`; and an effect's parameters
+  go by number.
+- **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
+  PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
+- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the lines
   `scene=...` and the MORPH page's view for Display.
 
 `make test-modulation` runs 21 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
