@@ -6,7 +6,7 @@
  * notes and controllers and hands the ones for the Rytm's MIDI OUT back (4F, play.c). To Play:
  *
  *   33 ... <hi> <lo>                                        the tracks on this machine, after the 33's twelve bytes
- *   43 01 <track> <P1..P16, two bytes each>                 the values, when one changed
+ *   43 01 <track> <P1..P16, two bytes each> [1]             the values, when one changed; 1: from the coming pattern's start
  *   44 01 <track> <note> <velocity> <0, 1 a pad> <P1..P16>  a trig with its values, in place of the 04
  *
  * P1..P8 are the SRC page's DST CHAN BANK SBNK PROG PB AT MW, P9..P16 the SMPL page's VAL1..4 and SEL1..4, in the sound's
@@ -20,6 +20,7 @@
 #define MI_REC 39                       /* stock's SMPL page records 39..46: the sound's words 17..24 in order */
 #define MI_GAP 16                       /* blocks between two 43s of a voice (10.7 ms) */
 #define MI_SETTLE 4                     /* ticks a track just put on the machine stays quiet, until its words are its own */
+#define MI_QUIET 4                      /* blocks without a call of the voice's code until it counts as not running */
 #ifndef MI_DISABLE                      /* the host test gives its own */
 #define MI_DISABLE CORE_ENGINE_DISABLE
 #endif
@@ -30,38 +31,66 @@ static struct {
   uint16_t is, was;                     /* the tracks on the machine; those that were before a machine is set */
   uint8_t settle[12];
   struct { uint16_t sent[MI_P]; uint8_t track, hold, trig, rel, note, vel, seq; } v[8];   /* audio interrupt */
+  struct { uint16_t p[MI_P]; volatile uint8_t ok; } set[12];    /* a track's values as last set (UI task), for mi_give */
+  struct { uint16_t p[MI_P]; volatile uint8_t ok; } gave[12];   /* what mi_give sent, until the voice's code sends again */
+  uint8_t quiet[12];                    /* blocks since the voice's code ran for the track */
+  uint8_t stale[12], trigd[12];         /* its words are the kit's before; blocks since a trig in which that is not news */
+  volatile uint8_t moved[12];           /* the values changed while a pattern change is under way: the coming kit's */
 } mi;
 
 /* P(k + 1)'s word in the track's block, whose first is the sound's index 9: MW is there, DST..AT at 10..16 (sidecar.c's
    order), VAL1..SEL4 at 17..24 */
 static int mi_word(int k) { return k < 7 ? k + 1 : k == 7 ? 0 : k; }
 
-static int mi_send(const uint16_t *p, int t, const struct xr_trig *g) {
-  uint8_t m[6 + 2 * MI_P];
+static int mi_send(const uint16_t *p, int t, const struct xr_trig *g, int coming) {
+  uint8_t m[7 + 2 * MI_P];
   int k, n = 3;
   m[0] = g ? 0x44 : 0x43; m[1] = 1; m[2] = (uint8_t)t;
   if (g) { m[3] = g->note; m[4] = g->velocity; m[5] = !g->seq; n = 6; }
   for (k = 0; k < MI_P; k++) { m[n++] = pl_hi(p[k]); m[n++] = pl_lo(p[k]); }
+  if (coming) m[n++] = 1;
   return pl_send(m, n);
 }
 /* a trig or release: a pad on a track that Play sequences goes as a note, as on any machine */
 static int mi_trig(const uint16_t *p, int t, const struct xr_trig *g) {
   uint8_t off[3] = { 0x11, 1, (uint8_t)t };
   if (!g->seq && ((pl.mask | (pl.pin & ~pl.arp) | pl.hand) >> t & 1)) return pl_trig(t, g) == XR_TRIG_TAKEN;
-  return g->velocity ? mi_send(p, t, g) : pl_send(off, 3);
+  return g->velocity ? mi_send(p, t, g, 0) : pl_send(off, 3);
+}
+/* Stock runs a voice's code from its first trig after power-on, and a new kit's words reach a track at its first trig there.
+   A track Play plays may never have either, so its values go from here as they were last set: each block, before the voices'
+   code (pl_words). Stock takes the new kit a step before it sounds: until then they go as the coming pattern's */
+static int mi_plays(int t) { return (pl.mask | pl.pin) >> t & 1; }
+static void mi_give(void) {
+  int t, k;
+  for (t = 0; t < 12; t++) {
+    if (mi.quiet[t] <= MI_QUIET) mi.quiet[t]++;
+    if (xr_old_kit(t) || (pl.from && mi.moved[t])) { if (mi.trigd[t]) mi.trigd[t]--; else mi.stale[t] = 1; }
+    if (mi.quiet[t] <= MI_QUIET && !mi.stale[t]) { mi.gave[t].ok = 0; continue; }
+    if (!(mi.on >> t & 1) || !mi_plays(t) || !mi.set[t].ok) continue;
+    for (k = 0; k < MI_P && mi.gave[t].ok && mi.gave[t].p[k] == mi.set[t].p[k]; k++) {}
+    if (k == MI_P) continue;
+    if (!mi_send(mi.set[t].p, t, 0, pl.from != 0)) return;
+    for (k = 0; k < MI_P; k++) mi.gave[t].p[k] = mi.set[t].p[k];
+    mi.gave[t].ok = 1;
+    mi.due[t] = 1;                      /* the voice's code says all of its own when it runs again */
+  }
 }
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
   uint16_t p[MI_P];
   struct core_trig_step step;
   struct xr_trig g;
-  int t, k, change;
+  int t, k, change, same = 1;
   MI_DISABLE(voice, frame, blk, pitch);
   if ((uint32_t)voice >= 8) return;
   core_sample_mute[voice] = 1;
   t = PL_OWNER(voice);
   if (t >= 12) return;
+  mi.quiet[t] = 0;
   if (core_voice_trigged(voice)) {
+    mi.stale[t] = 0;
+    mi.trigd[t] = MI_QUIET;
     mi.v[voice].trig = 1;
     mi.v[voice].rel = 0;
     mi.v[voice].note = (uint8_t)(pitch >> 16 & 0x7f);
@@ -75,10 +104,15 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
   for (k = 0; k < MI_P; k++) {
     p[k] = (uint16_t)(blk[mi_word(k)] >> 1 & 0x3fff);
     change |= p[k] != mi.v[voice].sent[k];
+    same &= p[k] == mi.set[t].p[k];
   }
+  /* the words are the new kit's from the track's first trig there, or once they are what was set. xr_old_kit alone can end
+     before */
+  if (same && mi.set[t].ok && !pl.from && !xr_old_kit(t)) mi.stale[t] = 0;
+  if (mi.stale[t] && !mi.v[voice].trig && (mi_plays(t) || mi.gave[t].ok)) change = 0;                     /* mi_give's */
   g.note = mi.v[voice].note; g.seq = mi.v[voice].seq; g.velocity = mi.v[voice].vel;
   if (change && (mi.v[voice].trig || !mi.v[voice].hold)) {
-    if (!mi_send(p, t, 0)) return;
+    if (!mi_send(p, t, 0, 0)) return;
     for (k = 0; k < MI_P; k++) mi.v[voice].sent[k] = p[k];
     mi.v[voice].track = (uint8_t)(t + 1);
     mi.v[voice].hold = MI_GAP;
@@ -108,10 +142,23 @@ static unsigned mi_tracks(void) {       /* UI task, each time a 33 is made */
 }
 static void mi_told(int again) {        /* Play has the 33 */
   unsigned on = mi.is, fresh;
-  int t;
+  int t, k, w = 0, was, differs;
   for (t = 0; t < 12; t++) if (mi.settle[t]) { mi.settle[t]--; on &= ~(1u << t); }
   fresh = again ? on : on & ~(unsigned)mi.on;
-  for (t = 0; t < 12; t++) if (fresh >> t & 1) mi.due[t] = 1;
+  for (t = 0; t < 12; t++) {
+    if (fresh >> t & 1) { mi.due[t] = 1; mi.gave[t].ok = 0; }
+    was = mi.set[t].ok;
+    differs = 0;
+    mi.set[t].ok = 0;                   /* the audio interrupt reads none half written */
+    if (!pl.from) mi.moved[t] = 0;
+    if (!(on >> t & 1) || !mi_plays(t)) continue;
+    for (k = 0; k < MI_P && (w = core_param_word(t, 9 + mi_word(k))) >= 0; k++) {
+      differs |= mi.set[t].p[k] != (w >> 1 & 0x3fff);
+      mi.set[t].p[k] = (uint16_t)(w >> 1 & 0x3fff);
+    }
+    if (was && differs && pl.from) mi.moved[t] = 1;
+    mi.set[t].ok = k == MI_P;
+  }
   mi.on = (uint16_t)on;
 }
 /* A track's eight words change hands with the machine: the sample's are kept as it goes on, VAL1..SEL4 as it leaves, and

@@ -280,6 +280,11 @@ one in 16 blocks a voice, the newest value always goes) and the releases (`11`);
 out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (`10`), as on the other machines. `33` tells
 Play which tracks are on it. Without Play the track is silent.
 
+Stock runs a voice's code only from its first trig after power-on, and a new kit's words reach a track with its first trig
+there. A track that only Play plays has neither, so `mi_give` sends its values from the audio interrupt, as they were last set.
+Stock takes the coming pattern's kit a step before the pattern sounds: its values go at once, marked as the coming pattern's,
+and Play uses them from that pattern's first note.
+
 The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in
 the same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the
 sample list: `mi_info` puts the page in the words' order, and `mi_no_list` (core-ar2's `core_knob_no_lists`) makes it a

@@ -27,6 +27,12 @@ def block(w, values=OFF, note=60, vel=0, seq=1, rel=0, track=TRACK):  # noqa: F8
     w.lib.sc_midi(VOICE, track, note, vel, seq, rel, words(values))
 
 
+def set_all(w, values):  # noqa: F811
+    """P1..P16 as last set, by knobs or a kit"""
+    for k, v in enumerate(values):
+        w.lib.core_param_set(TRACK, 9 + ((k + 1) % 8 if k < 8 else k), v << 8, 0)
+
+
 @pytest.fixture
 def m(p):  # noqa: F811
     p.lib.sc_midi_text.restype = p.lib.sc_midi_face.restype = ctypes.c_char_p
@@ -262,3 +268,44 @@ def test_a_0_5_3_sounds_values_turn_round_with_the_others(m):
         snd[0x14 + 2 * (9 + k)] = k + 1                                   # P1..P8 at 9..16
     m.lib.sc_adopt(1, snd, None, 0)
     assert [snd[0x14 + 2 * (9 + k)] for k in range(8)] == [8, 1, 2, 3, 4, 5, 6, 7]
+
+
+def test_a_track_play_plays_gives_its_values_with_no_trig(m):
+    """the voice's code runs from its first trig after power-on only"""
+    mark = len(m.box.sent)
+    one, two = [32, 4] + [0] * 14, [32, 6] + [0] * 13 + [9]
+    set_all(m, one)
+    m.sim.run(300)
+    assert not told(m, mark, 0x43)                                        # the Rytm's own trigs will say them
+    tracks(m, mask=1 << TRACK)
+    m.sim.run(300)
+    assert told(m, mark, 0x43) == [[TRACK, *wire(one)]]                   # once
+    set_all(m, two)
+    m.sim.run(300)
+    assert told(m, mark, 0x43)[1:] == [[TRACK, *wire(two)]]
+    for _ in range(40):                                                   # a trig: the voice's code runs, and says its own once
+        block(m, two)
+        m.lib.sc_blocks_midi(1)
+    assert told(m, mark, 0x43)[2:] == [[TRACK, *wire(two)]]
+
+
+def test_a_new_kits_values_go_before_its_first_trig(m):
+    """the voice's code still has the kit's before, and says them again only when a trig has brought the new ones"""
+    old, new = [32, 1] + [0] * 14, [32, 2] + [0] * 14
+    set_all(m, old)
+    tracks(m, mask=1 << TRACK)
+    m.sim.run(300)
+    block(m, old)
+    mark = len(m.box.sent)
+    set_all(m, new)
+    m.lib.fc_play_kit(1)
+    for _ in range(300):
+        block(m, old)
+        m.sim.run(1)
+    assert told(m, mark, 0x43) == [[TRACK, *wire(new)]]
+    m.lib.fc_copy_kit(TRACK, 1)
+    m.sim.run(20)
+    for _ in range(40):
+        block(m, new)
+        m.lib.sc_blocks_midi(1)
+    assert told(m, mark, 0x43)[1:] == [[TRACK, *wire(new)]]

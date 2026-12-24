@@ -74,6 +74,9 @@ void reset();
 bool on(int r);                                 // track r plays the MIDI machine
 void machine(int r, bool midi, int vi);         // the 33 said what track r plays, and on which voice
 void words(int r, const uint8_t* p);            // P1..P16 as the box has them: 16 x two bytes, high then low
+void coming(int r, const uint8_t* p);           // ... the coming pattern's, from its first step on
+void coming_kit();                              // ... and its kit_switched
+void switched();                                // the box plays the coming pattern: what still waits for that, now
 void said(int r, int64_t f);                    // ... to the voice, if no note of the track's takes them there first
 int word(int r, int k);                         // 0..16383
 // What follows goes out when frame f is the next to be rendered, as upstream's does (midim.h has what each one means).
@@ -151,6 +154,7 @@ void mark(int64_t s16, int64_t f);           // sixteenth s16 since the start fa
 void state(const uint8_t* a, int n);         // a 2D's body from the kind on (README.md)
 void live_item(int item);                    // the box's pattern item (exb_live)
 void project();                              // the project changed: every record again
+int64_t switch_frame();                      // where the notes of a predicted pattern change start, -1 none
 void rewind();                               // the clock back to the stream's next block, when nothing sounds
 bool behind();                               // frames() is short of the horizon
 bool waiting();                              // the pattern to play is still being read
