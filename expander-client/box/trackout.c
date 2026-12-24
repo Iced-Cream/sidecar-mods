@@ -89,7 +89,7 @@ static struct {
   uint16_t sent[TRK_NVALUES];
   struct { uint16_t first; uint8_t n, st; } told[SC_NMACH];   /* the machine instances that know OUT ST; n 0: free */
   uint8_t told_at;
-} trk[XR_TRACKS];
+} trk[XR_TRACKS] = { [0 ... XR_TRACKS - 1] = { .inst = XW_NONE14 } };   /* 0 is an instance: another's */
 
 static struct xl_part trk_part[XR_TRACKS] = {
   { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 },
