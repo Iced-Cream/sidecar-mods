@@ -303,6 +303,16 @@ def test_stopped_the_new_kit_counts_after_a_second(two):
     assert out_of(w, mark, stage) == [("PARAM", 0, values(POST, 50, 110))]
 
 
+def test_a_kit_change_tells_the_tracks_that_have_a_service_alone(two):
+    """the other eleven never had one: what they would send went to instance 0, which is another's"""
+    w = two
+    w.lib.fc_play(0)
+    mark = len(w.box.sent)
+    to_kit(w, 1, {0: SLOTS[0]})
+    w.sim.run(3000)
+    assert {m.inst for m in w.box.sent[mark:] if m.name == "PARAM" and m.first == 0} == {w.lib.sc_trk(0, 0)}
+
+
 def test_a_track_whose_new_kit_has_a_stock_machine_goes_quiet_at_its_first_trig(two):
     w = two
     stage, member = w.lib.sc_trk(0, 0), w.lib.sc_req(0, 5)
