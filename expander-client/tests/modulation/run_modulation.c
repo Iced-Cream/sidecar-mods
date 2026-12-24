@@ -165,13 +165,22 @@ static void* my_alloc(size_t n) {
   void* p = heap;
   return heap += take, heap_left -= take, p;
 }
+/* its pages: this box has neither keys nor a screen */
+static int no_profile(int tag, int index, void* buf, int cap) { (void)tag; (void)index; (void)buf; (void)cap; return -1; }
+static int no_keys(const uint8_t* mask, int n, int encoders) { (void)mask; (void)n; (void)encoders; return 0; }
+static int no_page(int open) { (void)open; return -1; }
+static int no_dirty(void) { return -1; }
+static int no_value(int inst, int index) { (void)inst; (void)index; return -1; }
+
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_part", (exb_fn)my_part}, {"exb_param_info", (exb_fn)my_param_info},
     {"exb_mod", (exb_fn)my_mod}, {"exb_mod_scale", (exb_fn)my_mod_scale}, {"exb_wake", (exb_fn)my_wake}, {"exb_trigs", (exb_fn)my_trigs},
     {"exb_clock", (exb_fn)my_clock}, {"exb_log", (exb_fn)my_log}, {"exb_now", (exb_fn)my_now}, {"exb_tell", (exb_fn)my_tell},
     {"exb_send", (exb_fn)my_send}, {"exb_rec_get", (exb_fn)my_get}, {"exb_rec_put", (exb_fn)my_put},
-    {"exb_rec_item_get", (exb_fn)my_item_get}, {"exb_rec_item_put", (exb_fn)my_item_put}, {"exb_live", (exb_fn)my_live}};
+    {"exb_rec_item_get", (exb_fn)my_item_get}, {"exb_rec_item_put", (exb_fn)my_item_put}, {"exb_live", (exb_fn)my_live},
+    {"exb_profile", (exb_fn)no_profile}, {"exb_keys", (exb_fn)no_keys}, {"exb_page", (exb_fn)no_page},
+    {"exb_page_dirty", (exb_fn)no_dirty}, {"exb_param_value", (exb_fn)no_value}};
   (void)ctx;
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
     if (exb_hash(own[i].n) == hash) return own[i].f;

@@ -447,3 +447,36 @@ def test_the_rytms_own_sound_is_moved_from_a_learned_controller(w):
     assert w.lib.sc_prm(3) == 11, w.said(0x60)[-1]                 # scene 12
     w.lib.sc_md_line(b"learn=clear:1")
     pi.plat_host_midi_plug(1, 0xFF, None)
+
+
+def test_a_scene_locked_from_the_rytms_page_is_heard(w):
+    """the real Modulation, box/scene_lock.c and box/params.c: PAGE + T15, T1, a turn of BD's filter knob, and the fader at A plays it"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.sim.run(4000)                                               # the splash
+    w.lib.sc_header.restype = ctypes.c_char_p
+    w.lib.fc_select(0)
+    n = 13 * 42
+    base = (ctypes.c_uint16 * n)(*[40 << 8] * n)
+
+    def moved(ms):
+        out = (ctypes.c_uint16 * n)()
+        for _ in range(ms // 10):
+            w.sim.run(10)
+            w.lib.sc_param_blocks(1, base, 0, out)
+        return {divmod(k, 42): (v - base[k]) / 256 for k, v in enumerate(out) if v != base[k]}
+
+    def line():
+        moved(150)
+        return w.lib.sc_header().decode()
+    for name in ("PAGE", "T15"):
+        assert w.lib.sc_key(KEYS[name], 1) == 1
+    assert line() == "SET A: T1-12"
+    for down in (1, 0):
+        w.lib.sc_key(KEYS["T1"], down)
+    assert line() == "EDIT A: SCENE 1"
+    assert w.lib.sc_page_turn(130, 30, 40 << 8, 20 << 8) == 1
+    assert line() == "A FRQ 60 >40"
+    for name in ("T15", "PAGE"):
+        assert w.lib.sc_key(KEYS[name], 0) == 1
+    got = moved(1500)
+    assert list(got) == [(0, 30)] and 19.9 < got[0, 30] <= 20.1, got

@@ -6,6 +6,7 @@
 
 #include "../common/box_keys.h"
 #include "../common/list_turn.h"
+#include "../common/page_codes.h"
 #include "../common/rytm_font.h"
 #include "menu_page.h"
 #include "midi_page.h"
@@ -14,21 +15,26 @@
 #include "slots_page.h"
 #include "status_page.h"
 #include "ui/page_keys.h"
+#ifdef PAGES_LIST
+#include PAGES_LIST                          // another service's table in place of kPages (../modulation/page_list.h)
+#endif
 
 using namespace core;
 
 namespace {
 using pages::Page;
 
+#ifndef PAGES_LIST
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
 const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &slots_page::kPage,
                               &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage, &midi_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
-// Play's pages, which the MENU has a row for
-const ui::ExtraPage kPlays[] = {{"SONG"}, {"FILL"}};
-constexpr uint8_t kPlaysCode[] = {6, 16};
+// Play's and Modulation's pages, which the MENU has a row for
+const ui::ExtraPage kPlays[] = {{"SONG"}, {"FILL"}, {"LFO"}, {"MORPH"}};
+constexpr uint8_t kPlaysCode[] = {page_codes::kSong, page_codes::kFill, page_codes::kLfo, page_codes::kMorph};
 constexpr int kPlaysCount = sizeof kPlaysCode;
+#endif
 
 constexpr int kFromMod = 0x3FFF;
 constexpr uint8_t kTrigLeds = 0x34;
