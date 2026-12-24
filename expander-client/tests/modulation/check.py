@@ -181,6 +181,61 @@ def scenarios():
     s.ab(0, 1).at(800).fader(16383, 1).at(1100).fader(5000, 1).at(1300).knob(5, 1, 100).at(1400).knob(6, 2, 0)
     s.at(1500).knob(4, 0, 33).hold(tid(OUT, 4, 0), 33 << 7).knob(0, 0, 70).hold(tid(OUT, 0, 0), 70 << 7)   # edits by hand
     s.at(1700).fader(9000, 1).at(1900).ab(-1, -1).at(2100).tgt(0, 0).tgt(1, 0).at(2400)
+
+    # controllers: a target's offset (alone, two on one, over an LFO), 14 bits, scenes A and B, the fader and who has it
+    s = out["learn"] = S(15)
+    s.at(1).rep(0).rep(1).lock(0, tid(V, 0, 2), 2000).lock(1, tid(V, 0, 2), 14000).lock(2, tid(V, 1, 3), 9000)
+    s.at(5).line("learn=v1:p6").midi(0, 0xB0, 7, 64).line("learn=V1:P6:-50").midi(1, 0xB0, 7, 100).line("learn=V2:P8:63")
+    s.line("learn").midi(0, 0x90, 60, 100).midi(0, 0xBF, 1, 0).line("learn").at(8).lfo(0, tid(V, 0, 5), SINE, 90, 30)
+    s.line("learn=fader").midi(2, 0xB3, 20, 10).line("learn=a").midi(2, 0xB3, 21, 0).line("learn=b").midi(2, 0xB3, 22, 1)
+    s.line("learn").line("learn=nope").line("learn=V1:P6:64").line("learn=clear:9").line("learn=V9:P1").line("learn=fader:3")
+    for t in range(20, 1500, 11):
+        port, st, cc = s.r.choice([(0, 0xB0, 7), (1, 0xB0, 7), (0, 0xBF, 1), (2, 0xB3, 20), (2, 0xB3, 20), (3, 0xB3, 20), (0, 0xB1, 7)])
+        s.at(t).midi(port, st, cc, s.r.randrange(128))
+        if t % 5 == 0:
+            s.midi(2, 0xB3, s.r.choice([21, 22]), s.r.choice([0, 1, 2, 5, 40]))
+    s.at(1500).midi(2, 0xB3, 21, 0).midi(2, 0xB3, 22, 1).at(1520).midi(2, 0xB3, 20, 60).at(1600).fader(3000, 1)
+    s.at(1900).midi(2, 0xB3, 20, 61).at(1950).midi(2, 0xB3, 20, 59).at(2000).midi(2, 0xB3, 20, 62)      # a flicker, then a take
+    s.at(2300).midi(2, 0xB3, 20, 63).hold(tid(V, 0, 2), 15000).at(2340).hold(tid(V, 0, 2), 15000)
+    s.at(2400).midi(2, 0xB3, 20, 64).at(2500).midi(2, 0xB3, 20, 66)                                       # and from a held edit
+    for t in range(2600, 3400, 9):                                                                          # 14 bits
+        s.at(t).midi(2, 0xB3, 20, 66 + (t - 2600) // 40)
+        if t % 4:
+            s.midi(2, 0xB3, 52, s.r.randrange(128))
+    s.at(3500).line("learn=V1:P6:10").line("learn=off").midi(0, 0xB0, 9, 3).line("learn=clear:2").line("learn=clear:1").at(3600)
+    s.line("learn=FX1:P2").midi(4, 0xB0, 127, 1).line("learn=rt3:frq:-1").midi(4, 0xB0, 126, 1).line("learn").at(3700)
+
+    # the XY pad: both axes, four slots, inverted, summed, clamped, over an LFO and a learned controller; HOLD; MORPH
+    s = out["xy"] = S(16)
+    s.at(1).rep(0).rep(1).rep(2, p3=12000).lock(0, tid(V, 1, 4), 500).lock(1, tid(V, 1, 4), 16000).ab(0, 1)
+    s.at(5).line("xy").line("xy=set:x:1:V1:P3:50").line("xy=set:X:2:v3:p3:100").line("xy=set:y:1:V1:P3:-70").line("xy=set:y:4:V1:P9:+33")
+    s.lfo(0, tid(V, 0, 2), SINE, 90, 30).line("learn=V1:P9:-40").midi(0, 0xB0, 7, 20).want(0)
+
+    def drag(t0, t1):
+        for t in range(t0, t1, 30):
+            s.at(t).line(f"xy=pos:{s.r.randrange(17000)}:{s.r.randrange(17000)}")
+    drag(10, 600)
+    s.at(700).view(0).at(710).line("xy=up").line("xy").at(800).line("xy=up").line("xy=hold:1")
+    drag(810, 1000)
+    s.at(1000).line("xy=up").at(1100).line("xy").line("xy=pos:3:16383").at(1200).line("xy=up").at(1300).view(0).line("xy=hold:0")
+    s.at(1400).line("xy=set:x:3:morph:100").line("xy=set:y:2:MORPH:-40").fader(3000, 1)
+    drag(1500, 2000)
+    s.at(2000).line("xy=up").at(2100).line("xy=pos:9000:0").at(2200).fader(12000, 1).at(2300).line("xy=up")   # (another has it)
+    s.at(2500).line("xy=pos:9000:0").at(2550).line("xy=clear:x:3").at(2600).line("xy=clear:y:2").at(2650).line("xy=clear:x:1")
+    s.at(2700).line("xy=set:x:3:MORPH:-100").at(2750).line("xy=set:x:3:V3:P9:5").at(2800).line("xy=up")
+    for bad in ("set:z:1:V1:P1:10", "set:x:5:V1:P1:10", "set:x:1:V9:P1:10", "set:x:1:V1:P1:101", "set:x:1:V1:P1", "set:x:1:V1:P1:",
+                "pos:1", "pos:a:b", "hold:2", "clear:x:0", "nope", "", "up:1"):
+        s.line("xy=" + bad)
+    s.at(2900).line("xy=set:x:1:RYTM:PERF3:-40").line("xy=set:y:3:MFX:LEV:9").line("xy").at(3000).view(0).at(3100)
+
+    # the pad's slots go with the kit; a finger on it when the kit changes is let go, and ignored until it lifts
+    s = out["xy_kits"] = S(17)
+    s.at(1).rep(0).rep(1).kit(2).at(5).lock(0, tid(V, 1, 4), 500).lock(1, tid(V, 1, 4), 16000).ab(0, 1).fader(1000, 1)
+    s.at(40).line("xy=set:x:1:V1:P3:100").line("xy=set:y:1:MORPH:100").line("xy=hold:1").at(100).line("xy=pos:16383:4000")
+    s.at(1490).lock(3, tid(V, 1, 4), 5)           # (0.5.3 keeps the fader with an edit's file, a second later: here at once)
+    s.at(1500).kit(KIT_EMPTY).line("xy").at(1600).line("xy=set:x:1:V1:P3:-50").line("xy=pos:16383:0").at(1700).line("xy=up")
+    s.at(1710).line("xy=pos:16383:0").at(1800).line("xy=up").at(3300).kit(2).line("xy").at(3400).line("xy=pos:8000:100")
+    s.line("xy=up").at(3500).line("xy").at(4900).kit(KIT_EMPTY).line("xy").at(5000)
     return out
 
 
@@ -250,6 +305,20 @@ def compare_out(scenario, ref, got):
                if abs(a[ms][v][k] - b[ms][v][k]) > 64 + 2]
 
 
+def compare_words(ref, got):
+    """What the console answered and the XY page showed, word for word. The service lists many routes in more than one
+    message, "learn, 6: ..." the ones after the first."""
+    a, b = [], []
+    for lines, out in ((ref, a), (got, b)):
+        for x in lines:
+            if x.startswith("line ") and x.split(" ", 2)[2].startswith("learn, "):
+                out[-1] += x.split(" ", 2)[2][5:]
+            elif x.startswith(("line ", "view ")):
+                out.append(x)
+    n = max(len(a), len(b))
+    return [(x, y) for x, y in zip(a + ["nothing"] * (n - len(a)), b + ["nothing"] * (n - len(b))) if x != y]
+
+
 def report_moments(scenario, ref, got):
     """The value right after each report (a trig's first), in both traces. MORPH with one side locked goes by the base:
     there 0.5.3 plays the mix with the old base until its next tick, up to 1 ms into the note, and the service the one
@@ -290,7 +359,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -315,14 +384,15 @@ def main():
         lists, ref, ref_out = read((a.refs / f"{name}.trace").read_text())
         r = play(name, s.text(lists))
         _, got, got_out = read(r.stdout)
-        return name, (compare(name, s, ref, got), report_moments(s, ref, got), compare_out(s, ref_out, got_out), r.stderr.strip().splitlines()[-1])
+        return name, (compare(name, s, ref, got), report_moments(s, ref, got), compare_out(s, ref_out, got_out), r.stderr.strip().splitlines()[-1],
+                      compare_words(ref_out, got_out))
     with ThreadPoolExecutor(4) as ex:
         for name, x in ex.map(one, all_):
             if x is None:
                 failed += 1
                 print(f"FAIL {name}: the reference is of another scenario, record it again")
                 continue
-            (n, worst, bad), (moments, sooner, late), (outs, far), stats = x
+            (n, worst, bad), (moments, sooner, late), (outs, far), stats, words = x
             ok = not bad and not late and not far and (name != "out" or outs > 500)
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} values, worst {worst / 128:.4f} steps off, "
@@ -331,6 +401,9 @@ def main():
                 print("     ms %d V%d:P%d 0.5.3 %.1f service %.1f" % b)
             for b in far[:12]:
                 print("     ms %d V%d out %d 0.5.3 %d service %d" % b)
+            failed += bool(words)
+            for b in words[:6]:
+                print("FAIL     0.5.3   %s\n         service %s" % b)
             for b in late[:3]:
                 print("     at the report", b)
     failed += own_ways(play)
@@ -392,6 +465,26 @@ def own_ways(play):
     check("an LFO on a sequencer is refused", told[0][3:5] == b"\0\0" and told[1][3:5] == tid(V, 7, 15).to_bytes(2, "little"))
     check("the answers", len(told) == 4 and told[2][:4] == b"MG\xff\xff" and told[2][13] == 1 and
           told[3] == b"Mg\x02\x00\x01" + tid(V, 0, 1).to_bytes(2, "little") + b"\x4d\x00", told)
+
+    # MIDI learn: the routes are the box's (they outlive a project), a replaced controller, a full table, the computer's
+    # controllers; a pad that no longer drags lets the service rest; the looper, which 0.5.3 has switched off
+    said = lambda r: [w.split(" ", 2)[2] for w in r.stdout.splitlines() if w.startswith("line ")]
+    s = S().at(1).line("learn=V1:P1").midi(0, 0xB0, 7, 1).line("learn=V1:P2").midi(0, 0xB0, 7, 1).project().at(9).line("learn")
+    s.line("learn=V1:P3").midi(127, 0xB0, 9, 9).midi(128, 0xB0, 9, 9).line("learn=off")
+    check("a controller learned again, kept for the box", said(play("routes", s.at(12).text()))[-3:] == [
+        "learn: 1 route: 1: port 0 ch 1 CC 7 -> V1:P2 +32", "learn: 1 route, waiting for a CC: 1: port 0 ch 1 CC 7 -> V1:P2 +32",
+        "learn: 1 route: 1: port 0 ch 1 CC 7 -> V1:P2 +32"])
+    s = S()
+    for k in range(33):
+        s.at(1 + k).line(f"learn=V{1 + k % 8}:P{1 + k // 8}").midi(2, 0xB0, k, 100)
+    r = play("many", s.at(40).line("learn").at(50).text())
+    check("32 routes and no more, listed whole", len({x.split(": ")[-1] for w in said(r)[-7:] for x in w.split(", ") if "port 2" in x}) == 32 and "32 routes already" in r.stderr)
+    s = S().at(1).line("xy=set:x:1:LOOP:BAL:1").line("xy=set:x:1:V1:P1:1").want(-1).at(100)
+    r = play("feed", s.view().text())
+    feed = [w for w in r.stdout.splitlines() if w.startswith(("view ", "feed "))]
+    check("no looper on the pad", "cannot" in said(r)[0])
+    check("the XY page's view, at rest", " 0:V1:P1=V1:ENG+1" in feed[0] and int(feed[1].split()[1]) <= 3 and
+          int(feed[1].split()[5]) <= 1000, feed)
 
     # another project: its own settings, and the first one's when it comes back
     s = held(S()).at(50).project().at(100).back().at(150)

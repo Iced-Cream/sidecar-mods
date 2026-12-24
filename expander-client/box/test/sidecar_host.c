@@ -323,6 +323,15 @@ int sc_clip(int pre, int kind, int op, int track, int undo) {
 int sc_play(int what) {
   return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
 }
+/* modulation.c: its service's instance, and a console line to it */
+int sc_md(void) { return md.inst; }
+int sc_md_line(const char *text) {
+  uint8_t d[66] = { 0x60, 1 }, out[100];
+  int n = 2;
+  while (*text && n < 66) d[n++] = (uint8_t)*text++;
+  struct xw_box_msg m = { md.inst, XW_NONE14, d, (uint16_t)n };
+  return xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
+}
 int sc_track_voices(int t) { return sc_xr.voices[t]; }
 
 /* --- play_pages.c: keys and turns through the mod's handler, then the screen stack's, as the box runs them; 1 taken ------- */
