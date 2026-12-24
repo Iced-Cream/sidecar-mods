@@ -257,9 +257,13 @@ def test_a_pattern_plays_until_the_next_one_sounds(s):
         n[0] += len(d)
         got.extend([k - 1] * d.count(0x90))
         if k in (6, 22):
-            s.lib.sc_patterns(k == 22, k == 6, k == 22)
+            s.lib.sc_patterns(k == 22, k == 6, 0)
         if k in (15, 31):                                         # stock's own goes with the last step
-            s.lib.sc_patterns(k == 15, k == 15, k == 31)
+            s.lib.sc_patterns(k == 15, k == 15, 0)
+        if k == 17:                                               # LIVE for the new kit, the old pattern still on the screen
+            s.lib.fc_live(1, 0, 1)
+        if k == 24:
+            s.lib.sc_patterns(1, 0, 1)
     s.play(38, each)
     assert got == [0, 4, 32, 36]
 
@@ -294,6 +298,47 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
           and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
     gaps = [round(b - a) for a, b in zip(on, on[1:])]
     assert len(on) >= 28 and all(abs(g - STEP) <= 20 for g in gaps), " ".join(map(str, gaps))
+
+
+@pytest.mark.parametrize("ahead", [0, 1, 2])
+@pytest.mark.parametrize("w", [False], indirect=True)
+def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead):
+    """the Rytm shows the new pattern a step or two after it plays, and what tells the Pi of it may wait for messages ahead
+    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks"""
+    scale(w)
+    for n in range(2):
+        w.lib.sc_patterns(n, n, n)
+        w.lib.fc_select(SD)
+        w.lib.fc_machine(SD, SLOTS[PLAITS])
+        w.sim.run(1500)
+        for keys in (("UP", "TRIG"), ("YES",), ("T1",), ("T9",), ("UP", "TRIG")):
+            w.tap(*keys)
+            w.sim.run(400)
+    w.lib.fc_select(8)                                            # the pads' track may have several voices for them alone
+    w.lib.sc_patterns(0, 0, 0)
+    w.sim.run(2500)
+    asked = [m.plays for m in w.box.sent if m.name == "REQUEST" and list(m.part) == [3]]
+    assert asked[-1] == 4
+    names = {0: [0, 1], 1: [0, 2]}                                # the items: core's handles, in the order they were made
+    mark, t0 = len(w.box.sent), w.sim.now
+
+    def each(k):
+        if k in (6, 22):
+            w.lib.sc_patterns(k == 22, k == 6, k == 22)
+        if k in (15, 31):
+            w.lib.sc_patterns(k == 15, k == 15, k == 31)
+        if k in (17, 33):
+            w.lib.fc_live(1, k == 33, 1)                          # its kit is there first
+        if k in (18, 34):
+            w.lib.sc_patterns(k == 18, k == 18, k == 18)
+            for i in range(ahead):
+                w.lib.fc_ext(3, 2, 30 + i, 0)                     # CORE_EXT_GIVEN: told one a pass, before the pattern
+    w.play(40, each)
+    said = [(m[1], m[3:5]) for m in w.told(0x2D, mark) if m[0] == 2]
+    assert {p for p, _ in said} == {0, 1} and all(names[p] == item for p, item in said), said
+    assert not [m for m in w.box.sent[mark:] if m.name == "REQUEST"]
+    assert not [m for t, side, m, _ in w.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+                and m.data[0] in (0x2E, 0x66)]
 
 
 @pytest.mark.parametrize("step", [14, 15])

@@ -1546,7 +1546,7 @@ void state(const uint8_t* a, int n) {
       int item = item_of(a + 3), qitem = item_of(a + 5), q = a[2] > 127 || a[2] == kNone ? -1 : a[2];
       if (a[1] != pat_now && transport == kPlay && a[1] == pat_queued) {
         // the queued pattern became the active one a step before its switch: its 03 follows, which does the change
-      } else if (a[1] != pat_now || (!hold && mcur->item != item)) {   // a change without a switch (stopped, a direct jump): now
+      } else if (a[1] != pat_now || (hold ? item_now : mcur->item) != item) {   // a change without a switch (stopped, a direct jump): now
         if (transport == kPlay && a[1] != pat_now) {
           drop_prediction(false), cancel_ons(-1, (int64_t)hframes), release(-1), restart_all();
           pat_now = a[1];
@@ -1609,12 +1609,13 @@ void state(const uint8_t* a, int n) {
   ++st.ticks_bad;
 }
 
-void live_item(int item) {   // exb_live's pattern: named late, or another item for the same pattern
-  if (item == item_now || item < 0 || (pat_queued >= 0 && item == item_queued)) return;
-  bool late = item_now < 0;
+// exb_live's pattern: only for one that has no name yet (after a project's load). Otherwise the mod's 02 and 03 name it:
+// LIVE has the pattern on the screen, which for a while after a switch is the one before
+void live_item(int item) {
+  if (item_now >= 0 || item < 0 || (pat_queued >= 0 && item == item_queued)) return;
   item_now = item;
   if (hold) return install(pat_now, item);
-  if (late && dirty) mcur->item = item, save_now = true;   // edits made before it had a name: its first records
+  if (dirty) mcur->item = item, save_now = true;   // edits made before it had a name: its first records
   else install(pat_now, item);
 }
 void project() {

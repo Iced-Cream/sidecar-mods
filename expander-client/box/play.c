@@ -358,27 +358,37 @@ int32_t pl_clip(uint32_t pre, const struct core_clip *c) {
 /* --- what the box is doing (UI task, each tick) ------------------------------------------------------------------------- */
 
 /* the item of live pattern p for Play's records, which is the pattern's own handle in core's storage. The pattern on the
-   screen is the box layer's to name (it told the runtime of it, LIVE); another one only has one if it was named before. */
-static uint16_t pl_item(int p) {
+   screen is the box layer's to name (it tells the runtime of it, LIVE); another one only has one if it was named before.
+   -1: not said yet. This runs ahead of the box layer's pass, and LIVE may wait there for messages before it: until it has
+   gone the box layer still has the pattern shown before, whose steps Play would read for this one. */
+static int pl_item(int p) {
   unsigned h;
   if (p < 0 || p > 127) return XW_NONE14;
-  if (p == core_current_pattern()) return xb_link.lv_set && !xb_link.lv_due && xb_link.lv_pattern < XW_NONE14 ? xb_link.lv_pattern : XW_NONE14;
   h = core_ext_handle(STORE_PATTERN, core_pattern_item(p), 0);
-  return h && h < XW_NONE14 ? (uint16_t)h : XW_NONE14;
+  if (!h || h >= XW_NONE14) h = XW_NONE14;
+  if (p == core_current_pattern() && xb_link.lv_set) {
+    unsigned told = xb_link.lv_pattern < XW_NONE14 ? xb_link.lv_pattern : XW_NONE14;
+    if (xb_link.lv_due || told != h) return -1;
+  } else if (p == core_current_pattern()) return XW_NONE14;
+  return (int)h;
 }
 static int pl_say_pattern(void) {
   int now = core_pattern_now(), next = core_pattern_next(), ok;
-  unsigned from = pl.from, a, b;
+  unsigned from = pl.from;
+  int a, b;
   uint8_t m[9] = { 0x2d, 1, 2 };
+  /* the clock has not seen the change yet: said now, the pattern would sound already and its 2D 03 have no name for it */
+  if (!from && now != pl.pat && pl.pat >= 0 && core_transport() == 1) return 1;
   if (from) { next = now; now = (int)(from & 0x7f); }
   if (now < 0) now = core_current_pattern();
   if (now < 0) return 1;
   if (next < 0 || next == now) next = PL_NONE;
   a = pl_item(now);
   b = next == PL_NONE ? XW_NONE14 : pl_item(next);
+  if (a < 0 || b < 0) return 1;         /* at the next tick; the rest need not wait */
   if (!from) { pl.next = PL_NONE; pl.next_item = (uint16_t)b; pl.next = (uint8_t)next; }
   m[3] = (uint8_t)now; m[4] = (uint8_t)next;
-  m[5] = pl_hi(a); m[6] = pl_lo(a); m[7] = pl_hi(b); m[8] = pl_lo(b);
+  m[5] = pl_hi((unsigned)a); m[6] = pl_lo((unsigned)a); m[7] = pl_hi((unsigned)b); m[8] = pl_lo((unsigned)b);
   pl.busy = 1;                          /* the clock's 2D 03 waits: never this 02 after it */
   ok = pl.from != from || pl_say(pl_was.pattern, m, 9);
   pl.busy = 0;
