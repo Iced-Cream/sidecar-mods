@@ -19,8 +19,7 @@
  * Nothing here is box-code that a flashed mod and a +Drive mod do differently: every table is in the mod's RAM, and
  * the payload is read by the core (core_payload flashed, dl_payload_read from the +Drive).
  *
- * Not in this skeleton (port plan rows): the insert slots, declared machine pages and the SIDECAR and SYSTEM pages
- * (WP6.1), the sample machines GRANULAR, CHOP, MULTISAMPLE and
+ * Not in this skeleton (port plan rows): the insert slots, declared machine pages, the sample machines GRANULAR, CHOP, MULTISAMPLE and
  * LIVE IN, poly tracks (WP1.4's group plays N). DSP SAMPLE's and SAMPLER's pages are
  * samples.c's, the MIDI machine is midi.c's, the user slots U1..U5 and UFX1..UFX4 users.c's.
  *
@@ -123,6 +122,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "samples.c"
 #include "recorder.c"
 #include "midi.c"
+#include "status.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
 
@@ -190,8 +190,8 @@ static void sc_page_want(uint16_t inst, int open) {     /* a service's own page:
   pl_page_want(inst, open);
   rec_page_want(inst, open);
 }
-static const struct xn_page sc_pages[] = { TRK_PAGE };
-static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, REC_SHORTCUT };
+static const struct xn_page sc_pages[] = { TRK_PAGE, ST_PAGE };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, ST_SHORTCUTS };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
                            .page_want = sc_page_want,
                            .samples = 1,                /* Library's rows and the sample machines: the core's box sample pool */

@@ -13,3 +13,6 @@ $(B)/preset_twin: $(POOLS_TESTS)preset_twin.cpp $(wildcard $(SERVICES)/library/*
 # and 0.5.3's own bundle job over a card folder (test_bundles.py), linked from the objects:  ... build/bundle_oracle
 $(B)/bundle_oracle: tests/demo/bundle_tool.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and its status pages' pictures (test_pages.py):  ... build/pages_oracle
+$(B)/pages_oracle: $(POOLS_TESTS)pages_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

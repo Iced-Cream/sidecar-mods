@@ -22,6 +22,9 @@ box pool, is checked by sound in `../pool`.
   the playback as the box hears it. The simulated card is never slow or full.
 - `test_rec_page.py` has the REC page on the box's screen, with a model of the Rytm's end (expander-runtime `tests/test_screen.py`): the
   keys and turns, a take and a playback made with them, the LEDs, the meters, opening and closing. How the page looks is upstream's own code.
+- `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
+  0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
+  the code read off the screen.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader
@@ -58,6 +61,11 @@ What the comparison leaves out, because it differs on purpose:
 The presets' twin, with the services built first:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/preset_twin CXX=g++ CC=gcc
+
+The pages' pictures:
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/pages_oracle CXX=g++ CC=gcc
+    <sidecar-firmware>/core/build/pages_oracle > golden/pages.txt
 
 0.5.3's bundle job:
 
