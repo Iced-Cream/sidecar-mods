@@ -125,6 +125,8 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "params.c"
 static int sc_mine(int m);
 #include "modulation.c"
+extern struct xr_mod sc_xr;
+#include "scene_lock.c"
 #include "status.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */

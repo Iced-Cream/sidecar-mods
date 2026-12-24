@@ -134,6 +134,7 @@ class Box:
             self.lib.pl_tick(None)
             self.lib.rec_tick(None)
             self.lib.md_tick(None)
+            self.lib.sl_tick(None)
 
     def of(self, name, since=0):
         """the messages of that name, without the core's own requests and routes (owner 1)"""

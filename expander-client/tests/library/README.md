@@ -26,6 +26,7 @@ box pool, is checked by sound in `../pool`.
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
 - `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, and the QPERF FADER setting, read off the screen.
+- `test_scene_lock.py` has a scene locked from the Rytm's own pages: 0.5.3's own cases (its `core/tests/test_scene.cpp`), and every word of a track's sound.
 - `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those
   0.5.3's own code draws for them (`golden/mod_pages.txt`, from `mod_pages_oracle.cpp`; an LFO's dot, which runs, may stand elsewhere), the LEDs, opening and closing.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the

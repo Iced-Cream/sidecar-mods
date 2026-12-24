@@ -679,15 +679,17 @@ offsets, the messages, the record keys and where each target is are at the top o
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
   LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
 - **The LFO and MORPH pages** are drawn here and shown by Library's page code (`mod_pages.h`, `page_list.h`): upstream's
-  `page_lfo.cpp` unedited and `page_morph.cpp` with one hint changed, over the service's own state (`page_state.h`, `shim/`). UP + LFO, UP + T14 or the
+  `page_lfo.cpp` and `page_morph.cpp` unedited, over the service's own state (`page_state.h`, `shim/`). UP + LFO, UP + T14 or the
   MENU's rows open them; the other one's keys go over to it, its own keys and NO close it. The LFO page shows the selected track's two (`'L' 'K'`). They are pages of
   pixels as every other one of Sidecar's, not declared ones: a declared page has no trig keys, which MORPH's scenes and the LFO's steps are. A picture makes the Rytm
   draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
 - **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
   MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
-- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, and grows with `Mod::moves`; an effect's parameters
-  go by number; and scenes are locked on MORPH alone (hold T1 to T12, then ADD), not by PAGE + T15 or T16 and a turn on other pages, so MORPH's hint for that names T1 to T12.
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); PAGE + T15 or T16 + a turn on the other pages; the lines
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, and grows with `Mod::moves`; and an effect's parameters
+  go by number.
+- **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
+  PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
+- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the lines
   `scene=...` and the MORPH page's view for Display.
 
 `make test-modulation` runs 21 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the

@@ -83,6 +83,7 @@ static void md_closed(int fresh) {
   if (fresh) md.inst = md_page.inst = XW_NONE14;
   prm_lost();
 }
+static int sl_msg(const uint8_t *b, int n);             /* scene_lock.c */
 static int md_mine(uint16_t inst) { return inst != XW_NONE14 && inst == md.inst; }
 /* 34 01 on, 16 colours: the page's LEDs */
 static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
@@ -90,6 +91,7 @@ static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
   int n, k;
   if (!md_mine(inst)) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
+  if (sl_msg(b, n)) return 1;
   if (n < 3 || b[0] != 0x34) return 1;
   md.lit = b[2] == 1 && n >= 19;
   for (k = 0; md.lit && k < 16; k++) md.led[k] = b[3 + k];
@@ -100,7 +102,7 @@ static int md_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
   int n;
   if (!md_mine(inst)) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
-  if (n < 3 || b[0] != 0x5a || b[1] != 1) return 0;
+  if (n < 3 || b[0] != 0x5a || b[1] != 1 || b[2] == 8) return 0;   /* 08: a line for the screen (scene_lock.c) */
   prm_msg(b + 2, n - 2);
   return 1;
 }
