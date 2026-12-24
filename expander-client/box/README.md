@@ -429,5 +429,5 @@ and with the full client from +Drive (3,963,890 bytes), without a Pi. No unit ha
 The recorder, 2026-12-23: 541 passed with the same expander-core and elekloader; `live` with RECORDER loaded too, on
 expander-runtime b1f6fb7 with its PR 115. The emulator passed takes and playback before Track OUT's newer routes came in.
 The runtime Play itself needs is newer (its README).
-Modulation, 2026-12-24: 599 passed with expander-core c80c912, expander-runtime 2f3c39d and elekloader branch
+Modulation, 2026-12-24: 597 passed with expander-core c80c912, expander-runtime 2f3c39d and elekloader branch
 upstream-main-1220; `live` with the real Modulation too, a controller learned from a USB-A device. No emulator or unit yet.
