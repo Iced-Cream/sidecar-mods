@@ -167,4 +167,3 @@ def test_it_follows_the_selected_track_and_shows_what_moves(x):
     n = len(x.w.box.page_msgs)
     x.w.run(1000)
     assert still > 5 * 2 and 0 < len(x.w.box.page_msgs) - n <= 5 * 4     # 20 pictures a second, 5 while the Rytm plays
-
