@@ -35,6 +35,7 @@ static struct {
   struct { uint16_t p[MI_P]; volatile uint8_t ok; } set[12];    /* a track's values as last set (UI task), for mi_give */
   struct { uint16_t p[MI_P]; volatile uint8_t ok; } gave[12];   /* what mi_give sent, until the voice's code sends again */
   uint8_t quiet[12];                    /* blocks since the voice's code ran for the track */
+  uint16_t still;                       /* the tracks whose voice's code has not run for more than MI_QUIET blocks */
   uint8_t stale[12], trigd[12];         /* its words are the kit's before; blocks since a trig in which that is not news */
   volatile uint8_t moved[12];           /* the values changed while a pattern change is under way: the coming kit's */
 } mi;
@@ -63,10 +64,18 @@ static int mi_trig(const uint16_t *p, int t, const struct xr_trig *g) {
    code (pl_words). Stock takes the new kit a step before it sounds: until then they go as the coming pattern's */
 static int mi_plays(int t) { return (pl.mask | pl.pin) >> t & 1; }
 static void mi_give(void) {
-  int t, k;
-  for (t = 0; t < 12; t++) {
-    if (mi.quiet[t] <= MI_QUIET) mi.quiet[t]++;
-    if (xr_old_kit(t) || (pl.from && mi.moved[t])) { if (mi.trigd[t]) mi.trigd[t]--; else mi.stale[t] = 1; }
+  static int32_t kit = -1;
+  static uint8_t old = 1;               /* since the audio side's kit changed, until no track is on the kit before */
+  unsigned look = (unsigned)mi.on | (uint16_t)~mi.still;
+  int t, k, olds = 0;
+  if (kit != TRK_AUDIO_KIT()) { kit = TRK_AUDIO_KIT(); old = 1; }
+  if (old || pl.from) look = 0xfff;     /* a track may go on the machine with the next kit */
+  for (t = 0, look &= 0xfff; look; t++, look >>= 1) {
+    int before = old && xr_old_kit(t);
+    if (!(look & 1)) continue;
+    olds |= before;
+    if (mi.quiet[t] <= MI_QUIET) mi.quiet[t]++; else mi.still |= (uint16_t)(1u << t);
+    if (before || (pl.from && mi.moved[t])) { if (mi.trigd[t]) mi.trigd[t]--; else mi.stale[t] = 1; }
     if (mi.quiet[t] <= MI_QUIET && !mi.stale[t]) { mi.gave[t].ok = 0; continue; }
     if (!(mi.on >> t & 1) || !mi_plays(t) || !mi.set[t].ok) continue;
     for (k = 0; k < MI_P && mi.gave[t].ok && mi.gave[t].p[k] == mi.set[t].p[k]; k++) {}
@@ -76,6 +85,7 @@ static void mi_give(void) {
     mi.gave[t].ok = 1;
     mi.due[t] = 1;                      /* the voice's code says all of its own when it runs again */
   }
+  old = (uint8_t)olds;
 }
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
@@ -89,6 +99,7 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
   t = PL_OWNER(voice);
   if (t >= 12) return;
   mi.quiet[t] = 0;
+  mi.still &= (uint16_t)~(1u << t);
   if (core_voice_trigged(voice)) {
     mi.stale[t] = 0;
     mi.trigd[t] = MI_QUIET;
