@@ -34,10 +34,10 @@
 #ifndef SC_HOST
 #define SL_CODE(id) (((int32_t (*)(int32_t))0x40006ea8u)(id))   /* a parameter's word in the sound, stock's */
 typedef int32_t (*sl_get_fn)(void *, int32_t);
-typedef void *(*sl_set_fn)(void *, int32_t);
+typedef uint32_t (*sl_set_fn)(void *, int32_t);         /* a pointer: stock has it in d0, GCC here looks for one in a0 */
 #define SL_CALL(o, at) ((*(uint32_t **)(o))[(at) / 4])
 static int32_t sl_value(void *view, int32_t id) {       /* what the view's kit has, 8.8: the FX track's too */
-  void *set = ((sl_set_fn)SL_CALL(view, 160))(view, -1);
+  void *set = (void *)((sl_set_fn)SL_CALL(view, 160))(view, -1);
   return ((sl_get_fn)SL_CALL(set, 0x28))(set, id);
 }
 /* the parameter knob k has on the page on top, as stock's own knob set looks it up (0026's design.md, "ms"); 0 none. Only a
