@@ -6,6 +6,7 @@
 // scale, plus the offset. The runtime's own part, a note's first frame among it, is tested there and in test_runtime.py.
 //   run_modulation SERVICE.exb SCENARIO    the lines trace_053 writes; to stderr the most calls and the longest step
 // More lines than trace_053's: list VOICE MASK (the stepped parameters), say HEX (a message, its answer printed),
+// want PICKING (Display, as instance 400, wants the XY page from here on; "view" prints what it has of it),
 // regrant TRACK (its instances made anew on the same handles), play TRACK PARAM BASE (Play's parameter; "play MS ..."
 // lines say what it plays), project (another one).
 #define _GNU_SOURCE
@@ -19,6 +20,7 @@
 
 #include "exb_load.h"
 #include "plat.h"
+#include "sidecar_xy.h"
 #include "plat_math.h"
 
 #define SYM(f) {#f, (void (*)(void))f},
@@ -66,6 +68,8 @@ static int my_part(int req, int part, int* first, int* count) {
 static int my_param_info(int inst, int index, struct exb_param* p) {
   if (inst < 0 || inst >= TARGETS || index < 0 || index >= target[inst].params) return -1;
   memset(p, 0, sizeof *p);
+  static const char names[16][5] = {"ENG", "HRM", "TIM", "MOR", "DEC", "LPG", "TUN", "LEV", "FM", "FIN", "AUX", "TMD", "MMD", "VEL", "GLD", "VOL"};
+  if (inst < OUT && index < 16) memcpy(p->name, names[index], 5);   // PLAITS's, as the voices of trace_053
   int v = inst == 150 ? 0 : inst < 112 ? track_voice[inst - VOICE] : -1, q = index & 15;
   int step = inst >= OUT && inst < OUT + 12 ? 0 : v >= 0 ? lists[v] >> index & 1 : q < 2 || q == 3 || q == 4 || q == 7 || q >= 8;
   return p->mod = step ? EXB_MOD_STEP : EXB_MOD_CONT, 0;
@@ -76,19 +80,45 @@ static int my_mod_scale(int inst, int index, int scale, int offset) {
   return target[inst].scale[index] = scale, target[inst].offset[index] = offset, 0;
 }
 static int my_mod(int inst, int index, int offset) { return my_mod_scale(inst, index, EXB_MOD_ONE, offset); }
-static int my_wake(uint32_t us) { return wake = (int)us, 0; }
+static int due;                                            // how long the wake has been asked for
+static int my_wake(uint32_t us) { return due = 0, wake = (int)us, 0; }
 static void my_clock(struct exb_clock* c) { *c = clk; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
 static int asked;
 static int my_trigs(int on) { return asked = on, 0; }
 static uint64_t my_now(void) { return now_us; }
+static int at_ms;                                          // the scenario's time, for what is printed
 static int my_tell(const void* d, int n) {
+  if (n > 2 && !memcmp(d, "\x60\x01", 2)) return printf("line %d %.*s\n", at_ms, n - 2, (const char*)d + 2), 0;
   printf("tell");
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
   printf("\n");
   return 0;
 }
+static void show(int ms, const sidecar_xy_view_t* v) {          // the same words from both sides
+  printf("view %d hold %d touch %d active %d at %d %d", ms, v->hold, v->touching, v->active, v->x, v->y);
+  for (int k = 0; k < 2 * SXY_SLOTS; ++k)
+    if (v->s[k / SXY_SLOTS][k % SXY_SLOTS].name[0])
+      printf(" %d:%s=%s%+d", k, v->s[k / SXY_SLOTS][k % SXY_SLOTS].name, v->s[k / SXY_SLOTS][k % SXY_SLOTS].label,
+             v->s[k / SXY_SLOTS][k % SXY_SLOTS].depth);
+  for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
+  printf("\n");
+}
+// Display's end of the view (services/display/display_svc.cpp piece())
+#define DISPLAY 400
+static uint8_t view[sizeof(sidecar_xy_view_t)];
+static sidecar_xy_view_t shown;
+static int view_bytes, most_view_bytes, views;
 static int my_send(int inst, int type, int a, int b, const void* d, int n, int delay) {
+  const uint8_t* m = d;
+  if (inst == DISPLAY && n >= 6 && m[0] == 0x70 && m[1] == 1 && m[2] == 9) {
+    const int at = m[4] | m[5] << 8, len = m[3] & 2 ? m[6] | m[7] << 8 : n - 6;
+    if (at + len > (int)sizeof view) DIE("a piece past the view's end");
+    if (m[3] & 2) memset(view + at, 0, (size_t)len);
+    else memcpy(view + at, m + 6, (size_t)len);
+    if (m[3] & 1) memcpy(&shown, view, sizeof shown), ++views;
+    return view_bytes += n, 0;
+  }
   return (void)type, (void)a, (void)b, (void)delay, printf("to %d ", inst), my_tell(d, n);
 }
 static struct { int project, scope, item, key, n; uint8_t* d; } rec[64];
@@ -228,11 +258,12 @@ int main(int argc, char** argv) {
         clk.step = (uint32_t)marks++, clk.step_frame = next, next += 48000 * 15 / (uint64_t)bpm;
         event(EXB_EV_CLOCK);
       }
-      if (wake >= 0) event(EXB_EV_WAKE), wake = -1;
+      at_ms = now;
+      if (wake >= 0 && (due += 1000) >= wake) event(EXB_EV_WAKE), wake = -1;
       if (nev) {
         struct exb_step s = {.n_events = (uint32_t)nev, .events = evs, .now_us = now_us, .frame = frame};
         struct timespec p, q;
-        calls = 0;
+        calls = view_bytes = 0;
         clock_gettime(CLOCK_MONOTONIC, &p);
         c.control->step(inst, &s);
         clock_gettime(CLOCK_MONOTONIC, &q);
@@ -240,6 +271,7 @@ int main(int argc, char** argv) {
         total += us, ++steps, slow += us > 30;
         if (us > longest) longest = us;
         if (calls > most_calls) most_calls = calls;
+        if (view_bytes > most_view_bytes) most_view_bytes = view_bytes;
         nev = 0;
       }
       say(now);
@@ -286,6 +318,20 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "play") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!target[PLAY].params) fresh(PLAY, 192);
       target[PLAY].base[a * 16 + b] = k;
+    } else if (!strcmp(w, "midi") && sscanf(q, "%d %d %d %d", &a, &b, &k, &d) == 4) {
+      if (nev == 64) DIE("more events in a step than the header's queue");
+      event(EXB_EV_MIDI), evs[nev - 1].b = (uint32_t)b | (uint32_t)k << 8 | (uint32_t)d << 16 | (uint32_t)(a ? a - 1 : 0x7D) << 24;
+    } else if (!strcmp(w, "want") && sscanf(q, "%d", &a) == 1) {   // struct Wants (display_feed.h), 44 bytes
+      uint8_t m[2 + 44] = {0x74, 1, 7};
+      m[2 + 17] = 1, m[2 + 18] = (uint8_t)a;
+      msg(m, sizeof m), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "view")) {
+      show(now, &shown);
+    } else if (!strcmp(w, "line")) {
+      uint8_t m[64] = {0x60, 1};
+      int i = (int)strcspn(q, "\n");
+      if (i > 62) DIE("a long line: %s", line);
+      memcpy(m + 2, q, (size_t)i), msg(m, i + 2);
     } else if (!strcmp(w, "say")) {
       uint8_t m[64];
       int i = 0;
@@ -294,6 +340,7 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "end")) break;
     else DIE("bad line: %s", line);
   }
+  if (views) printf("feed %d views, at most %d bytes a step\n", views, most_view_bytes);
   fprintf(stderr, "calls %d longest_us %.1f mean_us %.2f steps %d of %d ms, over 30 us %d, queued %d\n", most_calls, longest,
           steps ? total / steps : 0, steps, now, slow, nev);
   return 0;

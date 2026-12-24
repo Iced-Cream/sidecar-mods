@@ -2,7 +2,8 @@
 // tests/modulation/trace_053.cpp - what upstream Sidecar 0.5.3 plays in a scenario (check.py), for the MODULATION
 // service to be held against. It is built inside a sidecar-firmware checkout, as one of its core tests (check.py --help).
 //   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
-//                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs
+//                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs; "line MS TEXT"
+//                         what the console answers, "view MS ..." what the XY page shows
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -15,9 +16,13 @@
 #include "fx/out.h"
 #include "fx/send_fx.h"
 #include "machines.h"
+#include "mod/learn.h"
 #include "mod/mod.h"
 #include "mod/scene.h"
+#include "mod/xypad.h"
 #include "ui/remote.h"
+
+#include "../../pi/engine/xypad_pi.cpp"           // (what the XY page shows)
 
 using namespace core;
 
@@ -48,6 +53,15 @@ static void report(int vi, bool trig, const int* p) {
   m.push_back(0xF7);
   engine_sysex(m.data(), (int)m.size());
 }
+static void show(int ms, const sidecar_xy_view_t* v) {          // the same words from both sides
+  printf("view %d hold %d touch %d active %d at %d %d", ms, v->hold, v->touching, v->active, v->x, v->y);
+  for (int k = 0; k < 2 * SXY_SLOTS; ++k)
+    if (v->s[k / SXY_SLOTS][k % SXY_SLOTS].name[0])
+      printf(" %d:%s=%s%+d", k, v->s[k / SXY_SLOTS][k % SXY_SLOTS].name, v->s[k / SXY_SLOTS][k % SXY_SLOTS].label,
+             v->s[k / SXY_SLOTS][k % SXY_SLOTS].depth);
+  for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
+  printf("\n");
+}
 static void put_lfo(int i, const lfo::Settings& s) { CHECK(lfo::set(i, s)); }
 static bool target(lfo::Settings* s, mod::Tid t) {   // the LFO list's target and parameter of an id
   if (!t) return s->target = 0, true;
@@ -71,7 +85,7 @@ int main(int argc, char** argv) {
   engine_sysex(pr, sizeof pr);
   for (int i = 0; i < 100000 && project_loading(); ++i) idle_save();
   ui::list_pacing(false);
-  lfo::reset(), scene::reset();
+  lfo::reset(), scene::reset(), learn::reset(), xypad::reset();
   scene::set_qp_mode(scene::kQpAlways);            // (0.5.3 trusts the mute only after a hello; the scenario says mode 2)
   int zero[16] = {0};
   for (int vi = 0; vi < kVoices; ++vi) report(vi, false, zero);
@@ -146,6 +160,19 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "hold")) {
       CHECK(sscanf(q, "%d %d", &a, &b) == 2);
       mod::manual((mod::Tid)a, (float)b / 128.0f);
+    } else if (!strcmp(w, "midi")) {                 // a controller: its port, status and two bytes
+      CHECK(sscanf(q, "%d %d %d %d", &a, &b, &c, &d) == 4);
+      learn::midi(a, (uint8_t)b, (uint8_t)c, (uint8_t)d);
+    } else if (!strcmp(w, "want")) {                 // (the service's side: the page is on)
+    } else if (!strcmp(w, "view")) {
+      sidecar_xy_view_t x;
+      xypad_pi::FillView(&x, true), show(ms, &x);
+    } else if (!strcmp(w, "line")) {                 // the console's: "line MS ANSWER"
+      std::string l(q);
+      while (!l.empty() && l.back() == '\n') l.pop_back();
+      char o[600];
+      CHECK(learn::command(l.c_str(), o, sizeof o) || xypad::command(l.c_str(), o, sizeof o));
+      if (o[0]) printf("line %d %s\n", ms, o);
     } else if (!strcmp(w, "knob")) {                 // a voice's LEV, PAN or WID
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       out::set_param(a, b, c), g_outs = true;

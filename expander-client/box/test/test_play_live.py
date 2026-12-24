@@ -17,7 +17,7 @@ from test_midi import OFF, block, set_all
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
-FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "sendfx", "trackout", "play", "library", "recorder"]
+FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "sendfx", "trackout", "play", "library", "recorder", "modulation"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -385,3 +385,31 @@ def test_a_pattern_is_there_again_after_the_link(s):
     s.sim.run(300)
     assert steps(s, 9) == [0, 4]
 
+
+
+def test_a_controller_is_learned_from_the_rytm_and_from_a_usb_device(w):
+    """the real Modulation, through the mod's note routes; the computer's controllers do not reach it"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.sim.run(500)
+    pi = rtloop.lib()
+    u32 = ctypes.c_uint32
+    pi.plat_host_midi_plug.argtypes, pi.plat_host_midi_plug.restype = [u32, u32, ctypes.c_char_p], None
+    pi.plat_host_midi_put.argtypes, pi.plat_host_midi_put.restype = [u32] * 4, None
+    pi.plat_host_midi_plug(1, 0xFF, b"Faders")
+    pi.plat_host_midi_plug(0x7F, 0xFF, b"")
+    w.sim.run(100)
+
+    def line(text):
+        mark = len(w.said(0x60))
+        w.lib.sc_md_line(text)
+        w.sim.run(100)
+        return bytes(w.said(0x60)[mark][2:]).decode()
+    assert line(b"learn=fader") == "learn: 0 routes, waiting for a CC"
+    pi.plat_host_midi_put(0x7F, 0xB0, 1, 2)                       # the computer's
+    w.sim.run(100)
+    assert line(b"learn") == "learn: 0 routes, waiting for a CC"
+    pi.plat_host_midi_put(1, 0xB0, 7, 100)
+    w.sim.run(100)
+    assert line(b"learn") == "learn: 1 route: 1: port 2 ch 1 CC 7 -> fader"
+    pi.plat_host_midi_plug(1, 0xFF, None)
+    pi.plat_host_midi_plug(0x7F, 0xFF, None)

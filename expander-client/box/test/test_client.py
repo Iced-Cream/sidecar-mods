@@ -31,20 +31,21 @@ CODEC = Codec()
 NONE14 = 0x3FFF
 RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
-PLAY_REQ, LIB_REQ, REC_REQ = 12, 14, 30
-ALWAYS = {PLAY_REQ, LIB_REQ, REC_REQ}         # asked for from the start
+PLAY_REQ, MOD_REQ, LIB_REQ, REC_REQ = 12, 13, 14, 30
+ALWAYS = {PLAY_REQ, MOD_REQ, LIB_REQ, REC_REQ}         # asked for from the start
 REC_ROUTE = 120                              # the recorder's routes, from the start too: test_recorder.py
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46, 45, 43]     # 0.5.3's slots, in LABELS' order
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE", "DSP SAMPLE", "SAMPLER"]
 USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
-ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER"]   # the machines' services, the mod's other five; then USERS, and the core's own
+ITEMS = LABELS + ["SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER", "MODULATION"]   # the machines' services, the mod's other six; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i if i < 6 else 20 + i) for i in range(8)]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10),
-          make_blob("render", ins=36, outs=2, cost=2, size=3100, salt=11)]
+          make_blob("render", ins=36, outs=2, cost=2, size=3100, salt=11),
+          make_blob("control", cost=2, size=3200, salt=12)]
 
 
 def zip_of(index):
@@ -132,6 +133,7 @@ class Box:
             self.lib.trk_tick(None)
             self.lib.pl_tick(None)
             self.lib.rec_tick(None)
+            self.lib.md_tick(None)
 
     def of(self, name, since=0):
         """the messages of that name, without the core's own requests and routes (owner 1)"""
