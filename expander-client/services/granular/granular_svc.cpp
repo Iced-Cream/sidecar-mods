@@ -9,10 +9,11 @@
 // read from expander-core's box pool as DSP SAMPLE does (common/row_slots.h; a trig waits up to 250 ms for it,
 // kLateMs). A file plays its first 2^22 frames, as upstream's pool RAM held it.
 //
-// Live sources. The twelve input ports are the Rytm's channels in the order of its stream: MAIN L/R, BD SD RS BT LT MT
-// CH CY, AUDIO IN L/R; the mod routes the ones in use. The voice records its source into its own ring while it has a
-// live row (so it renders then, note or none), in upstream's 16 bits. The ring is wanted memory: without it live rows
-// are silent and the rest plays.
+// Live sources. The twelve input ports are the Rytm's channels: AUDIO IN L/R, then the rest in the order of its stream,
+// MAIN L/R, BD SD RS BT LT MT CH CY. AUDIO IN is on LIVE IN's two ports, because the mod routes channels into a track's
+// voice group, where a port's number is the same for every machine the track has loaded. The voice records its source
+// into its own ring while it has a live row (so it renders then, note or none), in upstream's 16 bits. The ring is
+// wanted memory: without it live rows are silent and the rest plays.
 //
 // ANIM runs on CLOCK (exb_clock) while the box plays, and on at the last tempo when it does not, as upstream's LFO clock.
 //
@@ -373,9 +374,8 @@ struct Gran {
     }
     if (was_frozen) was_frozen = false, seam();
     for (int j = 0; j < kN; ++j) {
-      int16_t c = src == 0 ? (int16_t)(((s32(in[10][j]) >> 1) + (s32(in[11][j]) >> 1)) >> 16)
-                : src == 1 ? (int16_t)(((s32(in[0][j]) >> 1) + (s32(in[1][j]) >> 1)) >> 16)
-                           : (int16_t)(s32(in[src][j]) >> 16);
+      int16_t c = src < 2 ? (int16_t)(((s32(in[2 * src][j]) >> 1) + (s32(in[2 * src + 1][j]) >> 1)) >> 16)
+                          : (int16_t)(s32(in[src + 2][j]) >> 16);
       float x = c * (1.0f / 32768.0f);
       if (k.fb > 0) x = soft(x + k.fb * fbb[j]);
       if (seam_in) {
@@ -739,8 +739,9 @@ const exb_render kRender = {EXB_IF, init, make, process, stress, nullptr};
 EXB_DESC = {.name = "GRANULAR", .version = 1, .kind = EXB_KIND_RENDER, .in_count = kIns, .out_count = 2, .queue = 64,
             .inst_bytes = sizeof(Inst) + 64, .shared_bytes = kSharedBytes,
             .inst_want = sizeof(Inst) + kRingBytes + 128};
-EXB_PORTS = {{"MAIN L", 0}, {"MAIN R", EXB_PORT_PAIR}, {"BD", 0}, {"SD", 0}, {"RS CP", 0}, {"BT", 0}, {"LT", 0},
-             {"MT HT", 0}, {"CH OH", 0}, {"CY CB", 0}, {"AUDIO IN L", 0}, {"AUDIO IN R", EXB_PORT_PAIR},
+constexpr uint32_t T = EXB_PORT_LATER;   // recorded, and heard as grains: so a track may take its own channel, or MAIN
+EXB_PORTS = {{"AUDIO IN L", T}, {"AUDIO IN R", T | EXB_PORT_PAIR}, {"MAIN L", T}, {"MAIN R", T | EXB_PORT_PAIR}, {"BD", T},
+             {"SD", T}, {"RS CP", T}, {"BT", T}, {"LT", T}, {"MT HT", T}, {"CH OH", T}, {"CY CB", T},
              {"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 #define P(n, d) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}
 #define S(n, d, k) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_STEP, .steps = k, .lo = 0, .hi = 16383}

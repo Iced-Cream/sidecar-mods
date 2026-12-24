@@ -7,7 +7,7 @@
 #                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
 # EXPANDER_CORE is an expander-core checkout with P9 to P16 of a machine (0.14.0), RUNTIME expander-runtime at the commit its
-# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word and core_sample_list_close).
+# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close and CORE_MACHINE_SHARE).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
 ELEK ?= ../../../../elekloader/elekloader/sdk/include
@@ -37,7 +37,7 @@ live: all
 	$(MAKE) -C $(RUNTIME) all
 	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb build/host/boxpool.exb
 	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
-	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler sendfx trackout play library recorder modulation)
+	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler granular livein chop msamp sendfx trackout play library recorder modulation)
 	$(MAKE) -C ../../plugins EXPANDER_RUNTIME=$(abspath $(RUNTIME)) sc_acid ufx_bbd
 	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py test_samples_live.py $(PYTEST_ARGS)
 

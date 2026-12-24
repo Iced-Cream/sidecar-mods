@@ -120,15 +120,15 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
   return 0;
 }
 // The runtime's locks: the value that plays, written down where it changes; a knob moved under one waits for its end
-static int locked[TRACKS][8][16];   // the lock + 1, 0 none
+static int locked[TRACKS][8][18];   // the lock + 1, 0 none
 static int my_lock(int inst, int index, int value, int delay) {
   int t = inst / 100, k = inst % 100;
-  if (inst < 0 || t >= TRACKS || k >= granted[t] || index < 0 || index > 15 || value < EXB_UNLOCK || value > 16383)
+  if (inst < 0 || t >= TRACKS || k >= granted[t] || index < 0 || index > 17 || value < EXB_UNLOCK || value > 16383)
     return printf("%lld bad lock %d %d %d\n", (long long)frame, inst, index, value), -1;
   int was = locked[t][k][index];
   locked[t][k][index] = value + 1;
   if (value == EXB_UNLOCK && !was) return 0;
-  return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? box_param[t][index] : value, 0, 0, delay);
+  return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? index < 16 ? box_param[t][index] : 0 : value, 0, 0, delay);
 }
 // The box's keys, the OS's codes with the names its profile gives them (expander-core box/ar2/profile.toml): the code on
 // the wire is the place in this list

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* box/samples.c - DSP SAMPLE and SAMPLER on the Rytm (port plan WP5.1), included by sidecar.c before midi.c.
+/* box/samples.c - the sample machines on the Rytm (port plan WP5.1, WP5.2), included by sidecar.c before midi.c.
  *
  * Upstream 0.5.3's machines 45 and 43 (sidecar-mods a24720d, 0021's "DSP SAMPLE" and 0026's SAMPLER). They play a row of the
  * project's SAMPLES pool, which Library loads into expander-core's box sample pool, and have sixteen values: P1..P8 the
@@ -13,9 +13,24 @@
  * The sample words keep stock's SMPL records, so p-locks, LFOs, CCs and storage stay stock's; the faces here name them. SMP is
  * the row's index (value) and bank (the fraction's top three bits): a turn moves the index and keeps the bank.
  * What the words hold as a track changes between a sample, the MIDI machine and these is midi.c's swap.
+ *
+ * Machines 47 GRANULAR, 48 LIVE IN, 49 CHOP and 52 MULTISAMPLE (0026's cu_grk, cu_lik, cu_cpk, cu_srck) have their P1..P8 on
+ * the SRC page as every machine (sidecar.c) and P9..P16 on the SMPL page, by the tables here:
+ *
+ *            SRC, A..H                              SMPL
+ *   47       SRC POS SPRY SIZE DENS PRND REV WIN    ATK REL HOLD ANIM / CHD INV SPR VOI
+ *   48       INPT GAIN GATE HOLD MON ATK DEC SUS    REL
+ *   49       SRC SLC TUNE MRPH SEED NBR VEL LEV     STUT SLEN TAPE TTIM / ATK DEC DIR LOOP
+ *   52       INST VEL LEV RTRG ATK DEC SUS REL      TUNE FINE STRT LOOP / CHD INV SPR VOI
+ *
+ * Two of them hear the Rytm: smp_routes, at the end.
  */
 #define SM_DSPS 45
 #define SM_SAMPLER 43
+#define SM_GRANULAR 47
+#define SM_LIVEIN 48
+#define SM_CHOP 49
+#define SM_MSAMP 52
 #define SM_REC 39                       /* stock's SMPL page records 39..46: the sound's words 17..24 in order */
 #ifndef SM_SRC_IDS                      /* machine m's record ids on the SRC page's A..H (core-ar2 machines.c); the host test gives its own */
 #define SM_SRC_IDS(m) ((int32_t *)(0x40288028u + 0x24u * (unsigned)(m) + 4))
@@ -24,21 +39,116 @@
 #define SM_FINE(id) (*(volatile int32_t *)(0x401bfbc8u + 0x34u * (unsigned)(id) + 0x14))
 #endif
 
-static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }
+static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }          /* P11 is SMP */
+static int sm_own(int m) { return m == SM_GRANULAR || m == SM_LIVEIN || m == SM_CHOP || m == SM_MSAMP; }
 static int sm_machine(const void *snd) { return snd ? ((const uint8_t *)snd)[SC_LIVE_MACHINE] : -1; }
 static const uint8_t *sm_sound(int t) {
   void *pat = core_current_pattern_item();
   return pat && t >= 0 && t < 12 ? core_pattern_sound(pat, t) : 0;
 }
-static int sm_here(void) { int m = sm_machine(sm_sound(core_current_track())); return sm_slot(m) ? m : 0; }
+static int sm_here(void) { int m = sm_machine(sm_sound(core_current_track())); return sm_slot(m) || sm_own(m) ? m : 0; }
+
+/* --- the four's second page, and what their values read ------------------------------------------------------------------ */
+
+enum { V_LOOK, V_NUM, V_BI, V_ROW, V_ONOFF, V_LOOP, V_CHD, V_INV, V_SPR, V_VOI, V_WIN, V_FRZ, V_ANIM, V_INPT, V_MON, V_GATE,
+       V_SLC, V_SEMI, V_PCT, V_SEED, V_STUT, V_OWN, V_TAPE, V_DIR, V_CLOOP, V_DEC };
+/* value v (8.8) as 0.5.3 writes it (0026's cu_text); V_LOOK: the look's own */
+static int sm_value(int kind, int32_t v, char *buf) {
+  static const char onoff[2][4] = { "OFF", "ON" }, loop[3][5] = { "AUTO", "OFF", "ON" };
+  static const char chd[16][5] = { "OFF", "MAJ", "MIN", "SUS2", "SUS4", "7", "MAJ7", "MIN7", "DIM", "AUG", "6", "MIN6", "9", "ADD9", "MIN9", "5" };
+  static const char win[4][6] = { "HANN", "TRI", "TUKEY", "PERC" };
+  static const char anim[8][5] = { "8BAR", "4BAR", "2BAR", "1BAR", "1/2", "1/4", "1/8", "1/16" };
+  static const char inpt[4][4] = { "L", "R", "L+R", "STR" }, mon[2][5] = { "ALW", "TRIG" };
+  static const char tape[4][5] = { "SLC", "OFF", "STOP", "SPIN" }, dir[3][4] = { "SLC", "FWD", "REV" };
+  static const char cloop[4][5] = { "SLC", "OFF", "FWD", "PING" };
+  int bank = v >> 5 & 7, n = 0;
+  if (v < 0) v = 0;
+  v = v >> 8 > 127 ? 127 : v >> 8;
+  switch (kind) {
+  case V_NUM: return sc_num(buf, 0, v, 1);
+  case V_BI: case V_SEMI:
+    v = kind == V_BI ? v - 64 : v >= 64 ? ((v - 64) * 48 + 63) / 126 : -(((64 - v) * 48 + 63) / 126);
+    if (v) buf[n++] = v < 0 ? '-' : '+';
+    return sc_num(buf, n, v < 0 ? -v : v, 1);
+  case V_ROW:                                           /* bank A..H and its index; the rows' names are to come */
+    if (!v) return sc_put(buf, onoff[0]);
+    buf[0] = (char)('A' + bank);
+    return sc_num(buf, 1, v, 3);
+  case V_ONOFF: return sc_put(buf, onoff[v >= 64]);
+  case V_LOOP: return sc_put(buf, loop[(v * 3) >> 7]);
+  case V_CHD: return sc_put(buf, chd[v < 16 ? v : 0]);
+  case V_INV: sc_put(buf, "INV"); return sc_num(buf, 3, v < 4 ? v : 0, 1);
+  case V_SPR: sc_put(buf, "SPR"); return sc_num(buf, 3, v < 3 ? v : 0, 1);
+  case V_VOI: return v >= 1 && v <= 6 ? sc_num(buf, 0, v, 1) : sc_put(buf, loop[0]);
+  case V_WIN: return sc_put(buf, win[v >> 5]);
+  case V_FRZ: return v < 120 ? sc_num(buf, 0, v * 99 / 119, 1) : sc_put(buf, "FRZ");
+  case V_ANIM: return sc_put(buf, v ? anim[v >> 4] : onoff[0]);
+  case V_INPT: return sc_put(buf, inpt[v >> 5]);
+  case V_MON: return sc_put(buf, mon[v >> 6]);
+  case V_GATE:                                          /* -80 to -20 dB */
+    if (!v) return sc_put(buf, onoff[0]);
+    buf[0] = '-';
+    sc_num(buf, 1, 80 - ((v - 1) * 60 + 63) / 126, 2);
+    buf[3] = 'D'; buf[4] = 'B'; buf[5] = 0;
+    return 1;
+  case V_SLC: return sc_num(buf, 0, v / 2 + 1, 1);
+  case V_PCT:
+    sc_num(buf, 0, (v * 100 + 63) / 127, 1);
+    while (buf[n]) n++;
+    buf[n] = '%'; buf[n + 1] = 0;
+    return 1;
+  case V_SEED: return v ? sc_num(buf, 0, v, 1) : sc_put(buf, onoff[0]);
+  case V_STUT:
+    if (v < 8) return sc_put(buf, tape[0]);
+    buf[0] = 'X';
+    return sc_num(buf, 1, (v >> 3) + 1, 1);
+  case V_DEC: if (v == 127) return sc_put(buf, "HOLD");  /* fallthrough */
+  case V_OWN: return v ? sc_num(buf, 0, v, 1) : sc_put(buf, tape[0]);   /* 0: the slice's own setting */
+  case V_TAPE: return sc_put(buf, tape[v >> 5]);
+  case V_DIR: return sc_put(buf, dir[(v * 3) >> 7]);
+  case V_CLOOP: return sc_put(buf, cloop[v >> 5]);
+  }
+  return 0;
+}
+
+/* a knob of the SMPL page. A list by index (CHD ..) ends at its last entry; look 41 draws the text in the graphic's place */
+struct sm_knob { char label[5], name[13]; uint16_t look; uint8_t text, def, max; };
+#define SM_LOOK_BI 40
+#define SM_LOOK_NAME 41
+#define SM_CHORD { "CHD", "Chord", SM_LOOK_NAME, V_CHD, 0, 15 }, { "INV", "Inversion", SM_LOOK_NAME, V_INV, 0, 3 }, \
+                 { "SPR", "Spread", SM_LOOK_NAME, V_SPR, 0, 2 }, { "VOI", "Voices", SM_LOOK_NAME, V_VOI, 0, 6 }
+#define SM_UNUSED { "-", "-", LOOK_DIAL, V_NUM, 0, 127 }
+static const struct sm_knob sm_granular[8] = {
+  { "ATK", "Attack", LOOK_DIAL, V_NUM, 10, 127 }, { "REL", "Release", LOOK_DIAL, V_NUM, 60, 127 },
+  { "HOLD", "Hold/Freeze", LOOK_DIAL, V_FRZ, 0, 127 }, { "ANIM", "Animate", SM_LOOK_NAME, V_ANIM, 0, 127 }, SM_CHORD };
+static const struct sm_knob sm_livein[8] = {
+  { "REL", "Release", LOOK_DIAL, V_NUM, 77, 127 }, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED };
+static const struct sm_knob sm_chop[8] = {
+  { "STUT", "Stutter", SM_LOOK_NAME, V_STUT, 0, 127 }, { "SLEN", "Stutter Len", LOOK_DIAL, V_OWN, 0, 127 },
+  { "TAPE", "Tape", SM_LOOK_NAME, V_TAPE, 0, 127 }, { "TTIM", "Tape Time", LOOK_DIAL, V_OWN, 0, 127 },
+  { "ATK", "Attack", LOOK_DIAL, V_OWN, 0, 127 }, { "DEC", "Decay", LOOK_DIAL, V_DEC, 0, 127 },
+  { "DIR", "Direction", SM_LOOK_NAME, V_DIR, 0, 127 }, { "LOOP", "Loop", SM_LOOK_NAME, V_CLOOP, 0, 127 } };
+static const struct sm_knob sm_msamp[8] = {
+  { "TUNE", "Tune", SM_LOOK_BI, V_BI, 64, 127 }, { "FINE", "Fine Tune", SM_LOOK_BI, V_BI, 64, 127 },
+  { "STRT", "Start", LOOK_DIAL, V_NUM, 0, 127 }, { "LOOP", "Loop", SM_LOOK_NAME, V_LOOP, 0, 127 }, SM_CHORD };
+static const struct sm_knob *sm_second(int m) {
+  return m == SM_GRANULAR ? sm_granular : m == SM_LIVEIN ? sm_livein : m == SM_CHOP ? sm_chop : m == SM_MSAMP ? sm_msamp : 0;
+}
 
 /* --- the pages ---------------------------------------------------------------------------------------------------------- */
 
 static struct core_page sm_dsps_page = { 4, "SD SAMPLE", { SM_REC, SM_REC + 1, SM_REC + 3, 0, SM_REC + 4, SM_REC + 5, SM_REC + 6, SM_REC + 7 } };
 static const struct core_page sm_sampler_page = { 4, "SAMPLER", { 0, 0, 0, 0, 0, 0, 0, 0 } };
+#define SM_PAGE(nm) { 4, nm, { SM_REC, SM_REC + 1, SM_REC + 2, SM_REC + 3, SM_REC + 4, SM_REC + 5, SM_REC + 6, SM_REC + 7 } }
+static const struct core_page sm_granular_page = SM_PAGE("GRANULAR"), sm_chop_page = SM_PAGE("CHOP"), sm_msamp_page = SM_PAGE("MULTISAMP");
+static const struct core_page sm_livein_page = { 4, "LIVE IN", { SM_REC, 0, 0, 0, 0, 0, 0, 0 } };
 static const struct core_page *sm_info(int32_t page) {
   int m = sm_here();
   (void)page;
+  if (m == SM_GRANULAR) return &sm_granular_page;
+  if (m == SM_LIVEIN) return &sm_livein_page;
+  if (m == SM_CHOP) return &sm_chop_page;
+  if (m == SM_MSAMP) return &sm_msamp_page;
   return m == SM_DSPS ? &sm_dsps_page : m == SM_SAMPLER ? &sm_sampler_page : 0;
 }
 const struct core_page_fn sm_page = { 4, sm_info }, sm_page2 = { 5, sm_info };
@@ -60,7 +170,7 @@ static void sm_pages(void) {
 /* SMP's record is stock's, for every track's sample: its p-locks keep the bank (and take two of the pattern's 72 lock rows)
    only while the selected track, the one knobs lock on, plays one of these. Each tick. */
 static void sm_fine(void) {
-  int f = sm_here() != 0;
+  int f = sm_slot(sm_here());
   if (SM_FINE(SM_REC + 2) != f) SM_FINE(SM_REC + 2) = f;
 }
 
@@ -107,7 +217,15 @@ static const struct core_knob_face *sm_face(int32_t id, void *sound) {
   static struct core_knob_face f[3];
   const uint8_t *snd = sound ? sound : sm_sound(core_current_track());
   int k = id - SM_REC, m = sm_machine(snd);
-  if (k < 0 || k > 7 || !sm_slot(m)) return 0;
+  if (k < 0 || k > 7) return 0;
+  if (sm_own(m)) {
+    static struct core_knob_face own[8];
+    const struct sm_knob *n = &sm_second(m)[k];
+    own[k].label = n->label; own[k].name = n->name; own[k].look = n->look;
+    own[k].min = 0; own[k].max = n->max << 8; own[k].def = n->def << 8;
+    return &own[k];
+  }
+  if (!sm_slot(m)) return 0;
   if (k == 2) {                                         /* OFF to 127 of the bank it is in: a turn stays in it at both ends */
     static struct core_knob_face smp;
     smp.label = sm_dsps_faces[2].label; smp.name = sm_dsps_faces[2].name;
@@ -130,15 +248,38 @@ const struct core_knob_faces sm_faces = { SM_REC, SM_REC + 7, sm_face };
 
 static int sm_text(struct core_text *c) {
   int m = sm_here(), k = c->id - SM_REC, v = c->value;
+  if (m && sm_own(m) && k >= 0 && k <= 7) return sm_value(sm_second(m)[k].text, v, c->buf);
   if (!m || k < 2 || k > 6) return CORE_TEXT_PASS;
   if (v < 0) v = 0;
-  if (k == 2) {                                         /* the row: bank A..H and its index; the rows' names are to come */
-    if (v < 1 << 8) return sc_put(c->buf, "OFF");
-    c->buf[0] = (char)('A' + (v >> 5 & 7));
-    return sc_num(c->buf, 1, v >> 8, 3);
-  }
+  if (k == 2) return sm_value(V_ROW, v, c->buf);
   if (k == 3) return sc_put(c->buf, m == SM_SAMPLER ? sm_plays[sc_zone(v & ~0xff, 9)] : sm_modes[sc_zone(v & ~0xff, 7)]);
   if (k == 6 && v < 1 << 8 && m == SM_SAMPLER) return sc_put(c->buf, "OFF");
   return sc_num(c->buf, 0, v >> 8, 1);
 }
 const struct core_param sm_params = { SM_REC, SM_REC + 7, 0, 0, sm_text };
+
+/* --- what GRANULAR and LIVE IN hear ---------------------------------------------------------------------------------------- *
+ * The box's channels into the track's voice group while it has one of them loaded: AUDIO IN L and R on ports 0 and 1 for both,
+ * then MAIN L, R and the eight voices on 2 to 11 for GRANULAR, whose SRC picks one there (which row is which is Library's).
+ * A route into a group feeds every member with a port of that number, so a kit change needs no other route. From rec_tick. */
+#define SM_INS 12
+#define SM_CH_INPUT 10                  /* AUDIO IN L among the box's channels: MAIN L/R, the voices, AUDIO IN L/R */
+_Static_assert(SM_NROUTES == SM_INS * XR_TRACKS, "sidecar.c's count of the inputs' routes");
+static int sm_loaded(int t, int m) {    /* the track's group has machine m */
+  const struct xl_req *r = &sc_reqs[t];
+  int k;
+  for (k = 0; k < r->nparts; k++) if (r->parts[k].item == sc_machines[m].item) return 1;
+  return 0;
+}
+static void smp_routes(void) {
+  int t, k;
+  for (t = 0; t < XR_TRACKS; t++) {
+    uint16_t g = trk[t].group;
+    int all = g != XW_NONE14 && sm_loaded(t, SC_GRANULAR), in = all || (g != XW_NONE14 && sm_loaded(t, SC_LIVEIN));
+    for (k = 0; k < SM_INS; k++) {
+      struct xw_end ch = { 0, (uint16_t)(k < 2 ? SM_CH_INPUT + k : k - 2), 0 }, to = { 1, g, (uint8_t)k };
+      sc_routes[SM_ROUTE + SM_INS * t + k].gain = XW_GAIN_UNITY;
+      trk_route(SM_ROUTE + SM_INS * t + k, k < 2 ? in : all, ch, to);
+    }
+  }
+}

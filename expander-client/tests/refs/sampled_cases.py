@@ -80,7 +80,7 @@ def granular(refs):
     for k in range(8):
         lines += report(12000 + 1200 * k, b, 60 + k, 90)
     out.append(("machines/granular_switch", 48000, lines + report(24000, c) + ["release 30000 67"], 2))
-    live = [f"in {c} {d / 'live12.wav'} {c}" for c in range(12)]
+    live = [f"in {(c + 2) % 12} {d / 'live12.wav'} {c}" for c in range(12)]   # port 0 is the stream's channel 10, AUDIO IN L
     for name, st, p in [
             ("live_in", False, [row_h(1), 0, 10, 40, 80, 0, 0, 0, 5, 40, 0, 0]),
             ("live_main_back", False, [row_h(2), 60, 30, 40, 80, 20, 30, 0, 5, 40, 0, 0]),

@@ -74,7 +74,7 @@ def test_an_assigned_plugin_plays_and_a_cleared_slot_is_silent(w):
     assert max(hears(w)) < QUIET
     asks(w, "um=assign:1:sc.acid")
     w.sim.run(2500)
-    assert reports(w).get(0) == 1 and w.lib.sc_name(8).decode() == "ACID", why(w)
+    assert reports(w).get(0) == 1 and w.lib.sc_name(12).decode() == "ACID", why(w)
     w.lib.sc_set_machine(SD, U1)
     w.sim.run(500)
     trigs(w, "ACID")
@@ -83,7 +83,7 @@ def test_an_assigned_plugin_plays_and_a_cleared_slot_is_silent(w):
     asks(w, "um=clear:1")
     w.sim.run(1500)
     trigs(w, "ACID")
-    assert max(hears(w)) < QUIET and w.lib.sc_name(8).decode() == "USER 1 ---"
+    assert max(hears(w)) < QUIET and w.lib.sc_name(12).decode() == "USER 1 ---"
 
 
 def test_a_sound_made_with_another_plugin_is_silent(w):
@@ -96,14 +96,14 @@ def test_a_sound_made_with_another_plugin_is_silent(w):
     w.lib.sc_tag_set(SD, w.lib.sc_tag(SD) ^ 1)
     w.sim.run(500)
     trigs(w, "ACID")
-    assert max(hears(w)) < QUIET and w.lib.sc_name(8).decode() == "!ACID"
+    assert max(hears(w)) < QUIET and w.lib.sc_name(12).decode() == "!ACID"
 
 
 def test_a_plugin_the_card_lacks_is_told_to_library(w):
     installs(w, "sc_acid", "machine", "sc.acid", "ACID", other=b"!")
     asks(w, "um=assign:1:sc.acid")
     w.sim.run(2500)
-    assert reports(w).get(0) == 2 and w.lib.sc_name(8).decode() == "!ACID"
+    assert reports(w).get(0) == 2 and w.lib.sc_name(12).decode() == "!ACID"
 
 
 def test_a_user_effect_is_heard_on_the_fx_return(w):

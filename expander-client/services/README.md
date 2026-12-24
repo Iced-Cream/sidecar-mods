@@ -100,6 +100,11 @@ is the control service's (WP5.2), which these messages are the seam to:
 | MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back; `'M' 'A'` LIBRARY's answer | `'M' 'W'` the row it has, and whether its instrument is here |
 | LIVE IN | - | `'L' 'S'` input level, gate, guard |
 
+GRANULAR's inputs are the box's AUDIO IN L and R (0, 1, the same ports as LIVE IN's, because a voice group's machines share the
+numbers), MAIN L and R, then the eight voices. All are `EXB_PORT_LATER`: recorded, and played back only as grains, so the runtime
+lets a track's own channel or MAIN in. CHOP's LANE is set by Play around each note its sequencer or arpeggiator plays; the Rytm's
+trigs and the pads play SLC and up from note 60.
+
 GRANULAR and CHOP also speak LIBRARY's messages (below) for the row in SRC, as the sample machines do for SMP. MULTISAMPLE
 gets its instrument from LIBRARY too, regions and pool slots, and drops one that did not come whole and asks again.
 
@@ -764,7 +769,7 @@ modulated values, step locks are kept, controllers arrive by note routes.
   starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
   too), or the note stops.
 - **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's; slice maps are
-  not there yet, so CHOP plays GRID 16. None of the four is wired into the client yet.
+  there (`slices.cpp`), their editor's page on the Rytm is not. The client has all four (`../box/README.md`).
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's

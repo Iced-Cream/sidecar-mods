@@ -94,6 +94,20 @@ def instances():
     check("no instances: nothing is sent", not ons(log) and not [w for w in log if w[1] == "bad"], log)
 
 
+def chop():
+    """CHOP's notes are slices when the sequencer plays them (LANE), and all on its one instance"""
+    head = "machine 1 0x18\ngrant 1 4\nframes 96000\n"
+    log = run(head + "480 edit seq=track:1:on\n480 edit seq=step:1:1:0:100\n480 edit seq=step:1:1:5:100\n4800 play\n90000 stop\n")
+    words = [(w[1], w[3]) for w in log if w[1] in ("on", "param") and (w[1] == "on" or w[3] == "17")]
+    values = [float(w[4]) for w in log if w[1] == "param" and w[3] == "17"]
+    n = ons(log)
+    check("CHOP: a step's notes are its slices, each a trig of its one instance with LANE on, and off again behind it",
+          {o[3] for o in n} == {"@1.0"} and {o[1] for o in n} == {0, 5} and len(values) == 2 * len(n)
+          and words[:3] == [("param", "17"), ("on", words[1][1]), ("param", "17")] and values[1] == 0 < values[0], words[:6])
+    check("CHOP: each slice is released by its own note", {o[1] for o in offs(log)} == {0, 5}, offs(log))
+    check("CHOP: Play asks for one instance of it", all(b[0] == 1 for _, b in tells(log, "66")), tells(log, "66"))
+
+
 def counts():
     head = "machine 1 0x00\nmachine 2 0x4a\nmachine 3 0x4a\nframes 96000\n"
     said = lambda log: [b for _, b in tells(log, "66")]
@@ -446,7 +460,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, counts, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
+    for part in (pads, trigs, counts, chop, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
         part()
     sys.exit(failed > 0)
 

@@ -258,11 +258,12 @@ def test_a_runtime_that_goes_gives_the_tracks_back(p):
     on(p, 0, 0)
     tracks(p, 1)
     assert p.lib.sc_play(2) == 1
+    mark = len(p.box.sent)                                        # the new runtime numbers its instances anew
     p.pi.restart()
     p.sim.run(100)
     assert p.sim.until(lambda: p.lib.sc_play(0) == 0, 20_000) and p.lib.sc_play(2) == 0 and p.lib.sc_play(3) == 0
     p.sim.run(20_000)
-    assert told(p)[-1][0] == HELLO                                # the new one is asked again
+    assert told(p, mark)[-1][0] == HELLO                          # the new one is asked again
     tracks(p, 1, flags=2)
     assert p.lib.sc_play(2) == 1
 

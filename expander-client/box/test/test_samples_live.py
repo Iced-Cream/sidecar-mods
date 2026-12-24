@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A sample from the card to a track's way into the Rytm, with everything real but the Rytm: the client mod, Library, BOX POOL,
-DSP SAMPLE and SAMPLER on expander-runtime's C runtime. Skipped without the host builds (test/Makefile, `live`)."""
+the sample machines on expander-runtime's C runtime. Skipped without the host builds (test/Makefile, `live`)."""
 import array
 import math
 import wave
@@ -9,17 +9,24 @@ import pytest
 
 import test_client as tc
 from test_client import CORE, NONE14, blk
-from test_play_live import installed, w, why  # noqa: F401  (it skips the module where there is no runtime)
+from test_play_live import installed, scale, w, why  # noqa: F401  (it skips the module where there is no runtime)
 from test_users_live import LOUD, QUIET, SD, SD_VOICE, asks
 
 POOL = CORE / "services" / "build" / "host" / "boxpool.exb"
 if not POOL.exists():
     pytest.skip("`make live` runs these", allow_module_level=True)
-DSPS, SAMPLER = 45, 43
+DSPS, SAMPLER, GRANULAR, LIVEIN, CHOP, MSAMP = 45, 43, 47, 48, 49, 52
 SMP = 19                                                          # the sound's index of the sample's word
 HZ, RATE = 480, 48000
 #        LEV      P1..P7: ENG STR BRI DMP MIX SEED TUN           TUN FIN SMP MOD STA END LOP LEV
 WORDS = [100, 45, 64, 64, 64, 0, 64, 64, 64, 64, 0, 0, 0, 120, 0, 100]
+
+
+SLICE = 6000                                                      # frames
+
+
+def tone(k):
+    return 400 + 80 * k
 
 
 FILES = {"tone": (1.0, HZ), "high": (1.0, 2 * HZ), "long": (8.0, HZ)}
@@ -32,6 +39,10 @@ def pool(monkeypatch, tmp_path):
     monkeypatch.setenv("PLAT_HOST_MEMORY", "768")                 # the pool takes 256 MB at the least
     folder = tmp_path / "card" / "Expander" / "shared" / "Samples"
     folder.mkdir(parents=True)
+    with wave.open(str(folder / "steps.wav"), "wb") as f:         # sixteen tones, one each of CHOP's slices (no map: 1/16 each)
+        f.setparams((1, 2, RATE, 0, "NONE", ""))
+        f.writeframes(array.array("h", (round(16000 * math.sin(2 * math.pi * tone(n // SLICE) * n / RATE)) for n in range(16 * SLICE))).tobytes())
+    (folder / "keys.sfz").write_text("<region> sample=tone.wav lokey=0 hikey=127 pitch_keycenter=60\n")
     for name, (seconds, hz) in FILES.items():
         with wave.open(str(folder / f"{name}.wav"), "wb") as f:
             f.setparams((1, 2, RATE, 0, "NONE", ""))
@@ -117,3 +128,114 @@ def test_a_row_locked_on_a_step_plays_its_own_sample(w):
     hit(w, 2, 1500)                                               # the first time it may still have to be read
     assert pitch(hit(w, 2, 1500)[SD_VOICE]) == pytest.approx(2 * HZ, rel=0.01)
     assert pitch(hit(w, 1, 1500)[SD_VOICE]) == pytest.approx(HZ, rel=0.01)
+
+
+# --- GRANULAR, LIVE IN, CHOP and MULTISAMPLE: P1..P8 on the SRC page, P9..P16 on the SMPL page -------------------------------
+
+#              P8   P1..P7                            P9..P16
+FOUR = {GRANULAR: [0, 1, 64, 0, 64, 64, 0, 0] + [0, 60, 0, 0, 0, 0, 0, 0],
+        LIVEIN: [127, 80, 64, 0, 28, 0, 0, 77] + [40, 0, 0, 0, 0, 0, 0, 0],
+        CHOP: [100, 1, 0, 64, 0, 0, 0, 64] + [0] * 8,
+        MSAMP: [64, 1, 127, 100, 0, 64, 64, 64] + [64, 64, 0, 0, 0, 0, 0, 0]}
+
+
+CLICK = 1 << 29
+
+
+def four(w, slot):
+    w.lib.fc_select(SD)
+    w.lib.sc_set_machine(SD, slot)
+    w.sim.run(2000)
+
+
+def plays(w, slot, ms=900, note=60, **over):
+    words = list(FOUR[slot])
+    for k, v in over.items():
+        words[int(k[1:]) & 7 if int(k[1:]) < 9 else int(k[1:]) - 1] = v
+    at = len(w.pi.heard(0)[0])
+    w.lib.fc_voice(SD_VOICE - 4, SD, 1, 110, 0, blk(*(v << 8 for v in words)), note)
+    w.sim.run(ms)
+    out = w.pi.heard(0, at)
+    assert max(v for n, v in enumerate(loud(out)) if n != SD_VOICE) < QUIET
+    return out[SD_VOICE]
+
+
+def peak(c):
+    return max(map(abs, c), default=0)
+
+
+def sounding(c):
+    on = [n for n, v in enumerate(c) if abs(v) > QUIET]
+    return c[on[0] + 480:on[-1] - 480]
+
+
+def test_granular_plays_a_row_of_the_pool(w):
+    four(w, GRANULAR)
+    assert peak(plays(w, GRANULAR)) < QUIET                        # the row is empty yet
+    fill(w, 1, "tone")
+    assert peak(plays(w, GRANULAR)) > LOUD, why(w)
+    assert peak(plays(w, GRANULAR, p1=0, ms=3000)[-RATE:]) < QUIET  # OFF, once the grains have gone
+
+
+@pytest.mark.parametrize("name,channel", [("IN", 10), ("MAIN", 0), ("SD", 3), ("CY-CB", 9)])
+def test_granular_hears_the_rytm_by_its_row(w, name, channel):
+    four(w, GRANULAR)
+    said = asks(w, f"pool=smp:input:A001:{name}")
+    assert "row" not in said and "TYPE" not in said, said
+    w.sim.run(1000)
+    assert peak(plays(w, GRANULAR)) < QUIET                        # nothing to hear
+    w.pi.input(0, channel, 200, CLICK)
+    assert peak(plays(w, GRANULAR)) > QUIET, why(w)
+    w.pi.input(0, channel, 0, 0)
+    w.sim.run(3000)
+    w.pi.input(0, 5, 200, CLICK)                                  # another voice of the Rytm's
+    assert peak(plays(w, GRANULAR)) < QUIET
+
+
+def test_live_in_passes_audio_in(w):
+    four(w, LIVEIN)
+    assert peak(plays(w, LIVEIN)) < QUIET
+    w.pi.input(0, 10, 200, CLICK)
+    assert peak(plays(w, LIVEIN, p1=0)) > QUIET, why(w)            # INPT L
+    assert peak(plays(w, LIVEIN, p1=40, ms=2000)[-RATE // 2:]) < QUIET   # R
+
+
+def test_chops_trig_plays_slc_and_the_notes_from_there(w):
+    four(w, CHOP)
+    fill(w, 1, "steps")
+    plays(w, CHOP)                                                # the first time it may still have to be read
+    for knob, note, k in ((0, 60, 0), (8, 60, 4), (0, 63, 3)):    # SLC counts in twos: 8 is slice 5
+        c = sounding(plays(w, CHOP, p2=knob, note=note, ms=600))
+        assert pitch(c) == pytest.approx(tone(k), rel=0.02), (knob, note)
+        assert len(c) < SLICE
+
+
+def test_a_sequenced_step_on_chop_plays_the_slice_of_its_note(w):
+    """The step's note is 60: with sixteen slices the 13th, where a trig of the Rytm's plays the first"""
+    scale(w)
+    four(w, CHOP)
+    fill(w, 1, "steps")
+    w.tap("UP", "TRIG")
+    w.sim.run(300)
+    w.tap("YES")
+    w.sim.run(1000)
+    assert w.said(0x2E)[-1][2:4] == [1 << SD, 0]
+    w.tap("T1")
+    w.lib.fc_voice(1, SD, 0, 0, 0, blk(*(v << 8 for v in FOUR[CHOP])), 60)
+    w.sim.run(1500)                                               # the row is read
+    at = len(w.pi.heard(0)[0])
+    w.play(8)
+    c = w.pi.heard(0, at)[SD_VOICE]
+    assert peak(c) > LOUD, why(w)
+    assert pitch(sounding(c)) == pytest.approx(tone(12), rel=0.02)
+
+
+def test_multisample_plays_an_instrument_of_the_card(w):
+    four(w, MSAMP)
+    said = asks(w, "pool=inst:set:A001:/shared/Samples/keys.sfz")
+    assert "NO SUCH" not in said, said
+    w.sim.run(3000)
+    plays(w, MSAMP)
+    assert pitch(sounding(plays(w, MSAMP))) == pytest.approx(HZ, rel=0.02), why(w)
+    w.sim.run(1500)
+    assert pitch(sounding(plays(w, MSAMP, note=72, ms=400))) == pytest.approx(2 * HZ, rel=0.02)

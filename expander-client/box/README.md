@@ -14,10 +14,10 @@ is host-tested the same way, with the test in the service's place; neither an em
 
 | Part | Where | What |
 | --- | --- | --- |
-| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE and SAMPLER as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46, DSP SAMPLE 45, SAMPLER 43) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
+| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46, DSP SAMPLE 45, SAMPLER 43, GRANULAR 47, LIVE IN 48, CHOP 49, MULTISAMPLE 52) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
-| Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
+| Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -30,7 +30,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
-| Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -235,7 +235,7 @@ with the next kit that plays.
 The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
 return.
 
-It needs an expander-runtime with 256 routes a box: this mod's own go up to number 170. And one that knows `EXB_PORT_TAP`: an
+It needs an expander-runtime with 256 routes a box: this mod's own up to the recorder's end at number 170, and GRANULAR's and LIVE IN's follow ("The sample machines"). And one that knows `EXB_PORT_TAP`: an
 older one refuses the two routes to MAIN as a loop, because MAIN is also recorded, and takes play in silence.
 
 **Differences from 0.5.3**
@@ -248,7 +248,7 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
 is 40: when the Pi has no room it goes before any track does.
 
-**Not there yet**: the pages of CHOP.
+**Not there yet**: the pages of CHOP, where its RESAMPLE is asked for.
 
 ## Track OUT (`trackout.c`)
 
@@ -266,7 +266,7 @@ stays on the last drum track.
 | D | WID | 0 mono, 64 as rendered, 127 twice the side |
 
 LEV, PAN and WID play on PRE and POST only, as in 0.5.3. A knob moves one step a count, eight with FUNC; OUT moves as a
-list. E is DEC on 0.5.3 for DSP SAMPLE, a machine this mod does not have yet, and reads `-`.
+list. E is DEC on 0.5.3 for DSP SAMPLE and SAMPLER and the width for GRANULAR, which this page does not have yet, and reads `-`.
 
 **Where the values live.** Kit fields, one set for each of the eight voices (RS and CP share one, as do MT and HT, CH and OH,
 CY and CB), as in 0.5.3. They stay with the kit in its project, and read as their defaults (TRK, 100, C, 64) after a SysEx
@@ -286,7 +286,7 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
 
 - OUT is the service's parameter, and the machine is told to render in stereo or mono (its parameter 16). A route is there for
   each OUT that some kit of the project gives the voice (the mod looks through one kit a tick), since a kit's first note can't wait
-  for one. The box has 128 routes: twelve tracks that each use all three OUTs, with both send FX, take 126.
+  for one. Twelve tracks that each use all three OUTs, with both send FX, take 126 of the box's 256 routes.
 - **A kit change** (decided 2026-12-23): a track keeps the old kit's OUT, LEV, PAN and WID until its first note in the new kit,
   so a note that still rings stays where it is. The new values go ahead of that note's TRIG in the same audio block, marked as
   a hit's (`services/README.md`, HIT). 0.5.3 took them up to 50 ms after the change. They count at once when no such note
@@ -310,7 +310,6 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: GRANULAR, CHOP, MULTISAMPLE and LIVE IN.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -368,7 +367,7 @@ A sound lock to a MIDI sound on a track that is not on the machine sends nothing
 
 ## The sample machines (`samples.c`)
 
-DSP SAMPLE and SAMPLER play the samples of the project's list, as 0.5.3's do. The samples are on the Pi's card: Library puts them
+DSP SAMPLE, SAMPLER, GRANULAR and CHOP play the samples of the project's list, and MULTISAMPLE its instruments, as 0.5.3's do. The samples are on the Pi's card: Library puts them
 in the list (its web page, or `pool=smp:set:...`) and loads them into expander-core's box sample pool, and the voices play them from there.
 It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the voice's own sample silent).
 
@@ -376,25 +375,43 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | --- | --- | --- |
 | DSP SAMPLE (45) | SMP STR BRI DMP MIX SEED TUN LEV | SD SAMPLE: TUN FIN MOD ENG, STA END LOP LEV |
 | SAMPLER (43) | SMP STRT END PLAY TUNE FINE LOOP LEV | empty |
+| GRANULAR (47) | SRC POS SPRY SIZE DENS PRND REV WIN | ATK REL HOLD ANIM, CHD INV SPR VOI |
+| LIVE IN (48) | INPT GAIN GATE HOLD MON ATK DEC SUS | REL |
+| CHOP (49) | SRC SLC TUNE MRPH SEED NBR VEL LEV | STUT SLEN TAPE TTIM, ATK DEC DIR LOOP |
+| MULTISAMPLE (52) | INST VEL LEV RTRG ATK DEC SUS REL | TUNE FINE STRT LOOP, CHD INV SPR VOI |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
   to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
-  WAVETABLE's TBL does the same.
+  WAVETABLE's TBL, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
 - **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
-  the flag is set only while the selected track plays one of these two (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
+  the flag is set only while the selected track plays DSP SAMPLE or SAMPLER (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
 - **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.
 - **The words.** P9..P16 are the sound's sample words 17..24 on stock's own records 39 to 46, with names of this mod's, so p-locks,
   LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
 - **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
-  these two's, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
-- **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes these two
-  machines' entries at the first tick, after the core has placed its own.
+  those of DSP SAMPLE and SAMPLER, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
+  The other four have words of their own each, which start at 0.5.3's defaults.
+- **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
+  SAMPLER's entries at the first tick, after the core has placed its own.
+- **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected
+  track's machine (core-ar2's `CORE_MACHINE_SHARE`), as 0.5.3 does with records it writes over. Names, looks, ranges, defaults and
+  value texts are 0.5.3's (`test/test_sample_machines.py` reads them from its source); a list reads as a name in place of the dial.
+- **GRANULAR and LIVE IN hear the Rytm** (`smp_routes`). While a track has one loaded, AUDIO IN L and R go to ports 0 and 1 of its voice
+  group, and for GRANULAR also MAIN L and R (2, 3) and the eight voices (4 to 11). Routes 171 + 12 x track up. SRC picks one of
+  them when its row is a live source (`pool=smp:input:A001:MAIN`). GRANULAR may hear MAIN or its own track, as on 0.5.3, so what it
+  plays can come round. That needs an expander-runtime that knows `EXB_PORT_LATER`: an older one refuses those routes as a loop, and
+  such a row is silent.
+- **How many.** The rest of the mod uses 189 of the 256 routes at the very most, and GRANULAR 12 a track that has it loaded. Past
+  the 256th the highest tracks' GRANULAR lacks channels; their files play.
+- **CHOP and the sequencer.** A trig of the Rytm's plays slice SLC and the notes above 60 the ones after it. A step of Play's plays
+  the slice of its note, and a step's notes are a chord of slices (Play sets the service's LANE around them), as on 0.5.3.
 
 **Not there yet**
+- CHOP's page (the slice editor) with its RESAMPLE question. Without a map a sample has sixteen equal slices.
 - The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (the card browser, WP5.3 and 6.1). A bank
   other than A comes from the web page's list or a 0.5.3 sound.
-- DEC, OUT's decay for these two on PRE and POST.
+- DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.
 - Emulator, listening check and unit run.
 
 ## The user slots (`users.c`)
