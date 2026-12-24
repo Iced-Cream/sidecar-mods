@@ -48,6 +48,7 @@
 //   'M' 'K' mode    QPERF FADER                   'M' 'H' t v   a page's edit of t while MORPH plays it
 //   'M' 'G'         -> 'M' 'G' a b sel fader played src mode n[12]
 //   'M' 'g' n from  -> 'M' 'g' n from count, then up to 24 locks (t, v)
+//   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
 //   'N' channel velocity   a note of the Rytm's own tracks (0 up): the send FX's LFOs on TRIG
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
@@ -56,6 +57,7 @@
 //   74 01 struct    Display's Wants (common/display_feed.h) -> the XY page's view, in pieces, while it is wanted
 #include "exb_desc.h"
 #include "../common/display_feed.h"
+#include "../common/learn_msg.h"
 #include "../common/requests.h"
 #include "learn.h"
 #include "lfo.h"
@@ -547,6 +549,22 @@ struct Mod {
   }
 
   // ---- MIDI learn
+  void learn_page(int from, int op, int what) {
+    static const char* const k[learn_msg::kWhats] = {"fader", "a", "b"};
+    if (op == learn_msg::kArm && what < learn_msg::kWhats) learn.arm_for(k[what], (int)strlen(k[what]), true);
+    else if (op == learn_msg::kStop) learn.waiting = false;
+    else if (op == learn_msg::kClear && !learn_locked)
+      while (learn.clear(learn.n - 1)) {}
+    learn_msg::State s = {};
+    s.waiting = (uint8_t)(learn.waiting ? learn.arm.what + 1 : 0);
+    s.last = (uint8_t)(learn.last >= 0 ? learn.r[learn.last].what + 1 : 0);
+    s.locked = learn_locked, s.n = (uint8_t)learn.n;
+    for (int i = 0; i < learn.n; ++i)
+      if (learn.r[i].what < learn_msg::kWhats) s.route[learn.r[i].what] = {1, learn.r[i].cc, learn.r[i].ch};
+    uint8_t o[2 + sizeof s] = {'M', 'I'};
+    memcpy(o + 2, &s, sizeof s);
+    answer(from, o, sizeof o);
+  }
   void midi(uint32_t b, const exb_step* st) {
     const int src = (int)(b >> 24), port = src == 0x7D ? 0 : src < 0x7D ? src + 1 : -1;
     const bool learning = learn.waiting;
@@ -710,6 +728,7 @@ struct Mod {
       } else if (d[0] == kRytmMsg) {
         if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) rytm.box(d + 3, (int)v.n - 3, ms(st));
       } else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
+      else if (d[0] == 'M' && d[1] == 'I') learn_page(v.a, d[2], v.n > 3 ? d[3] : 0);
       else if (d[0] == 'M') scene_msg(v.a, d, (int)v.n, st);
       else if (d[0] == 'N' && d[2]) lfo.trigged(-1);
     }

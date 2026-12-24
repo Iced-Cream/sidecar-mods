@@ -444,6 +444,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
+| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B and MIDI LEARN. MODULATION has the controllers (`common/learn_msg.h`) |
 
 SONG and FILL are Play's pages, on an instance of their own. LEFT, RIGHT and MENU reach them through the mod (`'P' 'O'`), and
 SIDECAR is under them when they close.
@@ -666,7 +667,7 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **Idle**, with no LFO aimed, no scene on the fader, no learned controller moved and the pad let go, it asks for no wake.
 - **MIDI learn** hears what the client mod's two note routes bring: the Rytm's own controllers (port 0) and those of every
   USB-A device (port 1 up: the runtime's number + 1, where 0.5.3 had four ports). It is armed and read by upstream's console
-  lines (message 60: `learn=V3:P5:20`, then move the control). A list too long for one message goes on in the next.
+  lines (message 60: `learn=V3:P5:20`, then move the control), and for the fader and its scenes by Library's MIDI page. A list too long for one message goes on in the next.
 - **The XY pad** is upstream's page on the Display service, which sends its lines here (60, `xy=...`) and gets what it shows
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
