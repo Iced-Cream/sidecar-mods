@@ -25,7 +25,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
-| Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS and the pairing code on the Rytm: see "Library's pages" |
+| Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library and RECORDER (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
@@ -160,7 +160,8 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | --- | --- |
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
-| UP + T12, UP + T13 | PROJECT and POOL, once Library has them; until then nothing opens |
+| UP + T12 | PROJECT: T1 exports the project to a bundle on the card, T2 imports one into it |
+| UP + T13 | POOL: the project's samples, tables and instruments |
 
 The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12 and T13 still open pages and set no step.
 

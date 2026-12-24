@@ -7,8 +7,10 @@
 #include "../common/box_keys.h"
 #include "../common/list_turn.h"
 #include "../common/rytm_font.h"
+#include "lists_page.h"
 #include "menu_page.h"
 #include "pair_page.h"
+#include "project_page.h"
 #include "rec_page.h"
 #include "slots_page.h"
 #include "status_page.h"
@@ -20,8 +22,8 @@ namespace {
 using pages::Page;
 
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
-const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &slots_page::kPage,
-                              &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage};
+const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &slots_page::kPage, &lists_page::kPage,
+                              &project_page::kPage, &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
 // Play's pages, which the MENU has a row for

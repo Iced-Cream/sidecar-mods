@@ -417,6 +417,8 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
 | REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
+| POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
+| PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
 
@@ -429,6 +431,11 @@ SIDECAR is under them when they close.
   page. They belong to the runtime, and `xrt.py` has them.
 - **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
   tells a service none of them.
+- **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
+  browser of REPLACE shows what the card's index has, so a folder's files come once the card has been read.
+- **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
+  goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
+  nothing asks about a renamed project, whose records go with it.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

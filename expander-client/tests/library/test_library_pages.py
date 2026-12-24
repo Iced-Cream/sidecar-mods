@@ -112,7 +112,7 @@ def test_system_is_0_5_3s_page_less_what_no_service_is_told(x):
 
 def test_user_slots_is_0_5_3s_page_and_sets_a_slot(x):
     slots(x)
-    x.press("LEFT")                                               # the ring's last
+    x.press("LEFT", "LEFT")                                       # before PROJECT, the ring's last
     same(x.picture(), "slots")
     x.press("DOWN"), x.turn(1, 8)
     same(x.picture(), "slots-pick-1")
@@ -170,7 +170,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 8                                              # SONG REC STATUS SYSTEM USER SLOTS FILL WEB UI KEYS
+    assert rows == 9                                              # SONG REC PROJECT STATUS SYSTEM USER SLOTS FILL WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -178,17 +178,17 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        if n in (0, 5):                                           # Play's: the mod asks it, and SIDECAR waits under it
+        if n in (0, 6):                                           # Play's: the mod asks it, and SIDECAR waits under it
             assert x.told(b"PO")[before:] == [bytes([*b"PO", 6 if n == 0 else 16])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 2:
+            if n != 3:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 6 and shown[1] == first
+    assert len(set(shown)) == 7 and shown[2] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -224,7 +224,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 6, "YES")
+    x.press("YES", *["DOWN"] * 7, "YES")
 
 
 def font():

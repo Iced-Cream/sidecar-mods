@@ -130,6 +130,7 @@ struct Instruments {
   void step(uint64_t now, bool playing);
   uint32_t due(uint64_t now) const;        // microseconds until step() has work, ~0u: with its next event
   int users(int code) const;               // the voices that have the row
+  int set_of(int code) const;              // which set is the row's, -1 none
   void moved(int code);                    // the row has another instrument now, or none
   void refound(int code);                  // its .sfz is there again, or elsewhere
   void files_came();                       // what was not on the card may be there
@@ -139,7 +140,6 @@ struct Instruments {
   uint8_t head[kHead];
 
  private:
-  int set_of(int code) const;
   int voice(uint16_t who);
   void voices_check();
   void leave(int s);                       // taken back from its voices, let go in the pool, then free

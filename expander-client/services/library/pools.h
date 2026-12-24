@@ -148,6 +148,8 @@ struct Pools {
 
 inline constexpr char kUnusedWarning[] = "NOT SEEN PLAYING - A RYTM LOCK MAY STILL USE IT";
 int special_of(int list, int type, const char* name);   // an input's or a built-in's id, -1 none
+int specials(int list, int type);         // how many inputs or built-ins a list can hold
+const char* special_name(int list, int type, int id);
 const char* tag(int list);                // "smp" "wt" "inst"
 int list_of(const char* tag);             // -1 none
 bool parse_row(const char* s, int* c, const char** end);

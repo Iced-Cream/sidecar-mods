@@ -4,7 +4,7 @@
 // of upstream's one remote page: this is in place of sidecar-firmware ace19d7 core/ui/remote.cpp, whose keys, catch mask, LEDs
 // and ways between the pages it follows. The pages themselves are upstream's ExtraPages (shim/ui/extra.h).
 //
-//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR. The one that shows: it closes
+//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. The one that shows: it closes
 //                 63 01 ...             the Rytm's font (../common/rytm_font.h)
 //   to the mod:   'P' 'O' code          a page of Play's (6 SONG, 16 FILL), asked for from the MENU: it goes over this one, and
 //                                       SIDECAR shows again as it closes
