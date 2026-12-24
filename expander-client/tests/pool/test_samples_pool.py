@@ -98,7 +98,7 @@ class Track:
         for n in ("mono", "mono2", "mono3"):
             shutil.copy(mono, self.dir / f"{n}.wav")
         shutil.copy(stereo, self.dir / "stereo.wav")
-        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 6, 8))
+        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 6, 8, 10))
         self.mod, self.other = self.w.box.mods[1], self.w.box.mods[2]
         self.voices = [{m: self.mod.grants[r].handles(k)[0] for k, m in enumerate(machines)} for r in tracks]
         self.voice = self.voices[0]

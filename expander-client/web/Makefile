@@ -42,7 +42,7 @@ build/t_display.exb: test/t_display.cpp ../services/common/web.h ../services/com
 # the real ones
 LIBRARY := ../services/build/host/library.exb ../services/build/host/recorder.exb
 library:
-	$(MAKE) -s -C ../services build/host/library.exb build/host/recorder.exb EXPANDER_RUNTIME=$(abspath $(RT))
+	$(MAKE) -s -C ../services build/host/library.exb build/host/recorder.exb build/host/juno.exb EXPANDER_RUNTIME=$(abspath $(RT))
 
 browser: build/sidecar-web.zip build/t_display.exb library
 	node test/browser.mjs $(RT) build/sidecar-web.zip build/t_display.exb $(LIBRARY)

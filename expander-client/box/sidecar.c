@@ -89,13 +89,14 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation (modulation.c), 14
    Library, 15 Display (control services, 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
-   recorder (recorder.c), 31 and 32 the send FX's user slots.
+   recorder (recorder.c), 31 and 32 the send FX's user slots, 33 the auto sampler's machine (recorder.c).
    services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SFX_SLOTS 2
 #define REC_REQ (TRK_REQ + XR_TRACKS)
 #define SFX_USER_REQ (REC_REQ + 1)
-#define SC_NREQS (SFX_USER_REQ + SFX_SLOTS)
+#define SPARE_REQ (SFX_USER_REQ + SFX_SLOTS)
+#define SC_NREQS (SPARE_REQ + 1)
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then six a track out of its
    TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R), then the right of each group, then
    the send FX's user slots, then the recorder's. */
@@ -105,13 +106,14 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * XR_TRACKS + (t))
 #define SFX_ROUTE_USER TRK_ROUTE_IN_R(XR_TRACKS)
 #define REC_ROUTE (SFX_ROUTE_USER + SFX_SLOTS * SFX_USER_ROUTES)
-#define REC_NROUTES 50
+#define REC_NROUTES 51
 #define SC_NROUTES (REC_ROUTE + REC_NROUTES)
 
 /* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
    send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 and
    their user slots 10 and 11 (sendfx.c);
-   the recorder 6, Library 5, Play 4 and Modulation 3, the rest of 0..7 is left for the master, 48 and up for the inserts. */
+   the recorder 6, Library 5, Play 4 and Modulation 3, the rest of 0..7 is left for the master, 48 and up for the inserts.
+   The auto sampler's machine takes 40: it goes before any track does. */
 #define SC_RANK_TRACK 16
 
 #include "users.c"
@@ -145,7 +147,7 @@ static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_R
                                             TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
                                             TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
                                             TRK_REQ_INIT(8), TRK_REQ_INIT(9), TRK_REQ_INIT(10), TRK_REQ_INIT(11),
-                                            REC_REQ_INIT, SFX_USER_INIT(0), SFX_USER_INIT(1) };
+                                            REC_REQ_INIT, SFX_USER_INIT(0), SFX_USER_INIT(1), SPARE_REQ_INIT };
 static struct xl_route sc_routes[SC_NROUTES];
 
 static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */
@@ -170,6 +172,7 @@ static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   else if (req == LIB_REQ) usr_grant();
   else if (req == REC_REQ) rec_grant();
   else if (req == MD_REQ) md_grant();
+  else if (req == SPARE_REQ) spare_grant();
 }
 static int sc_live(struct xl *x, uint8_t mod, int turn) {
   (void)x; (void)mod; (void)turn;

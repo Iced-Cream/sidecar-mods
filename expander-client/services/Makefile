@@ -74,7 +74,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
-  library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp \
+  library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/midi_page.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
@@ -300,9 +300,9 @@ check-slices: build/host/slices_check
 	build/host/slices_check time
 
 # and the sampler's work on a take, in pieces, against upstream's on the whole (../tests/library/samp_check.cpp)
-build/host/samp_check: ../tests/library/samp_check.cpp library/takedsp.cpp library/takedsp.h $(wildcard ../upstream/core/samp/*) $(OV)/stamp
+build/host/samp_check: ../tests/library/samp_check.cpp library/takedsp.cpp library/takedsp.h library/loopfind.cpp library/loopfind.h $(wildcard ../upstream/core/samp/*) $(OV)/stamp
 	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/samp_check.cpp library/takedsp.cpp library/samp_engine.cpp -lm
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/samp_check.cpp library/takedsp.cpp library/loopfind.cpp library/samp_engine.cpp -lm
 check-samp: build/host/samp_check
 	build/host/samp_check time
 

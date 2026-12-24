@@ -3,7 +3,7 @@
 told, and the REC page with its shortcut, LEDs and font. Library's part is played by the test. Flashed and on the +Drive."""
 import pytest
 
-from test_client import GAIN_UNITY, KEYS, NONE14, REC_REQ, REC_ROUTE, on, w  # noqa: F401
+from test_client import GAIN_UNITY, KEYS, NONE14, REC_REQ, REC_ROUTE, SPARE_REQ, on, w  # noqa: F401
 from test_pages import GRID, ON_TOP, OUT, STACK, STOCK, pi, tap
 from test_play import told, tracks
 from test_play import p as play_answers  # noqa: F401
@@ -12,7 +12,7 @@ from test_trackout import DRY_GAIN, POST, PRE, TRK, UNIT, put
 from test_trackout import OUT as OUT_FIELD
 from test_users import lib, note, pattern, plays, ui_follows  # noqa: F401
 
-T_ROUTE, FX_ROUTE, PAIR_ROUTE, OUT_ROUTE = 12, 36, 44, 48   # from REC_ROUTE
+T_ROUTE, FX_ROUTE, PAIR_ROUTE, OUT_ROUTE, AUTO_ROUTE = 12, 36, 44, 48, 50   # from REC_ROUTE
 VOICE_L, FX, PAIRS, VOICE_R = 12, 20, 24, 28
 VOICE = [0, 2, 7, 1, 3, 5, 4, 6]                             # upstream's number of the Rytm's voices BD SD RS/CP BT LT MT/HT CH/OH CY/CB
 
@@ -112,6 +112,27 @@ def test_everything_comes_back_with_a_new_runtime(w):  # noqa: F811
     w.sim.run(20_000)
     assert set(routes(w)) == before and routes(w)[0][1] == (1, w.lib.sc_rec(), 0)
     assert to_library(w, b"RV", mark)[-1] == [0, 0, 0] and len(to_library(w, b"\x63", mark)) >= 16
+
+
+# --- the auto sampler's machine ---------------------------------------------------------------------------------------------
+
+def test_the_auto_samplers_machine_is_there_while_library_wants_it(r):
+    """'P' 'V': a machine nobody hears, into RECORDER alone. One that Library takes over with goes with the Library that asked."""
+    asked = lambda: [m for m in r.box.of("REQUEST") if m.req == SPARE_REQ]  # noqa: E731
+    gone = lambda: [m for m in r.box.of("RELEASE") if m.req == SPARE_REQ]  # noqa: E731
+    auto = lambda: routes(r).get(AUTO_ROUTE)  # noqa: E731
+    assert not asked() and auto() is None
+    lib(r, *b"PV", 1)
+    first = auto()
+    assert len(asked()) == 1 and asked()[0].rank == 40 and first[1:3] == ((1, r.lib.sc_rec(), 36), GAIN_UNITY) and first[0][0] == 1
+    lib(r, *b"PV", 1)
+    assert len(asked()) == 1
+    lib(r, *b"PV", 2)                                                     # the other machine, in its place
+    assert len(asked()) == 2 and auto()[0] != first[0] and asked()[0].part != asked()[1].part
+    lib(r, *b"PV", 0)
+    assert len(gone()) == 1 and auto() is None
+    lib(r, *b"PV", 1)
+    assert auto()
 
 
 # --- what Library is told ------------------------------------------------------------------------------------------------
