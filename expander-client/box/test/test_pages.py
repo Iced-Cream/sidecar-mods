@@ -274,5 +274,5 @@ def test_the_font_goes_once_after_play_answers(p):
 
 def test_the_rytms_own_midi_goes_to_play(p):
     r = p.box.of("NOTE_ROUTE")
-    r = [m for m in r if m.owner == p.lib.sc_place()]
+    r = [m for m in r if m.owner == p.lib.sc_place() and m.route == 0]    # (1 and 2 are Modulation's)
     assert [(m.route, m.src, m.chan, m.inst) for m in r] == [(0, 125, 127, p.lib.sc_play(1))]
