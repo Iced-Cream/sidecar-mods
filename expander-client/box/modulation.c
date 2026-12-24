@@ -132,12 +132,13 @@ static void md_tell(void) {
 
 /* --- its pages -------------------------------------------------------------------------------------------------------------- */
 
-static void md_ask(uint8_t code) {                      /* the core eats a shortcut's two keys */
+static void md_ask(uint8_t code) {
   uint8_t m[3] = { 'P', 'O', code };
   md_send(m, 3);
 }
-#define MD_SHORTCUTS { PL_P_UP, MD_P_LFO, XN_K_CALL, MD_CODE_LFO, md_ask }, \
-                     { PL_P_UP, MD_CODE_MORPH - 1, XN_K_CALL, MD_CODE_MORPH, md_ask }   /* sc_decl's */
+static void md_shortcut(uint8_t code) { st_by_key(); md_ask(code); }
+#define MD_SHORTCUTS { PL_P_UP, MD_P_LFO, XN_K_CALL, MD_CODE_LFO, md_shortcut }, \
+                     { PL_P_UP, MD_CODE_MORPH - 1, XN_K_CALL, MD_CODE_MORPH, md_shortcut }   /* sc_decl's */
 static int md_asked(uint8_t code) {                     /* rec_msg's: Library's MENU names a page. 1: it is one of these */
   if (code != MD_CODE_LFO && code != MD_CODE_MORPH) return 0;
   md_ask(code);

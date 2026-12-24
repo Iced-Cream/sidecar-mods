@@ -95,6 +95,57 @@ def test_plays_page_goes_over_librarys(play_answers):  # noqa: F811
     assert w.lib.sc_page_in() == OUT and w.lib.sc_rec_page() == ON_TOP
 
 
+PAGES = {   # its shortcut, its service, its place in the stack
+    "SEQ": ("TRIG", lambda w: w.lib.sc_play(1), lambda w: w.lib.sc_page_in()),
+    "SIDECAR": ("YES", lambda w: w.lib.sc_library(), lambda w: w.lib.sc_rec_page()),
+    "MORPH": ("T14", lambda w: w.lib.sc_md(), lambda w: w.lib.sc_md_page()),
+}
+
+
+def asked(w, inst, on=1):  # noqa: F811
+    pi(w, "PAGE_WANT", owner=w.lib.sc_place(), inst=inst, open=on)
+    w.sim.run(100)
+
+
+@pytest.mark.parametrize("under", [*PAGES, "INSERT OUT"])
+@pytest.mark.parametrize("over", [*PAGES, "INSERT OUT"])
+def test_a_shortcuts_page_has_none_of_sidecars_under_it(play_answers, under, over):  # noqa: F811
+    """As in 0.5.3: NO leaves it at once, whatever it was opened over."""
+    if under == over:
+        pytest.skip("one page")
+    w = play_answers  # noqa: F811
+    w.sim.run(4000)
+    for name in (under, over):
+        tap(w, "UP", PAGES[name][0] if name in PAGES else "AMP")
+        w.sim.run(50)
+        if name == over and over in PAGES and under in PAGES:
+            assert PAGES[under][2](w) == ON_TOP                  # until the other is there: no look at stock's screen between
+        if name in PAGES:
+            asked(w, PAGES[name][1](w))
+        w.sim.run(100)
+    where = {n: at(w) for n, (_, _, at) in PAGES.items()}
+    assert where == {n: ON_TOP if n == over else OUT for n in PAGES} and w.lib.sc_page_top() == (over == "INSERT OUT")
+    if over in PAGES:
+        asked(w, PAGES[over][1](w), 0)
+    else:
+        tap(w, "NO")
+    w.sim.run(100)
+    assert w.lib.xb_screen_state() == 0
+
+
+def test_a_page_from_the_menu_keeps_sidecar_until_a_shortcut_comes(play_answers):  # noqa: F811
+    w = play_answers  # noqa: F811
+    w.sim.run(4000)
+    tap(w, "UP", "YES"), want(w)
+    lib(w, *b"PO", 14)
+    w.sim.run(100)
+    asked(w, w.lib.sc_md())
+    assert w.lib.sc_md_page() == ON_TOP and w.lib.sc_rec_page() not in (OUT, ON_TOP)
+    tap(w, "UP", "LFO")                                          # the same service's other page: it shows it without a word
+    w.sim.run(100)
+    assert w.lib.sc_md_page() == ON_TOP and w.lib.sc_rec_page() == OUT
+
+
 def test_seq_mode_leaves_the_shortcuts_alone(play_answers):  # noqa: F811
     w = play_answers  # noqa: F811
     tracks(w, 1 << 3)

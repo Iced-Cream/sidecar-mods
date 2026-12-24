@@ -205,6 +205,7 @@ static void sc_page_want(uint16_t inst, int open) {     /* a service's own page:
   pl_page_want(inst, open);
   rec_page_want(inst, open);
   md_page_want(inst, open);
+  st_wanted(inst, open);
 }
 static const struct xn_page sc_pages[] = { TRK_PAGE, ST_PAGE };
 static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, ST_SHORTCUTS, MD_SHORTCUTS };

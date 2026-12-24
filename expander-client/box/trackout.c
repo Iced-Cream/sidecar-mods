@@ -461,7 +461,12 @@ static void trk_enc(int32_t e, int32_t delta, int32_t func) {
       trk_track(t);
     }
 }
-static void trk_shown(int32_t on) { if (on) trk_pg.touched = -1; }
+static void st_alone(const struct xb_page *keep);         /* status.c */
+static void trk_shown(int32_t on) {
+  if (!on) return;
+  trk_pg.touched = -1;
+  st_alone(&trk_page);                                  /* UP + AMP alone opens it */
+}
 /* The keys the page takes and does nothing with, as 0.5.3's mask (sidecar-firmware core/ui/remote.cpp, kCatchKeys): those
  * that open or change a stock screen, which would change unseen under the page. NO is the core's navigation's. The trigs,
  * pads, pad modes, TRK, FUNC and the transport stay stock's. Bits are the Rytm profile's codes. */
