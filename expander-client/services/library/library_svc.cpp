@@ -15,8 +15,8 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
-// slots_page.h, WEB UI: pair_page.h, MENU and KEYS: menu_page.h).
-// Not here yet: a bundle's patterns, kits and songs; the auto sampler.
+// slots_page.h, SAMPLE and AUTO: samp_page.h, WEB UI: pair_page.h, MENU and KEYS: menu_page.h).
+// Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -133,6 +133,7 @@
 #include "presets.h"
 #include "rec_page.h"
 #include "recorder.h"
+#include "samp_page.h"
 #include "sampler.h"
 #include "slices.h"
 #include "slots_page.h"
@@ -319,7 +320,7 @@ struct Library {
     const bool first = !stepped;
     if (first) {                   // (make() may not write globals)
       stepped = true;
-      pages::begin(), rec_page::begin(&rec), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
+      pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
     }
     vs.start();
     bool wake = false;

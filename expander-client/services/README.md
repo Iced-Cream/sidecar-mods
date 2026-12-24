@@ -461,7 +461,7 @@ instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, w
   made in `library/autosamp` and moved at the end: a cancelled run leaves nothing, and one of the same name takes the older one's place file by file.
 - **An external synth on USB-A** is the first MIDI device there, as upstream's. Without one, or without a computer for `usb`, the start is refused.
 - **Step times** on a PC: the loop finder 9 us in the middle and 43 at most, three lags or 48 seams a step; the work on the samples as the sampler's. Not measured on a Pi.
-- **Not run yet**: a track of the Rytm as the source, which the simulated box has no MIDI for. **Not here yet**: the AUTO page on the Rytm's screen.
+- **Not run yet**: a track of the Rytm as the source, which the simulated box has no MIDI for.
 
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO
@@ -473,6 +473,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | --- | --- | --- |
 | SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
 | REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
+| SAMPLE, AUTO (`samp_page.h`) | UP + T11, again for AUTO; LEFT and RIGHT, MENU | upstream's `page_samp.cpp` and `page_auto.cpp`, unchanged |
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
@@ -484,6 +485,10 @@ SIDECAR is under them when they close.
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
 - **WEB UI differs from 0.5.3**: turning the web page on and off, the number of paired browsers and forgetting them are not on the
   page. They belong to the runtime, and `xrt.py` has them.
+- **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
+  stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
+- **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE. A finished instrument
+  says RAM whatever its size, because no instrument streams yet.
 - **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
   tells a service none of them.
 

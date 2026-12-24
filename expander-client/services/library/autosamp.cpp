@@ -65,6 +65,12 @@ void Auto::sound(int k, const uint8_t* b, const char* what, const char* who) {
   for (int i = 0; i < 6; ++i) knob[i] = to7(run.knobs[1 + i]);
   knob[6] = 127;                          // LEN: the gate held until the note's end
 }
+// (asked with the end of a note that is not on)
+int Auto::first_device(int channel, int note) {
+  for (int k = 0; k < kDevices; ++k)
+    if (exb_midi_out(k, 0x80 | (channel & 15), note, 0) == 0) return k;
+  return -1;
+}
 bool Auto::begin(const Plan& p, char* err, int cap) {
   const auto no = [&](const char* f, auto... a) { return sniprintf(err, (size_t)cap, f, a...), false; };
   if (busy()) return no("busy: %s", words);
@@ -112,8 +118,9 @@ bool Auto::begin(const Plan& p, char* err, int cap) {
     if (run.port == kPortUsb && exb_midi_out(kComputer, off, run.lo, 0)) return no("no computer on the USB MIDI port");
     dst = kComputer;
     if (run.port == kPortDev) {           // the first there is, as upstream
-      for (dst = 0; dst < kDevices && exb_midi_out(dst, off, run.lo, 0);) ++dst;
-      if (dst == kDevices) return no("no USB MIDI device on the USB-A ports");
+      const int first = first_device(run.midi_ch, run.lo);
+      dst = (uint8_t)first;
+      if (first < 0) return no("no USB MIDI device on the USB-A ports");
     }
     sniprintf(from_, sizeof from_, "an external synth: MIDI %s channel %d, AUDIO IN %s", kPortNames[run.port], run.midi_ch + 1, kInNames[run.in]);
     sniprintf(nm, sizeof nm, "EXT_CH%d", run.midi_ch + 1);
@@ -579,6 +586,7 @@ void Auto::add(bool playing) {
   char to_[160], line[240];
   int row = -1;
   moved = takes, target(to_, sizeof to_);
+  txt::copy(target_, sizeof target_, to_);
   txt::copy(sfz, sizeof sfz, to_ + 7);    // as the page shows a path: below /shared
   const int r = pools->add_take(pools::kInstr, to_, &row, playing);
   sniprintf(line, sizeof line, "asamp: %s: %d samples (%d silent left out), %d loops, gain %d dB; the INSTRUMENTS pool: %s", sfz, written,
@@ -626,6 +634,49 @@ uint32_t Auto::due() const {
   if (state != kAWriting || job > 0) return ~0u;
   const uint64_t now = exb_now();
   return at_us > now ? (uint32_t)(at_us - now) : 0;
+}
+
+// ---- the page
+
+void Auto::cancel() {
+  if (busy() && phase < kMove) over(kACancelled), exb_log("asamp: cancelled, nothing kept");   // (moving: it is done in a moment)
+}
+void Auto::status(core::samp::AStatus* s) const {
+  *s = core::samp::AStatus();
+  s->state = state, s->done = state == kATaking ? cur : takes, s->total = takes, s->written = written, s->loops = loops;
+  s->lat_ms = lat_ms, s->gain_db = gain_db;
+  txt::copy(s->label, sizeof s->label, words), txt::copy(s->name, sizeof s->name, name);
+  txt::copy(s->sfz, sizeof s->sfz, sfz), txt::copy(s->error, sizeof s->error, error);
+  s->layers = run.nvel, s->rr = run.rr;
+  if (state != kADone) return;
+  uint64_t bytes = 0;
+  for (int i = 0; i < takes; ++i)
+    if (!t[i].silent) bytes += (uint64_t)t[i].n * 3 * (uint64_t)ch;
+  s->zones = zones, s->kb = (uint32_t)(bytes >> 10);
+}
+int Auto::entries(ASrc s) const {
+  return s == kAFm ? pre->lists.rows(presets::kFm) : s == kAJuno ? 128 : s == kATrack ? kATracks : s == kAExt ? 16 * kAPorts : 8;
+}
+void Auto::names(const Plan& p, char* src, int scap, char* in_, int icap) const {
+  char nm[presets::kShown];
+  const auto say = [](char* o, int cap, const char* f, auto... a) { sniprintf(o, (size_t)cap, f, a...); };
+  if (p.src == kAFm) {
+    const int rows = entries(kAFm), e = p.pat < 0 ? 0 : p.pat >= rows ? rows - 1 : p.pat;
+    if (!pre->patch(presets::kFm, e, nm)) txt::copy(nm, sizeof nm, "(EMPTY)");
+    say(src, scap, "%s", nm), say(in_, icap, "FM_%s", nm);
+  } else if (p.src == kAJuno) {
+    const char* what;
+    presets::Presets::factory(p.pat < 0 ? 0 : p.pat > 127 ? 127 : p.pat, &what);
+    say(src, scap, "%.12s", what), say(in_, icap, "JUNO_%.20s", what);
+  } else if (p.src == kAVoice) {
+    say(src, scap, "VOICE %d", p.voice + 1), say(in_, icap, "VOICE%d", p.voice + 1);
+  } else if (p.src == kATrack) {
+    const char* const n = kTrackNames[p.track < 0 ? 0 : p.track >= kATracks ? kATracks - 1 : p.track];
+    say(src, scap, "%s", n), say(in_, icap, "RYTM_%s", n);
+  } else {
+    say(src, scap, "%s %d", kPortNames[p.port < kAPorts ? p.port : 0], (p.midi_ch & 15) + 1), say(in_, icap, "EXT_CH%d", (p.midi_ch & 15) + 1);
+  }
+  if (p.name[0]) say(in_, icap, "%s", p.name);
 }
 
 // ---- the words
@@ -698,9 +749,8 @@ int Auto::command(const char* line, txt::Out* o) {
       if (txt::same(a, "auto")) cfg.name[0] = 0;
       else sampler::safe_name(a, cfg.name, sizeof cfg.name);
     } else if (txt::same(v, "start")) ok = begin(cfg, err, sizeof err);
-    else if (txt::same(v, "cancel")) {
-      if (busy() && phase < kMove) over(kACancelled), exb_log("asamp: cancelled, nothing kept");   // (moving: it is done in a moment)
-    } else no("asamp=src:|notes:|vel:|rr:|hold:|tail:|loop:|lat:|name:|start|cancel");
+    else if (txt::same(v, "cancel")) cancel();
+    else no("asamp=src:|notes:|vel:|rr:|hold:|tail:|loop:|lat:|name:|start|cancel");
   }
   static const char* const kNames[] = {"idle", "taking", "writing", "done", "failed", "cancelled"};
   static const char* const kSources[] = {"fm", "juno", "voice", "track", "ext"};

@@ -41,6 +41,16 @@ struct Auto {
   uint32_t due() const;                   // microseconds until step() has work, ~0u none
   int command(const char* line, txt::Out* o);             // "asamp=..": 0 not one of them, 1 done, -1 refused
   void json(txt::Out* o) const;
+  // For the AUTO page: the plan, upstream's status, a plan's names and how many entries a source has
+  const Plan& plan() const { return cfg; }
+  void configure(const Plan& p) { cfg = p, changed = true; }
+  bool start(const Plan& p, char* err, int cap) { return begin(p, err, cap); }
+  void cancel();
+  void status(core::samp::AStatus* s) const;
+  void names(const Plan& p, char* src, int scap, char* inst, int icap) const;
+  int entries(core::samp::ASrc s) const;
+  int row() const { return state == core::samp::kADone ? pools->find(pools::kInstr, target_) : -1; }   // of INSTRUMENTS, -1 none
+  static int first_device(int ch, int note);   // the first MIDI device on the USB-A ports, -1 none
   bool take_changed() { const bool c = changed; return changed = false, c; }
 
  private:
@@ -109,7 +119,7 @@ struct Auto {
   bool sent;                              // a note is on
   uint8_t dst;                            // exb_midi_out's for an external synth
   int ch;
-  char name[32], words[24], error[64], sfz[112], from_[96];
+  char name[32], words[24], error[64], sfz[112], from_[96], target_[160];   // target_: the .sfz, with /shared
   float gain, gain_db, lat_ms, peak;
   uint32_t release;                       // frames
   // the work

@@ -10,6 +10,7 @@
 #include "menu_page.h"
 #include "pair_page.h"
 #include "rec_page.h"
+#include "samp_page.h"
 #include "slots_page.h"
 #include "status_page.h"
 #include "ui/page_keys.h"
@@ -20,8 +21,8 @@ namespace {
 using pages::Page;
 
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
-const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &slots_page::kPage,
-                              &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage};
+const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &samp_page::kSample, &samp_page::kAuto,
+                              &slots_page::kPage, &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
 // Play's pages, which the MENU has a row for
@@ -252,7 +253,8 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (n >= 3 && d[0] == 'P' && d[1] == 'O') {
     for (int i = 0; i < kCount; ++i)
       if (d[2] && kPages[i]->code == d[2] && here(i)) {
-        if (open_ && i == at) ui::remote_request(false);
+        if (open_ && i == at && kPages[i] == &samp_page::kSample) ui::remote_show_page("AUTO");   // (upstream's: its keys again)
+        else if (open_ && i == at) ui::remote_request(false);
         else ui::remote_show_page(kPages[i]->x->title);
         break;
       }

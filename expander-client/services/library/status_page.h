@@ -16,6 +16,8 @@
 #include "recorder.h"
 
 namespace status_page {
+// The machine a voice plays, by the Rytm's outputs BD SD RS/CP BT LT MT/HT CH/OH CY/CB: its flag, 0x7F none
+uint8_t machine_of(int voice);
 extern const pages::Page kSidecar, kSystem;
 void begin(recorder::Recorder* r);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);

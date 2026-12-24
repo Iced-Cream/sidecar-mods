@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Library's pages on the box's screen besides REC (test_rec_page.py): which shows and how one leads to another, SIDECAR,
+"""The Library's pages on the box's screen besides REC (test_rec_page.py), SAMPLE and AUTO (test_samp_pages.py): which shows and how one leads to another, SIDECAR,
 SYSTEM and USER SLOTS against 0.5.3's own pictures (golden/pages.txt, pages_oracle.cpp), the MENU and KEYS, and a browser
 paired with the code on the screen."""
 import hashlib
@@ -170,7 +170,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 8                                              # SONG REC STATUS SYSTEM USER SLOTS FILL WEB UI KEYS
+    assert rows == 10                                             # SAMPLE AUTO SONG REC STATUS SYSTEM USER SLOTS FILL WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -178,17 +178,17 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        if n in (0, 5):                                           # Play's: the mod asks it, and SIDECAR waits under it
-            assert x.told(b"PO")[before:] == [bytes([*b"PO", 6 if n == 0 else 16])] and x.picture() == first
+        if n in (2, 7):                                           # Play's: the mod asks it, and SIDECAR waits under it
+            assert x.told(b"PO")[before:] == [bytes([*b"PO", 6 if n == 2 else 16])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 2:
+            if n != 4:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 6 and shown[1] == first
+    assert len(set(shown)) == 8 and shown[3] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -224,7 +224,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 6, "YES")
+    x.press("YES", *["DOWN"] * 8, "YES")
 
 
 def font():

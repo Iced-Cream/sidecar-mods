@@ -160,9 +160,10 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | --- | --- |
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
+| UP + T11 | SAMPLE; again: AUTO, the auto sampler |
 | UP + T12, UP + T13 | PROJECT and POOL, once Library has them; until then nothing opens |
 
-The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12 and T13 still open pages and set no step.
+The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T13 still open pages and set no step.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
 
