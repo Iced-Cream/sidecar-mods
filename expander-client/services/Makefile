@@ -49,7 +49,8 @@ SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
-modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h
+modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h common/display_feed.h common/learn_msg.h
+modulation_FLAGS := -I../upstream/pi/ui
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -73,7 +74,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
-  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp \
+  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/midi_page.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
@@ -145,10 +146,10 @@ build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_
 define plain
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
 	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
 build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
 	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
+	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
 endef
 $(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
@@ -225,7 +226,7 @@ build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/pl
 	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 
 # MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
-RUNMOD = -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED
+RUNMOD = -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -I../upstream/pi/ui
 build/aarch64/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service
 	$(AARCH64_CC) -O2 -static $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 build/host/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/run_service

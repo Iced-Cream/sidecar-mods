@@ -21,7 +21,7 @@ needs_c = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_
 SERVICES, CORE = Path(os.environ["SERVICES_BUILD"]), Path(os.environ["CORE_SERVICES_BUILD"])
 NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-LIBRARY, RECORDER, SPARE = 14, 30, 33                             # services/common/requests.h
+LIBRARY, RECORDER, SPARE, MODULATION = 14, 30, 33, 13             # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
 BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
@@ -43,9 +43,9 @@ def code(row):
 
 
 class Lib(test_pages.Pages):
-    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=()):
+    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=(), modulation=False):
         """`screen`: the box has one (width, height, bits a pixel) and KEYS. `recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN).
-        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input."""
+        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`: MODULATION too."""
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -62,9 +62,11 @@ class Lib(test_pages.Pages):
         bundle = test_pages.bundle_bytes(card)
         mod = Mod(4, items=[blob(machine, SERVICES / f"{BLOB[machine]}.exb"), blob("LIBRARY", SERVICES / "library.exb"),
                             (K.WEB, "~T WEB", bundle, 1)] + [blob("RECORDER", SERVICES / "recorder.exb")] * recorder
-                  + [blob(m, SERVICES / f"{BLOB[m]}.exb") for m in spares if m != machine],
+                  + [blob(m, SERVICES / f"{BLOB[m]}.exb") for m in spares if m != machine]
+                  + [blob("MODULATION", SERVICES / "modulation.exb")] * modulation,
                   requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")]
-                  + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder + [ModReq(SPARE, [[m, 1, 1]]) for m in spares[:1]], routes=routes,
+                  + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder + [ModReq(SPARE, [[m, 1, 1]]) for m in spares[:1]]
+                  + [ModReq(MODULATION, [], control="MODULATION")] * modulation, routes=routes,
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         mod.ident = SIDECAR
         for r in mod.requests:

@@ -17,7 +17,7 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
-COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp"]
+COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp", "asamp"]
 PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets", "/um",
          *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel")), "/time"]
 SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes", "/rec/sample"]
