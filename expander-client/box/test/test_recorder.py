@@ -138,8 +138,10 @@ def test_up_and_t7_ask_for_the_page_and_close_it(r):
     pi(r, "PAGE_KEYS", inst=r.lib.sc_library(), encoders=127, mask=bytes(bits))
     r.sim.run(100)
     assert tap(r, "T1") == [STACK]
-    assert tap(r, "UP", "T7") == [STACK, STACK] and r.lib.sc_rec_page() == OUT
-    assert to_library(r, b"PO", mark) == [[7]]
+    assert tap(r, "UP", "T7") == [STACK, STACK]
+    assert to_library(r, b"PO", mark) == [[7], [7]]                       # which page shows is Library's to know: it closes it
+    want(r, 0)
+    assert r.lib.sc_rec_page() == OUT
     assert tap(r, "T7") == [STOCK]
 
 

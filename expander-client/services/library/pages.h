@@ -4,9 +4,11 @@
 // of upstream's one remote page: this is in place of sidecar-firmware ace19d7 core/ui/remote.cpp, whose keys, catch mask, LEDs
 // and ways between the pages it follows. The pages themselves are upstream's ExtraPages (shim/ui/extra.h).
 //
-//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC. The one that shows: it closes
+//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR. The one that shows: it closes
 //                 63 01 ...             the Rytm's font (../common/rytm_font.h)
-//   to the mod:   34 01 on, 16 colours  the trig keys' LEDs while a page has some (as Play's)
+//   to the mod:   'P' 'O' code          a page of Play's (6 SONG, 16 FILL), asked for from the MENU: it goes over this one, and
+//                                       SIDECAR shows again as it closes
+//                 34 01 on, 16 colours  the trig keys' LEDs while a page has some (as Play's)
 //
 // Upstream's page code draws and takes keys in one thread, and so it does here: a page is drawn in the step, which for
 // upstream's Canvas is a kilobyte of lines and boxes and the words beside it, and only if something may have changed. draw(),
@@ -20,6 +22,7 @@
 
 #include "exb.h"
 #include "ui/extra.h"
+#include "ui/remote.h"                       // remote_show_page and the others are here too
 
 namespace pages {
 struct Page {
@@ -39,15 +42,6 @@ void step(uint64_t now);
 uint32_t due(uint64_t now);
 void draw(const struct exb_canvas* c);
 
+void changed();                              // what the page shows is another: drawn soon, not at its next frame
 const Page* shown();                         // null: none is on the box's screen
 }  // namespace pages
-
-namespace core {
-namespace ui {
-// upstream's core/ui/remote.h, for the pages' own code
-void remote_show_page(const char* title);    // shown if a page is, else asked of the box
-void remote_request(bool on);
-bool remote_open();
-const char* remote_page_title();             // null: none
-}  // namespace ui
-}  // namespace core

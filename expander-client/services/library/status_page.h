@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/library/status_page.h - the SIDECAR and SYSTEM pages on the box's screen (pages.h): each voice's machine, the send FX,
+// a pairing code while there is one; the user slots, the recorder, the network. Upstream's StatusView (sidecar-firmware ace19d7
+// core/ui/remote.cpp), which is no file of its own there. YES on SIDECAR: the MENU.
+//
+//   from the mod: 'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address
+//       m: the machine on each voice, in the order BD SD RS/CP BT LT MT/HT CH/OH CY/CB: its flag (upstream's machines.h), or
+//          0x7F none of Sidecar's, 0x01 MIDI, 0x21 SAMPLER. Two tracks on one voice: the first's, if that is Sidecar's
+//       fx: a send FX's TYPE as the kit has it, 0 none, 64..67 UFX1..UFX4; post 1: after the Rytm's own effects
+//       the Expander's network address, its first number in the top byte, 0 none
+//       At its start, and as any of it changes.
+//
+// Not told to a service, and so not shown as figures: the cores' load, underruns, Overbridge's state.
+#pragma once
+#include "pages.h"
+#include "recorder.h"
+
+namespace status_page {
+extern const pages::Page kSidecar, kSystem;
+void begin(recorder::Recorder* r);           // the instance's first step
+bool msg(uint16_t who, const uint8_t* d, uint32_t n);
+}  // namespace status_page
