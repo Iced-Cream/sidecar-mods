@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// tests/library/pages_oracle.cpp - upstream 0.5.3's SIDECAR, SYSTEM and USER SLOTS pages (sidecar-firmware ace19d7, core/ui), drawn by
+// tests/library/pages_oracle.cpp - upstream 0.5.3's SIDECAR, SYSTEM, USER SLOTS, SAMPLE and AUTO pages (sidecar-firmware ace19d7, core/ui), drawn by
 // its own code with what test_pages.py gives the Library: golden/pages.txt, a line a picture, its name and its rows. Built as
 // the other oracles (README.md):  build/pages_oracle > golden/pages.txt
 #include <stdio.h>
@@ -11,6 +11,8 @@
 #include "core_port.h"
 #include "hooks.h"
 #include "machines.h"
+#include "samp/autosamp.h"
+#include "samp/sampler.h"
 #include "ui/extra.h"
 #include "ui/remote.h"
 using namespace core;
@@ -67,6 +69,15 @@ void slots(const char* name) {
   show(name, c);
   ms += 100;
 }
+// The sampler's pages after some of the console's words
+void sampled(const char* name, const ui::ExtraPage& x, std::initializer_list<const char*> words) {
+  char out[600];
+  for (const char* w : words) (&x == &ui::kSampPage ? samp::command : samp::asamp_command)(w, out, sizeof out);
+  ui::Canvas c;
+  x.draw(c, 0, 1, ms);
+  show(name, c);
+  ms += 100;
+}
 void key(int k) { ui::kSlotsPage.key(k); }
 }  // namespace
 
@@ -103,5 +114,17 @@ int main() {
   ms += 3000;
   for (int k = 0; k < 5; ++k) key(0x43);
   slots("slots-effects");
+
+  const ui::ExtraPage &s1 = ui::kSampPage, &s2 = ui::kAutoPage;
+  sampled("sample", s1, {});
+  sampled("sample-thr", s1, {"samp=src:main", "samp=start:thr:-24", "samp=len:8", "samp=slices:grid:8"});
+  sampled("sample-voice", s1, {"samp=src:voice:3", "samp=start:play", "samp=len:0", "samp=slices:off"});
+  sampled("sample-track", s1, {"samp=src:track:6", "samp=start:bar", "samp=slices:grid:16"});
+  sampled("auto-fm", s2, {});
+  sampled("auto-juno", s2, {"asamp=src:juno:10", "asamp=notes:c2:c5:3", "asamp=vel:60,120", "asamp=rr:2", "asamp=hold:12000", "asamp=loop:off"});
+  sampled("auto-voice", s2, {"asamp=src:voice:3", "asamp=loop:on", "asamp=tail:1000"});
+  sampled("auto-track", s2, {"asamp=src:track:4"});
+  sampled("auto-ext", s2, {"asamp=src:ext:dev:5:l"});
+  sampled("auto-many", s2, {"asamp=notes:0:127:1", "asamp=vel:20,40,60,120"});
   return 0;
 }

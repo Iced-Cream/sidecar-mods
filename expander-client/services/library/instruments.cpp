@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "msamp/msamp.h"
+
 namespace inst {
 namespace {
 using namespace rows;
@@ -216,7 +218,7 @@ void Instruments::pool_check() {
       for (int i = 0; set[s].st == Set::kReady && i < set[s].nsamples; ++i) {
         if (set[s].smp[i].st != Smp::kReady) continue;
         uint8_t m[voices::Voices::kWantBytes];
-        ask(m, voices::Voices::want_msg(m, (uint32_t)(kTag + s * kSamples + i), set[s].path[i], 0, nullptr), now);
+        ask(m, voices::Voices::want_msg(m, (uint32_t)(kTag + s * kSamples + i), set[s].path[i], 0, nullptr, set[s].smp[i].start), now);
         break;
       }
   }
@@ -294,7 +296,7 @@ void Instruments::read_next(uint64_t now, bool playing) {
 }
 void Instruments::take(int s) {   // the reader's regions as the voices get them, its samples' paths
   Set& x = set[s];
-  if (!x.at) list->members(pools::kInstr, x.code, x.nsamples);
+  if (!x.at) list->members(pools::kInstr, x.code, x.nsamples), x.load = rd.d.load, x.planned = false;
   if (x.at < x.nsamples) {   // the samples first: a region's loop goes to its sample
     for (int k = 0; k < kTakeSamples && x.at < x.nsamples; ++k, ++x.at) {
       Smp& y = x.smp[x.at];
@@ -332,7 +334,7 @@ void Instruments::members(int s) {   // what the card has of them from an earlie
 }
 void Instruments::resolve(int s) {
   Set& x = set[s];
-  if (!x.at) x.gen = idx->gen;   // (what changes from here on is another look)
+  if (!x.at) x.gen = idx->gen, x.planned = false;   // (what changes from here on is another look)
   for (int k = 0; k < kResolves && x.at < x.nsamples; ++k, ++x.at) {
     Smp& y = x.smp[x.at];
     if (y.st != Smp::kTodo) continue;
@@ -369,9 +371,10 @@ void Instruments::look_again(int s) {   // are its missing samples on the card n
   if (x.look < x.nsamples) return (void)(more = true);
   x.look = -1;
 }
-// A WAV's smpl chunk, upstream's audio_parse: the first loop. `n` bytes of the file from its byte head_pos on are in
-// `head`. False: more of it is needed, from the new head_pos on
-bool Instruments::loop_in(int n) {
+// A WAV's format, length and first loop (its smpl chunk), as upstream's audio_parse finds them. `n` bytes of the file from
+// its byte head_pos on are in `head`. False: more of it is needed, from the new head_pos on
+bool Instruments::header_in(int n) {
+  Smp& y = set[loading].smp[head_smp];
   int at = 0;
   if (!head_chunks) {
     if (n < 12 || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4)) return true;
@@ -385,8 +388,9 @@ bool Instruments::loop_in(int n) {
       return head_pos += (uint64_t)at, head_chunks = head_chunks ? head_chunks : 1, false;
     }
     const uint8_t* c = head + at;
+    if (!memcmp(c, "fmt ", 4) && n - at >= 8 + 16) y.ch = c[10] < 2 ? 1 : 2, y.rate = r32(c + 12), y.start = r16(c + 20);
+    if (!memcmp(c, "data", 4) && y.start) y.frames = r32(c + 4) / y.start;   // (start: a frame's bytes until plan())
     if (is) {
-      Smp& y = set[loading].smp[head_smp];
       if (r32(c + 8 + 28)) y.loop_s = r32(c + 8 + 44), y.loop_e = r32(c + 8 + 48), y.file_loop = y.loop_e > y.loop_s;
       return true;
     }
@@ -401,7 +405,7 @@ bool Instruments::loop_in(int n) {
 }
 void Instruments::heads(int s) {
   Set& x = set[s];
-  if (head_job > 0 || retry_at) return;
+  if (head_job > 0 || retry_at || x.planned) return;
   for (int k = 0; k < kMarkChars / 32 && x.at < x.nsamples; ++k, ++x.at) {
     Smp& y = x.smp[x.at];
     if (y.st != Smp::kTodo) continue;
@@ -412,8 +416,34 @@ void Instruments::heads(int s) {
       head_job = 0, retry_at = exb_now() + kRetryUs;   // too many jobs
       return;
     }
-    y.st = Smp::kWant;
+    sized(x, x.at);
   }
+  if (x.at == x.nsamples) plan(s);
+}
+void Instruments::sized(Set& x, int i) {   // a sample's header is read: what the whole of it takes
+  Smp& y = x.smp[i];
+  y.st = Smp::kWant, y.start = 0;
+  if (y.frames && y.rate >= 1000) return (void)(y.bytes = y.frames * 2 * y.ch);
+  y.frames = 0, y.rate = 48000;            // (an .aif: its size will do)
+  const int h = idx->find(x.path[i]);
+  y.bytes = h >= 0 && idx->f[h].size < ~0u ? (uint32_t)idx->f[h].size : 0;
+}
+// Which samples are held whole (upstream plan, plan_sample), once every header is read
+void Instruments::plan(int s) {
+  Set& x = set[s];
+  uint64_t need = 0;
+  for (int i = 0; i < x.nsamples; ++i) need += x.smp[i].st == Smp::kMissing ? 0 : x.smp[i].bytes;
+  const uint64_t budget = (uint64_t)vs->ram.budget_kb << 10;
+  const bool ram = (x.load == 1 || (!x.load && need <= core::msamp::kAutoRam)) && (!budget || need <= budget / 2);
+  for (int i = 0; i < x.nsamples; ++i) {
+    Smp& y = x.smp[i];
+    const uint32_t n = (uint32_t)((uint64_t)y.rate * kStartMs / 1000);
+    const uint32_t ls = y.file_loop ? y.loop_s : y.reg_s, le = y.file_loop ? y.loop_e : y.reg_e;
+    const bool loops = (y.file_loop || y.reg_e != kUnset) && le >= n && le - (ls > n ? ls : n) < kLoopMax;
+    y.start = ram || loops || (y.frames && n + n / 4 >= y.frames) ? 0 : n;
+    if (y.short_of) y.start = n;
+  }
+  x.planned = true;
 }
 bool Instruments::done(const struct exb_event& e) {
   if (rd.done(e)) return more = true;
@@ -431,12 +461,12 @@ bool Instruments::done(const struct exb_event& e) {
   head_job = 0, more = true;
   if (loading < 0 || set[loading].st != Set::kLoad) return true;
   Set& x = set[loading];
-  if (!e.b && !loop_in((int)e.n)) {
+  if (!e.b && !header_in((int)e.n)) {
     head_job = exb_file_read(x.path[head_smp], head_pos, head, kHead);
     if (head_job > 0) return true;
     head_job = 0;   // (it plays without its loop)
   }
-  if (x.smp[head_smp].st == Smp::kTodo) x.smp[head_smp].st = Smp::kWant;
+  if (x.smp[head_smp].st == Smp::kTodo) sized(x, head_smp);
   return true;
 }
 bool Instruments::ask(const uint8_t* m, int n, uint64_t now) {
@@ -450,7 +480,7 @@ void Instruments::wants(int s, uint64_t now) {
     for (int i = 0; i < x.nsamples; ++i)
       if (x.smp[i].st == Smp::kLoading) x.smp[i].st = Smp::kWant, --wanted;
   }
-  if (pool < 0 || now < retry_at) return;
+  if (pool < 0 || now < retry_at || !x.planned) return;
   for (int i = 0, k = 0; i < x.nsamples && wanted < kWants && k < 2; ++i) {
     Smp& y = x.smp[i];
     if (y.st != Smp::kWant || y.pin != kNoSlot) continue;
@@ -458,7 +488,7 @@ void Instruments::wants(int s, uint64_t now) {
     const card::File* f = h >= 0 ? &idx->f[h] : nullptr;
     uint8_t m[voices::Voices::kWantBytes];
     const int n = voices::Voices::want_msg(m, (uint32_t)(kTag + s * kSamples + i), x.path[i], f && f->size != ~0ull ? f->size : 0,
-                                           f && idx->hashed(h) ? f->sha : nullptr);
+                                           f && idx->hashed(h) ? f->sha : nullptr, y.start);
     if (!ask(m, n, now)) return;
     if (!wanted) heard = now;
     y.st = Smp::kLoading, y.entry = kNoSlot, ++wanted, ++k, more = true;
@@ -467,10 +497,11 @@ void Instruments::wants(int s, uint64_t now) {
 void Instruments::state(int s, int i, const uint8_t* d) {
   Set& x = set[s];
   Smp& y = x.smp[i];
-  const uint32_t entry = get14(d + 3), slot = get14(d + 5), frames = get5(d + 9);
-  const bool ready = d[7] == 2 && d[8] & 1, loads_ = d[7] == 1 || (d[7] == 2 && !ready);
+  const uint32_t entry = get14(d + 3), slot = get14(d + 5), frames = get5(d + 14);
+  const bool ready = d[7] == 2 && (d[8] & 1 || (y.start && get5(d + 9) >= y.start)), loads_ = d[7] == 1 || (d[7] == 2 && !ready);
   if (y.st == Smp::kReady) {
-    if (!ready || y.slot != slot || y.frames != frames) lost(s);
+    if (d[7] == 2 && y.pin == y.slot) y.entry = (uint16_t)entry;   // (loaded whole for somebody else, in another slot: this one stays)
+    else if (!ready || y.slot != slot || y.frames != frames) lost(s);
     else y.entry = (uint16_t)entry;
     return;
   }
@@ -480,7 +511,8 @@ void Instruments::state(int s, int i, const uint8_t* d) {
   --wanted;
   if (ready) y.st = Smp::kReady, y.entry = (uint16_t)entry, y.slot = (uint16_t)slot, y.frames = frames;
   else if (entry == voices::kNoEntry && ++x.refused < 100) y.st = Smp::kWant, retry_at = exb_now() + kAgainUs;   // its queue is full
-  else if (!d[7]) y.st = Smp::kWant;   // it went before it was here whole
+  else if (!d[7]) y.st = Smp::kWant;   // it went before it was here
+  else if (d[8] & 4 && !y.start) y.start = (uint32_t)((uint64_t)y.rate * kStartMs / 1000), y.short_of = true, y.st = Smp::kWant;
   else y.st = Smp::kMissing, y.no_room = d[8] & 4, y.absent = idx->find(x.path[i]) < 0;
 }
 void Instruments::from_pool(const uint8_t* d, uint32_t n) {
@@ -499,12 +531,12 @@ void Instruments::from_pool(const uint8_t* d, uint32_t n) {
 }
 void Instruments::settle(int s) {   // every sample is in the pool, or will not be
   Set& x = set[s];
-  int out = 0, no_room = 0;
+  int out = 0, no_room = 0, starts = 0;
   for (int i = 0; i < x.nsamples; ++i) {
     const Smp& y = x.smp[i];
     if (y.st != Smp::kReady && y.st != Smp::kMissing) return;
     if (y.st == Smp::kReady && y.pin != y.slot) return;   // (pinned before a voice hears of it)
-    out += y.st == Smp::kMissing, no_room += y.st == Smp::kMissing && y.no_room;
+    out += y.st == Smp::kMissing, no_room += y.st == Smp::kMissing && y.no_room, starts += y.st == Smp::kReady && y.start;
   }
   x.st = Set::kReady, x.given = 0, x.at = 0, x.look = -1, x.keep_gen = idx->gen - 1, more = true;
   char t[160];
@@ -513,6 +545,7 @@ void Instruments::settle(int s) {   // every sample is in the pool, or will not 
   o.num((uint32_t)x.nsamples).raw(" samples");
   if (out) o.raw(", ").num((uint32_t)out).raw(" left out");
   if (no_room) o.raw(" (").num((uint32_t)no_room).raw(" for want of room in the pool)");
+  if (starts) o.raw(", ").num((uint32_t)starts).raw(" from the card");
   exb_log(t);
 }
 void Instruments::recalls(int s, uint64_t now) {

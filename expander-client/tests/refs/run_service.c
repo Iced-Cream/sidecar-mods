@@ -21,7 +21,7 @@
 //   least                the instance gets the memory the header needs, not what it wants
 //   alloc N ADDR         make()'s exb_alloc number N (from 0) gives memory at ADDR: for a plugin that seeds its noise by
 //                        where its state lies
-//   pool SLOT FILE       the sample pool's slot SLOT holds FILE (a 16-bit WAV), wholly resident (exb_pool_pcm)
+//   pool SLOT FILE       the sample pool's slot SLOT holds FILE (a 16-bit WAV), wholly resident (exb_pool_pcm, exb_pool_head)
 //   in PORT FILE CH      input port PORT is channel CH of FILE (a float32 WAV at the stream's rate, from stream frame 0;
 //                        silence after its end and on the ports no line names)
 //   in PORT FILE         the same, FILE raw float32, one channel (the effects' cases)
@@ -211,6 +211,9 @@ static int my_pool_info(int slot, struct exb_pool_info* info) {
   return 0;
 }
 
+static int no_fetch(int slot, uint32_t pos, uint32_t frames, int16_t* buf, uint32_t within) { return -1; }
+static int no_fetched(int fetch) { return -1; }
+static int no_fetch_end(int fetch) { return 0; }
 static int my_pool_read(int slot, uint32_t pos, float* buf, int n) {
   if (!in_process || slot < 0 || slot >= POOL_SLOTS || !pool[slot].pcm || pos >= pool[slot].info.frames) return 0;
   const uint32_t ch = pool[slot].info.channels, left = pool[slot].info.frames - pos;
@@ -227,7 +230,10 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   if (hash == exb_hash("exb_log")) return (exb_fn)my_log;
   if (hash == exb_hash("exb_part")) return (exb_fn)my_part;     // the service's control instance: handle 900
   if (hash == exb_hash("exb_send")) return (exb_fn)my_send;     // written to stderr
-  if (hash == exb_hash("exb_pool_pcm")) return (exb_fn)my_pool_pcm;
+  if (hash == exb_hash("exb_pool_pcm") || hash == exb_hash("exb_pool_head")) return (exb_fn)my_pool_pcm;
+  if (hash == exb_hash("exb_pool_fetch")) return (exb_fn)no_fetch;   // (every slot is whole)
+  if (hash == exb_hash("exb_pool_fetched")) return (exb_fn)no_fetched;
+  if (hash == exb_hash("exb_pool_fetch_end")) return (exb_fn)no_fetch_end;
   if (hash == exb_hash("exb_pool_info")) return (exb_fn)my_pool_info;
   if (hash == exb_hash("exb_pool_read")) return (exb_fn)my_pool_read;
   if (hash == exb_hash("exb_clock")) return (exb_fn)my_clock;

@@ -18,7 +18,7 @@
 // The project's FM list (upstream's dxlib) is LIBRARY's; each instance asks it for the whole (../common/preset_list.h; a row
 // is a packed DX7 voice, an empty one or one whose bank is not on the card is silent). A new instance's first events wait for
 // it, 200 ms at most.
-//   'F' 'Q'                   LIBRARY asks what plays; answered with 'F' 'V' PAT
+//   'F' 'Q'                   LIBRARY asks what plays; answered with 'F' 'V' PAT k1..k7, P2..P8 as they sound
 #include <new>
 
 #include "preset_list.h"
@@ -341,7 +341,8 @@ struct Fm {
   bool render(int16_t* l, int16_t* r, bool) {
     list.ask('F', (int)p[0]);
     if (asked) {
-      const uint8_t m[3] = {'F', 'V', (uint8_t)(pat < 0 ? 0 : pat > 127 ? 127 : pat)};
+      uint8_t m[10] = {'F', 'V', (uint8_t)(pat < 0 ? 0 : pat > 127 ? 127 : pat)};
+      for (int i = 0; i < 7; ++i) m[3 + i] = (uint8_t)(!(p[1 + i] > 0.0f) ? 0 : p[1 + i] >= 127.0f ? 127 : (int)(p[1 + i] + 0.5f));
       asked = exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) != 0;
     }
     if (!live) {

@@ -15,7 +15,7 @@ from test_users import lib
 
 NONE = 0x7F
 PLAITS, SAMPLER_AT, WAVETABLE = 0, 7, 5                      # items.toml's order
-DOWN_TO = {"YES": 10, "T10": 10, "T7": 7, "T12": 12, "T13": 13}
+DOWN_TO = {"YES": 10, "T10": 10, "T7": 7, "T11": 11, "T12": 12, "T13": 13}
 
 
 def said(w):  # noqa: F811

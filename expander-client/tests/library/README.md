@@ -17,17 +17,24 @@ box pool, is checked by sound in `../pool`.
   0.5.3 project's slots, `/um`. The plugins in it are made up: the Library never opens one.
 - `test_sampler.py` has the sampler on the same clicks: its sources, starts and ends, files, rows and names. The work on a take (trim, gain, slices,
   the WAV's bytes) is compared with upstream's functions on 1500 random takes by `samp_check.cpp`, `make check-samp` in `services/`.
+- `test_autosamp.py` has the auto sampler with a real JUNO and 6-OP FM as its spare machine, an external synth's MIDI and sound, and runs that are
+  cancelled or fail. `samp_check.cpp` compares its loop finder with upstream's on 250 sounds.
 - `test_recorder.py` has the recorder, with the RECORDER service: clicks from the box at another gain into each input, and the files compared click by
   click (which source, no frame lost, all from one frame), PLAY and STOP, very short takes, names, refusals, a RECORDER that goes, delete, and
   the playback as the box hears it. The simulated card is never slow or full.
 - `test_rec_page.py` has the REC page on the box's screen, with a model of the Rytm's end (expander-runtime `tests/test_screen.py`): the
   keys and turns, a take and a playback made with them, the LEDs, the meters, opening and closing. How the page looks is upstream's own code.
+- `test_samp_pages.py` has SAMPLE and AUTO: their pictures against 0.5.3's, their knobs and keys, a run from the page, and its instrument
+  heard on a MULTISAMPLE track.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
 - `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
   bundle exported and imported from the box.
-- `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, read off the screen.
+- `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, and the QPERF FADER setting, read off the screen.
+- `test_scene_lock.py` has a scene locked from the Rytm's own pages: 0.5.3's own cases (its `core/tests/test_scene.cpp`), and every word of a track's sound.
+- `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those
+  0.5.3's own code draws for them (`golden/mod_pages.txt`, from `mod_pages_oracle.cpp`; an LFO's dot, which runs, may stand elsewhere), the LEDs, opening and closing.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader
@@ -69,6 +76,8 @@ The pages' pictures:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/pages_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/pages_oracle > golden/pages.txt
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/mod_pages_oracle CXX=g++ CC=gcc
+    <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
 
 0.5.3's bundle job:
 

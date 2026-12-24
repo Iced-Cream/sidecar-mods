@@ -11,6 +11,8 @@
 
 namespace rec_page {
 extern const pages::Page kPage;
+void meters(uint64_t now);                                           // each step while a page with levels shows: RECORDER sends them
+void opened();                                                       // ... as it opens
 void begin(recorder::Recorder* r);                                   // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);                // true: it was the page's
 }  // namespace rec_page

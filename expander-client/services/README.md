@@ -49,37 +49,41 @@ the trig is the sequencer lane's, its note a slice's number).
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
 | WAVETABLE | 26 KB | 64 KB | 6 KB | 6 KB | 10.6 MB |
-| DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
-| SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| DSP SAMPLE | 39 KB | 64 KB | 77 KB | 77 KB | 8 KB |
+| SAMPLER | 30 KB | 64 KB | 77 KB | 77 KB | 8 KB |
 | LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
-| GRANULAR | 21 KB | 64 KB | 13 KB | 1.0 MB | 1.1 MB |
-| CHOP | 22 KB | 64 KB | 48 KB | 48 KB | 64 KB |
-| MULTISAMPLE | 15 KB | 64 KB | 209 KB | 821 KB | 64 KB |
+| GRANULAR | 21 KB | 64 KB | 19 KB | 1.0 MB | 1.1 MB |
+| CHOP | 22 KB | 64 KB | 54 KB | 54 KB | 64 KB |
+| MULTISAMPLE | 21 KB | 64 KB | 466 KB | 2.8 MB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
 the grain window; their instance holds the pluck's delay line. The samples themselves are the pool's, not counted.
 GRANULAR's wanted memory is its live ring (5.46 s): with the least its live sources are silent and the rest plays. Its
-shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments, as upstream; the least
-holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
+shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments and
+a stream ring of 128 KB for each of its sixteen notes, as upstream; the least holds two, and rings of 16 KB. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
 
 ## The sample services
 
-- **One engine for every sample** (decided 2026-12-17): upstream plays a sample from the card (StreamVoice) until it
-  is in the sample RAM, then from the RAM (SampleModes); the two differ (9 of the 24 card / RAM reference pairs, by up
-  to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
-  checked against the RAM references.
+- **Two engines, as upstream** (decided 2026-12-24): a sample that is whole in the pool plays with SampleModes, upstream's
+  RAM engine; one that is not, or is longer than the pool holds, plays from the card with upstream's StreamVoice when the
+  mode is ONE or LOOP without a loop point. The two differ a little (9 of upstream's 24 card / RAM reference pairs, by up
+  to 3672 steps), so the first notes of a long sample can too, as on 0.5.3. The RAM engine is checked against the RAM
+  references, the stream against StreamVoice on a file that is always read in time (`../tests/pool/test_streams.py`).
 - **The samples come from expander-core's box sample pool**, read as a guest (Q37, decided 2026-12-17), through
-  `exb_pool_pcm(slot, &info)` (expander-runtime PR 71): interleaved int16 frames plus a guard frame, valid for the current
+  `exb_pool_head(slot, &info)` (expander-runtime PR 122): interleaved int16 frames plus a guard frame, valid for the current
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
   the box pool, LIBRARY says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
-- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, not done yet). Until then two things differ from
-  0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
-  the whole file; and a first trig of a sample not loaded yet waits for the whole load (dropped after 1 s), where
-  upstream's ONE and LOOP stream at once. `exb_sample` is not used: the pool does its job.
+- **From the card**: LIBRARY has the first 65536 frames of a sample loaded first, then all of it, up to 2^22 frames
+  (87 s at 48 kHz). A shorter sample is whole at once and never streams. A voice asks the runtime for what follows
+  (`exb_pool_fetch`), 8 KB at a time as upstream, into StreamVoice's ring in its own memory (49 KB an instance). StreamVoice
+  is unchanged: `shim/core` gives it the pool's slot as its file and the runtime as its card queue. What differs from 0.5.3:
+  a trig before the start is loaded waits for it, 1 s at most; the ring holds 16-bit frames of a 24-bit file too, as the
+  pool does; there is no rescue read on the audio's core, because the runtime reads the most urgent stretch first. A sample
+  the pool has no room for goes on streaming, and each trig asks for the whole of it again.
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).
@@ -106,8 +110,12 @@ Where they differ from 0.5.3:
 - **GRANULAR's files** play their first 2^22 frames, as upstream's.
 - **CHOP asks LIBRARY for its row's map** when the row is chosen; a trig before the answer waits for it, 200 ms at most. A
   sample without a map plays GRID 16, as upstream.
-- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'` (see LIBRARY's
-  instruments below for what that changes).
+- **MULTISAMPLE streams** what the pool holds only the start of, by upstream's rules: 300 ms read ahead, STRT stays inside
+  the start, a note that runs dry fades and keeps its time. Reads are `exb_pool_fetch`, one a note, straight into its ring,
+  and the runtime serves the most urgent of all voices' first; so there is no limit of 32 streams over all voices, and only
+  a voice's own oldest released note gives up its reads for one about to run dry. A sample that has been played is not then
+  kept whole in the pool, as upstream does in the background: its next note reads the card again. Whole and streamed notes are
+  equal to the bit (`../tests/pool/test_streams.py`).
 - **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
   With an empty chain the two are the same to the bit; with one, the limiter does not see what the chain adds.
 - **LIVE IN's input** is a route from the box's AUDIO IN, 12 frames late (`latency`). Upstream's round trip measure
@@ -149,8 +157,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   (`EXB_JOB_ADOPT`, D10).
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
-  the sampler, and of a bundle what is named below.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), and of a bundle what is named below.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -200,6 +207,7 @@ sample, and edited with upstream's console words. V is the track, 0 to 11:
 | `undo:V` | one level, and back |
 | `lazy:V:arm`, `:tap`, `:undo`, `:stop`, `:cancel`, `lat:N`, `lat:auto` | LAZY, and how far back a tap goes |
 | `play:V:K`, `map:V` | a slice once; the slices as text |
+| `resample:V:K`, `resample:V:K:fx`, `replace:yes`, `replace:no` | the slice taken as its voice plays it, with the send FX's returns; the take offered as its own sample |
 
 - **The same maps** as 0.5.3's: the slices' arithmetic, the reader and the writer are upstream's code, called on pieces of the
   text and of the sample. `make check-slices` compares them with upstream's whole calls, on damaged files too.
@@ -213,7 +221,14 @@ sample, and edited with upstream's console words. V is the track, 0 to 11:
   start ("a region of another sample"), and plays GRID 16.
 - **LAZY's latency** without `lat:N` is CLOCK's lead and upstream's 96 frames for the key. Not checked by ear.
 - **A header over 64 KB** before a sample's data: its map plays but cannot be edited.
-- **RESAMPLE** (`resample`, `replace`) comes with the sampler, not here yet; slices that have a sample from it play it.
+- **RESAMPLE** is the sampler's take (below) of the track's voice while CHOP plays the slice once, alone: `/Samples/<project>/<name>-S<K>.wav`
+  and its row in SAMPLES, then the offer in the log. The words, names, tails (60 ms, 1.5 s with FX) and what YES resets are upstream's.
+  Different:
+  - The take begins first and the slice after it. CHOP says at which frame the slice begins to sound and how long it lasts, and the take is
+    cut to that. The length counts TUNE, STUTTER's repeats and TAPE's ramp, where 0.5.3 estimates the repeats and leaves out the ramp.
+  - A take that comes to nothing (cancelled, no sound, no free row) ends RESAMPLE at once and says why. 0.5.3 waits a minute.
+  - A slice taken twice has a file of the same name again, so a slice's own sample is loaded by its hash, once the card's index has it.
+  - As in 0.5.3 the slice's GAIN and the voice's level are in the take and are applied again when it plays, so it comes back softer.
 - **Step times**: this service's own work 10 us at most in a step on a PC, about 30 us on a Pi 4 by the host x 3 rule, beside the
   runtime's for a message. Not measured on one.
 
@@ -262,10 +277,12 @@ edit of INSTRUMENTS answers READING, and the row is set once its .sfz or .elmult
 why not); nine can wait, then BUSY. When a MULTISAMPLE voice has the row, its samples are loaded and pinned, and every voice
 that has it gets the regions as numbers. Upstream's own readers run, a bite a step (`../upstream/core/msamp`).
 
-- **Whole, not streamed**: a voice hears of an instrument once all its samples are in the pool, so the first trig after a row
-  is chosen can come too early (it waits 250 ms, as upstream) where upstream streams at once. Every sample stays pinned
-  whole, where upstream keeps the heads: an instrument larger than the pool does not play whole. A sample there is no room
-  for is left out, its regions are silent, and the log says how many.
+- **RAM or STREAM**, as upstream: an instrument of 8 MB or less is held whole, of a larger one the first 500 ms of each
+  sample; `sidecar_load=ram` or `stream` in the .sfz chooses, and nothing over half the pool is held whole. A sample that
+  loops further on is held whole, where upstream holds its start and the loop. One that has no room whole is held as its
+  start, which plays without that loop; one that has no room for that either is left out, its regions are silent, and the log
+  says how many. Not here: the "always in RAM" mark of a row or a list, and upstream's measured budget of a card volume, by
+  which it holds a stereo instrument whole.
 - **Room** for eight instruments of 1024 regions and 512 samples. The one no voice has had for the longest makes room, as
   upstream. A text of more than 256 KB is refused, as upstream.
 - **Held for ten seconds** after the last voice leaves the row, then its samples may go from the pool.
@@ -372,7 +389,7 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
 
 **The recorder** (`recorder.h`, `takes.h`; upstream's `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp`): a take of up to 25
 files, one a source, that all start on the same frame, and its playback. The audio is the RECORDER service's (`recorder/`, request 30, a
-render service: 36 inputs, and OUT L/R for the box's MAIN); this one names and opens the files, as the runtime's streams, and tells it
+render service: 37 inputs, and OUT L/R for the box's MAIN); this one names and opens the files, as the runtime's streams, and tells it
 what to do (`common/rec_msg.h`).
 
 | Words | |
@@ -429,7 +446,32 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
-- **Not here yet**: the auto sampler, CHOP's RESAMPLE, and the SAMPLE and AUTO pages on the Rytm's screen.
+- **Not here yet**: the SAMPLE page on the Rytm's screen.
+
+**The auto sampler** (`autosamp.h`, `loopfind.h`; upstream's `core/samp/autosamp.cpp`): notes played on a source, recorded, and made into an
+instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, which gets a row of the INSTRUMENTS list.
+
+| Words | |
+|---|---|
+| `asamp=src:fm:PAT`, `juno:PAT`, `voice:1..8` | a 6-OP FM voice of the project's list, a factory JUNO patch, or what a Sidecar voice plays, with its knobs |
+| `asamp=src:track:1..12[:CH[:chro]]`, `ext[:usb,dev,rytm][:CH][:lr,l,r]` | a track of the Rytm by MIDI, its output recorded; an external synth, AUDIO IN recorded |
+| `asamp=notes:LO:HI[:STEP]`, `vel:V[,V..]`, `rr:N`, `hold:MS`, `tail:MS`, `gap:MS`, `loop:on`, `lat:MS`, `lat:auto`, `knob:K:V` | |
+| `asamp=name:NAME`, `name:auto`, `start`, `cancel` | |
+
+- **As 0.5.3's**: the words, `asamp` in the page's status, the limits of a plan, the files' names and the `.sfz`; one gain for all samples, an
+  end at -60 dB, the latency of the Rytm and of a synth measured on the first note, and the loops, which are upstream's for the same
+  sound (`make check-samp`).
+- **Sidecar's own sounds are recorded in real time** (decided 2026-12-24). 0.5.3 has a second copy of the engines beside the ones that play and renders
+  faster than that. Here a spare 6-OP FM or JUNO service, request 33, is there while it is needed and plays into RECORDER's last input, where
+  nobody hears it. The mod starts and ends it when it is told `'P' 'V'`. The spare asks for a preset list as every machine does and gets one
+  with a single row, the patch.
+- **A note ends** after 100 ms of silence, as upstream's, or after `tail`. The spare is one voice, so the next note waits until the one before
+  is silent, 10 s at most.
+- **All notes are one take** of the sampler's on the card (`library/sampler/take.wav`), so the sampler is busy meanwhile. The finished samples are
+  made in `library/autosamp` and moved at the end: a cancelled run leaves nothing, and one of the same name takes the older one's place file by file.
+- **An external synth on USB-A** is the first MIDI device there, as upstream's. Without one, or without a computer for `usb`, the start is refused.
+- **Step times** on a PC: the loop finder 9 us in the middle and 43 at most, three lags or 48 seams a step; the work on the samples as the sampler's. Not measured on a Pi.
+- **Not run yet**: a track of the Rytm as the source, which the simulated box has no MIDI for.
 
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO
@@ -441,15 +483,16 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | --- | --- | --- |
 | SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
 | REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
+| SAMPLE, AUTO (`samp_page.h`) | UP + T11, again for AUTO; LEFT and RIGHT, MENU | upstream's `page_samp.cpp` and `page_auto.cpp`, unchanged |
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
 | PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | MENU | the port's |
-| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B and MIDI LEARN. MODULATION has the controllers (`common/learn_msg.h`) |
+| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
-SONG and FILL are Play's pages, on an instance of their own. MENU reaches them through the mod (`'P' 'O'`), and SIDECAR is under them
-when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
+SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
+the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
 
 As in 0.5.3, a page takes TRIG to LFO, FX, SONG and CHAIN and does nothing with them. GLOBAL, QPER, SAMPLER and PLAYMODE differ: they stay the
 Rytm's, whose screen covers the page until it closes.
@@ -458,6 +501,9 @@ Rytm's, whose screen covers the page until it closes.
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
 - **WEB UI differs from 0.5.3**: turning the web page on and off, the number of paired browsers and forgetting them are not on the
   page. They belong to the runtime, and `xrt.py` has them.
+- **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
+  stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
+- **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
 - **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
   tells a service none of them.
 - **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
@@ -497,6 +543,7 @@ browser.
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
+`../tests/pool/test_resample.py`: RESAMPLE;
 `../tests/pool/test_slices.py`: CHOP's maps and edits, the files against upstream's functions;
 `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
@@ -688,7 +735,18 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
   LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the pages; the lines
+- **The LFO and MORPH pages** are drawn here and shown by Library's page code (`mod_pages.h`, `page_list.h`): upstream's
+  `page_lfo.cpp` and `page_morph.cpp` unedited, over the service's own state (`page_state.h`, `shim/`). UP + LFO, UP + T14 or the
+  MENU's rows open them; the other one's keys go over to it, its own keys and NO close it. The LFO page shows the selected track's two (`'L' 'K'`). They are pages of
+  pixels as every other one of Sidecar's, not declared ones: a declared page has no trig keys, which MORPH's scenes and the LFO's steps are. A picture makes the Rytm
+  draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
+- **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
+  MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, and grows with `Mod::moves`; and an effect's parameters
+  go by number.
+- **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
+  PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
+- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the lines
   `scene=...` and the MORPH page's view for Display.
 
 `make test-modulation` runs 21 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the

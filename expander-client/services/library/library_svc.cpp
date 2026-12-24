@@ -15,8 +15,8 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
-// slots_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
-// Not here yet: a bundle's patterns, kits and songs; the auto sampler and CHOP's RESAMPLE.
+// slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
+// Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -53,7 +53,8 @@
 //     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. This and the font, the
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
-//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU reaches them): pages.h
+//   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
+//   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -62,8 +63,11 @@
 //     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
 //                                  the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
-//     'S' 'S' u14 row, u14 slot, n5 frames     where the row is (0x3FFF: nowhere yet, or no longer), and each time that
-//                                  changes
+//     'S' 'S' u14 row, u14 slot, n5 frames, n5 length, u8 whole     where the row is (0x3FFF: nowhere yet, or no longer),
+//                                  and each time that changes. frames: held there; length: the file's. whole 0: only the
+//                                  start of a long sample so far, which plays on from the card (exb_pool_fetch); the
+//                                  whole one follows in another slot. whole 1 with more length than frames: a sample
+//                                  longer than the pool holds (2^22 frames)
 //     'G' 'K' u14 row, u8 kind     what the row is, before 'S' 'S' and when it changes, unless it is what the template
 //                                  has there: 0 a file, 1..10 a live source, 11 PAD, 12 BELLS, 13 nothing
 //   MULTISAMPLE's (the row little endian; the bytes: ../msamp/msamp_svc.cpp):
@@ -117,6 +121,7 @@
 //   the page's status, unasked   its members "rec", "play" and "samp", twice a second at most
 #include "exb_desc.h"
 
+#include "autosamp.h"
 #include "bundles.h"
 #include "files_page.h"
 #include "fill.h"
@@ -134,6 +139,7 @@
 #include "project_page.h"
 #include "rec_page.h"
 #include "recorder.h"
+#include "samp_page.h"
 #include "sampler.h"
 #include "slices.h"
 #include "slots_page.h"
@@ -167,6 +173,7 @@ struct Library {
   user::Slots um;                 // which plugin each user slot plays
   recorder::Recorder rec;         // the recorder and its takes
   sampler::Sampler samp;           // the sampler
+  autosamp::Auto asamp;            // the auto sampler
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -192,6 +199,7 @@ struct Library {
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
+    if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
@@ -262,7 +270,7 @@ struct Library {
   int sampled(txt::Out* o) {
     const int r = samp.command(line, o->b, o->cap);
     if (r) o->n = (int)strlen(o->b);
-    return r;
+    return r ? r : asamp.command(line, o);
   }
   void file(const struct exb_event& e) {   // a page put a file on the card, or removed one
     char path[card::kPath];
@@ -301,7 +309,7 @@ struct Library {
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
     um.start();
-    rec.start(), samp.start();
+    rec.start(), samp.start(), asamp.start();
     if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
@@ -318,8 +326,8 @@ struct Library {
     const bool first = !stepped;
     if (first) {                   // (make() may not write globals)
       stepped = true;
-      pages::begin(), rec_page::begin(&rec), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
-      lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec), midi_page::begin();
+      pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin(), midi_page::begin();
+      lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
     }
     vs.start();
     bool wake = false;
@@ -344,7 +352,7 @@ struct Library {
         um.reload();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -369,7 +377,8 @@ struct Library {
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
     samp.step(now, playing());
-    if (samp.take_changed()) rec.refresh();
+    asamp.step(now, s->frame, playing());
+    if (samp.take_changed() | asamp.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();
@@ -395,6 +404,8 @@ struct Library {
     if (q < at) at = q;
     const uint32_t w = samp.due(now);
     if (w < at) at = w;
+    const uint32_t y = asamp.due();
+    if (y < at) at = y;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
     const uint32_t k = bun ? bun->due(now) : ~0u;
@@ -422,7 +433,7 @@ struct Library {
     static_cast<Library*>(x)->changed(path, there);
     if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
   }
-  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o); }
+  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o), o->raw(",\"asamp\":"), static_cast<Library*>(x)->asamp.json(o); }
   static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
@@ -454,11 +465,12 @@ void* make(const struct exb_make*) {
   x->vs.init(&x->lists);
   x->ins.init(&x->lists, &x->idx, &x->vs);
   x->tabs.init(&x->lists);
-  x->cut.init(&x->lists, &x->idx, &x->vs);
+  x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
+  x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));
   x->files.moved = Library::file_moved, x->files.ctx = x;
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
@@ -478,7 +490,7 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr}
 // Bundles' memory is wanted, not needed: without it all else runs
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
-            .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + 128,
+            .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + sizeof(loopfind::Finder) + 192,
             .sample_bytes = 64, .sample_want = tables::kBlock, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};

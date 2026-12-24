@@ -31,7 +31,7 @@ COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-
   -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-rand -w
 CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 CFLAGS := $(COMMON) -std=c99
-INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
+INC := -Icommon -Ishim -Ishim/core/pool -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
 CINC := -I$(ENG)/MDKit -I$(ENG)/MDKit/glue
 LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/blob/exb.ld
 
@@ -43,14 +43,15 @@ MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop 
 EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
 # the recorder's audio (its control part is in library): no reference renders, ../tests/library/test_recorder.py
 TAPS := recorder
-# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play)
-CONTROLS := library play
+# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play, modulation: ../tests/modulation)
+CONTROLS := library play modulation
 SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
-# control services with no glue from common/ (modulation: ../tests/modulation)
-PLAIN := modulation
-modulation_SRC := modulation/modulation_svc.cpp
-modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h common/display_feed.h common/learn_msg.h
-modulation_FLAGS := -I../upstream/pi/ui
+# Modulation: its two pages are upstream's, shown by LIBRARY's page code with a table of its own
+modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp library/pages.cpp \
+  ../upstream/core/ui/canvas.cpp ../upstream/core/ui/widgets.cpp library/libc.cpp play/libc.cpp
+modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -DPAGES_LIST='"../modulation/page_list.h"' \
+  -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+modulation_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -73,8 +74,9 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
-  library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp \
+  library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp \
+  library/samp_page.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
@@ -118,7 +120,7 @@ trackout_SRC := trackout/trackout_svc.cpp
 recorder_SRC := recorder/recorder_svc.cpp library/rec_engine.cpp play/libc.cpp
 recorder_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 
-all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
+all: $(foreach s,$(SERVICES) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -140,18 +142,9 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp) $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
+build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp page_samp.cpp page_auto.cpp) $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
+build/aarch64/modulation.elf build/host/modulation.elf: $(wildcard library/pages.* library/shim/*/*.h ../upstream/core/ui/page_*.cpp ../upstream/pi/ui/*.h)   # (included)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
-
-define plain
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
-	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
-	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
-endef
-$(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
@@ -279,7 +272,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 # The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
 EXPANDER_CORE ?= ../../../expander-core
-pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable library,build/host/$(s).exb) build/host/levels_check build/host/slices_check
+pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable library recorder,build/host/$(s).exb) build/host/levels_check build/host/slices_check build/host/stream_check
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
@@ -291,6 +284,11 @@ test-library: $(foreach s,library recorder granular msamp juno fm,build/host/$(s
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
 	  python3 -m pytest -q $(abspath ../tests/library) $(PYTEST_ARGS)
+
+# What upstream's StreamVoice plays, for ../tests/pool/test_streams.py
+build/host/stream_check: ../tests/pool/stream/stream_check.cpp ../upstream/core/engines/stream_voice.h
+	@mkdir -p build/host
+	$(HOST_CXX) -O2 -ffp-contract=fast -std=c++17 -w -I../tests/pool/stream -I../tests/pool/stream/core/pool -o $@ $<
 
 # LIBRARY's wavetable levels against upstream's maths, and how long a step takes (../tests/library/levels_check.cpp)
 build/host/levels_check: ../tests/library/levels_check.cpp library/levels.cpp library/levels.h $(OV)/stamp
@@ -308,9 +306,9 @@ check-slices: build/host/slices_check
 	build/host/slices_check time
 
 # and the sampler's work on a take, in pieces, against upstream's on the whole (../tests/library/samp_check.cpp)
-build/host/samp_check: ../tests/library/samp_check.cpp library/takedsp.cpp library/takedsp.h $(wildcard ../upstream/core/samp/*) $(OV)/stamp
+build/host/samp_check: ../tests/library/samp_check.cpp library/takedsp.cpp library/takedsp.h library/loopfind.cpp library/loopfind.h $(wildcard ../upstream/core/samp/*) $(OV)/stamp
 	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/samp_check.cpp library/takedsp.cpp library/samp_engine.cpp -lm
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/samp_check.cpp library/takedsp.cpp library/loopfind.cpp library/samp_engine.cpp -lm
 check-samp: build/host/samp_check
 	build/host/samp_check time
 

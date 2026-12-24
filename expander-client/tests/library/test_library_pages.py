@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Library's pages on the box's screen besides REC (test_rec_page.py): which shows and how one leads to another, SIDECAR,
+"""The Library's pages on the box's screen besides REC (test_rec_page.py), SAMPLE and AUTO (test_samp_pages.py): which shows and how one leads to another, SIDECAR,
 SYSTEM and USER SLOTS against 0.5.3's own pictures (golden/pages.txt, pages_oracle.cpp), the MENU and KEYS, and a browser
 paired with the code on the screen."""
 import hashlib
@@ -62,7 +62,7 @@ def same(got, name, rows=(0, 64), but=()):
     want, off = GOLDEN[name], []
     for y in range(*rows):
         for x in range(128):
-            if (y < 9 and x >= 78) or any(a <= x < b and c <= y < d for a, b, c, d in but):
+            if (y < 9 and x >= 75) or any(a <= x < b and c <= y < d for a, b, c, d in but):
                 continue
             if (want[16 * y + x // 8] ^ got[16 * y + x // 8]) >> (7 - x % 8) & 1:
                 off.append((x, y))
@@ -170,7 +170,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 10                                              # SONG REC PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+    assert rows == 14                                             # SAMPLE AUTO SONG REC LFO MORPH PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -178,17 +178,18 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        if n in (0, 6):                                           # Play's: the mod asks it, and SIDECAR waits under it
-            assert x.told(b"PO")[before:] == [bytes([*b"PO", 6 if n == 0 else 16])] and x.picture() == first
+        others = {2: 6, 4: 33, 5: 14, 10: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
+        if n in others:
+            assert x.told(b"PO")[before:] == [bytes([*b"PO", others[n]])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 3:
+            if n != 7:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 8 and shown[2] == first
+    assert len(set(shown)) == 10 and shown[4] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -224,7 +225,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 8, "YES")
+    x.press("YES", *["DOWN"] * 12, "YES")
 
 
 def font():

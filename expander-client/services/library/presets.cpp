@@ -84,6 +84,7 @@ bool Presets::msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (kind == kJuno && n < 9) return true;
   x.polled = false, x.plays = true, x.pat = d[2] & 127;
   if (kind == kJuno) memcpy(x.knob, d + 3, 6);
+  else if (n >= 10) memcpy(x.knob, d + 3, 7);
   for (Voice& y : v)                              // (the machine that played there before does not any more)
     if (&y != &x && y.on && y.req == x.req) y.plays = false;
   if (save.on && save.track == x.req && save.kind == kind) saved(k);
@@ -121,6 +122,24 @@ void Presets::poll(Voice* x, uint64_t now) {
   }
   const uint8_t m[2] = {(uint8_t)"JF"[x->kind], 'Q'};
   if (exb_send(x->inst, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) x->polled = true, x->polled_at = now;
+}
+const uint8_t* Presets::factory(int patch, const char** name) { return *name = juno::kPatches[patch & 127].name, juno::kPatches[patch & 127].b; }
+void Presets::ask_track(int track, uint64_t now) {
+  for (Voice& x : v)
+    if (x.on && x.req == track) x.plays = x.polled = false, poll(&x, now);
+}
+const uint8_t* Presets::patch(int kind, int pat, char name[kShown]) const {
+  const Lists::List& y = lists.l[kind];
+  if (kind == kJuno) {
+    const char* s;
+    const uint8_t* b = lists.pick(pat, &s);
+    return txt::copy(name, kShown, s), b;
+  }
+  if (y.n && (pat < 0 || pat >= y.n || !y.row[pat].used || !y.row[pat].have)) return nullptr;
+  const uint8_t* b = y.n ? y.row[pat].b : rom_voice(pat < 0 ? 0 : pat >= kRom ? kRom - 1 : pat);
+  char s[kFmName];
+  voice_name(b + 118, s);
+  return txt::copy(name, kShown, s), b;
 }
 int Presets::playing(int track) const {
   for (int k = 0; k < kVoices; ++k)

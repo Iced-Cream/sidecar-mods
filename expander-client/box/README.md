@@ -19,7 +19,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -27,7 +27,8 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays and each track's own machine |
+| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
+| Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
@@ -162,12 +163,41 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | --- | --- |
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
+| UP + T11 | SAMPLE; again: AUTO, the auto sampler |
 | UP + T12 | PROJECT: T1 exports the project to a bundle on the card, T2 imports one into it |
 | UP + T13 | POOL: the project's samples, tables and instruments |
 
-The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12 and T13 still open pages and set no step.
+The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
+
+## Modulation's pages (`modulation.c`)
+
+| Keys | Page |
+| --- | --- |
+| UP + LFO | the selected track's two LFOs, A and B (LEFT, RIGHT). A to H: LFO, target, parameter, depth, wave, rate, sync, trig. YES: the DESIGN wave's 16 steps, on T1 to T16 |
+| UP + T14 | MORPH: A the fader; T1 to T12 select a scene, held they show its locks, with ADD after the last; T15 or T16 held with one of them makes it scene A or B |
+
+They are rows of the MENU too, over SIDECAR. The same keys again, or NO, close the page.
+
+**The QUICK PERF knob** moves the MORPH fader while its macros are muted (FUNC + QPER), or always, or never: QPERF FADER on the MIDI page. The audio interrupt
+reads stock's own position of it and says it when it changes, at most once in 8 ms. Nothing of stock's is changed, so with ALWAYS it moves its macros too, as in 0.5.3.
+
+## Scenes from the Rytm's own pages (`scene_lock.c`)
+
+| Keys | What |
+| --- | --- |
+| PAGE + T15, PAGE + T16 held | scene A, scene B: T15 lights blue and T16 yellow while PAGE is held |
+| a knob turned meanwhile | locks its parameter in that scene, from the lock or else the kit's value; FUNC is fine. Kit and pattern stay as they are |
+| a knob pushed meanwhile | takes that lock out |
+| T1 to T12 meanwhile | that scene is A, or B |
+
+The header says it for a second: `A FRQ 67 >64`, the lock and how it stands to the kit's value. PAGE alone, and PAGE with any other key, are stock's: its press waits
+until PAGE is let go, another key comes or 300 ms are over. SEQ mode, Sidecar's own pages and the Rytm's menus and lists (SMP's, while it is open) keep PAGE.
+
+NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample of DSP SAMPLE or SAMPLER), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
+Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
+0.5.3 locks from its INSERT and MASTER pages as well; the port has those from the expander's page of INSERT OUT, which does not lock yet.
 
 ## The recorder (`recorder.c`)
 
@@ -197,6 +227,7 @@ RECORD, PLAY and STOP stay the Rytm's.
 | 156 to 163 | each send FX's PRE and POST pairs | FX1 and FX2 |
 | 164 to 167 | BOX RETURN's PRE and POST pairs | PRE and POST |
 | 168, 169 | the take that plays | MAIN |
+| 170 | the auto sampler's machine | IN 36 |
 
 A track on a user slot with nothing to play isn't recorded: its routes go once the screen's side has the kit too, and come back
 with the next kit that plays.
@@ -204,7 +235,7 @@ with the next kit that plays.
 The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
 return.
 
-It needs an expander-runtime with 256 routes a box: this mod's own go up to number 169. And one that knows `EXB_PORT_TAP`: an
+It needs an expander-runtime with 256 routes a box: this mod's own go up to number 170. And one that knows `EXB_PORT_TAP`: an
 older one refuses the two routes to MAIN as a loop, because MAIN is also recorded, and takes play in silence.
 
 **Differences from 0.5.3**
@@ -213,7 +244,11 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 - UP + RIGHT does not open FILL from the page.
 - When the link or the Library goes, the page closes and does not come back by itself.
 
-**Not there yet**: the sampler and auto sampler, RESAMPLE.
+**The auto sampler** (`services/README.md`) records Sidecar's own sounds from a 6-OP FM or JUNO that nobody hears: request 33, one
+instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
+is 40: when the Pi has no room it goes before any track does.
+
+**Not there yet**: the pages of CHOP.
 
 ## Track OUT (`trackout.c`)
 
@@ -436,3 +471,7 @@ upstream-main-1220; `live` with the real Modulation too, a controller learned fr
 The Rytm's own parameters, 2026-12-24: 681 passed at the same commits. `live`: a learned controller moves BD's filter and the
 Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the same words over 1.5 million blocks of
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
+The LFO and MORPH pages and the QUICK PERF knob, 2026-12-24: 699 passed at the same commits, `live` too. No emulator or unit yet: the knob's position, time and mute
+are read at 0026's addresses for 1.74, and what a page that moves costs the Rytm is not measured.
+Scenes from the Rytm's own pages, 2026-12-24: 778 passed at the same commits, and `live`: BD's FRQ locked from its page moves with the fader through the real service.
+No emulator or unit yet.

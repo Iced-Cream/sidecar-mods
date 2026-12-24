@@ -33,7 +33,7 @@
 namespace {
 
 using namespace recmsg;
-static_assert(kSources == rec::kSources && kPorts == kSidePort + rec::kSideFrame, "upstream's sources");
+static_assert(kSources == rec::kSources && kAutoPort == kSidePort + rec::kSideFrame && kPorts == kAutoPort + 1, "upstream's sources");
 
 constexpr uint32_t kHold = 4096;          // frames held until the streams are there
 constexpr uint32_t kSay = 4800, kAsk = 480;   // frames between two words of it; while it waits for the streams
@@ -79,6 +79,7 @@ struct Inst {
   uint64_t old_mark;                      // the mark that was there at that start: of the run before it
   uint32_t shead, sheld;                  // the ring: sheld frames up to shead that are not written
   uint32_t sframes, sbefore, swant, slost, ssince;
+  uint64_t sstart;                        // the frame of the take's first
   uint32_t bars_left;
   float slevel, speak;
   // what it says
@@ -336,7 +337,7 @@ void sample(Inst& x, const exb_block* b, const Moves& m) {
     if (x.sphase == kWaits) {
       const bool go = a.start == kManual || (a.start == kThreshold && top > a.threshold) || (a.start == kOnPlay && i == m.play) ||
                       (a.start == kOnBar && i == m.bar);
-      if (go) x.speak = top, sample_begins(x);
+      if (go) x.speak = top, sample_begins(x), x.sstart = b->frame + i - x.sbefore;
       else if (x.sheld > a.before) x.sheld = a.before;
       if (!go || x.sframes < x.swant) continue;
     } else {
@@ -371,7 +372,7 @@ void sample_say(Inst& x, uint32_t n) {
   if (x.worst) return;
   if (x.sphase != kIdle && x.sphase != kEnded && (x.ssince += n) >= kSay) x.ssay = true;
   if (!x.ssay) return;
-  const Sampled s = {'R', 'U', x.arm.seq, x.sphase, x.sframes, x.sbefore, x.slost, x.slevel, x.speak, {}};
+  const Sampled s = {'R', 'U', x.arm.seq, x.sphase, x.sframes, x.sbefore, x.slost, x.slevel, x.speak, x.sstart};
   if (exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, &s, sizeof s, 0)) return;   // (no room: with the next block)
   x.ssay = false, x.ssince = 0, x.slevel = 0.0f;
 }
@@ -523,6 +524,7 @@ EXB_PORTS = {{"MAIN L", T}, {"MAIN R", T | EXB_PORT_PAIR}, {"BD", T}, {"SD", T},
              {"PRE L", T}, {"PRE R", T | EXB_PORT_PAIR}, {"POST L", T}, {"POST R", T | EXB_PORT_PAIR},
              {"VOICE1 R", T}, {"VOICE2 R", T}, {"VOICE3 R", T}, {"VOICE4 R", T},
              {"VOICE5 R", T}, {"VOICE6 R", T}, {"VOICE7 R", T}, {"VOICE8 R", T},
+             {"AUTO", T},
              {"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

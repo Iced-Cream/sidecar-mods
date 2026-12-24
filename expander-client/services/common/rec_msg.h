@@ -25,7 +25,8 @@
 
 namespace recmsg {
 
-constexpr int kSources = 25, kPorts = 36;      // the inputs: IN 0..11, then upstream's OUT side (rec_names.h kSide..)
+constexpr int kSources = 25, kPorts = 37;      // the inputs: IN 0..11, then upstream's OUT side (rec_names.h kSide..),
+constexpr int kAutoPort = 36;                  // then what the auto sampler plays (../library/autosamp.h)
 constexpr int kSidePort = 12;
 constexpr int kPeaks = 13;                     // in one message
 constexpr int kBoxPorts = 12;                  // the box's channels
@@ -66,8 +67,11 @@ struct Sampled {                               // 32 bytes. phase: kIdle, kWaits
   uint32_t frames, before;                     // in the file so far, those before the start with them; how many those are
   uint32_t lost;                               // frames the card was too slow for: silence in the file
   float level, peak;                           // of the source since the last message; of the take
-  uint32_t reserved[2];
+  uint64_t start;                              // the take's first frame, of exb_block's frames
 };
 static_assert(sizeof(Sampled) == 32, "exb_send from process() takes 32 bytes");
+
+// The input of each of the Rytm's tracks' machine, kSidePort + this: upstream's voices, BD BT SD LT CH/OH MT/HT CY/CB RS/CP
+constexpr uint8_t kVoiceOfTrack[12] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};
 
 }  // namespace recmsg

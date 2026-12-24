@@ -6,8 +6,11 @@
 // Replaces the loading half of sidecar-firmware ace19d7 core/msamp/msamp.cpp (step_sfz, step_header, plan_sample) and
 // core/lib/pools.cpp's start_sfz. The text is read by upstream's own reader (sfz_engine.cpp). Different here:
 //
-//   whole    every sample of an instrument is in the pool before a voice hears of it: nothing streams yet. A sample the
-//            pool has no room for is left out, and its regions are silent.
+//   loading  as upstream, an instrument of 8 MB or less is held whole, of a larger one the first 500 ms of each sample,
+//            and the voice reads the rest from the card while it plays; `sidecar_load=ram` or `stream` in the .sfz says
+//            otherwise. A sample that loops further on is held whole too (upstream: its head and the loop). What has no
+//            room whole is held as its start, whose voices then play it without that loop, as upstream; what has no room
+//            for that either is left out, and its regions are silent. A voice hears of an instrument once all this is in.
 //   members  a member that moved on the card is found by its content, as upstream's. Upstream keeps the members' sha256
 //            with the project's list; here they are kept once for each .sfz, by its own sha256, in the mod's folder:
 //            "library/sfz/<16 hex digits>".
@@ -28,6 +31,8 @@ constexpr int kVoices = 64;
 constexpr int kEdits = 9;                  // reads of the list's edits waiting (upstream: one and eight)
 constexpr int kHead = 8192;                // a sample file's bytes read at a time while its loop is looked for
 constexpr int kTag = 0x1000;               // BOX POOL's tags: kTag + set * kSamples + sample (voices.h has 1..1016)
+constexpr uint32_t kStartMs = 500;         // upstream's kHeadMs
+constexpr uint32_t kLoopMax = 1u << 20;    // a longer loop further on does not play (upstream)
 constexpr uint8_t kKeepVersion = 1;        // of what is kept: 'M', it, u16 how many, the members
 void sfz_name(const uint8_t* key, char out[32]);   // where, by the .sfz's sha256
 constexpr int kMember = 40;                // a member kept: its sha256 (zeros: not known), u64 size
@@ -61,7 +66,12 @@ struct Smp {
   bool no_room;
   bool file_loop;                          // the file's own loop is in loop_s, loop_e
   uint16_t entry, slot, pin;               // the pool's; pin: the slot held, kNoSlot none
-  uint32_t frames;
+  uint32_t frames;                         // the file's, 0 not known yet
+  uint32_t rate;                           // from its header, 0 not known
+  uint8_t ch;
+  bool short_of;                           // the whole had no room: its start is asked for
+  uint32_t start;                          // frames asked for, 0 all of it
+  uint32_t bytes;                          // whole in the pool, about
   uint32_t loop_s, loop_e;                 // inclusive
   uint32_t reg_s, reg_e;                   // the first region's with a loop_end
 };
@@ -75,6 +85,8 @@ struct Set {
   uint64_t given;                          // the voices that have it, a bit each
   uint64_t recall;                         // the voices still to be told that it is taken back
   uint64_t had;                            // when a voice last had the row
+  int load;                                // the .sfz's sidecar_load: 0 auto, 1 ram, 2 stream
+  bool planned;                            // which samples are held whole is settled
   bool hold;                               // its samples are to be pinned
   bool keep, learned;                      // its members' contents are not all kept; one was learned since
   int refused;                             // WANTs the pool had no place for
@@ -151,7 +163,9 @@ struct Instruments {
   void resolve(int s);
   void look_again(int s);
   void heads(int s);
-  bool loop_in(int n);
+  bool header_in(int n);
+  void sized(Set& x, int i);
+  void plan(int s);
   void wants(int s, uint64_t now);
   void state(int s, int i, const uint8_t* d);
   void settle(int s);

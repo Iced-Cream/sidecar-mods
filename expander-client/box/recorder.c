@@ -8,12 +8,15 @@
  *   - into it, all the time: the box's twelve channels, each Sidecar voice, the send FX and the PRE and POST pairs. With
  *     nothing recorded, played or metered it looks at none of it;
  *   - out of it, the take that plays: into MAIN;
+ *   - the auto sampler's own machine, a 6-OP FM or JUNO: there only while Library wants it, into one input of RECORDER's
+ *     and nowhere else, so nobody hears it;
  *   - Library is told which voices play on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX return;
  *   - the pages of Library's (REC among them; status.c has their shortcuts) are its, as Play's are Play's: this file opens and
  *     closes them, which are one page of the box's stack, shows their LEDs and sends Library the Rytm's font.
  *
  * All of this runs in the UI task.
  */
+#define SPARE_RANK 40
 #define REC_RANK 6                                      /* Q33: shed after the send FX, before Library */
 /* the service's ports (services/recorder/recorder_svc.cpp) */
 #define REC_CHANNELS 12                                 /* IN 0..11, the box's channels in its own order */
@@ -21,12 +24,14 @@
 #define REC_FX 20                                       /* FX1 L R, FX2 L R */
 #define REC_PAIRS 24                                    /* PRE L R, POST L R: as BOX RETURN's outs 0..3 */
 #define REC_VOICE_R 28
+#define REC_AUTO 36                                     /* what the auto sampler plays */
 /* the routes, from REC_ROUTE */
 #define REC_RT_VOICE REC_CHANNELS                       /* two a track */
 #define REC_RT_FX (REC_RT_VOICE + 2 * XR_TRACKS)        /* four a slot: PRE L R, POST L R */
 #define REC_RT_PAIRS (REC_RT_FX + 4 * SFX_SLOTS)
 #define REC_RT_OUT (REC_RT_PAIRS + 4)
-_Static_assert(REC_RT_OUT + 2 == REC_NROUTES, "sidecar.c's count of the recorder's routes");
+#define REC_RT_AUTO (REC_RT_OUT + 2)
+_Static_assert(REC_RT_AUTO + 1 == REC_NROUTES, "sidecar.c's count of the recorder's routes");
 
 /* RECORDER's voice of each of the Rytm's: BD BT SD LT CH/OH MT/HT CY/CB RS/CP is upstream's order, which numbers the files */
 static const uint8_t rec_voice[TRK_VOICES] = { 0, 2, 7, 1, 3, 5, 4, 6 };
@@ -35,6 +40,11 @@ static struct xl_part rec_part = { SC_ITEMS_RECORDER, 1, 1 };
 static uint16_t rec_count, rec_first;
 #define REC_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = REC_RANK, .nparts = 1, .control = XL_NONE, .parts = &rec_part, \
                        .g_count = &rec_count, .g_first = &rec_first, .g_group = XW_NONE14 }
+
+static struct xl_part spare_part = { SC_ITEMS_6_OP_FM, 1, 1 };
+static uint16_t spare_count, spare_first, spare_inst = XW_NONE14;
+#define SPARE_REQ_INIT { .rank = SPARE_RANK, .nparts = 1, .control = XL_NONE, .parts = &spare_part, \
+                         .g_count = &spare_count, .g_first = &spare_first, .g_group = XW_NONE14 }
 
 static struct xb_page rec_page = { .inst = XW_NONE14, .page = XN_SCREEN };
 static struct {
@@ -84,10 +94,33 @@ static void rec_routes(void) {
     struct xw_end out = { 1, rec.inst, (uint8_t)k }, in = { 0, (uint16_t)(SFX_CH_MAIN + k), 0 };
     rec_route(REC_RT_OUT + k, 1, out, in, XW_GAIN_UNITY);
   }
+  {
+    struct xw_end out = { 1, spare_inst, 0 }, in = { 1, rec.inst, REC_AUTO };
+    rec_route(REC_RT_AUTO, spare_inst != XW_NONE14, out, in, XW_GAIN_UNITY);
+  }
 }
 static void rec_grant(void) {
   const struct xl_req *r = &sc_reqs[REC_REQ];
   rec.inst = (r->st & XL_REQ_GRANTED) && rec_count ? rec_first : XW_NONE14;
+  rec_routes();
+}
+
+/* 'P' 'V' 1 a 6-OP FM, 2 a JUNO, 0 neither any more */
+static void spare_want(int machine) {
+  struct xl_req *r = &sc_reqs[SPARE_REQ];
+  uint16_t item = (uint16_t)(sc_decl.first + (machine == 2 ? SC_ITEMS_JUNO : SC_ITEMS_6_OP_FM));
+  if (machine != 1 && machine != 2) {
+    if (r->st & XL_REQ_ON) xl_release(&xb_link, sc_decl.place, SPARE_REQ);
+    spare_inst = XW_NONE14;
+    rec_routes();
+  } else if (!(r->st & XL_REQ_ON) || spare_part.item != item) {
+    spare_part.item = item;
+    usr_ask(SPARE_REQ);
+  }
+}
+static void spare_grant(void) {
+  const struct xl_req *r = &sc_reqs[SPARE_REQ];
+  spare_inst = (r->st & XL_REQ_GRANTED) && spare_count ? spare_first : XW_NONE14;
   rec_routes();
 }
 
@@ -119,7 +152,8 @@ static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
   rec_page.inst = inst;
   if (!xb_page_on_top(&rec_page)) xb_page_open(&rec_page);
 }
-/* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's, from the MENU; Library's is under it, and shows
+static int md_asked(uint8_t code);                       /* modulation.c */
+/* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's or Modulation's, from the MENU; Library's is under it, and shows
    again as it closes. 1: it was one of these, from Library */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[80];
@@ -127,7 +161,11 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (n >= 3 && b[0] == 'P' && b[1] == 'O') {
-    if (pl.on) pp_ask(b[2]);
+    if (!md_asked(b[2]) && pl.on) pp_ask(b[2]);
+    return 1;
+  }
+  if (n >= 3 && b[0] == 'P' && b[1] == 'V') {
+    spare_want(b[2]);
     return 1;
   }
   if (n < 3 || b[0] != 0x34) return 0;
@@ -150,7 +188,7 @@ static void rec_gone(void) {
 }
 static void rec_closed(int fresh) {
   rec_gone();
-  if (fresh) rec.inst = rec.lib = XW_NONE14;
+  if (fresh) rec.inst = rec.lib = spare_inst = XW_NONE14;
 }
 
 static void st_say(int again);                          /* status.c */
@@ -163,6 +201,7 @@ void rec_tick(void *ctrl) {
   rec_routes();
   if (rec.lib != lib.inst) {
     rec_gone();
+    spare_want(0);                                      /* (it asked for none yet) */
     rec.lib = rec_page.inst = lib.inst;                 /* (the Expander menu opens the page as it is) */
     rec_again();
   }

@@ -19,9 +19,12 @@ constexpr uint32_t kSaveUs = 1000000, kAgainUs = 10000000, kCheckUs = 1000000, k
 constexpr int kKeyFrames = 96;             // upstream's: a pad's way here
 constexpr uint8_t kGaveUp = 3;             // Alt's st
 constexpr int kNames = 9;
+constexpr uint32_t kTail = 60 * 48, kFxTail = 1500 * 48;   // RESAMPLE: taken after the slice's end, frames, as upstream
+constexpr uint32_t kMostTake = 120 * 48000;
+constexpr uint32_t kStopLate = 50000, kAnswerUs = 1000000, kTakeUs = 60000000, kLookUs = 2000;
 enum : uint8_t { kIdle, kHeadRead, kPoint, kFeedRead, kFeeding, kWriting, kWrite };   // the editor's
 enum : uint8_t { kGrid, kTrans, kAdd, kDel, kMerge, kSplit, kStart, kEnd, kSet, kUndo, kPlay, kArm, kTap, kTapNow, kBack, kStop,
-                 kCancel, kFirst };        // Op's; kFirst: a sample's first GRID 16
+                 kCancel, kResample, kReplace, kFirst };        // Op's; kFirst: a sample's first GRID 16
 
 inline void w16(uint8_t* d, uint32_t v) { d[0] = (uint8_t)v, d[1] = (uint8_t)(v >> 8); }
 inline void w32(uint8_t* d, uint32_t v) { w16(d, v), w16(d + 2, v >> 16); }
@@ -56,9 +59,9 @@ bool parse_int(const char** p, int* v) {   // upstream's: spaces, a sign, digits
 }
 }  // namespace
 
-void Slices::init(pools::Pools* l, card::Index* i, voices::Voices* w) {
+void Slices::init(pools::Pools* l, card::Index* i, voices::Voices* w, sampler::Sampler* s) {
   memset(static_cast<void*>(this), 0, sizeof *this);
-  list = l, idx = i, vs = w;
+  list = l, idx = i, vs = w, samp = s;
   pool = fs = es = lat = -1;
 }
 
@@ -100,13 +103,27 @@ int Slices::track(int t) const {
 }
 bool Slices::to_voice(int k, const uint8_t* d, int len) { return exb_send(v[k].inst, EXB_EV_MSG, 0, 0, d, len, 0) == 0; }
 bool Slices::msg(uint16_t who, const uint8_t* d, uint32_t len) {
-  if (who == rows::kFromMod || len < 6 || d[0] != 'C' || (d[1] != 'R' && d[1] != 'T')) return false;
+  if (who == rows::kFromMod || len < 6 || d[0] != 'C' || (d[1] != 'R' && d[1] != 'T' && d[1] != 'P')) return false;
   const int k = voice(who);
   if (k < 0) return true;
   Voice& x = v[k];
   if (d[1] == 'T') {
     if (x.lazy.on && nops < kOps) op[nops++] = Op{kTap, 0, false, 0, (int8_t)k, 0, (int)r32(d + 2)};
     return true;
+  }
+  if (d[1] == 'P') {
+    if (len < 16 || rs.st != kRsPlaying || !rs.played || rs.length || rs.inst != who) return true;
+    uint64_t at;
+    memcpy(&at, d + 8, 8), rs.length = r32(d + 4);
+    if (!rs.length) return resample_failed("the slice cannot be played now"), true;
+    const uint64_t all = (uint64_t)rs.length + (rs.fx ? kFxTail : kTail);
+    samp->cut(at, all > kMostTake ? kMostTake : (uint32_t)all);
+    rs.until = exb_now() + all * 125 / 6 + kStopLate;
+    ++resamples;
+    char t[80];
+    txt::Out o(t, sizeof t);
+    o.raw("chop: RESAMPLE slice ").num(rs.k + 1u).raw(" of voice ").num(rs.track).raw(rs.fx ? " with its send FX: " : ": ");
+    return exb_log(o.num((uint32_t)(all / 48)).raw(" ms").b), true;
   }
   const int row = (int)r16(d + 2);
   if (len < 8 || row < 1 || row > rows::kRows) return true;
@@ -134,6 +151,8 @@ void Slices::files_came() {
 void Slices::lists_in() {
   memset(fact, 0, sizeof fact);
   for (Slot& x : slot) x.gone = x.st != Slot::kFree;
+  if (rs.st == kRsPlaying) samp->cancel();
+  rs.st = kRsIdle;
   for (Voice& x : v) x.forget = x.on;
 }
 
@@ -371,7 +390,8 @@ void Slices::answer(const Op& o, const char* what) const {
 void Slices::finish(bool ok, uint64_t now, bool changes) {   // the first edit in line is over
   if (doing != kFirst) {
     if (ok && changes) slot[es].undo = before, slot[es].has_undo = true, changed(es, now);
-    if (doing != kTrans) answer(op[0], ok ? "ok" : "refused");   // (TRANSIENT's: when it began)
+    if (doing == kReplace) answer(op[0], ok ? "replace yes: done" : "replace yes: nothing offered");
+    else if (doing != kTrans) answer(op[0], ok ? "ok" : "refused");   // (TRANSIENT's: when it began)
     memmove(op, op + 1, (size_t)--nops * sizeof op[0]);
   }
   ed = kIdle, es = -1, ended = true;
@@ -438,6 +458,8 @@ void Slices::begin(const Op& o, uint64_t now) {
       if (o.a < 1 || o.a > x.m.n || y.lazy.on) return finish(false, now, false);
       m[1] = 'A', m[2] = (uint8_t)(o.a - 1);
       return finish(to_voice(o.voice, m, 4), now, false);
+    case kResample: return finish(resample(o, x, now), now, false);
+    case kReplace: return finish(replace(&x), now, true);
     case kArm:
       if (!to_voice(o.voice, m, 3)) return finish(false, now, false);
       lazy_begin(&y.lazy);
@@ -575,6 +597,90 @@ void Slices::lists_step(uint64_t, bool playing) {
   }
 }
 
+// ---- RESAMPLE
+void Slices::resample_failed(const char* why) {
+  char t[120];
+  txt::Out o(t, sizeof t);
+  if (rs.st == kRsPlaying && samp->status().seq == rs.seq) samp->cancel();
+  rs.st = kRsFailed;
+  exb_log(o.raw("chop: RESAMPLE failed: ").raw(why).b);
+}
+bool Slices::resample(const Op& o, const Slot& x, uint64_t now) {
+  if (rs.st == kRsPlaying || rs.st == kRsWriting || rs.st == kRsOffer) return false;
+  if (o.a < 1 || o.a > x.m.n || v[o.voice].lazy.on) return false;
+  sampler::Config c;                       // (the user's own settings stay as they are)
+  c.src = core::samp::kSrcVoice, c.sub = recmsg::kVoiceOfTrack[v[o.voice].req], c.start = core::samp::kManual, c.pre_ms = 0, c.bars = 0;
+  c.trim = c.normalise = false, c.slices = core::samp::kNoSlices, c.max_s = 120, c.fx = o.b != 0;
+  txt::Out name(c.name, sizeof c.name);
+  const char* s = x.m.name[0] ? x.m.name : "CHOP";
+  for (int k = 0; *s && k < 20; ++s, ++k) {
+    const char q = *s;
+    name.ch((q >= 'A' && q <= 'Z') || (q >= 'a' && q <= 'z') || (q >= '0' && q <= '9') || q == '-' ? q : '_');
+  }
+  name.raw("-S").num((uint32_t)o.a);
+  char why[64], t[120];
+  if (!samp->arm(c, why, sizeof why)) {
+    txt::Out l(t, sizeof t);
+    return exb_log(l.raw("chop: RESAMPLE: the sampler said ").raw(why).b), false;
+  }
+  rs = {};
+  rs.st = kRsPlaying, rs.seq = samp->status().seq, rs.fx = o.b != 0;
+  rs.voice = o.voice, rs.track = v[o.voice].req, rs.inst = v[o.voice].inst, rs.k = (int8_t)(o.a - 1);
+  rs.a = x.m.s[rs.k].start, rs.b = x.m.s[rs.k].end, rs.until = now + kTakeUs;
+  txt::copy(rs.path, sizeof rs.path, x.path);
+  return true;
+}
+void Slices::resample_step(uint64_t now) {
+  if (rs.st != kRsPlaying && rs.st != kRsWriting) return;
+  const sampler::Sampler::Status s = samp->status();
+  if (s.seq != rs.seq) return resample_failed("another take began");
+  if (s.state == core::samp::kFailed) return rs.st = kRsWriting, resample_failed(s.error);
+  if (s.state == core::samp::kIdle) return resample_failed("the take was cancelled");
+  if (s.state == core::samp::kDone) {
+    if (!s.row[0]) return rs.st = kRsWriting, resample_failed("the take has no row in SAMPLES");
+    char t[200];
+    txt::Out o(t, sizeof t);
+    txt::copy(rs.wav, sizeof rs.wav, s.wav), rs.st = kRsOffer;
+    o.raw("chop: RESAMPLE of slice ").num(rs.k + 1u).raw(" -> ").raw(s.row).raw(" (").raw(s.wav).raw("): REPLACE? (chop=replace:yes|no)");
+    return exb_log(o.b);
+  }
+  if (rs.st == kRsPlaying && !rs.played && s.state == core::samp::kRecording) {   // the take runs: now the slice
+    const uint8_t m[5] = {'C', 'A', (uint8_t)rs.k, 127, 1};
+    if (exb_send(rs.inst, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) rs.played = true, rs.until = now + kAnswerUs;
+  } else if (rs.st == kRsPlaying && now >= rs.until) {
+    if (!rs.length) return resample_failed(rs.played ? "the voice did not answer" : "the take did not begin");
+    samp->stop(), rs.st = kRsWriting, rs.until = now + kTakeUs;
+  } else if (rs.st == kRsWriting && now >= rs.until) {
+    resample_failed("the take was not written");
+  }
+}
+bool Slices::replace(Slot* x) {            // YES: the take becomes the slice's own sample, played whole
+  if (rs.st != kRsOffer) return false;
+  Map& m = x->m;
+  rs.st = kRsIdle;
+  if (!txt::same(x->path, rs.path) || rs.k >= m.n || m.s[rs.k].start != rs.a || m.s[rs.k].end != rs.b) {
+    char t[200];
+    txt::Out o(t, sizeof t);
+    exb_log(o.raw("chop: RESAMPLE: slice ").num(rs.k + 1u).raw(" changed meanwhile: the take kept as ").raw(rs.wav).raw(", not used").b);
+    return false;
+  }
+  int a = 0;
+  while (a < m.nalt && !txt::same(m.alt[a], rs.wav)) ++a;
+  if (a == kAlts) return false;
+  if (a == m.nalt) ++m.nalt, txt::copy(m.alt[a], sizeof m.alt[a], rs.wav);
+  Slice& s = m.s[rs.k];
+  s.alt = (int8_t)a;                       // what the take has in it is not done to it again
+  s.pitch = s.fine = 0, s.rev = 0, s.stut = 1, s.tape = kTapeOff, s.nudge = 0;
+  if (x->alt[a].path[0]) {                 // a take of that name was there: the file is another now
+    unpin_later(x->alt[a].pin);
+    x->alt[a] = Alt{}, x->alt[a].pin = kNoSlot;
+  }
+  char t[160];
+  txt::Out o(t, sizeof t);
+  exb_log(o.raw("chop: slice ").num(rs.k + 1u).raw(" now plays ").raw(rs.wav).b);
+  return true;
+}
+
 // ---- what is next
 void Slices::next(uint64_t now) {
   while (nops) {
@@ -583,7 +689,8 @@ void Slices::next(uint64_t now) {
     if (y.on && y.slot >= 0 && slot[y.slot].st < Slot::kHead) return;
     es = y.on ? y.slot : -1;
     if (es >= 0) break;
-    answer(op[0], "refused");
+    if (op[0].what == kReplace) rs.st = kRsIdle;
+    answer(op[0], op[0].what == kReplace ? "replace yes: nothing offered" : "refused");
     memmove(op, op + 1, (size_t)--nops * sizeof op[0]);
   }
   if (es < 0)
@@ -664,6 +771,7 @@ void Slices::step(uint64_t now, bool playing) {
     for (int s = 0; s < kMaps; ++s)
       if (slot[s].st == Slot::kReady && slot[s].none && s != es) slot[s].st = Slot::kFind, map_clear(&slot[s].m), info(&slot[s], slot[s].code);
   }
+  resample_step(now);
   if (!retry_at) find_step(now);
   if (job <= 0 && now >= ed_at) switch (ed) {
       case kIdle: next(now); break;
@@ -710,9 +818,12 @@ uint32_t Slices::due(uint64_t now) const {
     if (x.st < Slot::kHead && !x.gone && find_job <= 0) by(retry_at ? retry_at : now);
     if (pool >= 0 && !x.gone)
       for (const Alt& a : x.alt)
-        if (a.path[0] && (a.st == voices::kNone || (a.st == voices::kReady && a.pin != a.slot))) by(retry_at ? retry_at : now);
+        if (a.path[0] && a.st == voices::kNone && a.hashing) by(now + kWaitUs);
+        else if (a.path[0] && (a.st == voices::kNone || (a.st == voices::kReady && a.pin != a.slot))) by(retry_at ? retry_at : now);
   }
   if (ndrop) by(drop[0].at);
+  if (rs.st == kRsPlaying) by(!rs.played ? now + kLookUs : rs.until);
+  if (rs.st == kRsWriting) by(now + kWaitUs);
   if (ed != kIdle && job <= 0) by(now > ed_at ? now : ed_at);
   if (nops && ed == kIdle) by((now > ed_at ? now : ed_at) + 200);
   if (waits) by(now + kRetryUs);           // (no slot is free, or the lists are not in)
@@ -770,7 +881,7 @@ void Slices::tell(uint64_t now) {          // one voice a step
   }
 }
 
-// ---- the slices that have a sample of their own (0.5.3's RESAMPLE): loaded and held in BOX POOL
+// ---- the slices that have a sample of their own (RESAMPLE's): loaded and held in BOX POOL
 void Slices::unpin_later(uint16_t s) {
   if (s == kNoSlot || ndrop == kDrops) return;   // (more than that at a time: they stay until the pool goes)
   drop[ndrop].slot = s, drop[ndrop++].at = exb_now() + kDropUs;
@@ -811,6 +922,11 @@ void Slices::alts_step(uint64_t now) {
       int len = 0;
       if (y.path[0] && y.st == voices::kNone) {
         const int h = idx->find(y.path);
+        if (h >= 0 && !idx->hashed(h) && !(idx->f[h].flags & card::kUnreadable)) {   // by its content: a take may have the
+          idx->hash_soon(h), y.hashing = true;                                       // name and size of one before it
+          continue;
+        }
+        y.hashing = false;
         y.tag = (uint16_t)(kTag + next_tag++ % kTags);
         len = voices::Voices::want_msg(m, y.tag, y.path, h >= 0 && idx->f[h].size != ~0ull ? idx->f[h].size : 0,
                                        h >= 0 && idx->hashed(h) ? idx->f[h].sha : nullptr);
@@ -856,7 +972,7 @@ void Slices::pool_check() {
 int Slices::command(const char* p, uint16_t who, bool page, txt::Out* o) {
   if (!txt::starts(p, "chop") || (p[4] && p[4] != '=')) return 0;
   if (!p[4]) {
-    o->raw("chop: maps read ").num(read_n).raw(" written ").num(written).raw(" fails ").num(fails).raw(" lat ").num((uint32_t)latency());
+    o->raw("chop: maps read ").num(read_n).raw(" written ").num(written).raw(" fails ").num(fails).raw(" lat ").num((uint32_t)latency()).raw(" resamples ").num(resamples);
     for (const Voice& y : v) {
       if (!y.on || y.slot < 0 || slot[y.slot].st < Slot::kHead) continue;
       const Slot& x = slot[y.slot];
@@ -880,7 +996,7 @@ int Slices::command(const char* p, uint16_t who, bool page, txt::Out* o) {
   }
   static const struct { const char* w; uint8_t what, args; } kWords[] = {   // args: 1 a slice, 2 a number, 4 the number may be left out
       {"grid", kGrid, 2}, {"trans", kTrans, 2}, {"add", kAdd, 2}, {"del", kDel, 1}, {"merge", kMerge, 1}, {"split", kSplit, 7},
-      {"start", kStart, 3}, {"end", kEnd, 3}, {"undo", kUndo, 0}, {"play", kPlay, 1}, {"set", kSet, 1}, {"lazy", kArm, 0}, {"map", kFirst, 0}};
+      {"start", kStart, 3}, {"end", kEnd, 3}, {"undo", kUndo, 0}, {"play", kPlay, 1}, {"set", kSet, 1}, {"lazy", kArm, 0}, {"resample", kResample, 1}, {"map", kFirst, 0}};
   for (const auto& w : kWords) {
     if (!word(w.w)) continue;
     int t = -1;
@@ -912,14 +1028,27 @@ int Slices::command(const char* p, uint16_t who, bool page, txt::Out* o) {
       while (h < 5 && !txt::same(a, kHow[h])) ++h;
       ok = ok && h < 5, x.what = h < 5 ? kWhat[h] : x.what;
     }
+    if (w.what == kResample) x.b = txt::same(a, "fx");
     x.voice = (int8_t)k;
     if (!ok || k < 0 || nops == kOps) return o->raw("chop: refused"), 1;
     op[nops++] = x;
     return 2;
   }
-  if (word("resample") || word("replace") || word("voice")) return o->raw("chop: not in this version"), 1;
+  if (word("replace")) {
+    const bool yes = txt::same(a, "yes"), offered = rs.st == kRsOffer;
+    if (yes && offered && nops == kOps) return o->raw("chop: refused"), 1;
+    if (yes && offered) {   // to the map of the voice it was taken from, after the edits before it
+      const int k = track(rs.track);
+      op[nops++] = Op{kReplace, 0, page, who, (int8_t)(k < 0 ? rs.voice : k), 0, 0};
+      return 2;
+    }
+    const bool ok = !yes && (offered || rs.st == kRsFailed);
+    if (offered || rs.st == kRsFailed) rs.st = kRsIdle;
+    return o->raw("chop: replace ").raw(yes ? "yes" : "no").raw(ok ? ": done" : ": nothing offered"), 1;
+  }
+  if (word("voice")) return o->raw("chop: not in this version"), 1;
   o->raw("chop: chop=grid:V:N trans:V:SENS add:V:FRAME del|merge:V:K split:V:K[:FRAME] start|end:V:K:FRAME set:V:K:FIELD:VALUE undo:V "
-         "play:V:K lazy:V:arm|tap|undo|stop|cancel lat:N|auto map:V");
+         "play:V:K lazy:V:arm|tap|undo|stop|cancel lat:N|auto map:V resample:V:K[:fx] replace:yes|no");
   return 1;
 }
 

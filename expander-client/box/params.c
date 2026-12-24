@@ -40,9 +40,10 @@
 #define PRM_FLAGS ((const volatile uint32_t *)0x8000e53cu)            /* a track's: bit 3, the accent (word 39) counts */
 #define PRM_MODS(t) ((const volatile uint32_t *)(0x8000ea3cu + 32u * (t)))   /* VELOCITY MOD 1..4, AFTERTOUCH 1..4: amount, g */
 #define PRM_ADD_MODS ((void (*)(int32_t, const uint32_t *))0x4011de2au)      /* a source by four of them, onto the words */
-#define PRM_APP() (((uint8_t *(*)(void))0x4017fa0au)())
+/* stock returns a pointer in d0 and GCC here looks for one in a0, so each is called as a number's */
+#define PRM_APP() ((uint8_t *)((uint32_t (*)(void))0x4017fa0au)())
 #define PRM_SET_SCENE(n) (((void (*)(void *, int32_t, int32_t))0x400a7d70u)(PRM_APP() + 352, (n), 0))   /* 0..11, -1 none */
-#define PRM_SET_PERF(n, v) (((void (*)(void *, int32_t, int32_t))0x400b9110u)(((void *(*)(void))0x40194a54u)(), (n), (v) << 8))
+#define PRM_SET_PERF(n, v) (((void (*)(void *, int32_t, int32_t))0x400b9110u)((void *)((uint32_t (*)(void))0x40194a54u)(), (n), (v) << 8))
 #endif
 
 struct prm_rec { uint8_t t, w, op, ramp; uint16_t v; uint8_t mix, kit; };   /* 06: v the tracks. 09: v is a | flags << 14,

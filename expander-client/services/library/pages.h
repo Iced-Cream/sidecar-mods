@@ -4,9 +4,10 @@
 // of upstream's one remote page: this is in place of sidecar-firmware ace19d7 core/ui/remote.cpp, whose keys, catch mask, LEDs
 // and ways between the pages it follows. The pages themselves are upstream's ExtraPages (shim/ui/extra.h).
 //
-//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. The one that shows: it closes
+//   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR, 11 SAMPLE, 12 PROJECT, 13 POOL. The one that shows: it closes,
+//                                       but SAMPLE: AUTO
 //                 63 01 ...             the Rytm's font (../common/rytm_font.h)
-//   to the mod:   'P' 'O' code          a page of Play's (6 SONG, 16 FILL), asked for from the MENU: it goes over this one, and
+//   to the mod:   'P' 'O' code          a page of Play's or Modulation's (../common/page_codes.h), asked for from the MENU: it goes over this one, and
 //                                       SIDECAR shows again as it closes
 //                 34 01 on, 16 colours  the trig keys' LEDs while a page has some (as Play's)
 //
@@ -15,8 +16,10 @@
 // which runs beside the steps, gets a whole canvas and sets its words in the Rytm's font. It is asked for only if the canvas
 // is another than the last.
 //
+// MODULATION's pages are shown by this code too, with a table of its own (../modulation/mod_pages.h).
+//
 // A new page: its ExtraPage and a Page of its own file, and a line in pages.cpp's kPages. The pages' state is in the blob's
-// globals: LIBRARY is loaded once a box and has one instance.
+// globals: both services are loaded once a box and have one instance.
 #pragma once
 #include <stdint.h>
 

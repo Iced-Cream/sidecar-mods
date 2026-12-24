@@ -10,6 +10,7 @@ inline constexpr const char kStatusTitle[] = "SIDECAR";
 void remote_show_page(const char* title);    // shown if a page is, else asked of the box
 void remote_request(bool on);
 bool remote_open();
+int remote_track_machine(int t);              // its voice byte, -1 none of Sidecar's (../../samp_page.cpp)
 const char* remote_page_title();             // null: none
 
 const char* remote_pair_code_now();          // "1234 5678" while a code is shown, else ""

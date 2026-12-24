@@ -12,24 +12,13 @@ namespace sampler {
 using namespace core::samp;
 namespace {
 constexpr char kFolder[] = "library/sampler", kRaw[] = "library/sampler/take.wav", kNew[] = "library/sampler/new.wav";
-constexpr uint32_t kHead = 512;           // of a stream's file
+constexpr uint32_t kHead = Sampler::kRawHead;   // of a stream's file
 constexpr uint32_t kBite = 1024;          // frames a step works on
 constexpr int kRegions = 12;              // of a slice map, a step
 constexpr uint64_t kAgain = 500000;       // no word from RECORDER: told again
 constexpr uint64_t kGone = 2000000;       // it is not there any more
 constexpr uint32_t kSoon = 10000, kLook = 250000;
 
-// upstream's core/samp/out.cpp
-void safe_name(const char* in, char* out, int cap) {
-  int k = 0;
-  for (; *in && k < cap - 1; ++in) {
-    const char c = *in;
-    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-    out[k++] = ok ? c : '_';
-  }
-  if (!k && cap > 1) out[k++] = 'X';
-  out[k] = 0;
-}
 int number_of(const char* name) {         // NNN of "SMP_NNN*.wav", as its next_name(); 0 not one
   if (!txt::starts(name, "SMP_") || !txt::ends_nocase(name, ".wav")) return 0;
   int v = 0;
@@ -52,6 +41,18 @@ uint32_t tempo_now() {                    // tenths, 0 none
   return c.tempo;
 }
 }  // namespace
+
+// upstream's core/samp/out.cpp
+void safe_name(const char* in, char* out, int cap) {
+  int k = 0;
+  for (; *in && k < cap - 1; ++in) {
+    const char c = *in;
+    const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    out[k++] = ok ? c : '_';
+  }
+  if (!k && cap > 1) out[k++] = 'X';
+  out[k] = 0;
+}
 
 void Sampler::init(pools::Pools* p, const recorder::Recorder* r) {
   void (*const c)(void*, const char*, bool) = came;
@@ -81,23 +82,32 @@ void Sampler::leave() {
   want = recmsg::kSampleDrop, to_tell = true;
   close();
 }
-bool Sampler::arm(const Config& c, char* err, int cap) {
+bool Sampler::free(char* err, int cap) const {
+  if (raw && raw_state() != kRawNone) return sniprintf(err, (size_t)cap, "busy: the auto-sampler records"), false;
   if (live() || state == kCaptured || state == kWriting) {
     sniprintf(err, (size_t)cap, "busy: a take is %s", state == kArmed ? "armed" : state == kRecording ? "recording" : "being written");
     return false;
   }
   if (recorder() < 0) return sniprintf(err, (size_t)cap, "off: the Rytm's Sidecar has not started the recorder"), false;
+  return true;
+}
+void Sampler::begin(const Config& c) {
+  raw = false;
   run = c;
   run.max_s = (uint32_t)within((int)run.max_s, 1, 120);
   // A voice whose OUT is PRE or POST is a pair, so its take too
   const bool pair = rec->on_pair(run.sub & 7);
   ch = run.src == kSrcIn || run.src == kSrcMain || (run.src == kSrcVoice && (pair || run.fx)) ? 2 : 1;
   ++seq, heard_it = ending = false;
-  frames = before = lost = 0, level = peak = 0;
+  frames = before = lost = cut_len = 0, level = peak = 0;
   take[0] = wav[0] = error[0] = row[0] = 0;
   t.slices = 0, t.gain_db = 0;
   want = recmsg::kSampleArm, to_tell = true;   // (once its stream is open: step())
   set(kArmed);
+}
+bool Sampler::arm(const Config& c, char* err, int cap) {
+  if (!free(err, cap)) return false;
+  begin(c);
   char b[12], line[160];
   source(b, sizeof b);
   sniprintf(line, sizeof line, "samp: armed: %s, start %s, pre-roll %lu ms, %s%d%s", b,
@@ -105,6 +115,25 @@ bool Sampler::arm(const Config& c, char* err, int cap) {
             (unsigned long)run.pre_ms, run.bars ? "" : "free, at most ", run.bars ? run.bars : (int)run.max_s, run.bars ? " bars" : " s");
   exb_log(line);
   return true;
+}
+const char* Sampler::raw_file() { return kRaw; }
+bool Sampler::record(uint8_t left, uint8_t right, uint32_t most_s, char* err, int cap) {
+  Config c;
+  c.src = kSrcIn, c.start = kManual, c.pre_ms = 0, c.bars = 0, c.trim = c.normalise = false, c.slices = kNoSlices;
+  if (!free(err, cap)) return false;
+  begin(c);
+  raw = true, run.max_s = most_s, raw_port[0] = left, raw_port[1] = right, ch = right == recmsg::kNoPort ? 1 : 2;
+  heard_level = 0, heard_n = 0;
+  return true;
+}
+Sampler::Raw Sampler::raw_state() const {
+  if (!raw || state == kIdle) return kRawNone;
+  return state == kFailed ? kRawFailed : state == kArmed ? kRawArmed : phase == kHeld ? kRawReady : kRawRuns;
+}
+void Sampler::raw_over() {
+  if (!raw) return;
+  if (state != kIdle && state != kFailed) set(kIdle), leave();
+  raw = false, set(kIdle);
 }
 void Sampler::stop() {
   if (state == kArmed && run.start == kManual) return void(ending = true);   // (it has begun, only RECORDER has not said so)
@@ -121,7 +150,8 @@ void Sampler::send(uint64_t now) {
   recmsg::Arm m = {'R', 'T', seq, want, 0, recmsg::kNoPort, 0, run.start, (uint16_t)stream, run.bars, 0, 0, 0, 0};
   if (want == recmsg::kSampleArm) {
     const auto port = [this](int side) { return (uint8_t)(recmsg::kSidePort + side); };
-    if (run.src == kSrcIn) m.left = 10, m.right = 11;
+    if (raw) m.left = raw_port[0], m.right = raw_port[1];
+    else if (run.src == kSrcIn) m.left = 10, m.right = 11;
     else if (run.src == kSrcMain) m.left = 0, m.right = 1;
     else if (run.src == kSrcTrack) m.left = (uint8_t)(2 + (run.sub & 7));
     else {
@@ -137,7 +167,8 @@ void Sampler::send(uint64_t now) {
 void Sampler::heard(const recmsg::Sampled& s, uint64_t now) {
   if (s.seq != seq || !live() || s.phase == recmsg::kIdle) return;
   heard_at = now, heard_it = changed = true;
-  frames = s.frames, before = s.before, lost = s.lost, peak = s.peak;
+  frames = s.frames, before = s.before, lost = s.lost, peak = s.peak, begun = s.start;
+  heard_level = s.level, ++heard_n;
   if (s.level > level) level = s.level;
   if (state == kArmed && s.phase != recmsg::kWaits) set(kRecording);
   if (ending && s.phase == recmsg::kTakes) ending = false, want = recmsg::kSampleEnd, to_tell = true;
@@ -153,12 +184,18 @@ bool Sampler::msg(uint16_t who, const uint8_t* d, uint32_t n) {
   return heard(s, exb_now()), true;
 }
 void Sampler::took() {
+  if (raw) return set(kWriting), void(phase = kHeld);
   takedsp::Work w = {ch, frames, before, run.trim && !run.bars, run.normalise, run.start == kThreshold ? run.thr_db - 12.0f : -50.0f,
                      run.slices, run.grid_n, run.sens};
   if (run.bars) {                         // exactly the bars, at the tempo it ended with
     const float bpm = tempo >= 300 && tempo <= 3000 ? (float)tempo / 10.0f : run.bpm;
     const uint32_t exact = before + (uint32_t)(run.bars * 4 * 60.0f / bpm * kRate + 0.5f);
     if (exact < w.frames) w.frames = exact;
+  }
+  if (cut_len) {
+    const uint64_t from = cut_from > begun ? cut_from - begun : 0;
+    if (from < w.frames) w.from = (uint32_t)from;
+    if (cut_len < w.frames - w.from) w.frames = w.from + cut_len;
   }
   struct exb_project p;
   safe_name(exb_project(&p) == 0 && p.name[0] ? p.name : "Sidecar", project, sizeof project);
@@ -358,7 +395,7 @@ void Sampler::step(uint64_t now, bool playing) {
   if (live() && mine() && !to_tell && now - heard_at > kAgain && !heard_it) to_tell = true, want = recmsg::kSampleArm;
   if (live() && mine() && now - heard_at > kGone) return fail(recorder() >= 0 ? "no audio from the Rytm" : "the recorder is not there any more");
   if (to_tell && (want != recmsg::kSampleArm || mine())) send(now);
-  if (!working() || job || now < retry_at) return;
+  if (!working() || phase == kHeld || job || now < retry_at) return;
   if (phase == kWork) work(now);
   else if (phase == kName) name_it(now);
   else if (phase == kClear || phase == kPlace) place(now);
@@ -366,7 +403,7 @@ void Sampler::step(uint64_t now, bool playing) {
   else texts(now);
 }
 uint32_t Sampler::due(uint64_t now) const {
-  if (working() && !job) return now < retry_at ? (uint32_t)(retry_at - now) : 0;
+  if (working() && phase != kHeld && !job) return now < retry_at ? (uint32_t)(retry_at - now) : 0;
   if (to_tell && (want != recmsg::kSampleArm || mine())) return 2000;
   if ((tidy && !stream) || (state == kArmed && !stream)) return kSoon;
   return live() ? kLook : ~0u;
@@ -376,7 +413,7 @@ uint32_t Sampler::due(uint64_t now) const {
 
 void Sampler::source(char* b, int cap) const {
   static const char* const kTracks[8] = {"BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB"};
-  const Config& c = state == kIdle ? cfg : run;
+  const Config& c = shown() == kIdle ? cfg : run;
   if (c.src == kSrcVoice) sniprintf(b, (size_t)cap, "VOICE %d", c.sub + 1);
   else txt::copy(b, (size_t)cap, c.src == kSrcIn ? "IN L/R" : c.src == kSrcMain ? "MAIN" : kTracks[c.sub & 7]);
 }
@@ -420,13 +457,13 @@ int Sampler::command(const char* line, char* o, int cap) {
       if (txt::same(a, "auto")) cfg.name[0] = 0;
       else safe_name(a, cfg.name, sizeof cfg.name);
     } else if (txt::same(v, "arm")) ok = arm(cfg, err, sizeof err);
-    else if (txt::same(v, "stop")) stop();
-    else if (txt::same(v, "cancel")) cancel();
+    else if (txt::same(v, "stop")) raw ? (void)0 : stop();
+    else if (txt::same(v, "cancel")) raw ? (void)0 : cancel();
     else no("samp=src:|start:|len:|slices:|arm|stop|cancel ...");
     changed = true;
   }
   static const char* const kNames[] = {"idle", "armed", "recording", "captured", "writing", "done", "failed"};
-  const Config& c = state == kIdle ? cfg : run;
+  const Config& c = shown() == kIdle ? cfg : run;
   char b[12], thr[16] = "";
   source(b, sizeof b);
   if (c.start == kThreshold) sniprintf(thr, sizeof thr, " %d dB", (int)c.thr_db);
@@ -436,7 +473,7 @@ int Sampler::command(const char* line, char* o, int cap) {
     sniprintf(p, sizeof p, f, x...);
     w.raw(p);
   };
-  put("samp%s%s: %s, src %s, start %s%s", ok ? "" : ": ", ok ? "" : err, kNames[state], b,
+  put("samp%s%s: %s, src %s, start %s%s", ok ? "" : ": ", ok ? "" : err, kNames[shown()], b,
       c.start == kManual ? "now" : c.start == kThreshold ? "thr" : c.start == kOnPlay ? "PLAY" : "bar", thr);
   put(", pre %lu ms, %s%d%s, slices %s, clock %lu bpm, %lu.%lu s", (unsigned long)c.pre_ms, c.bars ? "" : "free <= ", c.bars ? c.bars : (int)c.max_s,
       c.bars ? " bars" : " s", c.slices == kNoSlices ? "off" : c.slices == kGrid ? "grid" : "trans", (unsigned long)((tempo_now() + 5) / 10),
@@ -445,11 +482,19 @@ int Sampler::command(const char* line, char* o, int cap) {
   if (error[0]) put(", error: %s", error);
   return ok ? 1 : -1;
 }
+void Sampler::status(core::samp::Status* s) const {
+  *s = core::samp::Status();
+  s->state = shown(), s->cfg = run, s->bpm = (float)tempo_now() / 10.0f;
+  if (raw) return;
+  s->frames = frames, s->peak = peak, s->level = level, s->slices = t.slices, s->gain_db = t.gain_db;
+  txt::copy(s->take, sizeof s->take, take), txt::copy(s->wav, sizeof s->wav, wav);
+  txt::copy(s->row, sizeof s->row, row), txt::copy(s->error, sizeof s->error, error);
+}
 void Sampler::json(txt::Out* o) {
-  const Config& c = state == kIdle ? cfg : run;
+  const Config& c = shown() == kIdle ? cfg : run;
   char b[320];
   sniprintf(b, sizeof b, "{\"state\":%d,\"src\":%d,\"sub\":%d,\"start\":%d,\"thr\":%d,\"preMs\":%lu,\"bars\":%d,\"maxS\":%lu,\"slices\":%d,\"grid\":%d,"
-            "\"ms\":%lu,\"level\":%d,\"peak\":%d,\"bpm\":%lu,\"nSlices\":%d,\"gainDb\":%d", state, c.src, c.sub, c.start, (int)c.thr_db,
+            "\"ms\":%lu,\"level\":%d,\"peak\":%d,\"bpm\":%lu,\"nSlices\":%d,\"gainDb\":%d", shown(), c.src, c.sub, c.start, (int)c.thr_db,
             (unsigned long)c.pre_ms, c.bars, (unsigned long)c.max_s, c.slices, c.grid_n, (unsigned long)(frames / 48), (int)(level * 1000),
             (int)(peak * 1000), (unsigned long)((tempo_now() + 5) / 10), t.slices, (int)t.gain_db);
   o->raw(b).raw(",\"wav\":").json(wav).raw(",\"row\":").json(row).raw(",\"error\":").json(error).ch('}');

@@ -84,5 +84,12 @@ struct PlayInput { int toggle, channel, take, level; };
 void remote_play(const PlayInfo& i);
 bool remote_play_take(PlayInput* in);    // B pushed, B, C and D turned since; false: nothing
 extern const ExtraPage kRecPage;
+
+// The sampler's pages (../../samp_page.cpp): a source's level, in kSampPage's file
+extern const ExtraPage kSampPage, kAutoPage;
+int tap_channel_of_voice(int vi);        // a Sidecar voice's, by upstream's number of it
+void source_meter_update(uint32_t ms);
+int source_meter_level(int ch);          // 0..127
+void source_meter_draw(Canvas& c, int y, int ch0, int n, int thr_db, int slot);
 }  // namespace ui
 }  // namespace core
