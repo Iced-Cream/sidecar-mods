@@ -129,14 +129,14 @@ class Box:
             self.lib.sfx_block()                      # ev_render_out
         self.n += 1
         if self.n % 5 == 0:
-            self.lib.fc_tick()
-            self.lib.usr_tick(None)
-            self.lib.sfx_tick(None)                   # ev_tick
+            self.lib.usr_tick(None)                   # ev_tick: the client's, then the box layer's pass (its order is 76)
+            self.lib.sfx_tick(None)
             self.lib.trk_tick(None)
             self.lib.pl_tick(None)
             self.lib.rec_tick(None)
             self.lib.md_tick(None)
             self.lib.sl_tick(None)
+            self.lib.fc_tick()
 
     def of(self, name, since=0):
         """the messages of that name, without the core's own requests and routes (owner 1)"""
