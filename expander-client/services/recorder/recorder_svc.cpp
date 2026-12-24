@@ -33,7 +33,7 @@
 namespace {
 
 using namespace recmsg;
-static_assert(kSources == rec::kSources && kPorts == kSidePort + rec::kSideFrame, "upstream's sources");
+static_assert(kSources == rec::kSources && kAutoPort == kSidePort + rec::kSideFrame && kPorts == kAutoPort + 1, "upstream's sources");
 
 constexpr uint32_t kHold = 4096;          // frames held until the streams are there
 constexpr uint32_t kSay = 4800, kAsk = 480;   // frames between two words of it; while it waits for the streams
@@ -524,6 +524,7 @@ EXB_PORTS = {{"MAIN L", T}, {"MAIN R", T | EXB_PORT_PAIR}, {"BD", T}, {"SD", T},
              {"PRE L", T}, {"PRE R", T | EXB_PORT_PAIR}, {"POST L", T}, {"POST R", T | EXB_PORT_PAIR},
              {"VOICE1 R", T}, {"VOICE2 R", T}, {"VOICE3 R", T}, {"VOICE4 R", T},
              {"VOICE5 R", T}, {"VOICE6 R", T}, {"VOICE7 R", T}, {"VOICE8 R", T},
+             {"AUTO", T},
              {"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

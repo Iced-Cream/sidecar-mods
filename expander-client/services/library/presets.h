@@ -28,7 +28,7 @@ struct Voice {
   bool on, wants, news, told, polled, plays;      // wants: the piece with `row`; news: its list is another; told: so it was said,
                                                   // and it has not asked since; polled: asked what it plays. Only one of each
                                                   // waits in a machine that rests
-  uint8_t row, pat, knob[6];
+  uint8_t row, pat, knob[7];                      // knob: P2.. as they sound, JUNO's six, FM's P2..P8
   uint64_t polled_at;
 };
 struct Presets {
@@ -53,6 +53,12 @@ struct Presets {
   static bool mine(const web::Msg& m);            // GET /lists, GET /presets
   void ask(web::Page* web, const web::Msg& m);
   void closed(int page);
+  // For the auto sampler: ask the machines of a track what plays; then which one does (null: none has said), and the patch
+  // of a PAT of the project's list (null: none, or not on the card) with its name
+  void ask_track(int track, uint64_t now);
+  const Voice* playing_on(int track) const { const int k = playing(track); return k < 0 ? nullptr : &v[k]; }
+  const uint8_t* patch(int kind, int pat, char name[kShown]) const;
+  static const uint8_t* factory(int patch, const char** name);   // JUNO's
   int names(int k, int* row, uint8_t* m, int n, int cap) const;   // rows from *row on for 'P' 'N', after m's n bytes: its
                                                                   // length then, *row the next or -1
 

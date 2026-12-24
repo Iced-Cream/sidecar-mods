@@ -30,6 +30,7 @@ import test_pages as tp  # noqa: E402
 
 GRANTS = os.environ.get("GRANTS", "status,logs,settings,update,library")
 PORT = tp.PORT
+SPARE = 33                                                        # the auto sampler's request
 
 
 def mod(bundle, owner=3):
@@ -42,13 +43,30 @@ def mod(bundle, owner=3):
     if RECORDER:
         items.append((tp.K.BLOB, "RECORDER", RECORDER.read_bytes(), 1))
         requests.append(tp.ModReq(30, [["RECORDER", 1, 1]]))
+        items.append((tp.K.BLOB, "JUNO", (RECORDER.parent / "juno.exb").read_bytes(), 1))
+        requests.append(tp.ModReq(SPARE, [["JUNO", 1, 1]]))
+        requests[-1].on = False
     m = tp.Mod(owner, items=items, requests=requests, routes=routes)
     return m
 
 
 def routes(grants):
     g = grants.get(30)
-    return {p: ((0, p, 0), (1, g.handles(0)[0], p), tp.t.UNITY) for p in (0, 1)} if g and sum(g.counts) else {}
+    if not g or not sum(g.counts):
+        return {}
+    s, r = grants.get(SPARE), g.handles(0)[0]
+    out = {p: ((0, p, 0), (1, r, p), tp.t.UNITY) for p in (0, 1)}
+    return {**out, 2: ((1, s.handles(0)[0], 0), (1, r, 36), tp.t.UNITY)} if s and sum(s.counts) else out
+
+
+def spare(m, at):
+    """The mod's part of the auto sampler: 'P' 'V' 2 is a JUNO it wants, 0 none. How many messages were looked at."""
+    for _, b in m.msgs[at:]:
+        if b[:2] == b"PV" and b[2]:
+            m.set_counts(SPARE, [1])
+        elif b[:2] == b"PV" and SPARE in m.grants:
+            m.release(SPARE)
+    return len(m.msgs)
 
 
 tp.page_mod = mod
@@ -58,7 +76,7 @@ _running = tp.t.running
 class World(tp.Pages):
     def __init__(self, folder):
         self.dir, self.bundle = folder, BUNDLE.read_bytes()
-        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 5, 6, 8))
+        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 5, 6, 8, 10))
         self.pi, self.mod, self.slot = self.w.pi, self.w.box.mods[0], 0
         self.h = self.mod.grants[15 if DISPLAY else 0].control
         self.settle()
@@ -119,13 +137,14 @@ STATUS = {"log": "/log/0001", "temp": {"now": 61, "peak": 66, "warning": False, 
 
 def clock():
     """The simulated time, on with this machine's."""
-    at = time.monotonic()
+    at, seen = time.monotonic(), 0
     while True:
         time.sleep(0.01)
         with lock:
             now = time.monotonic()
             ms = int((now - at) * 1000)
             W.w.run(min(ms, 100))
+            seen = spare(W.mod, seen)
             at = now if ms > 100 else at + ms / 1000
 
 

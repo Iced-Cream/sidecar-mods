@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/library/samp_check.cpp - LIBRARY's work on a take (services/library/takedsp.cpp), given it in pieces of any length,
 // against upstream's own functions on the whole (upstream/core/samp/dsp.cpp, in the order of its sampler.cpp and out.cpp).
-// `make check-samp` in services/. With "time" also how long a step's piece takes.
+// And the loop it finds in a sustained sound (loopfind.cpp) against find_loop(). `make check-samp` in services/. With "time" also how long a step's piece takes.
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "../../services/library/loopfind.h"
 #include "../../services/library/takedsp.h"
 #include "../../upstream/core/samp/sampler.h"
 
@@ -96,8 +97,53 @@ static std::vector<float> sound(int ch, uint32_t n, uint32_t before) {
   return x;
 }
 
+// The auto sampler's loops: upstream's, but where two ends are as good to a float's last bits
+static int loops(bool time) {
+  static loopfind::Finder f;
+  int found = 0, held = 0, other = 0;
+  std::vector<double> us;
+  for (int k = 0; k < 250; ++k) {
+    const uint32_t n = 3000 + (uint32_t)rnd(k % 20 ? 60000 : 400000);
+    std::vector<float> x(n);
+    const double hz = 25 * pow(100, rnd(1000) / 1000.0), beat = rnd(3) ? 0 : 1 + rnd(5), fall = rnd(3) ? 0 : rnd(200) / 1e7;
+    const float noise = rnd(4) ? 0.0f : 0.02f * (float)rnd(20), level = 0.002f + 0.5f * (float)rnd(100) / 100;
+    for (uint32_t i = 0; i < n; ++i) {
+      const double t = 6.283185307 * hz * i / kRate;
+      x[i] = level * (float)(exp(-fall * i) * (sin(t) + 0.4 * sin(2.0 * t + 1) + 0.2 * sin(3 * t + beat * i / kRate))) + level * noise * unit();
+    }
+    f.clear();
+    for (uint32_t i = 0; i < n;) {
+      const uint32_t c = std::min(n - i, 1 + (uint32_t)rnd(5000));
+      f.feed(x.data() + i, 1, c), i += c;
+    }
+    const bool was = sustained(x.data(), 0, n);
+    if (was != f.sustained()) return printf("%d: sustained %d\n", k, !was), 1;
+    held += was;
+    const float most = rnd(2) ? 0.3f : 0.02f;
+    const Loop a = find_loop(x.data(), 0, n, 100, most);
+    f.begin(100, most);
+    for (bool over = false; !over;) {
+      const double from = now_us();
+      over = f.step();
+      us.push_back(now_us() - from);
+    }
+    const Loop& b = f.loop;
+    if (a.ok != b.ok || a.period != b.period) return printf("%d: ok %d period %g, not %d %g\n", k, b.ok, b.period, a.ok, a.period), 1;
+    if (!a.ok) continue;
+    ++found;
+    if (a.s == b.s && a.e == b.e) continue;
+    ++other;
+    if (fabsf(a.score - b.score) > 1e-6f) return printf("%d: %u..%u score %g, not %u..%u %g\n", k, b.s, b.e, b.score, a.s, a.e, a.score), 1;
+  }
+  printf("250 sounds: %d sustained, %d loops as upstream's, %d of them another end as good\n", held, found, other);
+  std::sort(us.begin(), us.end());
+  if (time) printf("a step of the loop finder, us: median %.0f, 999 of 1000 under %.0f\n", us[us.size() / 2], us[us.size() * 999 / 1000]);
+  return found < 100 || held < 100;
+}
+
 int main(int argc, char** argv) {
   srand(1);
+  if (loops(argc > 1)) return 1;
   int silent = 0, cut = 0;
   for (int k = 0; k < 1500; ++k) {
     takedsp::Work w;

@@ -19,7 +19,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -194,6 +194,7 @@ RECORD, PLAY and STOP stay the Rytm's.
 | 156 to 163 | each send FX's PRE and POST pairs | FX1 and FX2 |
 | 164 to 167 | BOX RETURN's PRE and POST pairs | PRE and POST |
 | 168, 169 | the take that plays | MAIN |
+| 170 | the auto sampler's machine | IN 36 |
 
 A track on a user slot with nothing to play isn't recorded: its routes go once the screen's side has the kit too, and come back
 with the next kit that plays.
@@ -201,7 +202,7 @@ with the next kit that plays.
 The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
 return.
 
-It needs an expander-runtime with 256 routes a box: this mod's own go up to number 169. And one that knows `EXB_PORT_TAP`: an
+It needs an expander-runtime with 256 routes a box: this mod's own go up to number 170. And one that knows `EXB_PORT_TAP`: an
 older one refuses the two routes to MAIN as a loop, because MAIN is also recorded, and takes play in silence.
 
 **Differences from 0.5.3**
@@ -210,7 +211,11 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 - UP + RIGHT does not open FILL from the page.
 - When the link or the Library goes, the page closes and does not come back by itself.
 
-**Not there yet**: the auto sampler, and the pages of the sampler and of CHOP.
+**The auto sampler** (`services/README.md`) records Sidecar's own sounds from a 6-OP FM or JUNO that nobody hears: request 33, one
+instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
+is 40: when the Pi has no room it goes before any track does.
+
+**Not there yet**: the pages of the sampler, of the auto sampler and of CHOP.
 
 ## Track OUT (`trackout.c`)
 

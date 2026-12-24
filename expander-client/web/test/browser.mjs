@@ -184,7 +184,7 @@ try {
   });
   await check("the sampler: MAIN from a threshold on, sliced, and in the pool", async () => {
     await go("/rec/sample");
-    await page.getByLabel("Source").selectOption({ label: "MAIN (resample)" });
+    await page.getByRole("combobox", { name: "Source" }).selectOption({ label: "MAIN (resample)" });
     await page.getByLabel("Start").selectOption({ label: "at a threshold" });
     await page.getByRole("button", { name: "Arm / record" }).click();
     await see("recording");
@@ -194,10 +194,23 @@ try {
     await shot("4i-sample");
     await page.getByRole("button", { name: "Stop" }).click();
     await see("SMP_001.wav (");
-    assert.equal(await page.getByText("Auto-sampler").count(), 0);
     await go("/library/pool");
     await page.getByRole("radio", { name: "A", exact: true }).click();
     await page.getByRole("row", { name: /SMP_001/ }).waitFor();
+  });
+  await check("the auto-sampler: a JUNO patch played and made into an instrument", async () => {
+    await go("/rec/sample");
+    await page.getByRole("textbox", { name: "Source" }).fill("juno:3");
+    await page.getByLabel("Notes").fill("c4:c5:12");
+    await page.getByLabel("Hold (ms)").fill("300");
+    await page.getByLabel("Release (ms)").fill("600");
+    await page.getByLabel("Name").fill("pad");
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await see(/taking ?C4 v100 1.2/);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await see("busy: C");
+    await shot("4j-auto-sampler");
+    await see("/MULTISAMPLE/pad/pad.sfz (2 samples)");
   });
   await check("bundles: the project exported, downloaded, sent back under another name and imported, then deleted", async () => {
     await go("/library/projects");

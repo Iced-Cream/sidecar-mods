@@ -28,6 +28,8 @@ constexpr int kStreamChannels = 3;        // of the Library's ring, whose channe
 constexpr uint32_t kRead = 65536;         // a piece of the take
 constexpr uint32_t kText = 16384;         // a slice map of 92 regions
 
+void safe_name(const char* in, char* out, int cap);   // what a file may be called
+
 struct Sampler {
   void (*came)(void* ctx, const char* path, bool there);   // a file for the card's index
   void* ctx;
@@ -42,6 +44,19 @@ struct Sampler {
   bool arm(const Config& c, char* err, int cap);
   void stop();
   void cancel();
+  // A take for the auto sampler: nothing is made of it, its file is there from kRawReady until raw_over(). left, right: the
+  // inputs (rec_msg.h), right kNoPort: mono. The sampler is busy meanwhile
+  enum Raw : uint8_t { kRawNone = 0, kRawArmed, kRawRuns, kRawReady, kRawFailed };
+  bool free(char* err, int cap) const;    // a take can be armed; else why not
+  bool record(uint8_t left, uint8_t right, uint32_t most_s, char* err, int cap);
+  Raw raw_state() const;
+  void raw_over();
+  static const char* raw_file();
+  static constexpr uint32_t kRawHead = 512;   // its bytes before the samples: 32-bit float
+  uint32_t raw_frames() const { return frames; }
+  uint64_t raw_start() const { return begun; }    // the frame of its first
+  float level_now() const { return heard_level; }   // of the last message, one every 100 ms at least, and
+  uint32_t messages() const { return heard_n; }     // how many came
   // The take cut to `len` frames from this one on (exb_block's frames), once it is over; for a take without trim
   void cut(uint64_t from, uint32_t len) { cut_from = from, cut_len = len; }
   struct Status {
@@ -54,11 +69,13 @@ struct Sampler {
   bool take_changed() { const bool c = changed; return changed = false, c; }
 
  private:
-  enum Phase : uint8_t { kRest = 0, kWork, kName, kClear, kPlace, kMap, kInstrument, kSliceMap, kAdd };
+  enum Phase : uint8_t { kRest = 0, kWork, kName, kClear, kPlace, kMap, kInstrument, kSliceMap, kAdd, kHeld };
   int recorder() const { return rec->recorder(); }
   bool working() const { return phase != kRest; }
   bool live() const { return state == core::samp::kArmed || state == core::samp::kRecording; }
   bool mine() const { return stream && stream_of == seq; }
+  int shown() const { return raw ? (int)core::samp::kIdle : state; }   // the auto sampler's takes are not the user's
+  void begin(const Config& c);
   void set(int s) { state = (uint8_t)s, changed = true; }
   void fail(const char* why);
   void leave();                           // the take is over, whatever comes of it: its stream closes, its files go
@@ -80,6 +97,10 @@ struct Sampler {
   const recorder::Recorder* rec;
   Config cfg, run;
   uint8_t state, phase, seq, want;        // want: the word RECORDER is still to be told, recmsg::Sample
+  bool raw;                               // the auto sampler's
+  uint8_t raw_port[2];
+  float heard_level;
+  uint32_t heard_n;
   bool to_tell, changed, heard_it, ending;   // heard_it: RECORDER answered for this take; ending: it ends as soon as it runs
   uint8_t ch;
   uint64_t heard_at, retry_at;

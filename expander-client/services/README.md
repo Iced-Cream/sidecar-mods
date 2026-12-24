@@ -149,8 +149,7 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   (`EXB_JOB_ADOPT`, D10).
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"),
-  the sampler, and of a bundle what is named below.
+- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), and of a bundle what is named below.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -380,7 +379,7 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
 
 **The recorder** (`recorder.h`, `takes.h`; upstream's `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp`): a take of up to 25
 files, one a source, that all start on the same frame, and its playback. The audio is the RECORDER service's (`recorder/`, request 30, a
-render service: 36 inputs, and OUT L/R for the box's MAIN); this one names and opens the files, as the runtime's streams, and tells it
+render service: 37 inputs, and OUT L/R for the box's MAIN); this one names and opens the files, as the runtime's streams, and tells it
 what to do (`common/rec_msg.h`).
 
 | Words | |
@@ -437,7 +436,32 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
-- **Not here yet**: the auto sampler, and the SAMPLE and AUTO pages on the Rytm's screen.
+- **Not here yet**: the SAMPLE page on the Rytm's screen.
+
+**The auto sampler** (`autosamp.h`, `loopfind.h`; upstream's `core/samp/autosamp.cpp`): notes played on a source, recorded, and made into an
+instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, which gets a row of the INSTRUMENTS list.
+
+| Words | |
+|---|---|
+| `asamp=src:fm:PAT`, `juno:PAT`, `voice:1..8` | a 6-OP FM voice of the project's list, a factory JUNO patch, or what a Sidecar voice plays, with its knobs |
+| `asamp=src:track:1..12[:CH[:chro]]`, `ext[:usb,dev,rytm][:CH][:lr,l,r]` | a track of the Rytm by MIDI, its output recorded; an external synth, AUDIO IN recorded |
+| `asamp=notes:LO:HI[:STEP]`, `vel:V[,V..]`, `rr:N`, `hold:MS`, `tail:MS`, `gap:MS`, `loop:on`, `lat:MS`, `lat:auto`, `knob:K:V` | |
+| `asamp=name:NAME`, `name:auto`, `start`, `cancel` | |
+
+- **As 0.5.3's**: the words, `asamp` in the page's status, the limits of a plan, the files' names and the `.sfz`; one gain for all samples, an
+  end at -60 dB, the latency of the Rytm and of a synth measured on the first note, and the loops, which are upstream's for the same
+  sound (`make check-samp`).
+- **Sidecar's own sounds are recorded in real time** (decided 2026-12-24). 0.5.3 has a second copy of the engines beside the ones that play and renders
+  faster than that. Here a spare 6-OP FM or JUNO service, request 33, is there while it is needed and plays into RECORDER's last input, where
+  nobody hears it. The mod starts and ends it when it is told `'P' 'V'`. The spare asks for a preset list as every machine does and gets one
+  with a single row, the patch.
+- **A note ends** after 100 ms of silence, as upstream's, or after `tail`. The spare is one voice, so the next note waits until the one before
+  is silent, 10 s at most.
+- **All notes are one take** of the sampler's on the card (`library/sampler/take.wav`), so the sampler is busy meanwhile. The finished samples are
+  made in `library/autosamp` and moved at the end: a cancelled run leaves nothing, and one of the same name takes the older one's place file by file.
+- **An external synth on USB-A** is the first MIDI device there, as upstream's. Without one, or without a computer for `usb`, the start is refused.
+- **Step times** on a PC: the loop finder 9 us in the middle and 43 at most, three lags or 48 seams a step; the work on the samples as the sampler's. Not measured on a Pi.
+- **Not run yet**: a track of the Rytm as the source, which the simulated box has no MIDI for. **Not here yet**: the AUTO page on the Rytm's screen.
 
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO

@@ -38,7 +38,7 @@ CORE=(
   mod/target.h
   presets/md5.h
   rec/rec_names.h rec/rec_names.cpp rec/rec_wav.h
-  samp/dsp.h samp/dsp.cpp samp/sampler.h
+  samp/dsp.h samp/dsp.cpp samp/sampler.h samp/autosamp.h
   bundle/json.h bundle/json.cpp lib/sha256.h lib/sha256.cpp
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h

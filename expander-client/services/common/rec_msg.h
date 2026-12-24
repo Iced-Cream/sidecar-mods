@@ -25,7 +25,8 @@
 
 namespace recmsg {
 
-constexpr int kSources = 25, kPorts = 36;      // the inputs: IN 0..11, then upstream's OUT side (rec_names.h kSide..)
+constexpr int kSources = 25, kPorts = 37;      // the inputs: IN 0..11, then upstream's OUT side (rec_names.h kSide..),
+constexpr int kAutoPort = 36;                  // then what the auto sampler plays (../library/autosamp.h)
 constexpr int kSidePort = 12;
 constexpr int kPeaks = 13;                     // in one message
 constexpr int kBoxPorts = 12;                  // the box's channels
