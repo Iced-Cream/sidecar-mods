@@ -6,8 +6,9 @@
 //
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
-// services are one voice an instance too. UNISON plays one instance a note: the services take no detune or pan yet. A
-// track on the MIDI machine has no instances: its notes are midi.cpp's.
+// services are one voice an instance too. Only CHOP plays its notes on one instance: its slices choke each other there.
+// UNISON plays one instance a note: the services take no detune or pan yet. A track on the MIDI machine has no
+// instances: its notes are midi.cpp's.
 #include <string.h>
 
 #include "exb.h"
@@ -24,6 +25,7 @@ V v[kVoices];
 
 namespace {
 constexpr int kTracks = seq::kRytmTracks;
+constexpr int kLane = 17;                // CHOP's LANE: on for a trig whose note is the slice
 constexpr int kChd = 12;                 // 6-OP FM's P13: its service plays a trig's chord itself
 constexpr uint32_t kTailMs = 10000;      // a released note may still sound this long (upstream frees a drone's then too)
 struct Tk {
@@ -36,6 +38,7 @@ struct Tk {
   uint32_t last_ms;                      // the last note on or off, 0 none yet
   uint16_t locked;
   uint16_t val[16];                      // the locked values
+  uint32_t slices[4];                    // CHOP: the notes held, a bit each. Its one instance plays them together
   bool chd_off;                          // CHD locked at OFF in its instances: the notes come one by one
 };
 Tk tk[kTracks];
@@ -58,6 +61,9 @@ void release_track(int r) {
   Tk& t = tk[r];
   if (midi::on(r)) return midi::trig_off(r, frame), midi::play_off(r, -1, frame);
   if (t.mono >= 0) send(t.first, EXB_EV_RELEASE, t.mono, 0), t.mono = -1, t.last_ms = now_ms();
+  for (int n = 0; n < 128; ++n)
+    if (t.slices[n >> 5] >> (n & 31) & 1) send(t.first, EXB_EV_RELEASE, n, 0), t.last_ms = now_ms();
+  memset(t.slices, 0, sizeof t.slices);
   for (int l = 0; l < t.a.lanes; ++l)
     if (t.a.lane[l].held) {
       send(t.first + l, EXB_EV_RELEASE, t.a.lane[l].note, 0);
@@ -71,6 +77,7 @@ void look(int r) {                       // the instances granted now
   if (first == t.first && count == t.count) return;
   t.first = first, t.count = count;      // (instances that went took their notes and locks along)
   t.mono = -1, t.lanes = 0, inst::reset(t.a, 1);
+  memset(t.slices, 0, sizeof t.slices);
   for (int k = 0; k < 16; ++k)
     if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
 }
@@ -189,7 +196,8 @@ bool busy(int vi, uint32_t ms) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
   if (r >= 0 && midi::on(r)) return midi::sounding(vi);
   if (r < 0 || !tk[r].last_ms) return false;
-  bool held = tk[r].mono >= 0;
+  const uint32_t* s = tk[r].slices;
+  bool held = tk[r].mono >= 0 || s[0] || s[1] || s[2] || s[3];
   for (int l = 0; l < tk[r].a.lanes; ++l) held |= tk[r].a.lane[l].held;
   return held || ms - tk[r].last_ms < kTailMs;
 }
@@ -205,7 +213,7 @@ bool seq_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
 void seq_off(int vi, int note) {
   if (!arp::seq_off(vi, note)) play_off(vi, note);
 }
-bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
+bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
   if (r < 0 || r >= kTracks || note < 0 || note > 127) return false;
   if (midi::on(r)) return midi::play_on(r, note, vel, cfg, frame);
@@ -214,6 +222,17 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg) {
   if (t.count <= 0 || m < 0 || m == 0x7F) return false;
   const Decl* d = builtin(m);
   if (!d) return false;
+  if (m == kChopMachine) {               // MONO and POLY are its slices' own, and which slice a note is, LANE's
+    const uint32_t ms = now_ms(), bit = 1u << (note & 31);
+    uint32_t& held = t.slices[note >> 5];
+    if (t.mono >= 0) release_track(r);   // (a trig's)
+    if (held & bit) send(t.first, EXB_EV_RELEASE, note, 0);
+    t.lanes = 1, held |= bit, t.last_ms = ms ? ms : 1;
+    if (lane) exb_lock(t.first, kLane, 16383, delay());
+    send(t.first, EXB_EV_TRIG, note, vel < 1 ? 1 : vel);
+    if (lane) exb_lock(t.first, kLane, EXB_UNLOCK, delay());   // the Rytm's own trigs reach it without Play
+    return true;
+  }
   seq::PolyCfg one = cfg;
   one.unison = 0;
   int lanes = resolve(one, *d).instances;
@@ -269,6 +288,11 @@ void play_off(int vi, int note) {
   Tk& t = tk[r];
   if (note < 0) return release_track(r);
   uint32_t ms = now_ms();
+  if (uint32_t bit = 1u << (note & 31); note < 128 && t.slices[note >> 5] & bit) {
+    t.slices[note >> 5] &= ~bit;
+    send(t.first, EXB_EV_RELEASE, note, 0), t.last_ms = ms ? ms : 1;
+    return;
+  }
   if (t.lanes == 1) {
     if (t.mono == note) send(t.first, EXB_EV_RELEASE, note, 0), t.mono = -1, t.last_ms = ms ? ms : 1;
     return;

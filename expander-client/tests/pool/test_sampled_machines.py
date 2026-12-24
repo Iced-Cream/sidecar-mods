@@ -181,7 +181,7 @@ def test_the_boxs_audio_is_heard_through_live_in(tmp_path):
 
 
 def test_granular_plays_a_live_source_from_its_wanted_ring(tmp_path):
-    x = One(tmp_path, "granular", inputs=((0, 10), (1, 11)))     # its AUDIO IN ports
+    x = One(tmp_path, "granular", inputs=((0, 0), (1, 1)))     # its AUDIO IN ports
     lines, _ = case("granular", "live_in")
     start = x.w.pi.heard_frames(x.w.port)
     x.w.run(50)

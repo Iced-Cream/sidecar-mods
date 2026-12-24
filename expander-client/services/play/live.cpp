@@ -57,7 +57,7 @@ void start(int r, int n, int vel) {
   voice::track(vi, r);
   if (!arp::live_on(vi, pitch, vel, r, n)) {
     if (midi::on(r)) midi::live_on(r, pitch, vel, stream_next());
-    else inst::play_on(vi, pitch, vel, live_cfg(r));
+    else inst::play_on(vi, pitch, vel, live_cfg(r), false);
   }
   seq::note(vi, true, pitch, vel, r);
 }
@@ -106,6 +106,7 @@ int notes_at_once(int r, seq::PolyCfg c) {
   int m = ui::remote_track_machine(r);
   const inst::Decl* d = m < 0 || m == 0x7F || midi::on(r) ? nullptr : inst::builtin(m);
   c.unison = 0;
+  if (m == kChopMachine) return 1;       // it plays its slices together itself
   return d ? inst::resolve(c, *d).instances : 1;
 }
 void say_voices() {
