@@ -27,6 +27,7 @@ box pool, is checked by sound in `../pool`.
   the code read off the screen.
 - `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
   bundle exported and imported from the box.
+- `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, read off the screen.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader

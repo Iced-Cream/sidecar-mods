@@ -2,7 +2,9 @@
 // tests/modulation/trace_053.cpp - what upstream Sidecar 0.5.3 plays in a scenario (check.py), for the MODULATION
 // service to be held against. It is built inside a sidecar-firmware checkout, as one of its core tests (check.py --help).
 //   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
-//                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs
+//                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs; "line MS TEXT"
+//                         what the console answers, "view MS ..." what the XY page shows, "rytm MS HEX" what goes to the
+//                         Rytm for its own parameters, scene and macros (5A 01 02 .. 0A)
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -12,12 +14,17 @@
 
 #include "check.h"
 #include "core.h"
+#include "hooks.h"
 #include "fx/out.h"
 #include "fx/send_fx.h"
 #include "machines.h"
+#include "mod/learn.h"
 #include "mod/mod.h"
 #include "mod/scene.h"
+#include "mod/xypad.h"
 #include "ui/remote.h"
+
+#include "../../pi/engine/xypad_pi.cpp"           // (what the XY page shows)
 
 using namespace core;
 
@@ -48,6 +55,27 @@ static void report(int vi, bool trig, const int* p) {
   m.push_back(0xF7);
   engine_sysex(m.data(), (int)m.size());
 }
+static void show(int ms, const sidecar_xy_view_t* v) {          // the same words from both sides
+  printf("view %d hold %d touch %d active %d at %d %d", ms, v->hold, v->touching, v->active, v->x, v->y);
+  for (int k = 0; k < 2 * SXY_SLOTS; ++k)
+    if (v->s[k / SXY_SLOTS][k % SXY_SLOTS].name[0])
+      printf(" %d:%s=%s%+d", k, v->s[k / SXY_SLOTS][k % SXY_SLOTS].name, v->s[k / SXY_SLOTS][k % SXY_SLOTS].label,
+             v->s[k / SXY_SLOTS][k % SXY_SLOTS].depth);
+  for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
+  printf("\n");
+}
+static int g_now = 0;
+static void out(const uint8_t* m, int n) {
+  if (n < 8 || m[4] != 0x5A || m[6] < 2 || m[6] == 7 || m[6] == 8 || m[6] > 10) return;
+  printf("rytm %d ", g_now);
+  for (int k = 4; k < n - 1; ++k) printf("%02x", m[k]);
+  printf("\n");
+}
+static void box(uint8_t kind, std::vector<uint8_t> d) {         // a message of the Rytm's mod
+  std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, kind, 1};
+  m.insert(m.end(), d.begin(), d.end()), m.push_back(0xF7);
+  engine_sysex(m.data(), (int)m.size());
+}
 static void put_lfo(int i, const lfo::Settings& s) { CHECK(lfo::set(i, s)); }
 static bool target(lfo::Settings* s, mod::Tid t) {   // the LFO list's target and parameter of an id
   if (!t) return s->target = 0, true;
@@ -71,7 +99,8 @@ int main(int argc, char** argv) {
   engine_sysex(pr, sizeof pr);
   for (int i = 0; i < 100000 && project_loading(); ++i) idle_save();
   ui::list_pacing(false);
-  lfo::reset(), scene::reset();
+  hooks.to_rytm = ::out;
+  lfo::reset(), scene::reset(), learn::reset(), xypad::reset();
   scene::set_qp_mode(scene::kQpAlways);            // (0.5.3 trusts the mute only after a hello; the scenario says mode 2)
   int zero[16] = {0};
   for (int vi = 0; vi < kVoices; ++vi) report(vi, false, zero);
@@ -91,6 +120,7 @@ int main(int argc, char** argv) {
         host_fake_time(true, next), fx::clock_in(0xF8), host_fake_time(true, g_us);
         next += tick_us;
       }
+      g_now = now;
       mod::tick(now_us());
       say(now);
     }
@@ -146,6 +176,19 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "hold")) {
       CHECK(sscanf(q, "%d %d", &a, &b) == 2);
       mod::manual((mod::Tid)a, (float)b / 128.0f);
+    } else if (!strcmp(w, "midi")) {                 // a controller: its port, status and two bytes
+      CHECK(sscanf(q, "%d %d %d %d", &a, &b, &c, &d) == 4);
+      learn::midi(a, (uint8_t)b, (uint8_t)c, (uint8_t)d);
+    } else if (!strcmp(w, "want")) {                 // (the service's side: the page is on)
+    } else if (!strcmp(w, "view")) {
+      sidecar_xy_view_t x;
+      xypad_pi::FillView(&x, true), show(ms, &x);
+    } else if (!strcmp(w, "line")) {                 // the console's: "line MS ANSWER"
+      std::string l(q);
+      while (!l.empty() && l.back() == '\n') l.pop_back();
+      char o[4000];
+      CHECK(learn::command(l.c_str(), o, sizeof o) || xypad::command(l.c_str(), o, sizeof o));
+      if (o[0]) printf("line %d %s\n", ms, o);
     } else if (!strcmp(w, "knob")) {                 // a voice's LEV, PAN or WID
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       out::set_param(a, b, c), g_outs = true;
@@ -153,6 +196,13 @@ int main(int argc, char** argv) {
       CHECK(sscanf(q, "%d", &a) == 1);
       const uint8_t k[] = {0xF0, 0x7D, 0x52, 0x54, 0x3B, 1, (uint8_t)a, 0xF7};
       engine_sysex(k, sizeof k);
+    } else if (!strcmp(w, "rytm")) {                 // a link made anew or not, and the tracks' own machines, 127 none
+      CHECK(sscanf(q, "%d%n", &a, &n) == 1);
+      std::vector<uint8_t> t = {0, 12};
+      for (q += n; sscanf(q, "%d%n", &b, &n) == 1; q += n) t.push_back(b == 127 ? 44 : (uint8_t)b), t.push_back(b == 127 ? kPlaits : 0x7F);
+      CHECK(t.size() == 26);
+      if (a) box(0x35, {0, 1, 127, 63});
+      box(0x33, t);
     } else if (!strcmp(w, "bpm")) {
       CHECK(sscanf(q, "%d", &a) == 1);
       tick_us = 2500000 / a;

@@ -24,8 +24,8 @@ REC, MENU, SIDECAR_CODE = 7, 0, 10
 
 
 class Pages(Page):
-    def __init__(self, card, code=SIDECAR_CODE):
-        super().__init__(card)
+    def __init__(self, card, code=SIDECAR_CODE, **kw):
+        super().__init__(card, **kw)
         self.open(code)
 
     def open(self, code):
@@ -170,7 +170,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 9                                              # SONG REC PROJECT STATUS SYSTEM USER SLOTS FILL WEB UI KEYS
+    assert rows == 10                                              # SONG REC PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -188,7 +188,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 7 and shown[2] == first
+    assert len(set(shown)) == 8 and shown[2] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -224,7 +224,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 7, "YES")
+    x.press("YES", *["DOWN"] * 8, "YES")
 
 
 def font():

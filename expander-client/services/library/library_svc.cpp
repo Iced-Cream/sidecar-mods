@@ -15,7 +15,7 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
-// slots_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MENU and KEYS: menu_page.h).
+// slots_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
 // Not here yet: a bundle's patterns, kits and songs; the auto sampler and CHOP's RESAMPLE.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -124,6 +124,7 @@
 #include "instruments.h"
 #include "lists_page.h"
 #include "menu_page.h"
+#include "midi_page.h"
 #include "old_lists.h"
 #include "pages.h"
 #include "pair_page.h"
@@ -189,7 +190,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n)) return;
+    if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
@@ -318,7 +319,7 @@ struct Library {
     if (first) {                   // (make() may not write globals)
       stepped = true;
       pages::begin(), rec_page::begin(&rec), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
-      lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
+      lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec), midi_page::begin();
     }
     vs.start();
     bool wake = false;
