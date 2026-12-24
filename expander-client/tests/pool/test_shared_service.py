@@ -28,11 +28,22 @@ def asks(x):
     return x.w.pi.inst()["dropped"] - x.dropped
 
 
+def fill(x, name, frames, value):
+    with wave.open(str(x.dir / name), "wb") as f:
+        f.setnchannels(2), f.setsampwidth(2), f.setframerate(48000), f.writeframes(bytes([value]) * (4 * frames))
+    x.fill(name)
+
+
+def crowd(x):
+    """Another mod holds the first 580 KB of the 1 MB pool: the tracks' samples lie behind it."""
+    fill(x, "crowd.wav", 148000, 1)
+    slot = next(m for m in x.pool(1, 1, 0, 0, *[0] * 10, *b"/shared/Samples/crowd.wav") if m[0] == 0x41)[5:7]
+    x.pool(2, *slot)
+
+
 def flood(x):
-    """Another mod wants 900 KB of the 1 MB pool: whatever of the tracks' is not pinned goes."""
-    with wave.open(str(x.dir / "flood.wav"), "wb") as f:
-        f.setnchannels(2), f.setsampwidth(2), f.setframerate(48000), f.writeframes(bytes(4 * 225000))
-    x.fill("flood.wav")
+    """And wants 340 KB more: whatever of the tracks' is not pinned goes."""
+    fill(x, "flood.wav", 87000, 2)
     x.w.run(1000)
 
 
@@ -95,6 +106,7 @@ def test_a_trig_waits_for_a_service_that_comes_after_it(tmp_path):
 def test_a_service_made_again_is_told_what_the_voices_have(tmp_path):
     """The selected sample is pinned anew, so a pool filled by another mod keeps it."""
     x = Track(tmp_path, machines=("sampler",))
+    crowd(x)
     x.knobs("sampler", STEREO, True)
     x.w.run(400)
     x.trig("sampler", NOTE)
@@ -114,6 +126,7 @@ def test_a_service_made_again_is_told_what_the_voices_have(tmp_path):
 
 def test_a_track_that_goes_lets_its_sample_go(tmp_path):
     x = Track(tmp_path, tracks=(0, 11), machines=("sampler",))
+    crowd(x)
     knobs(x, 0, MONO)
     knobs(x, 1, STEREO, True)
     x.w.run(400)

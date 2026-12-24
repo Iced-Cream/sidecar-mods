@@ -65,21 +65,25 @@ holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `str
 
 ## The sample services
 
-- **One engine for every sample** (decided 2026-12-17): upstream plays a sample from the card (StreamVoice) until it
-  is in the sample RAM, then from the RAM (SampleModes); the two differ (9 of the 24 card / RAM reference pairs, by up
-  to 3672 steps). The services play the RAM engine only, so a sample sounds the same from its first trig. They are
-  checked against the RAM references.
+- **Two engines, as upstream** (decided 2026-12-24): a sample that is whole in the pool plays with SampleModes, upstream's
+  RAM engine; one that is not, or is longer than the pool holds, plays from the card with upstream's StreamVoice when the
+  mode is ONE or LOOP without a loop point. The two differ a little (9 of upstream's 24 card / RAM reference pairs, by up
+  to 3672 steps), so the first notes of a long sample can too, as on 0.5.3. The RAM engine is checked against the RAM
+  references, the stream against StreamVoice on a file that is always read in time (`../tests/pool/test_streams.py`).
 - **The samples come from expander-core's box sample pool**, read as a guest (Q37, decided 2026-12-17), through
-  `exb_pool_pcm(slot, &info)` (expander-runtime PR 71): interleaved int16 frames plus a guard frame, valid for the current
+  `exb_pool_head(slot, &info)` (expander-runtime PR 122): interleaved int16 frames plus a guard frame, valid for the current
   `process()` only. The service takes the pointer again each block. A trig whose sample is not in yet waits up to 1 s
   with its gate closed, as upstream's `ram_wait`. The host runner stands in for the pool (`pool SLOT FILE` lines).
 - **SMP is a row, not a slot.** Upstream's SMP names a bank and row of the SAMPLES pool; where that row's sample is in
   the box pool, LIBRARY says (below). A voice keeps every answer, so a row it had
   before plays at once, and asks again when the slot no longer holds that sample.
-- **Not streamed** (decided 2026-12-21: streaming is WP5.2's, not done yet). Until then two things differ from
-  0.5.3: a sample over 2^22 frames (87 s at 48 kHz) plays its first 2^22 in ONE and LOOP too, where upstream streams
-  the whole file; and a first trig of a sample not loaded yet waits for the whole load (dropped after 1 s), where
-  upstream's ONE and LOOP stream at once. `exb_sample` is not used: the pool does its job.
+- **From the card**: LIBRARY has the first 65536 frames of a sample loaded first, then all of it, up to 2^22 frames
+  (87 s at 48 kHz). A shorter sample is whole at once and never streams. A voice asks the runtime for what follows
+  (`exb_pool_fetch`), 8 KB at a time as upstream, into StreamVoice's ring in its own memory (49 KB an instance). StreamVoice
+  is unchanged: `shim/core` gives it the pool's slot as its file and the runtime as its card queue. What differs from 0.5.3:
+  a trig before the start is loaded waits for it, 1 s at most; the ring holds 16-bit frames of a 24-bit file too, as the
+  pool does; there is no rescue read on the audio's core, because the runtime reads the most urgent stretch first. A sample
+  the pool has no room for goes on streaming, and each trig asks for the whole of it again.
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).

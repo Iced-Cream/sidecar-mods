@@ -24,7 +24,8 @@ constexpr int kParts = 32;            // a track's machines, at most
 constexpr uint16_t kNoEntry = 0x3FFF, kNews = 0x3FFF;
 constexpr uint32_t kRetryUs = 2000;   // a full queue: tried again
 constexpr uint32_t kCheckUs = 1000000;   // whether the voices are still there: another request's grant brings no event
-enum : uint8_t { kNone, kLoading, kReady };
+constexpr uint32_t kStart = 65536;       // frames loaded first of a longer sample: a voice plays from it, and on from the card
+enum : uint8_t { kNone, kLoading, kPart, kReady };   // kPart: its start is in, the whole asked for
 enum { WANT = 1, PIN = 2, UNPIN = 3, FORGET = 4, TOUCH = 5, STATS = 6, STATE = 0x41, STATS_IS = 0x46 };   // BOX POOL's
 
 // A row as the machines count them (sample_rows.h) and as the lists do
@@ -32,7 +33,7 @@ inline int code_of(int row) { return pools::code((row - 1) / 127, (row - 1) % 12
 inline int row_of(int code) { return pools::row_of(code) ? pools::bank_of(code) * 127 + pools::row_of(code) : 0; }
 
 struct Row {
-  uint32_t frames;
+  uint32_t frames, length;            // held, and the file's
   uint16_t entry, slot;               // the pool's
   uint64_t asked;                     // the voices told of it, a bit each
   uint8_t st;
@@ -94,13 +95,14 @@ struct Voices {
     for (int k = 0; r && k < kVoices; ++k) n += v[k].on && v[k].sel == r;
     return n;
   }
-  // a WANT for a whole sample: its length. The file's hash (null not known) goes with it, so that one content is loaded once
+  // a WANT for a whole sample, or for its first `frames`: its length. The file's hash (null not known) goes with it, so that one content is loaded once
   static constexpr int kWantBytes = 14 + 37 + pools::kPath;
-  static int want_msg(uint8_t m[kWantBytes], uint32_t tag, const char* path, uint64_t size, const uint8_t* sha) {
+  static int want_msg(uint8_t m[kWantBytes], uint32_t tag, const char* path, uint64_t size, const uint8_t* sha,
+                      uint32_t frames = 0) {
     int n = 14;
     memset(m, 0, 14 + 37);
     m[0] = WANT, put14(m + 1, tag);
-    m[3] = sha ? 2 : 0, put5(m + 4, (uint32_t)size);
+    m[3] = sha ? 2 : 0, put5(m + 4, (uint32_t)size), put5(m + 9, frames);
     if (sha) {
       for (int k = 0; k < 256; ++k) m[n + k / 7] |= (uint8_t)((sha[k / 8] >> (k % 8) & 1) << (k % 7));
       n += 37;
@@ -118,17 +120,17 @@ struct Voices {
     const uint64_t size = h < 0 || list->idx->f[h].size == ~0ull ? 0 : list->idx->f[h].size;
     uint8_t m[kWantBytes];
     bool ok = true;
-    send(m, want_msg(m, (uint32_t)r, path, size, sha ? e.sha : nullptr), &ok);   // the tag: the row
+    send(m, want_msg(m, (uint32_t)r, path, size, sha ? e.sha : nullptr, w.st < kPart ? kStart : 0), &ok);   // the tag: the row
     w.due = !ok;
     if (w.st == kNone) w.st = kLoading;
   }
   void tell(int k, int r) {
-    uint8_t m[11] = {'S', 'S'};
+    uint8_t m[17] = {'S', 'S'};
     const Row& w = row[r];
-    const bool in = w.st == kReady;
+    const bool in = w.st >= kPart;
     put14(m + 2, (uint32_t)r);
     put14(m + 4, in ? w.slot : kNoSlot);
-    put5(m + 6, in ? w.frames : 0);
+    put5(m + 6, in ? w.frames : 0), put5(m + 11, in ? w.length : 0), m[16] = w.st == kReady;
     exb_send(v[k].inst, EXB_EV_MSG, 0, 0, m, sizeof m, 0);
   }
   void tell_all(int r) {
@@ -148,7 +150,7 @@ struct Voices {
     Voice& x = v[k];
     const Row& w = row[x.sel];
     move_pin(&x.pin_play, x.on ? x.play : kNoSlot);
-    move_pin(&x.pin_sel, x.on && x.sel && w.st == kReady ? w.slot : kNoSlot);
+    move_pin(&x.pin_sel, x.on && x.sel && w.st >= kPart ? w.slot : kNoSlot);
   }
   void all_pins() {
     for (int k = 0; k < kVoices; ++k) pins(k);
@@ -211,8 +213,8 @@ struct Voices {
   // the row's sample is no longer where it was
   void drop(int r) {
     Row& w = row[r];
-    const bool was = w.st == kReady;
-    w.st = kNone, w.entry = kNoEntry, w.slot = kNoSlot, w.frames = 0, w.due = false;
+    const bool was = w.st >= kPart;
+    w.st = kNone, w.entry = kNoEntry, w.slot = kNoSlot, w.frames = w.length = 0, w.due = false;
     if (was) tell_all(r);
     for (int k = 0; k < kVoices; ++k)
       if (v[k].on && v[k].sel == r) pins(k);
@@ -225,38 +227,39 @@ struct Voices {
   void from_pool(const uint8_t* d, uint32_t n) {
     if (n >= 46 && d[0] == STATS_IS) ram = {get5(d + 1), get5(d + 6), get5(d + 16)};
     if (n < 26 || d[0] != STATE) return;
-    const uint32_t tag = get14(d + 1), entry = get14(d + 3), slot = get14(d + 5), frames = get5(d + 9);
-    const bool ready = d[7] == 2 && d[8] & 1, loading = d[7] == 1 || (d[7] == 2 && !ready);   // (a prefix grows)
+    const uint32_t tag = get14(d + 1), entry = get14(d + 3), slot = get14(d + 5), frames = get5(d + 9), length = get5(d + 14);
+    const int st = d[7] == 2 ? (d[8] & 1 ? kReady : kPart) : d[7] == 1 ? kLoading : kNone;
     if (tag != kNews) {   // a WANT's answer
       if (tag < 1 || tag > (uint32_t)kRows || !file((int)tag)) return;
       told((int)tag, d);
-      state((int)tag, entry, ready, loading, slot, frames);
+      state((int)tag, entry, st, slot, frames, length);
       return;
     }
     if (entry == kNoEntry) return;
     if (d[7] == 3 && !(d[8] & 4)) ask14(FORGET, entry);   // a file it could not read, which it would not try again: it may come
     for (int r = 1; r <= kRows; ++r)   // (two rows may name one content: one entry)
-      if (row[r].st != kNone && row[r].entry == entry) told(r, d), state(r, entry, ready, loading, slot, frames);
+      if (row[r].st != kNone && row[r].entry == entry) told(r, d), state(r, entry, st, slot, frames, length);
   }
   void told(int r, const uint8_t* d) {   // what the pool found in the row's file
     if (d[7] == 2) list->info(pools::kSamples, code_of(r), get5(d + 14), get5(d + 19), d[25]);
   }
-  void state(int r, uint32_t entry, bool ready, bool loading, uint32_t slot, uint32_t frames) {
+  void state(int r, uint32_t entry, int st, uint32_t slot, uint32_t frames, uint32_t length) {
     Row& w = row[r];
-    if (ready && w.st == kReady && w.slot == slot && w.frames == frames) {
+    if (st >= kPart && w.st == st && w.slot == slot && w.frames == frames) {   // (kPart: the whole is on its way, or has no room)
       w.entry = (uint16_t)entry;
       return;
     }
     if (w.st == kReady) drop(r);
-    if (!ready) {
-      if (!loading) drop(r);   // failed or gone: the next W asks again
-      else w.st = kLoading, w.entry = (uint16_t)entry;
+    if (st < kPart) {
+      if (st == kNone) drop(r);   // failed or gone: the next W asks again
+      else if (w.st < kPart) w.st = kLoading, w.entry = (uint16_t)entry;
       return;
     }
-    w.st = kReady, w.entry = (uint16_t)entry, w.slot = (uint16_t)slot, w.frames = frames;
+    w.st = (uint8_t)st, w.entry = (uint16_t)entry, w.slot = (uint16_t)slot, w.frames = frames, w.length = length;
     for (int k = 0; k < kVoices; ++k)   // pinned before a voice hears of it
       if (v[k].on && v[k].sel == r) pins(k);
     tell_all(r);
+    if (st == kPart) want(r);
   }
 
   bool selected(int r) const {
@@ -286,9 +289,9 @@ struct Voices {
     pins(k);
     Row& w = row[r];
     if (r) w.asked |= 1ull << k, tell_kind(k, r), list->seen(pools::kSamples, code_of(r), exb_now());
-    if (w.st == kReady) ask14(TOUCH, w.entry);
+    if (w.st >= kPart) ask14(TOUCH, w.entry);
     tell(k, r);
-    if (w.st == kNone) want(r);
+    if (w.st == kNone || w.st == kPart) want(r);   // (kPart: there was no room for the whole, perhaps there is now)
   }
   // a voice's or the pool's; false: neither
   bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
