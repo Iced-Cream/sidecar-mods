@@ -46,6 +46,7 @@
 //   'M' 'A' a b     the scenes on the fader's ends, 255 none            'M' 'S' n           the scene the page shows
 //   'M' 'F' v src   the fader 0..16383, src upstream's Source           'M' 'Q' pos flags   the QUICK PERF knob
 //   'M' 'K' mode    QPERF FADER                   'M' 'H' t v   a page's edit of t while MORPH plays it
+//   'M' 'E' 'T' 'X' ..   a scene locked by a knob of the Rytm's own pages (scene_edit.h)
 //   'M' 'G'         -> 'M' 'G' a b sel fader played src mode n[12]
 //   'M' 'g' n from  -> 'M' 'g' n from count, then up to 24 locks (t, v)
 //   'L' 'K' track   the box's selected track, 12 its FX track: the LFO page shows that one's two
@@ -144,6 +145,7 @@ struct Mod {
 
   bool loaded, lfo_dirty, scene_dirty, lfo_locked, scene_locked, xy_locked, learn_read, learn_locked;
   int kit;                                      // the kit these are of, -1 the project's own
+  int edit_side;                                // the scene the Rytm's knobs lock in now: 0 A, 1 B, -1 none (scene_edit.h)
   uint32_t seed, kit_ms;                        // kit_ms: when the box went over to another kit, 0 never
   int selected;                                 // the box's track, 12 its FX track, -1 not known
   uint32_t selections;                          // how often it was another
@@ -153,7 +155,7 @@ struct Mod {
     lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
     for (int& x : plays) x = -1;
-    rate = r, play = selected = -1, kit = -1, tempo = 1200, idle = true;
+    rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
       for (Group& x : t) x.first = -1;
     for (int& x : out) x = -1;
@@ -456,7 +458,7 @@ struct Mod {
     if (!again && k == kit && loaded) return;
     if (k != kit && kit >= 0 && k >= 0) kit_ms = ms(st) | 1;
     pad.leave(sc, ms(st));                      // (first: it puts the old kit's fader back)
-    kit = k;
+    kit = k, edit_side = -1;
     load(st);
     rytm.went_over(ms(st)), rytm.forget_out();  // (the new kit has macros of its own: a controller's go there again)
     for (int i = 0; i < hi; ++i)
@@ -477,6 +479,7 @@ struct Mod {
       if (e[i].t && e[i].held) return true;
     return false;
   }
+  bool edit_msg(int from, const uint8_t* d, int n);   // (scene_edit.h) false: none of its
   uint32_t next_seed() { return seed = seed * 1664525u + 1013904223u; }
   void lfo_msg(int from, const uint8_t* d, int n) {
     const int i = d[2];
@@ -519,6 +522,7 @@ struct Mod {
   }
   void scene_msg(int from, const uint8_t* d, int n, const exb_step* st) {
     bool did = false;
+    if (edit_msg(from, d, n)) return;
     switch (d[1]) {
       case 'L': did = n >= 7 && sc.lock(d[2], (Tid)u16(d + 3), u16(d + 5)); break;
       case 'U': did = n >= 5 && sc.unlock(d[2], (Tid)u16(d + 3)); break;
@@ -752,6 +756,7 @@ struct Mod {
 }  // namespace
 
 #include "page_state.h"
+#include "scene_edit.h"
 
 namespace {
 void Mod::step(const exb_step* st) {

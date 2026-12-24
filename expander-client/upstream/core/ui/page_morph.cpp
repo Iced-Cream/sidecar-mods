@@ -258,7 +258,7 @@ CORE_COLD void main_draw(Canvas& c, int page, int npages) {
   } else if (st.a < 0 || st.b < 0) {
     footer(c, "T15/16 + T1-12: SET A / B");
   } else if (!sc(st.a).n && !sc(st.b).n) {
-    footer(c, "HOLD T1-12: ADD LOCKS");   // (the port: no EDIT on other pages yet, which upstream names here)
+    footer(c, "PAGE+T15/16+TURN: LOCK");
   } else if (scene::qp_wants_knob() && !q.moved && !scene::fader_source()) {
     footer(c, "TURN QUICK PERF");   // (the knob reads 0 until it has sent since the Rytm booted)
   } else {

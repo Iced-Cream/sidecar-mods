@@ -42,8 +42,6 @@ sidecar-firmware checkout and shows the difference against what is committed.
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
 - `patches/rec-names.patch` (`core/rec/`): whether AUDIO IN has the FX return is said with each call instead of kept in a global, which
   a service may not have, and the includes are relative. Same names.
-- `patches/morph-page-hint.patch` (`core/ui/page_morph.cpp`): the hint for two scenes without locks names T1 to T12 held, not PAGE + T15 or T16 and a turn, which
-  the port does not have.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
   (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, the auto-sampler's card shows once a service has one, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.

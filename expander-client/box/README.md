@@ -28,6 +28,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
+| Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
@@ -179,6 +180,22 @@ They are rows of the MENU too, over SIDECAR. The same keys again, or NO, close t
 
 **The QUICK PERF knob** moves the MORPH fader while its macros are muted (FUNC + QPER), or always, or never: QPERF FADER on the MIDI page. The audio interrupt
 reads stock's own position of it and says it when it changes, at most once in 8 ms. Nothing of stock's is changed, so with ALWAYS it moves its macros too, as in 0.5.3.
+
+## Scenes from the Rytm's own pages (`scene_lock.c`)
+
+| Keys | What |
+| --- | --- |
+| PAGE + T15, PAGE + T16 held | scene A, scene B: T15 lights blue and T16 yellow while PAGE is held |
+| a knob turned meanwhile | locks its parameter in that scene, from the lock or else the kit's value; FUNC is fine. Kit and pattern stay as they are |
+| a knob pushed meanwhile | takes that lock out |
+| T1 to T12 meanwhile | that scene is A, or B |
+
+The header says it for a second: `A FRQ 67 >64`, the lock and how it stands to the kit's value. PAGE alone, and PAGE with any other key, are stock's: its press waits
+until PAGE is let go, another key comes or 300 ms are over. SEQ mode, Sidecar's own pages and the Rytm's menus and lists (SMP's, while it is open) keep PAGE.
+
+NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample of DSP SAMPLE or SAMPLER), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
+Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
+0.5.3 locks from its INSERT and MASTER pages as well; the port has those from the expander's page of INSERT OUT, which does not lock yet.
 
 ## The recorder (`recorder.c`)
 
@@ -449,3 +466,5 @@ Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the 
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
 The LFO and MORPH pages and the QUICK PERF knob, 2026-12-24: 699 passed at the same commits, `live` too. No emulator or unit yet: the knob's position, time and mute
 are read at 0026's addresses for 1.74, and what a page that moves costs the Rytm is not measured.
+Scenes from the Rytm's own pages, 2026-12-24: 778 passed at the same commits, and `live`: BD's FRQ locked from its page moves with the fader through the real service.
+No emulator or unit yet.
