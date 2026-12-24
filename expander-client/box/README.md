@@ -396,7 +396,7 @@ it first came with until a replay no longer names those.
 
 **Not there yet**
 - The plugins' own knob names, defaults and presets; P9 to P16, and P5 to P16 of an effect. They stay at the plugin's defaults.
-- The Rytm's USER SLOTS page (D4): slots are assigned on the web page.
+- Installing or removing a plugin from the Rytm: that is on the web page. Which slot plays which is on the USER SLOTS page too.
 - A pool sound that a trig locks is not checked for its fingerprint, only the track's own sound.
 - An effect with two inputs gets the send bus on the first, as in 0.5.3.
 
