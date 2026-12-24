@@ -189,7 +189,7 @@ static int32_t pp_press(unsigned code, int func) {
   if (code == PL_K_UP) return pp.trigs ? pp_eat(code) : 0;
   if (code == PL_K_PAGE && func) return 0;                       /* SCALE */
   if (pp.up && !pp.trigs) {
-    if (code == PL_P_T6 || code == PL_K_TRIG) return 0;          /* the shortcuts: the core's to take */
+    if (code == PL_P_T6 || code == PL_P_T6 + 1 || code == PL_K_TRIG) return 0;   /* the shortcuts: the core's to take */
     if (code < 14) return pp_eat(code);                          /* a page of upstream's: never a step */
   }
   /* The steps' keys are said here with the page open too, not left to its key mask, which comes some time after the page:
@@ -266,17 +266,18 @@ static int pp_msg(const uint8_t *b, int n) {
 }
 
 /* --- the font ------------------------------------------------------------------------------------------------------------
- * Stock's text routine draws each character into a bitmap of the mod's, whose pixels go to Play. A byte of the bitmap is 8
+ * Stock's text routine draws each character into a bitmap of the mod's, whose pixels go to Play, and to
+ * Library for its page (recorder.c). A byte of the bitmap is 8
  * rows of a column, the bottom 8 first, bit 0 the top row of them. */
-static void pp_font(void) {
+static int pp_font(int first, int (*send)(const uint8_t *d, int n)) {   /* the next ones: the first that is left */
   static uint8_t bits[16 * 8];
   static uint32_t bmp[CORE_BITMAP_SIZE / 4];
   uint8_t m[4 + PL_FONT_EACH * (2 + PL_FONT_COLS)];
   int c, k, n = 4, gap = core_text_width(CORE_FONT_MAIN, "AA") - 2 * core_text_width(CORE_FONT_MAIN, "A");
-  if (pp.font > PL_FONT_LAST) return;
-  m[0] = 0x63; m[1] = 1; m[2] = pp.font;
+  if (first > PL_FONT_LAST) return first;
+  m[0] = 0x63; m[1] = 1; m[2] = (uint8_t)first;
   m[3] = (uint8_t)(gap < 0 ? 0 : gap);
-  for (c = pp.font; c <= PL_FONT_LAST && c < pp.font + PL_FONT_EACH; c++) {
+  for (c = first; c <= PL_FONT_LAST && c < first + PL_FONT_EACH; c++) {
     char one[2], two[3];
     int w, a;
     one[0] = two[0] = two[1] = (char)c;
@@ -291,7 +292,7 @@ static void pp_font(void) {
     m[n++] = (uint8_t)(a < 0 ? 0 : a > 15 ? 15 : a);
     for (k = 0; k < w; k++) m[n++] = bits[8 * k + 7] & 0x7f;
   }
-  if (pl_send(m, n)) pp.font = (uint8_t)c;
+  return send(m, n) ? c : first;
 }
 
 /* each tick once Play has answered; `again`: it wants everything */
@@ -306,5 +307,5 @@ static void pp_tick(int again) {
     r.owner = sc_decl.place; r.route = 0; r.src = XW_NOTE_SRC_BOX; r.chan = PL_NONE; r.inst = pl.inst;
     if (xl_send(&xb_link, out, xw_enc_box_note_route(out, sizeof out, &r))) pp.route = 0;
   }
-  pp_font();
+  pp.font = (uint8_t)pp_font(pp.font, pl_send);
 }

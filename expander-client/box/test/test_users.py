@@ -6,7 +6,7 @@ import ctypes
 
 import pytest
 
-from test_client import GAIN_UNITY, LIB_REQ, NONE14, blk, make_blob, on, sha, w  # noqa: F401
+from test_client import GAIN_UNITY, LIB_REQ, NONE14, REC_ROUTE, blk, make_blob, on, sha, w  # noqa: F401
 from test_sendfx import P2, TYPE, knob, params, play, put, routes, text
 
 PLAITS, JUNO, U1, U2 = 0, 1, 6, 7
@@ -289,7 +289,7 @@ def test_a_pattern_change_to_a_silent_slot_and_back_is_right_from_the_first_note
         assert note(w, 0, 35, 64) == (False, [64])                # its routes had stayed: heard at once
         ui_follows(w, 0, 35, 0x1234)
         assert item_of(w, 0) == "ACID"
-        assert not [m for m in w.box.sent[mark:] if m.name in ("ROUTE", "UNROUTE")]
+        assert not [m for m in w.box.sent[mark:] if m.name in ("ROUTE", "UNROUTE") and m.route < REC_ROUTE]
 
 
 def test_the_last_note_rings_on_until_the_silent_slots_first(plays):

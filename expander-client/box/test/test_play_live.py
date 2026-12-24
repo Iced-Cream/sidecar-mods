@@ -17,7 +17,7 @@ from test_midi import OFF, block
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
-FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library"]
+FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library", "recorder"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -173,7 +173,7 @@ def steps(w, n):
 
 def test_play_answers_and_gets_the_font(w):
     assert w.lib.sc_play(1) != NONE14
-    assert len(w.told(0x63)) == 16
+    assert sorted({m[0] for m in w.told(0x63)}) == list(range(0x20, 0x60, 4))   # (Play may ask for all of it again)
 
 
 def test_a_trig_and_its_release_leave_by_midi_out(m):
@@ -270,8 +270,9 @@ def test_a_pattern_is_there_again_after_the_link(s):
     s.lib.fc_port(0)
     s.sim.run(6000)
     assert (s.lib.sc_play(0), s.lib.sc_page_in()) == (0, 0)
-    s.lib.fc_port(1)
-    assert s.sim.until(lambda: s.lib.sc_play(0) == 1, 60_000)
+    before = len(s.box.sent)
+    s.lib.fc_port(1)                                              # Play may speak before the box has everything again
+    assert s.sim.until(lambda: s.lib.sc_play(0) == 1 and s.told(0x35, before), 60_000)
     s.sim.run(3000)
     assert s.said(0x2E)[-1][2:4] == [1 << SD, 0]
     for _ in range(20):                                           # the voice's blocks: the words go again

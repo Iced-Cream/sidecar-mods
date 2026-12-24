@@ -26,7 +26,7 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test live cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../midi.c host/items.h $(EC)/box/ar2/sends.c
+build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../recorder.c ../midi.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 
@@ -37,7 +37,7 @@ live: all
 	$(MAKE) -C $(RUNTIME) all
 	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb
 	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
-	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable sendfx trackout play library)
+	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable sendfx trackout play library recorder)
 	$(MAKE) -C ../../plugins EXPANDER_RUNTIME=$(abspath $(RUNTIME)) sc_acid ufx_bbd
 	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py $(PYTEST_ARGS)
 

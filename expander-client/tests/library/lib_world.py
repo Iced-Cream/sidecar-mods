@@ -4,6 +4,7 @@ a page of the mod's open: what the tests here share. The box's messages and the 
 import base64
 import json
 import os
+import struct
 import tempfile
 from pathlib import Path
 
@@ -25,6 +26,8 @@ SIDECAR = 0x1D382AA0                                              # the mod's st
 BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
+# the keys a page may take, by the names the Rytm's profile gives them; here a key's code is its place in the list
+KEYS = [f"T{n}" for n in range(1, 17)] + "FUNC NO YES UP DOWN LEFT RIGHT PAGE TRIG PLAY".split() + [f"PUSH {c}" for c in "ABCDEFGH"]
 
 
 def PORT_GAIN(p):
@@ -40,8 +43,8 @@ def code(row):
 
 
 class Lib(test_pages.Pages):
-    def __init__(self, card, machine="GRANULAR", recorder=False):
-        """`recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN)."""
+    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None):
+        """`screen`: the box has one (width, height, bits a pixel) and KEYS. `recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN)."""
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -60,7 +63,18 @@ class Lib(test_pages.Pages):
                   + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder, routes=routes,
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         mod.ident = SIDECAR
-        self.w = t.running(core, mod, card_dir=card, services=(1, 2, 3, 4, 5, 8), pages_key=test_pages.KEY)
+        plain = world.make_profile
+        keys = b"".join(struct.pack("<BHB", 7, 1 + len(n), k) + n.encode() for k, n in enumerate(KEYS)) if screen else b""
+        def profile(*a, ins, **k):                                # in 0 and 1 have what is sent to 0 and 1, as the Rytm's MAIN
+            ins = [(f, r, u, c if c < 2 else fed, n) for c, (f, r, u, fed, n) in enumerate(ins)]
+            return plain(*a, ins=ins, **k, **({"screen": screen} if screen else {})) + keys
+        if recorder or screen:
+            world.make_profile = profile
+        try:
+            self.w = t.running(core, mod, card_dir=card, services=(1, 2, 3, 4, 5, 6, 8), pages_key=test_pages.KEY)
+        finally:
+            world.make_profile = plain
+        self.w.screen = screen
         self.dir, self.pi, self.mod, self.slot = card, self.w.pi, self.w.box.mods[1], 0
         self.library = self.mod.grants[LIBRARY].control
         self.voice = self.mod.grants[0].handles(0)[0]

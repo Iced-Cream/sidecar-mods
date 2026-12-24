@@ -31,6 +31,7 @@ static_assert(kSources == rec::kSources && kPorts == kSidePort + rec::kSideFrame
 
 constexpr uint32_t kHold = 4096;          // frames held until the streams are there
 constexpr uint32_t kSay = 4800, kAsk = 480;   // frames between two words of it; while it waits for the streams
+constexpr uint32_t kMeters = 96000, kMeter = 3168;   // how long 'R' 'M' lasts; between two messages (66 ms)
 constexpr uint32_t kFade = 480;           // rec_play.h: 10 ms
 constexpr uint32_t kAhead = 2048, kKeep = 960;   // frames of the playback read ahead: enough to fade out on
 constexpr uint32_t kCueFrames = 4800;     // the stream's ring fills this long before the sound starts
@@ -58,6 +59,9 @@ struct Inst {
   uint32_t cue, ramp;
   uint32_t ahead_at, ahead;               // the frames read ahead
   float gain;
+  // the REC page's meters
+  uint32_t meters, metered;               // frames they still run; since the last message
+  float box_peak[kBoxPorts];
   // what it says
   uint32_t since;
   bool say, say_peaks, worst;
@@ -140,6 +144,9 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
     else if (d[3] != kGoOn) stop_playing(x, d[3] == kPause);
   } else if (d[1] == 'L' && n >= 3) {
     x.gain = (float)d[2] / 127.0f, x.gain *= x.gain;
+  } else if (d[1] == 'M') {
+    if (!x.meters) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
+    x.meters = kMeters;
   } else if (d[1] == '?') {
     x.say = true;
   }
@@ -183,18 +190,17 @@ void write(Inst& x, Plane plane, uint32_t n) {
   if (!all) ++x.drops, x.silence += n;
 }
 
+float peak_of(const float* p, uint32_t n, float m) {
+  for (uint32_t k = 0; k < n; ++k) {
+    const float a = p[k] < 0.0f ? -p[k] : p[k];
+    m = a > m ? a : m;
+  }
+  return m;
+}
 void peaks(Inst& x, const exb_block* b) {
   for (int i = 0; i < x.lanes; ++i) {
     const Lane& l = x.lane[i];
-    float m = x.peak[l.source];
-    for (int c = 0; c < l.width; ++c) {
-      const float* p = b->in[l.port[c]];
-      for (uint32_t k = 0; k < b->frames; ++k) {
-        const float a = p[k] < 0.0f ? -p[k] : p[k];
-        m = a > m ? a : m;
-      }
-    }
-    x.peak[l.source] = m;
+    for (int c = 0; c < l.width; ++c) x.peak[l.source] = peak_of(b->in[l.port[c]], b->frames, x.peak[l.source]);
   }
 }
 
@@ -306,6 +312,19 @@ void say(Inst& x, uint32_t n) {
   }
 }
 
+void meters(Inst& x, const exb_block* b) {
+  for (int c = 0; c < kBoxPorts; ++c) x.box_peak[c] = peak_of(b->in[c], b->frames, x.box_peak[c]);
+  if (x.worst) return;
+  x.meters -= b->frames < x.meters ? b->frames : x.meters;
+  if ((x.metered += b->frames) < kMeter) return;
+  uint8_t m[2 + 2 * kBoxPorts] = {'R', 'I'};
+  for (int c = 0; c < kBoxPorts; ++c) {
+    const uint32_t v = x.box_peak[c] >= 1.0f ? 32767 : (uint32_t)(x.box_peak[c] * 32767.0f);
+    m[2 + 2 * c] = (uint8_t)v, m[3 + 2 * c] = (uint8_t)(v >> 8);
+  }
+  if (!exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, m, sizeof m, 0)) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
+}
+
 // ---- the service
 
 void* make(const exb_make*) {
@@ -329,8 +348,9 @@ int process(void* inst, const exb_block* b) {
   if (x.phase == kTakes || x.phase == kEnding) record(x, b);
   if (x.play == kCue) cue(x, b->frames);
   else if (x.play == kPlays || x.play == kFades) mix(x, b);
+  if (x.meters) meters(x, b);
   say(x, b->frames);
-  return working(x) || x.say;
+  return working(x) || x.say || x.meters;
 }
 
 // The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, and a
@@ -340,7 +360,7 @@ void stress(void* inst) {
   x.worst = x.go = x.armed = x.streams = true;
   x.phase = kTakes, x.mask = (1u << kSources) - 1, x.stereo = 0xFF;
   lanes_of(x);
-  x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f;
+  x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f, x.meters = 1;
 }
 
 const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
@@ -349,14 +369,16 @@ const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
 
 EXB_DESC = {.name = "RECORDER", .version = 1, .kind = EXB_KIND_RENDER, .in_count = kPorts, .out_count = 2, .queue = 32,
             .inst_bytes = sizeof(Inst) + 64};
-EXB_PORTS = {{"MAIN L", 0}, {"MAIN R", EXB_PORT_PAIR}, {"BD", 0}, {"SD", 0}, {"RS-CP", 0}, {"BT", 0}, {"LT", 0}, {"MT-HT", 0},
-             {"CH-OH", 0}, {"CY-CB", 0}, {"IN L", 0}, {"IN R", EXB_PORT_PAIR},
-             {"VOICE1 L", 0}, {"VOICE2 L", 0}, {"VOICE3 L", 0}, {"VOICE4 L", 0},
-             {"VOICE5 L", 0}, {"VOICE6 L", 0}, {"VOICE7 L", 0}, {"VOICE8 L", 0},
-             {"FX1 L", 0}, {"FX1 R", EXB_PORT_PAIR}, {"FX2 L", 0}, {"FX2 R", EXB_PORT_PAIR},
-             {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"POST L", 0}, {"POST R", EXB_PORT_PAIR},
-             {"VOICE1 R", 0}, {"VOICE2 R", 0}, {"VOICE3 R", 0}, {"VOICE4 R", 0},
-             {"VOICE5 R", 0}, {"VOICE6 R", 0}, {"VOICE7 R", 0}, {"VOICE8 R", 0},
+// Nothing it plays carries an input, so the box's MAIN may come in although the take goes out there
+constexpr uint32_t T = EXB_PORT_TAP;
+EXB_PORTS = {{"MAIN L", T}, {"MAIN R", T | EXB_PORT_PAIR}, {"BD", T}, {"SD", T}, {"RS-CP", T}, {"BT", T}, {"LT", T}, {"MT-HT", T},
+             {"CH-OH", T}, {"CY-CB", T}, {"IN L", T}, {"IN R", T | EXB_PORT_PAIR},
+             {"VOICE1 L", T}, {"VOICE2 L", T}, {"VOICE3 L", T}, {"VOICE4 L", T},
+             {"VOICE5 L", T}, {"VOICE6 L", T}, {"VOICE7 L", T}, {"VOICE8 L", T},
+             {"FX1 L", T}, {"FX1 R", T | EXB_PORT_PAIR}, {"FX2 L", T}, {"FX2 R", T | EXB_PORT_PAIR},
+             {"PRE L", T}, {"PRE R", T | EXB_PORT_PAIR}, {"POST L", T}, {"POST R", T | EXB_PORT_PAIR},
+             {"VOICE1 R", T}, {"VOICE2 R", T}, {"VOICE3 R", T}, {"VOICE4 R", T},
+             {"VOICE5 R", T}, {"VOICE6 R", T}, {"VOICE7 R", T}, {"VOICE8 R", T},
              {"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

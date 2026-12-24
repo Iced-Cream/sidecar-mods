@@ -13,6 +13,7 @@
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
+// Its REC page on the box's screen: rec_page.h.
 // Not here yet: a bundle's patterns, kits and songs. The sampler is a part of its own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -47,6 +48,7 @@
 //   from the mod, about the recorder ("rec=.." and "play=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
+//     'P' 'O' code                 open a page of this service on the box's screen: 7 REC. This and the font, the LEDs: rec_page.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -118,6 +120,7 @@
 #include "pool_page.h"
 #include "pools.h"
 #include "presets.h"
+#include "rec_page.h"
 #include "recorder.h"
 #include "slices.h"
 #include "tables.h"
@@ -153,7 +156,7 @@ struct Library {
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
   bool ready;                      // the lists were, at the last step
-  bool stepped;                    // since this instance started
+  bool stepped;                    // since this instance started; the page's globals are its own from then on
   web::Page web;
   pool_page::PoolPage pool;
   char line[400];                  // a console line
@@ -171,6 +174,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
+    if (rec_page::msg(who, d, n, rec)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
@@ -290,7 +294,7 @@ struct Library {
   }
   void step(const struct exb_step* s) {
     const bool first = !stepped;
-    stepped = true;
+    if (first) stepped = true, rec_page::begin();   // (make() may not write globals)
     vs.start();
     bool wake = false;
     for (uint32_t i = 0; i < s->n_events; ++i) {
@@ -303,6 +307,7 @@ struct Library {
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
+      else if (rec_page::event(e)) continue;
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
@@ -333,6 +338,7 @@ struct Library {
     cut.step(now, playing());
     pre.step(now, &web);
     um.step(now, &web);
+    rec_page::step(now, rec);
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();
@@ -356,6 +362,8 @@ struct Library {
     if (l < at) at = l;
     const uint32_t q = rec.due(now);
     if (q < at) at = q;
+    const uint32_t v = rec_page::due(now);
+    if (v < at) at = v;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working()) at = 0;
@@ -424,7 +432,9 @@ void* make(const struct exb_make*) {
 }
 void step(void* inst, const struct exb_step* s) { static_cast<Library*>(inst)->step(s); }
 
-const struct exb_control kControl = {EXB_IF, nullptr, make, step, nullptr, nullptr};
+void draw(void*, const struct exb_canvas* c) { rec_page::draw(c); }   // beside the steps
+
+const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr};
 
 }  // namespace
 

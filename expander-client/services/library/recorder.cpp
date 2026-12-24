@@ -478,8 +478,7 @@ int Recorder::command(const char* line, txt::Out* o) {
   } else if ((a = after(v, "ch:"))) {
     uint32_t m = mask;
     ok = rec::parse_list(a, &m, why_, sizeof why_), why = why_;
-    if (ok && state != kIdle) ok = false, why = "busy: stop first";
-    if (ok) mask = m;
+    if (ok) ok = choose(m, &why);
   } else if ((a = after(v, "bits:"))) {
     if (state != kIdle) ok = false, why = "busy: stop first";
     else if (number(a) != 16 && number(a) != 24) ok = false, why = "bits: 16 or 24";
@@ -498,6 +497,20 @@ int Recorder::command(const char* line, txt::Out* o) {
   changed = true;
   if (!ok) return o->raw("rec: ").raw(why), -1;
   return say(o), 1;
+}
+bool Recorder::choose(uint32_t sources, const char** why) {
+  if (state != kIdle) return *why = "busy: stop first", false;
+  return mask = sources, changed = true;
+}
+bool Recorder::meters() const {
+  const uint8_t m[2] = {'R', 'M'};
+  return tell(m, sizeof m);
+}
+Shown Recorder::shown() const {
+  const int at = sel[0] ? list.find(sel) : 0;
+  Shown s = {state, (uint8_t)play_state(), ready, fx_now, frames, take, error, sel, chs ? ch[ch_i].name : "", play_error,
+             ch_i, chs, at < 0 ? 0 : at, list.n, level, pos, len};
+  return s;
 }
 void Recorder::say(txt::Out* o) const {   // rec_pi.cpp Say
   static const char* const kState[] = {"idle", "armed", "recording", "finishing"};

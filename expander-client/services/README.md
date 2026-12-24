@@ -397,10 +397,15 @@ what to do (`common/rec_msg.h`).
   only if a row had it.
 - **SD card only**: no USB drives (`rec=vol:`), no free space and no measured speed on the page. The load it shows is of upstream's guess of 4 MB/s.
 - **Not here yet**: the sampler and the auto sampler, and CHOP's RESAMPLE.
-- **Not wired into the client yet**: request 30 with its routes, which voices are on PRE or POST (`'R' 'V'`) and the Rytm's REC page. Until
-  then the page says that recording is off. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
+- **The Rytm's side** is the client's `box/recorder.c` (`../box/README.md`, "The recorder"): request 30 with its routes, which voices are on
+  PRE or POST (`'R' 'V'`), UP + T7. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
+- **The REC page** on the Rytm's screen (`library/rec_page.h`) is upstream's own (`core/ui/page_rec.cpp`, unchanged): the step gives it the
+  state and takes its requests, and `draw()` runs beside it. While it shows, RECORDER says the peaks of the box's channels 15 times a second
+  (`'R' 'M'`, `'R' 'I'`), for the page's meters. Differences: `../box/README.md`. The page's state is in the blob's globals, so Library is
+  loaded once a box.
+- **RECORDER's inputs are taps** (`EXB_PORT_TAP`, expander-runtime): the box's MAIN goes in although a take plays out on it.
 - **Times**, on a PC: RECORDER's worst state 2.2 us a block of 14 frames, 25 sources with 38 channels and a playback, with a stand-in for the runtime's
-  packing into its streams. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
+  packing into its streams, measured before the REC page's meters came. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

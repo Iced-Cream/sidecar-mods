@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/library/shim/ui/extra.h - upstream core/ui/extra.h (sidecar-firmware ace19d7): what the REC page
+// (../../../../upstream/core/ui/page_rec.cpp) takes from it. ../../rec_page.cpp has the functions that are not the page's.
+#pragma once
+#include "ui/page.h"
+#include "ui/ui.h"
+
+namespace core {
+namespace ui {
+struct ExtraPage {   // (each page fills it by position)
+  const char* title;
+  bool (*shown)();
+  void (*draw)(Canvas& c, int page, int npages, uint32_t ms);
+  void (*enc)(int e, int delta, bool func);
+  bool (*key)(int code);
+  uint8_t encs;
+  bool tap;
+  uint8_t (*encs_now)();
+  uint16_t (*trigs_now)();
+  bool (*leds_now)(uint8_t c[16]);
+};
+// The trig keys' LEDs a page sets: the Rytm's palette
+enum : uint8_t { kLedOff = 0, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };
+
+// The peaks of the box's channels since the last call, 0..32767: MAIN L R, the voices in track order, AUDIO IN L R
+constexpr int kTapCh = 12;
+void tap_take_peaks(uint16_t out[kTapCh]);
+
+constexpr int kMeterFloor = 96;          // levels are in dB x 2 below full scale: -48 dB
+struct Meters {
+  uint8_t level[kTapCh], hold[kTapCh];
+  uint32_t hold_ms[kTapCh], last_ms;
+  Meters() { reset(); }
+  void reset();
+  void update(const uint16_t peaks[kTapCh], uint32_t ms);
+  void draw(Canvas& c, int y, int h, int slot0) const;
+  static int x(int i);
+  bool main_right = false;               // MAIN between the voices and IN, under T9
+  int pos(int i) const;
+};
+
+enum RecState : uint8_t { kRecNone, kRecIdle, kRecArmed, kRecRecording, kRecFinishing };
+enum RecRequest : int { kRecNoRequest, kRecStart, kRecStop, kRecArm, kRecDisarm };
+struct RecInfo {
+  uint8_t state;
+  uint32_t secs;                         // the take's length, this one or the last
+  uint32_t free_mb, total_mb, need_kbps; // the card; what the selection writes
+  uint16_t in_mask;                      // of the channels above those the take records
+  char take[24];
+  char error[32];
+  bool usb_paused;                       // (the Teensy's)
+  bool ch_select;                        // the trig keys pick the channels
+};
+void remote_rec(const RecInfo& i);
+int remote_rec_take();                   // the page's request, taken
+uint16_t remote_rec_toggles();           // the trig keys pressed since, a bit each
+
+enum PlayState : uint8_t { kPlayNone, kPlayStopped, kPlayPlaying, kPlayStopping };
+struct PlayInfo {
+  uint8_t state;
+  uint8_t level;                         // 0..127
+  uint8_t ch_i, channels, take_i, takes;
+  uint32_t pos_ms, len_ms;
+  char take[24], channel[12];
+  char error[32];
+};
+struct PlayInput { int toggle, channel, take, level; };
+void remote_play(const PlayInfo& i);
+bool remote_play_take(PlayInput* in);    // B pushed, B, C and D turned since; false: nothing
+extern const ExtraPage kRecPage;
+}  // namespace ui
+}  // namespace core

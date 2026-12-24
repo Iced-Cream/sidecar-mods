@@ -335,6 +335,7 @@ int sc_led(int led) {                                   /* the colour the mod sh
   int k;
   for (k = 0; k < 128; k++) sc_leds[k] = -1;
   pl_leds();
+  rec_leds();
   return sc_leds[led];
 }
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }
@@ -394,6 +395,10 @@ void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)m
 void sc_pool_sound(int i, int machine, int tag) { sc_pool[i][104] = (uint8_t)machine; USR_TAG_SET(sc_pool[i], tag); }
 int sc_user_item(int k) { return usr_item(k)->state; }
 int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
+
+/* --- recorder.c ------------------------------------------------------------------------------------------------------- */
+int sc_rec(void) { return rec.inst; }
+int sc_rec_page(void) { return rec_page.in ? xb_page_on_top(&rec_page) ? 2 : 1 : 0; }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
