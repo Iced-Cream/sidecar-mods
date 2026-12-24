@@ -87,6 +87,11 @@ static uint8_t sc_heard[12][152];
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
 static int sc_leds[128];
+/* modulation.c's: the QUICK PERF knob */
+static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
+#define MD_QP_POS sc_qp_pos
+#define MD_QP_STAMP sc_qp_stamp
+#define MD_QP_MUTED sc_qp_muted
 static uint8_t *sc_bits;
 static int sc_text_width(int font, const char *s) {
   int w = 0;
@@ -382,6 +387,12 @@ int sc_play(int what) {
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
+int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0; }
+/* the QUICK PERF knob as stock has it, then n blocks */
+void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
+  sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
+  while (n-- > 0) { md_block(1); md_block(0); }
+}
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];
   int n = 2;
@@ -408,6 +419,7 @@ int sc_led(int led) {                                   /* the colour the mod sh
   for (k = 0; k < 128; k++) sc_leds[k] = -1;
   pl_leds();
   rec_leds();
+  md_leds();
   return sc_leds[led];
 }
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }

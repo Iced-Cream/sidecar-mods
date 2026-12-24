@@ -16,3 +16,6 @@ $(B)/bundle_oracle: tests/demo/bundle_tool.cpp $(CORE_OBJ) $(B)/libengines.a
 # and its status pages' pictures (test_pages.py):  ... build/pages_oracle
 $(B)/pages_oracle: $(POOLS_TESTS)pages_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and its LFO and MORPH pages' (test_mod_pages.py):  ... build/mod_pages_oracle
+$(B)/mod_pages_oracle: $(POOLS_TESTS)mod_pages_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

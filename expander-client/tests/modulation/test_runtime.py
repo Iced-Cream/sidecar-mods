@@ -33,7 +33,7 @@ class World:
             return {c: ((1, g.handles(0)[0], c), (0, c, 0), UNITY) for c in range(2)} if g else {}
         mod = Mod(3, items=[item("t_heed"), (CODEC.kind.BLOB, "MODULATION", BLOB.read_bytes(), 1)],
                   requests=[ModReq(at, [[NAME["t_heed"], 1, 1]]), ModReq(13, [], control="MODULATION")], routes=routes)
-        self.w = running(mod, services=(1, 2, 10), **kw)
+        self.w = running(mod, services=(1, 2, 6, 10), **kw)
         self.mod = self.w.box.mods[0]
         self.v = self.mod.grants[at].handles(0)[0]
         self.m = self.mod.grants[13].control
