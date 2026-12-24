@@ -107,12 +107,13 @@ void from_mod(const uint8_t* d, int n) {
     case 0x44: {                         // ... and a trig: <track> <note> <velocity> <0 its sequencer, 1 a pad> <P1..P16>
       int at = d[0] == 0x44 ? 4 : 1;
       if (nb < at + 32 || b[0] >= seq::kRytmTracks || !midi::on(b[0])) return;
+      if (d[0] == 0x43 && nb > at + 32 && b[at + 32]) return midi::coming(b[0], b + at);
       midi::words(b[0], b + at);
       if (d[0] == 0x44 && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
       return midi::said(b[0], next_frame);
     }
     case 0x3B:
-      midi::kit_switched();
+      nb && b[0] ? midi::coming_kit() : midi::kit_switched();
       return arp::kit_changed();
     case 0x35:
       fill::link_lost();

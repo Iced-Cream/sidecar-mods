@@ -3,6 +3,7 @@
 // place of upstream core/ui/remote.cpp (sidecar-firmware ace19d7), whose keys, catch mask and page requests it follows.
 #include <string.h>
 
+#include "box_keys.h"
 #include "exb.h"
 #include "page.h"
 #include "rytm_font.h"
@@ -12,24 +13,15 @@
 using namespace core;
 
 namespace {
-constexpr int kKeyEntry = 0x07;              // the profile's KEY entries, a key each: u8 code, then its name (docs/WIRE.md)
-constexpr int kKeys = 128;
-enum : int { kRight = 0x41, kUp = 0x42, kNo = 0x45, kFunc = 0x80 };   // upstream's codes (the OS's)
+using box_keys::kFunc;
+using box_keys::kKeys;
+using box_keys::kNo;
+using box_keys::kRight;
+using box_keys::kUp;
 constexpr uint8_t kTrigLeds = 0x34;          // to the mod: the trig keys' LEDs
 constexpr int kCodeSong = 6;                 // a page by its key's code: UP + T6 (upstream's ui/page_keys.h)
 
-struct Name {
-  const char* name;
-  uint8_t code;
-};
-// The keys the page may take, by the profile's names. RECORD, PLAY and STOP stay the box's
-const Name kNames[] = {
-  {"FX", 0x10}, {"TRIG", 0x30}, {"SRC", 0x31}, {"SMPL", 0x32}, {"FLTR", 0x33}, {"AMP", 0x34}, {"LFO", 0x35},
-  {"LEFT", 0x40}, {"RIGHT", 0x41}, {"UP", 0x42}, {"DOWN", 0x43}, {"YES", 0x44}, {"NO", 0x45}, {"PUSH LEVEL", 0x78},
-  {"FUNC", 0x80}, {"SONG", 0x81}, {"CHAIN", 0x82}, {"PAGE", 0x84}};
-
-int keys_read = 0;                           // how many of the profile's keys are read, kKeys: all
-uint8_t code_of[kKeys];                      // the profile's key -> upstream's code, 0xFF not the page's
+box_keys::Table keys;
 bool open_ = false, all = false, func = false, up = false;
 const ui::ExtraPage* over = nullptr;         // the page that shows, or is asked for; null the SEQ page, whose keys are seq's
 uint8_t lit[16];                             // the LEDs a page other than SEQ has set
@@ -37,25 +29,6 @@ bool lit_on = false;
 uint32_t ticks = 0;
 int selected = -1;                           // the track selected on the box, as it said last
 int wanted = -1;                             // what the last key mask was made from
-
-int find(const char* s) {
-  auto digits = [](const char* p) {
-    int n = 0;
-    for (; *p >= '0' && *p <= '9'; ++p) n = n * 10 + (*p - '0');
-    return *p ? 0 : n;
-  };
-  if (s[0] == 'T' && s[1] >= '0' && s[1] <= '9') {
-    int n = digits(s + 1);
-    return n >= 1 && n <= 16 ? n - 1 : 0xFF;
-  }
-  if (!memcmp(s, "PUSH ", 5) && s[5] >= 'A' && s[5] <= 'H' && !s[6]) return 0x70 + s[5] - 'A';
-  for (const Name& n : kNames) {
-    int k = 0;
-    while (n.name[k] && n.name[k] == s[k]) ++k;
-    if (!n.name[k] && !s[k]) return n.code;
-  }
-  return 0xFF;
-}
 
 // The keys the page takes now. YES, UP and DOWN are the box's own but while the page asks for them (seq.h); so are the
 // trig keys and DATA on a track that is no poly track. FUNC works on both sides. Another page names its trig keys, and
@@ -67,7 +40,7 @@ void mask() {
     if (wanted == (t | 1 << 16)) return;
     uint8_t m[kKeys / 8] = {};
     for (int k = 0; k < kKeys; ++k) {
-      const int c = code_of[k];
+      const int c = keys.code[k];
       if (c != 0xFF && (c < 0x10 ? t >> c & 1 : c >= 0x70 && c <= 0x78 ? turns(c - 0x70) : c != kFunc || over == &ui::kFillPage)) m[k >> 3] |= (uint8_t)(1u << (k & 7));
     }
     if (exb_keys(m, sizeof m, 1) == 0) wanted = t | 1 << 16;
@@ -78,21 +51,11 @@ void mask() {
   if (want == wanted) return;
   uint8_t m[kKeys / 8] = {};
   for (int k = 0; k < kKeys; ++k) {
-    const int c = code_of[k];
+    const int c = keys.code[k];
     const bool on = c == 0xFF ? false : c < 0x10 ? trigs : c == 0x44 ? yes : c == 0x42 || c == 0x43 ? updown : c == 0x78 ? data : true;
     if (on) m[k >> 3] |= (uint8_t)(1u << (k & 7));
   }
   if (exb_keys(m, sizeof m, 1) == 0) wanted = want;
-}
-
-// The profile's keys, a few a step
-void read_keys() {
-  for (int n = 0; n < 8 && keys_read < kKeys; ++n) {
-    uint8_t b[1 + 20 + 1] = {};
-    if (exb_profile(kKeyEntry, keys_read++, b, sizeof b - 1) < 2) keys_read = kKeys;
-    else if (b[0] < kKeys) code_of[b[0]] = (uint8_t)find((const char*)b + 1);
-  }
-  wanted = -1;
 }
 
 void leds_off() {
@@ -148,7 +111,7 @@ void remote_request(bool open) {
 namespace page {
 void begin() {
   open_ = func = up = lit_on = false, over = nullptr, wanted = selected = -1;
-  memset(code_of, 0xFF, sizeof code_of), keys_read = 0;
+  keys.reset();
   fill_reset();
 }
 bool event(const struct exb_event& e) {
@@ -158,7 +121,7 @@ bool event(const struct exb_event& e) {
       if (!e.b && open_) open_ = func = up = false, leds_off(), seq::page_closed();   // covered or closed: what is held is let go
       return true;
     case EXB_EV_KEY:
-      if (open_ && e.a < kKeys && code_of[e.a] != 0xFF) key(code_of[e.a], e.b != 0);
+      if (open_ && e.a < kKeys && keys.code[e.a] != 0xFF) key(keys.code[e.a], e.b != 0);
       return true;
     case EXB_EV_ENCODER:
       if (open_ && !seq::ui_enc(e.a, (int)(int32_t)e.b, func, !over) && over && turns(e.a)) over->enc(e.a, (int)(int32_t)e.b, func);
@@ -199,7 +162,7 @@ void hello() { lit_on = false; }
 int selected_track() { return selected; }
 void tick(uint32_t ms) {
   ++ticks;
-  if (keys_read < kKeys) read_keys();
+  if (keys.reading()) keys.read(), wanted = -1;
   else mask();
   if (open_ && over) leds();
   if (!open_ || !(!over ? seq::picture(ms, all) : over == &ui::kFillPage ? fill_picture(ms, all) : song_picture(ms, all))) return;
@@ -207,6 +170,6 @@ void tick(uint32_t ms) {
   publish();
   exb_page_dirty();
 }
-bool busy() { return keys_read < kKeys || wanted < 0 || (open_ && over) || seq::page_busy(); }
+bool busy() { return keys.reading() || wanted < 0 || (open_ && over) || seq::page_busy(); }
 }  // namespace page
 }  // namespace core

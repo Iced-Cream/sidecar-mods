@@ -5,7 +5,7 @@
  * masks, P1..P8 records), ext_render's trig and P1..P8 report and its USB MIDI sending, and the voice byte. Upstream
  * did all of that in the mod; on the expander the shared parts are expander-core's Rytm layer (box/ar2/xr.h,
  * docs/RYTM-LAYER.md: the track machine registry Q38, parameter write-back Q39, track mute Q42, the marks Q43), so
- * this file is tables only (the send FX's own code is sendfx.c, Track OUT's trackout.c, Play's play.c, included below):
+ * this file is tables only (its larger parts are the files included below):
  *
  *   - the machines Sidecar adds to the Rytm, each a core_machines entry whose engine is the core's xr_engine (stock's
  *     DISABLE, then the TRIG and PARAM reports, 0021's report sites) and a struct xr_machine naming its render
@@ -52,8 +52,8 @@
 /* The machines, in items.toml's order: machine i plays item i, and U1..U5 the items U1..U5. */
 enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_DSPS, SC_SAMPLER, SC_USER1, SC_NMACH = SC_USER1 + 5 };
 _Static_assert(SC_ITEMS_SEND_FX == SC_USER1 && SC_ITEMS_TRACK_OUT == SC_USER1 + 1 && SC_ITEMS_PLAY == SC_USER1 + 2 &&
-               SC_ITEMS_LIBRARY == SC_USER1 + 3,
-               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play and Library");
+               SC_ITEMS_LIBRARY == SC_USER1 + 3 && SC_ITEMS_RECORDER == SC_USER1 + 4,
+               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play, Library and RECORDER");
 _Static_assert(SC_ITEMS_U5 == SC_ITEMS_U1 + 4 && SC_ITEMS_UFX1 == SC_ITEMS_U1 + 5 && SC_ITEMS_UFX4 == SC_ITEMS_U1 + 8 &&
                SC_ITEMS_SIDECAR_PAGE == SC_ITEMS_UFX4 + 1 && SC_ITEMS_COUNT == SC_ITEMS_SIDECAR_PAGE + 1,
                "items.toml ends with U1..U5, UFX1..UFX4 and the web page");
@@ -90,26 +90,29 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation, 14 Library, 15 Display
    (control services, 13 and 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
-   recorder (not asked for yet), 31 and 32 the send FX's user slots.
+   recorder (recorder.c), 31 and 32 the send FX's user slots.
    services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
 #define SFX_SLOTS 2
-#define SFX_USER_REQ (TRK_REQ + XR_TRACKS + 1)         /* after the recorder's */
+#define REC_REQ (TRK_REQ + XR_TRACKS)
+#define SFX_USER_REQ (REC_REQ + 1)
 #define SC_NREQS (SFX_USER_REQ + SFX_SLOTS)
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then six a track out of its
    TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R), then the right of each group, then
-   the send FX's user slots. */
+   the send FX's user slots, then the recorder's. */
 #define TRK_ROUTE_IN_L(t) (t)
 #define TRK_NOUTS 6
 #define TRK_ROUTE_OUT(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * (t))
 #define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * XR_TRACKS + (t))
 #define SFX_ROUTE_USER TRK_ROUTE_IN_R(XR_TRACKS)
-#define SC_NROUTES (SFX_ROUTE_USER + SFX_SLOTS * SFX_USER_ROUTES)
+#define REC_ROUTE (SFX_ROUTE_USER + SFX_SLOTS * SFX_USER_ROUTES)
+#define REC_NROUTES 50
+#define SC_NROUTES (REC_ROUTE + REC_NROUTES)
 
 /* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
    send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 and
    their user slots 10 and 11 (sendfx.c);
-   Library 5 and Play 4, the rest of 0..7 is left for the master, 48 and up for the inserts. */
+   the recorder 6, Library 5 and Play 4, the rest of 0..7 is left for the master, 48 and up for the inserts. */
 #define SC_RANK_TRACK 16
 
 #include "users.c"
@@ -118,6 +121,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "play.c"
 #include "play_pages.c"
 #include "samples.c"
+#include "recorder.c"
 #include "midi.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
@@ -136,7 +140,7 @@ static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_R
                                             TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
                                             TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
                                             TRK_REQ_INIT(8), TRK_REQ_INIT(9), TRK_REQ_INIT(10), TRK_REQ_INIT(11),
-                                            SC_REQ_LATER, SFX_USER_INIT(0), SFX_USER_INIT(1) };
+                                            REC_REQ_INIT, SFX_USER_INIT(0), SFX_USER_INIT(1) };
 static struct xl_route sc_routes[SC_NROUTES];
 
 static uint8_t sc_state;                                /* the session's last state (xl's session bits), for tests */
@@ -147,6 +151,7 @@ static void sc_session(struct xl *x, uint8_t mod, int state) {
     fxin_closed();
     pl_closed((state & XL_S_FRESH) != 0);
     usr_closed((state & XL_S_FRESH) != 0);
+    rec_closed((state & XL_S_FRESH) != 0);
   }
 }
 static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
@@ -157,6 +162,7 @@ static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   else if (req >= SFX_USER_REQ && req < SFX_USER_REQ + SFX_SLOTS) sfx_user_grant(req - SFX_USER_REQ);
   else if (req == PL_REQ) pl_grant();
   else if (req == LIB_REQ) usr_grant();
+  else if (req == REC_REQ) rec_grant();
 }
 static int sc_live(struct xl *x, uint8_t mod, int turn) {
   (void)x; (void)mod; (void)turn;
@@ -164,11 +170,12 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
   trk_again();
   pl_live();
   usr_again();
+  rec_again();
   return 0;
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !usr_msg(inst, packed, len)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
@@ -179,10 +186,14 @@ static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, 
 static struct xl_mod sc_mod = { .id = SC_PAYLOAD, .label = { 7, "SIDECAR" }, .cb = &sc_cbs, .reqs = sc_reqs,
                                 .routes = sc_routes, .nroutes = SC_NROUTES, .nreqs = SC_NREQS };
 
+static void sc_page_want(uint16_t inst, int open) {     /* a service's own page: Play's or Library's */
+  pl_page_want(inst, open);
+  rec_page_want(inst, open);
+}
 static const struct xn_page sc_pages[] = { TRK_PAGE };
-static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, REC_SHORTCUT };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
-                           .page_want = pl_page_want,
+                           .page_want = sc_page_want,
                            .samples = 1,                /* Library's rows and the sample machines: the core's box sample pool */
 
                            .pages = sc_pages, .npages = sizeof sc_pages / sizeof sc_pages[0],

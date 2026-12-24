@@ -80,15 +80,15 @@ From the mod:
 | op | bytes | what |
 |---|---|---|
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
-| `2D` | `03 <to> <item> <sixteenth, two bytes>` | the queued pattern sounds from here on, starting at that sixteenth of its own |
+| `2D` | `03 <to> <item> <sixteenth, two bytes> [<since PLAY, three bytes>]` | the queued pattern sounds from here on, starting at that sixteenth of its own. The last three are the sixteenth this is, counted as the clock marks; without them Play takes the nearest to now |
 | `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
 | `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
 | `45` | `<track> <lo> <hi>` | upstream's arpeggiator code |
-| `3B` | | another kit |
+| `3B` | `[1]` | another kit; with the 1 the coming pattern's, as a `43`'s |
 | `35` | | hello: Play sends its state again |
 | `04` | `<track> <note> <velocity> <0 the box's sequencer, 1 a pad>` | a trig the box did not send to the instances itself |
 | `44` | `<track> <note> <velocity> <0 or 1, as 04's> <P1..P16, two bytes each>` | a trig of a track on the MIDI machine, with its words as the box has them; in place of the `04` |
-| `43` | `<track> <P1..P16, two bytes each>` | those words, when they change |
+| `43` | `<track> <P1..P16, two bytes each> [1]` | those words, when they change; with the 1 they are the coming pattern's, up to a step early, and hold from its first note |
 | `11` | `<track>` | the end of a `04` or `44` |
 | `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
 | `65` | `<1 fill, 2 clear, 3 undo> <track> <0 a lock, 1 VELOCITY> <P - 1> <1 with a bank> <ORDER> <TRIGS> <EVERY> <OFFSET> <SEED, two bytes>`, then `<value> <bank x 16>` each | FILL, with the numbers of `seq/lockfill.h` and the values FROM .. TO in order, 1024 at most; an undo is its first byte alone. Answered with `65 01 <job> <0 runs, 1 done, 2 not done> <1 an undo is left> <text>` |

@@ -13,11 +13,11 @@ import pytest
 
 import test_client as tc
 from test_client import CORE, HERE, KEYS, NONE14, RUNTIME, SLOTS, blk
-from test_midi import OFF, block
+from test_midi import OFF, block, set_all
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
-FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "sendfx", "trackout", "play", "library"]
+FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "sendfx", "trackout", "play", "library", "recorder"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -117,7 +117,7 @@ def w(request, tmp_path, monkeypatch, installed):
     for n in range(4):
         w.lib.fc_set_handle(200 + n, 1 + n)                       # a pattern's handle is 1 to 255
     w.lib.fc_port(1)
-    assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 60_000), chr(10).join(map(str, why(w)))
+    assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 90_000), chr(10).join(map(str, why(w)))
     w.sim.run(4500)                                               # the core's splash
     yield w
     w.pi.close()
@@ -134,13 +134,12 @@ def scale(w, length=16, speed=2):
 
 @pytest.fixture
 def m(w):
-    """SD on the MIDI machine, to DIN on channel 1, and its words told once"""
+    """SD on the MIDI machine, to DIN on channel 1. Its voice's code has never run: no trig since power-on"""
     scale(w)
     w.lib.fc_select(SD)
     w.lib.sc_set_machine(SD, MIDI)
+    set_all(w, OFF)
     w.sim.run(1500)
-    block(w)
-    w.sim.run(100)
     assert not w.din()
     return w
 
@@ -173,7 +172,7 @@ def steps(w, n):
 
 def test_play_answers_and_gets_the_font(w):
     assert w.lib.sc_play(1) != NONE14
-    assert len(w.told(0x63)) == 16
+    assert sorted({m[0] for m in w.told(0x63)}) == list(range(0x20, 0x60, 4))   # (Play may ask for all of it again)
 
 
 def test_a_trig_and_its_release_leave_by_midi_out(m):
@@ -191,6 +190,63 @@ def test_a_sequenced_track_plays_from_the_first_step(s):
     assert steps(s, 34) == [0, 4, 16, 20, 32]
 
 
+def uneven(s, change, others):
+    """the box's word that a pattern sounds takes `change` ms, everything else it says `others`"""
+    send = s.link.send
+
+    def on(side, data):
+        s.link.latency = 2 if side == "pi" else change if b"\x2d\x01\x03\x01" in bytes(data) else others
+        send(side, data)
+    s.link.send = on
+
+
+@pytest.mark.parametrize("trig", [False, True], ids=["no trig", "a stock trig first"])
+@pytest.mark.parametrize("queued, late", [(1, 2), (0, 2), (0, 40), (1, 0)], ids=["queued", "not known before", "known late", "clock late"])
+def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued, late):
+    """A01's kit is on channel 1, A02's on 9, with a note on every step of both. Stock has A02's kit from A01's last step on"""
+    one, two = OFF[:1] + [1] + OFF[2:], OFF[:1] + [64] + OFF[2:]
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):    # closed, open on A02, the track is Play's there too
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if n or k not in (1, 5):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    set_all(s, one)
+    s.sim.run(600)
+    if trig:                                                        # the voice's code goes on with the words it has: A01's
+        block(s, one, 60, 100)
+        s.box.voice = lambda: block(s, one)
+        s.sim.run(100)
+        block(s, one, rel=1)
+        s.sim.run(100)
+    got, n0 = [], [len(s.din())]
+    if not late:
+        uneven(s, 2, 40)
+
+    def each(k):
+        d = s.din()[n0[0]:]
+        n0[0] += len(d)
+        got.extend([k - 1, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+        if k == 6 and queued:
+            s.lib.sc_patterns(0, 1, 0)
+        if k == 12 and late:
+            s.link.latency = late
+        if k == 15:
+            s.lib.sc_patterns(1, 1, 0)
+            set_all(s, two)
+        if k == 16:
+            s.lib.fc_play_kit(1)                                    # no trig brings the track its words
+        if k == 17 and trig:
+            s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
+    s.play(34, each)
+    assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
+
+
 def test_a_pattern_plays_until_the_next_one_sounds(s):
     """A02 has no steps: queued in the first bar it is there from the second, and A01 comes back in the third"""
     got, n = [], [0]
@@ -205,6 +261,55 @@ def test_a_pattern_plays_until_the_next_one_sounds(s):
             s.lib.sc_patterns(k == 15, k == 15, k == 31)
     s.play(38, each)
     assert got == [0, 4, 32, 36]
+
+
+@pytest.mark.parametrize("late, clock", [(2, 2), (100, 2), (2, 40)], ids=["both quick", "the change late", "the clock late"])
+def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
+    """a note on every step of both patterns: Play sends them a step apart over the change, wherever the word of it falls
+    between the clock's steps as Play has them"""
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if n or k not in (1, 5):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(600)
+    t0 = s.sim.now
+
+    def each(k):
+        if k == 6:
+            s.lib.sc_patterns(0, 1, 0)
+        if k == 15:
+            s.lib.sc_patterns(1, 1, 0)
+    uneven(s, late, clock)
+    s.play(30, each)
+    assert any(getattr(m, "name", "") == "MSG" and list(m.data[:3]) == [0x2D, 1, 3] for _, _, m, _ in s.link.log)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    gaps = [round(b - a) for a, b in zip(on, on[1:])]
+    assert len(on) >= 28 and all(abs(g - STEP) <= 20 for g in gaps), " ".join(map(str, gaps))
+
+
+@pytest.mark.parametrize("step", [14, 15])
+def test_a_pattern_picked_too_late_for_this_bar_waits_for_the_next(s, step):
+    """A02 has no steps: A01 plays once more, and nothing of it is missing"""
+    got, n = [], [0]
+
+    def each(k):
+        d = s.din()[n[0]:]
+        n[0] += len(d)
+        got.extend([k - 1] * d.count(0x90))
+        if k == step:
+            s.lib.sc_patterns(0, 1, 0)
+        if k == 31:
+            s.lib.sc_patterns(1, 1, 0)
+    s.play(38, each)
+    assert got == [0, 4, 16, 20]
 
 
 def test_seq_mode_lights_the_steps(s):
@@ -270,8 +375,9 @@ def test_a_pattern_is_there_again_after_the_link(s):
     s.lib.fc_port(0)
     s.sim.run(6000)
     assert (s.lib.sc_play(0), s.lib.sc_page_in()) == (0, 0)
-    s.lib.fc_port(1)
-    assert s.sim.until(lambda: s.lib.sc_play(0) == 1, 60_000)
+    before = len(s.box.sent)
+    s.lib.fc_port(1)                                              # Play may speak before the box has everything again
+    assert s.sim.until(lambda: s.lib.sc_play(0) == 1 and s.told(0x35, before), 60_000)
     s.sim.run(3000)
     assert s.said(0x2E)[-1][2:4] == [1 << SD, 0]
     for _ in range(20):                                           # the voice's blocks: the words go again

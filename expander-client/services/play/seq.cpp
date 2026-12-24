@@ -997,7 +997,9 @@ void update_prediction() {
   double m = (now - (double)pat_start) / mper;
   if (m < 0) m = 0;
   int64_t b = ((int64_t)(m / sw) + 1) * sw;
-  if ((double)b - m < 1.0) b += sw;   // queued inside the boundary's last step: the Rytm decided already (the next one)
+  // queued close to the boundary: the Rytm refused one queued 1.6 steps before it, so the next one is taken (half a step
+  // of room for the link). When it does change here, its 03 starts the pattern
+  if ((double)b - m < 2.5) b += sw;
   int64_t f = pat_start + (int64_t)llround((double)b * mper);
   pred_to = pat_queued, pred_frame = f;
   ++st.predicted;
@@ -1125,8 +1127,9 @@ void place(int64_t s16, int pos) {
   if (transport == kPlay && last16 >= s16) mark_tracks(last16, last16_f, ref.period);
 }
 
-void on_switch(int to, int item, int pos) {
-  int64_t s = sixteenth_now(), f = ref.on ? (int64_t)ref.frame_of((double)s) : stream_now();
+void on_switch(int to, int item, int pos, int64_t s) {   // s: the sixteenth it starts on, -1 the nearest to now
+  if (s < 0) s = sixteenth_now();
+  int64_t f = ref.on ? (int64_t)ref.frame_of((double)s) : stream_now();
   ++st.switches;
   StepClock& c = clk[pat_start_track >= 0 ? pat_start_track : 0];
   int64_t tol = c.period > 0 ? (int64_t)(c.period / 2) : 2400;
@@ -1148,6 +1151,7 @@ void on_switch(int to, int item, int pos) {
   rytm_dump::pattern_changed(to);
   restart_all();
   for (int r = 0; r < kRytmTracks; ++r) restart_skip[r] = skip[r];
+  midi::switched();
   place(s, pos);
 }
 
@@ -1492,6 +1496,7 @@ void set_bpm(double b) {
   if (b > 0 && b != bpm) bpm = b, base16 = -1;
 }
 bool behind() { return (int64_t)hframes < stream_next() + kAhead; }
+int64_t switch_frame() { return transport == kPlay && pred_to >= 0 ? fol.to_host(pred_frame) - latency - kBlock : -1; }
 void rewind() {
   int64_t next = stream_next(), h = next - next % kBlock;
   if ((int64_t)hframes > h && (nev || slide_any || arp::stats().running)) return;
@@ -1557,9 +1562,9 @@ void state(const uint8_t* a, int n) {
       rytm_dump::pattern_changed(pat_now);
       return;
     }
-    case kSwitch:   // 03 <to> <to's item hi lo> <the pattern's sixteenth it starts at, hi lo>
+    case kSwitch:   // 03 <to> <to's item hi lo> <the pattern's sixteenth it starts at, hi lo> [<the sixteenth since PLAY that is, three bytes>]
       if (n < 6 || a[1] > 127) break;
-      on_switch(a[1], item_of(a + 2), a[4] << 7 | a[5]);
+      on_switch(a[1], item_of(a + 2), a[4] << 7 | a[5], n >= 9 ? a[6] << 14 | a[7] << 7 | a[8] : -1);
       return;
     case kScale:
       if (n < 6) break;

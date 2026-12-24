@@ -12,9 +12,12 @@
 //     'R' 'Q' seq, what        0 stop, 1 pause, 2 go on
 //     'R' 'L' level            0..127
 //     'R' '?'                  say how it is
+//     'R' 'M'                  say the box's peaks for two seconds from now: the REC page shows
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something
 //     'R' 'S' State             below
 //     'R' 'K' first, n, n times u16     the sources' peaks since the last, per mille of full scale
+//     'R' 'I' 12 times u16     while asked for by 'R' 'M', every 66 ms: the peaks since the last of the box's channels, IN 0..11,
+//                              32767 full scale
 #pragma once
 #include <stdint.h>
 
@@ -23,6 +26,7 @@ namespace recmsg {
 constexpr int kSources = 25, kPorts = 36;      // the inputs: IN 0..11, then upstream's OUT side (rec_names.h kSide..)
 constexpr int kSidePort = 12;
 constexpr int kPeaks = 13;                     // in one message
+constexpr int kBoxPorts = 12;                  // the box's channels
 enum Want : uint8_t { kEnd = 0, kArm, kArmAgain, kNow, kDrop };
 enum Phase : uint8_t { kIdle = 0, kWaits, kTakes, kEnding, kEnded };   // kEnding: writing what it still holds
 enum Play : uint8_t { kNothing = 0, kCue, kPlays, kFades, kPaused, kOver };

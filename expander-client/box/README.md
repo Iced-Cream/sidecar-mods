@@ -19,13 +19,14 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30 (not asked for yet), the send FX's user plugins 31 and 32 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
-| Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT, Play and Library (`services/`), and nine empty places for the user slots' plugins, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
+| Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library and RECORDER (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -149,6 +150,52 @@ and mutes.
 - In SEQ mode with the page open, the trig keys, PAGE and TRIG go to Play as with it closed: the page's own key mask comes a
   moment after the page, and a trig key in between would set a trig of the Rytm's.
 
+## The recorder (`recorder.c`)
+
+A take of the Rytm's channels, Sidecar's own voices and the send FX, each to its own WAV file on the Pi's card, and its
+playback. The Library service has the takes and RECORDER their audio (`services/README.md`, "The recorder"); this mod starts
+RECORDER (request 30, rank 6, asked for from the start), routes it and shows the page. It replaces the recorder's part of
+upstream's 0026.
+
+**The page** opens on UP + T7, and UP + T7 again or NO leaves it. The keys are 0.5.3's:
+
+| Keys | What |
+| --- | --- |
+| YES | record now; again: stop |
+| A, turned or pushed | arm: the take starts with the Rytm's PLAY and ends with STOP |
+| T1 to T8, T9, T10, T11 | the channels of the next take: the eight voices, MAIN, IN L, IN R. Blue: recorded. Sidecar's own voices, the send FX and the PRE and POST pairs are chosen on the web page |
+| B pushed, B turned | play the take that is chosen, or stop; which of its files plays |
+| C, D | the take; the level it plays at |
+
+RECORD, PLAY and STOP stay the Rytm's.
+
+**The routes**, from number 120, follow the instances:
+
+| Route | From | To |
+| --- | --- | --- |
+| 120 to 131 | the box's twelve channels | IN 0 to 11 |
+| 132 + 2t, 133 + 2t | the voice group of track t, L and R, at the voice gain (0.35) | its voice's input, by upstream's order of the voices. R on PRE and POST only |
+| 156 to 163 | each send FX's PRE and POST pairs | FX1 and FX2 |
+| 164 to 167 | BOX RETURN's PRE and POST pairs | PRE and POST |
+| 168, 169 | the take that plays | MAIN |
+
+A track on a user slot with nothing to play isn't recorded: its routes go once the screen's side has the kit too, and come back
+with the next kit that plays.
+
+The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
+return.
+
+It needs an expander-runtime with 256 routes a box: this mod's own go up to number 169. And one that knows `EXB_PORT_TAP`: an
+older one refuses the two routes to MAIN as a loop, because MAIN is also recorded, and takes play in silence.
+
+**Differences from 0.5.3**
+- The page doesn't show the card's free space or the time left.
+- A take's name shows its last 11 characters, where its number is; 0.5.3 shows the first 11, which are the same for every take of a project.
+- LEFT, RIGHT, DOWN and PAGE do nothing on the page, and UP + RIGHT does not open FILL from it.
+- When the link or the Library goes, the page closes and does not come back by itself.
+
+**Not there yet**: the sampler and auto sampler, RESAMPLE.
+
 ## Track OUT (`trackout.c`)
 
 Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.11.0 (`xr_mod`'s `hit`, `xr_away`, `xr_old_kit`).
@@ -234,6 +281,11 @@ expander. Its audio block sends Play the trigs with their sixteen values (`44`),
 one in 16 blocks a voice, the newest value always goes) and the releases (`11`); Play sends the MIDI, and hands back what goes
 out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (`10`), as on the other machines. `33` tells
 Play which tracks are on it. Without Play the track is silent.
+
+Stock runs a voice's code only from its first trig after power-on, and a new kit's words reach a track with its first trig
+there. A track that only Play plays has neither, so `mi_give` sends its values from the audio interrupt, as they were last set.
+Stock takes the coming pattern's kit a step before the pattern sounds: its values go at once, marked as the coming pattern's,
+and Play uses them from that pattern's first note.
 
 The SRC page has DST CHAN BANK SBNK PROG PB AT MW, the SMPL page VAL1..4 and SEL1..4 in the place of the sample's knobs, in
 the same sound words as 0.5.3. The third of those words is stock's SMP, which sits after BR on stock's page and opens the
@@ -357,4 +409,6 @@ own reverb too) and every sound.
 The user slots, 2026-12-23: 495 passed with expander-core d2c2b11, expander-runtime bb6cd20 and elekloader fork eb3daf4;
 `live`, 26 passed with expander-runtime b1f6fb7. The emulator check of 9d74796 passed flashed
 and with the full client from +Drive (3,963,890 bytes), without a Pi. No unit has run them.
+The recorder, 2026-12-23: 541 passed with the same expander-core and elekloader; `live` with RECORDER loaded too, on
+expander-runtime b1f6fb7 with its PR 115. The emulator passed takes and playback before Track OUT's newer routes came in.
 The runtime Play itself needs is newer (its README).

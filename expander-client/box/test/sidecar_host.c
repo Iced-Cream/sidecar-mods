@@ -275,7 +275,7 @@ void sc_fxin(int32_t gd_pre, int32_t gr_pre, int32_t gd_post, int32_t gr_post, c
 
 /* --- play.c: the clock, the patterns and the Rytm's MIDI OUT as the test sets them ------------------------------------- */
 static int sc_now = -1, sc_next = -1, sc_shown, sc_step[13], sc_din_n;
-static uint8_t sc_din_b[64];
+static uint8_t sc_din_b[4096];
 int core_pattern_now(void) { return sc_now; }
 int core_pattern_next(void) { return sc_next; }
 int core_current_pattern(void) { return sc_shown; }
@@ -341,6 +341,7 @@ int sc_led(int led) {                                   /* the colour the mod sh
   int k;
   for (k = 0; k < 128; k++) sc_leds[k] = -1;
   pl_leds();
+  rec_leds();
   return sc_leds[led];
 }
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }
@@ -356,6 +357,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   mi_engine(v, 0, b, note << 16);
   sc_v_trig = sc_v_rel = 0;
 }
+void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_slist = { -1, 0 };
@@ -432,6 +434,10 @@ void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)m
 void sc_pool_sound(int i, int machine, int tag) { sc_pool[i][104] = (uint8_t)machine; USR_TAG_SET(sc_pool[i], tag); }
 int sc_user_item(int k) { return usr_item(k)->state; }
 int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
+
+/* --- recorder.c ------------------------------------------------------------------------------------------------------- */
+int sc_rec(void) { return rec.inst; }
+int sc_rec_page(void) { return rec_page.in ? xb_page_on_top(&rec_page) ? 2 : 1 : 0; }
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
