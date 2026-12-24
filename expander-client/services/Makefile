@@ -31,7 +31,7 @@ COMMON := -O2 -ffp-contract=fast -fPIC -DTEST -fvisibility=hidden -fno-plt -fno-
   -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-rand -w
 CXXFLAGS := $(COMMON) -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics
 CFLAGS := $(COMMON) -std=c99
-INC := -Icommon -Ishim -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
+INC := -Icommon -Ishim -Ishim/core/pool -I$(OV)/blob -I$(ENG)/Plaits -I$(ENG)/DaisySP -I$(ENG)/Juno -I$(ENG)/Sampler -I$(ENG)/MDKit
 CINC := -I$(ENG)/MDKit -I$(ENG)/MDKit/glue
 LDFLAGS := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,-T,$(OV)/blob/exb.ld
 
@@ -272,7 +272,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 # The sample machines and LIBRARY on expander-core's BOX POOL, end to end under the runtime's C build
 # (../tests/pool). Needs an expander-core checkout with services/boxpool. PYTEST_ARGS: e.g. -k dsps
 EXPANDER_CORE ?= ../../../expander-core
-pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable library recorder,build/host/$(s).exb) build/host/levels_check build/host/slices_check
+pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable library recorder,build/host/$(s).exb) build/host/levels_check build/host/slices_check build/host/stream_check
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb build/host/t_puser.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host REFS=$(REFS) \
@@ -284,6 +284,11 @@ test-library: $(foreach s,library recorder granular msamp juno fm,build/host/$(s
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
 	  python3 -m pytest -q $(abspath ../tests/library) $(PYTEST_ARGS)
+
+# What upstream's StreamVoice plays, for ../tests/pool/test_streams.py
+build/host/stream_check: ../tests/pool/stream/stream_check.cpp ../upstream/core/engines/stream_voice.h
+	@mkdir -p build/host
+	$(HOST_CXX) -O2 -ffp-contract=fast -std=c++17 -w -I../tests/pool/stream -I../tests/pool/stream/core/pool -o $@ $<
 
 # LIBRARY's wavetable levels against upstream's maths, and how long a step takes (../tests/library/levels_check.cpp)
 build/host/levels_check: ../tests/library/levels_check.cpp library/levels.cpp library/levels.h $(OV)/stamp

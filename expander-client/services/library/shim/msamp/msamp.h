@@ -7,7 +7,7 @@
 namespace core {
 namespace msamp {
 constexpr int kList = 1024;
-constexpr uint64_t kAutoRam = ~0ull;         // instruments up to this size are whole in memory: here all are, nothing streams yet
+constexpr uint64_t kAutoRam = 8u << 20;      // instruments up to this size are whole in memory (../../instruments.cpp too)
 const char* list_path(int k);                // "" for every row but the auto sampler's last instrument's
 void report(int vi, int note, int vel, const float* p);   // the voice plays p[0]'s row; p otherwise as MULTISAMPLE begins
 void note_off(int vi);

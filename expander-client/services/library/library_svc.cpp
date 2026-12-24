@@ -63,8 +63,11 @@
 //     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
 //                                  the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
-//     'S' 'S' u14 row, u14 slot, n5 frames     where the row is (0x3FFF: nowhere yet, or no longer), and each time that
-//                                  changes
+//     'S' 'S' u14 row, u14 slot, n5 frames, n5 length, u8 whole     where the row is (0x3FFF: nowhere yet, or no longer),
+//                                  and each time that changes. frames: held there; length: the file's. whole 0: only the
+//                                  start of a long sample so far, which plays on from the card (exb_pool_fetch); the
+//                                  whole one follows in another slot. whole 1 with more length than frames: a sample
+//                                  longer than the pool holds (2^22 frames)
 //     'G' 'K' u14 row, u8 kind     what the row is, before 'S' 'S' and when it changes, unless it is what the template
 //                                  has there: 0 a file, 1..10 a live source, 11 PAD, 12 BELLS, 13 nothing
 //   MULTISAMPLE's (the row little endian; the bytes: ../msamp/msamp_svc.cpp):

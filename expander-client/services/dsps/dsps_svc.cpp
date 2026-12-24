@@ -6,11 +6,15 @@
 // render_voices' DSP SAMPLE render. The engines are upstream's, unchanged: rytm::SampleModes (upstream/engines/Sampler)
 // and rytm::DaisyEngine (the resonator, upstream/engines/DaisySP).
 //
-// Every sample plays through upstream's sample RAM engine, SampleModes (decided 2026-12-17): upstream's card stream
-// (StreamVoice), which it used for a sample not yet in RAM, is not ported. The sample comes from expander-core's box sample
-// pool, read as a guest (Q37): exb_pool_pcm gives a wholly resident slot's int16 frames for the current block (agreed
-// with the runtime work 2026-12-17). A trig whose sample is not in yet waits for it, up to a second, as upstream's RAM
-// path does (ram_wait, kRamLateMs).
+// The sample comes from expander-core's box sample pool, read as a guest (Q37). As upstream chooses (rytm::ChoosePath),
+// a trig plays one of two ways:
+//   - from the pool, with upstream's sample RAM engine, SampleModes, when the whole sample is in (exb_pool_head gives its
+//     int16 frames for the current block);
+//   - from the card, with upstream's StreamVoice (upstream/core/engines/stream_voice.h, unchanged), when it is not, or is
+//     longer than the pool holds, and the mode is ONE or LOOP without a loop point. LIBRARY has the start of a long sample
+//     loaded first and tells its slot; StreamVoice reads what follows with exb_pool_fetch into its ring, which is in the
+//     instance's memory (../shim/core: the "file" and the card queue it sees). Decided 2026-12-24.
+// Any other trig whose sample is not in yet waits for it, up to a second (ram_wait, kRamLateMs).
 //
 // Which slot: SMP names a row of Sidecar's SAMPLES pool (bank and row), and LIBRARY, the control service of every track
 // (library/library_svc.cpp, which has the messages), says in which pool slot that row is. The voice's side is
@@ -28,6 +32,7 @@
 #include "row_slots.h"
 #include "daisy_engine.h"
 #include "sample_modes.h"
+#include "../../upstream/core/engines/stream_voice.h"
 
 #ifdef SVC_SAMPLER
 constexpr bool kSampler = true;
@@ -43,11 +48,17 @@ extern "C" int rytm_render_core() {   // SampleModes' grain budget per render co
 namespace {
 
 using rytm::SampleModes;
+using rytm::StreamVoice;
 constexpr int kDecParam = 17;
 using rows::kNoSlot;
 constexpr int kDspsPlays = 9;               // voices.h
 enum { kPlayFwd, kPlayRev, kPlayFlp, kPlayRlp };
 constexpr uint32_t kRamLateFrames = 48000;  // kRamLateMs
+constexpr int kRevKey = 1000;               // a stream's start: STA 0..127, + this when it plays backwards from it
+constexpr int kNotPrepared = -1;
+constexpr int kPrepTries = 200;             // a head that cannot be read: its slot may have changed under it
+constexpr uint32_t kAheadMax = 48000;
+constexpr uint32_t kTrigWaits = 240;        // a head a trig waits for is due so soon, any other in a second (frames)
 
 inline int eng_zone(float p, int n) {   // machines.h
   int v = (int)p;
@@ -109,6 +120,19 @@ struct Dsps {
   float r_env_g;
   bool r_env_rel;
 
+  // The stream (upstream's streams[vi], prepared, want_prep, prep_pending, prep_deferred, trig_pending, pending_note)
+  StreamVoice stream;
+  core::PoolFile src;       // the file it reads
+  int src_row, src_gen;     // the row that is, and the count of files the voice has met: another file, the same row
+  int prep_row, prep_sta;   // what its head is of
+  int want_row, want_sta;
+  bool prep_pending, prep_deferred, trig_pending;
+  bool pend_off;            // the gate closed meanwhile
+  uint8_t pend_note;
+  int prep_fails;
+  alignas(16) uint8_t head[StreamVoice::kHead];
+  alignas(16) uint8_t ring[StreamVoice::kRingBytes];
+
   void init() {
     static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
     for (int k = 0; k < 16; ++k) p[k] = kInit[k];
@@ -124,18 +148,117 @@ struct Dsps {
     eng.Init(1);   // (voice 0's seed: voices_init's i + 1)
     memset(pluck, 0, sizeof pluck);
     eng.AttachPluck(pluck);
+    src_row = src_gen = 0;
+    prep_row = kNotPrepared, prep_sta = 0, want_row = want_sta = 0;
+    prep_pending = prep_deferred = trig_pending = pend_off = false;
+    pend_note = 60, prep_fails = 0;
+    stream.attach(head, ring);
   }
-  // trigger_stream's RAM path: true when it played (or nothing will), false when its sample is not in yet
+  // ---- the stream
+  // stream_mode: ONE or LOOP, no loop point (a stream loops back to its start only)
+  bool stream_mode() const {
+    const int m = mode_of(p[11]);
+    return (m == SampleModes::kOneShot || m == SampleModes::kLoop) && play_of(p).lpt <= 0.0f;
+  }
+  bool in_pool(int row) {   // all of it
+    rows::Pcm q;
+    return rs.pcm(row, &q) && !rs.cut(row);
+  }
+  void prepare() {   // prepare_stream: what the stream is to start from, for the knobs as they are
+    const PlayOf pl = play_of(p);
+    const float a = pl.swap ? p[13] : p[12], b = pl.swap ? p[12] : p[13];
+    want_row = rows::row_of(p[10]), want_sta = (int)a + (kSampler && b < a ? kRevKey : 0);
+    prep_deferred = false;
+    if (want_row < 1) {
+      if (prep_row != kNotPrepared) stream.clear();
+      prep_row = kNotPrepared;
+      prep_pending = trig_pending = false;
+      return;
+    }
+    prep_pending = prep_row != want_row || prep_sta != want_sta;
+    if (prep_pending && !trig_pending && (in_pool(want_row) || !stream_mode())) prep_pending = false, prep_deferred = true;
+  }
+  void prepare_step() {   // prepare_one
+    if (!prep_pending) return;
+    if (!trig_pending && in_pool(want_row)) {   // whole meanwhile
+      prep_pending = false, prep_deferred = true;
+      return;
+    }
+    struct exb_pool_info in;
+    int slot;
+    if (!rs.file(want_row, &slot, &in)) return;
+    src_row = want_row;
+    src.slot = slot, src.frames = in.frames, src.ch = (int)in.channels;
+    src.within = trig_pending ? kTrigWaits : kAheadMax;
+    card::FileRec r = {"", (uint16_t)in.channels, 16, 0, in.frames * in.channels * 2, (uint32_t)in.rate};
+    const StreamVoice::Prep res = stream.prepare_q(r, core::File(&src), src_gen, want_row, (want_sta % kRevKey) / 120.0f,
+                                                   trig_pending, want_sta >= kRevKey);
+    if (res == StreamVoice::kPrepWait) {
+      prep_row = kNotPrepared - 1;
+      return;
+    }
+    if (res == StreamVoice::kPrepFail && ++prep_fails < kPrepTries) return;
+    prep_fails = 0;
+    prep_pending = false, prep_row = want_row, prep_sta = want_sta;
+    if (!trig_pending) return;
+    trig_pending = false;
+    start_stream(pend_note);
+    if (pend_off && mode_of(p[11]) == SampleModes::kLoop) stream.stop();
+  }
+  void start_stream(int n) {
+    trig_note = (float)n;
+    stream.trigger();
+    rs.held = (uint16_t)src.slot;
+  }
+  void stream_step() {   // streams_step and refill_neediest, for this voice, before each chunk
+    int slot;
+    struct exb_pool_info in;
+    if (src_row && rs.file(src_row, &slot, &in) && in.frames == src.frames && slot != src.slot) {   // loaded anew: read on there
+      if (rs.held == src.slot && !from_ram) rs.held = (uint16_t)slot;
+      src.slot = slot;
+    }
+    prepare_step();
+    src.within = trig_pending ? kTrigWaits : stream.ahead(kAheadMax);
+    stream.step(0, false);
+    stream.refill();
+  }
+  void file_gone(int row) {   // the row has another file, or none
+    if (row != prep_row && row != src_row) return;
+    ++src_gen, src_row = 0;
+    stream.clear();
+    prep_row = kNotPrepared;
+    prepare();
+  }
+  void leave_ram() {
+    if (from_ram) eng.Stop();
+    from_ram = false;
+  }
+  // trigger_stream: true when it played (or nothing will, or the stream starts it), false when its sample is not in yet
   bool trigger(int n) {
     int s = rows::row_of(p[10]);
     if (s < 1 && kSampler) {   // SAMPLER's SMP OFF: nothing plays, nothing waits
       eng.Stop(), from_ram = false, rs.held = kNoSlot;
+      stream.stop(), trig_pending = false;
       return true;
     }
     rows::Pcm in;
-    if (!rs.pcm(s, &in)) {
-      if (from_ram) eng.Stop();
-      from_ram = false, rs.held = kNoSlot;
+    const bool res = rs.pcm(s, &in);
+    const int mode = mode_of(p[11]);
+    const bool cut = res && rs.cut(s);   // ONE and LOOP stream it whole, a loop point ignored
+    if ((!res && stream_mode()) || (cut && (mode == SampleModes::kOneShot || mode == SampleModes::kLoop))) {
+      if (!cut && (s < 1 || rs.file_of[s] == kNoSlot)) {   // not even its start is in
+        leave_ram(), stream.stop(), trig_pending = false, rs.held = kNoSlot;
+        return false;
+      }
+      leave_ram();
+      if (prep_deferred) prep_pending = true, prep_deferred = false;
+      if (prep_pending) trig_pending = true, pend_off = false, pend_note = (uint8_t)n;
+      else start_stream(n);
+      return true;
+    }
+    stream.stop(), trig_pending = false;
+    if (!res) {
+      leave_ram(), rs.held = kNoSlot;
       return false;
     }
     from_ram = true, slot = rs.held = rs.slot_of[s], slot_frames = in.frames;
@@ -157,6 +280,7 @@ struct Dsps {
     live = true;
     ++env_trig;
     wait_on = false;
+    prepare();
     if (!trigger(n)) {
       if (rows::row_of(p[10]) >= 1) wait_on = true, wait_off = false, wait_note = (uint8_t)n, wait_frames = 0;
     }
@@ -170,8 +294,13 @@ struct Dsps {
     bool off = wait_off;
     if (trigger(wait_note)) {
       wait_on = false;
-      if (off && from_ram) eng.NoteOff();
+      if (off) gate_closed();
     }
+  }
+  void gate_closed() {   // voice_note_off: LOOP GRAIN STRCH WAVE fade out, a streamed LOOP ends
+    if (trig_pending) pend_off = true;
+    else if (from_ram) eng.NoteOff();
+    else if (mode_of(p[11]) == SampleModes::kLoop) stream.stop();
   }
   void event(const svc::Ev& e) {
     switch (e.type) {
@@ -186,10 +315,11 @@ struct Dsps {
       case EXB_EV_RELEASE:   // voice_note_off
         if (wait_on) wait_off = true;
         ++env_off;
-        if (from_ram) eng.NoteOff();
+        gate_closed();
         break;
       case EXB_EV_RESET:   // the voice leaves the machine: ram_release
         eng.Stop();
+        stream.stop(), trig_pending = false;
         from_ram = wait_on = false, rs.held = kNoSlot;
         live = trig = false;
         break;
@@ -198,16 +328,21 @@ struct Dsps {
     }
   }
   void settle() {   // a 0x03 report: prepare_stream (no sample with the slot: the RAM note goes)
+    prepare();
     const int row = rows::row_of(p[10]);
     if (!trig_seen && row < 1 && from_ram) eng.Stop(), from_ram = false, rs.held = kNoSlot;
     rs.select(row);
     trig_seen = false;
   }
-  void msg(int, const uint8_t* d, int n) { rs.msg(d, n); }   // LIBRARY: where a row is
-  bool sounding() const { return live || rs.to_tell(); }
+  void msg(int, const uint8_t* d, int n) {   // LIBRARY: where a row is
+    const int row = rs.msg(d, n);
+    if (row && rs.file_of[row] == kNoSlot) file_gone(row);
+  }
+  bool sounding() const { return live || rs.to_tell() || (prep_pending && rs.file_of[want_row] != kNoSlot); }
   bool render(int16_t* l, int16_t* r, bool st) {
     wait_step();
     wait_frames += svc::kBlock;
+    stream_step();
     rs.tell();
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
@@ -218,16 +353,17 @@ struct Dsps {
     const PlayOf pl = play_of(p);
     if (from_ram) {
       struct exb_pool_info info;   // the slot's frames, this block's (the pool may move them between blocks)
-      const int16_t* pcm = exb_pool_pcm(slot, &info);
-      if (pcm && info.frames == slot_frames) eng.Set(pcm, info.frames, info.rate, (int)info.channels);
+      const int16_t* pcm = exb_pool_head(slot, &info);
+      if (pcm && info.head_frames == slot_frames) eng.Set(pcm, info.head_frames, info.rate, (int)info.channels);
       else eng.Stop();
       float gp[8];
       eng.SetLoop(pl.lpt);
       eng.Render(sample_params(p, gp), in, svc::kBlock, rr);
-    } else {   // (upstream streams here; the port does not: silent until the sample is in)
-      for (int s = 0; s < svc::kBlock; ++s) in[s] = 0.0f;
-      if (rr)
-        for (int s = 0; s < svc::kBlock; ++s) rr[s] = 0.0f;
+    } else {
+      const float semis = (p[8] - 64) + (p[9] - 64) / 64.0f + (trig_note - 60);
+      const bool loop = kSampler ? pl.loop : p[14] >= 1 || mode_of(p[11]) == SampleModes::kLoop;
+      const float a = pl.swap ? p[13] : p[12], b = pl.swap ? p[12] : p[13];
+      stream.render(semis, a / 120.0f, b / 120.0f, loop, p[15] / 100.0f, in, svc::kBlock, rr);
     }
     float mix = kSampler ? 0.0f : p[4] / 127.0f;
     if (mix > 0.0f) {
