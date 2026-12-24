@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GRANULAR, LIVE IN, CHOP and MULTISAMPLE (box/samples.c, sidecar.c): their two pages, defaults and texts against 0.5.3's
+own tables (mods/0026-remote-ui/rui.c), their sixteen values to the services, and the inputs of the two that hear the Rytm.
+Flashed and on the +Drive."""
+import ctypes
+import re
+from pathlib import Path
+
+import pytest
+
+from test_client import GAIN_UNITY, REC_ROUTE, REQ_GRANTED, SLOTS, blk, on, w  # noqa: F401
+from test_midi import MIDI, TRACK, sample_words
+from test_play import p, told  # noqa: F401
+
+GRANULAR, LIVEIN, CHOP, MSAMP = 8, 9, 10, 11            # their places among the machines
+TABLES = {GRANULAR: ("cu_grk", "cu_grp2k"), LIVEIN: ("cu_lik", "cu_lip2k"), CHOP: ("cu_cpk", "cu_cpp2k"), MSAMP: ("cu_srck", "cu_p2k")}
+SMPL = 39                                               # stock's records of the sample page
+SHARE = 0x0020                                          # CORE_MACHINE_SHARE
+RUI = (Path(__file__).resolve().parents[3] / "mods" / "0026-remote-ui" / "rui.c").read_text()
+
+
+def table(name):
+    """0.5.3's struct cu_knob list: long name, label, look, text kind, default, steps"""
+    row = r'\{"([^"]+)",\s*"([^"]+)",\s*CU_(\w+),\s*(\d+),\s*(\d+),\s*(\w+)\}'
+    body = re.search(rf"cu_knob {name}\[8\] = \{{(.*?)\}};", RUI, re.S).group(1) + "}"
+    chord = re.search(r"#define CU_CHORD(.*?)\n/\*", RUI, re.S).group(1)
+    rows = re.findall(row, body.replace("CU_CHORD", chord))
+    assert len(rows) == 8, name
+    return [(a, b, look, int(kind), int(d), 0xB80 if s == "CU_BANKED" else int(s, 0)) for a, b, look, kind, d, s in rows]
+
+
+def words(name):
+    return re.findall(r'"([^"]*)"', re.search(rf"cu_{name}\[\d+\]\[\d+\] = \{{(.*?)\}};", RUI, re.S).group(1))
+
+
+def signed(v):
+    return f"+{v}" if v > 0 else str(v)
+
+
+def reads(kind, value):
+    """0.5.3's cu_text for a value (8.8), with no names from the pool; None: the look's own"""
+    v, zone = value >> 8, lambda name, n: words(name)[v * n >> 7]
+    if kind in (9, 12):
+        return f"{'ABCDEFGH'[value >> 5 & 7]}{v:03}" if v else "OFF"
+    if kind == 17:
+        return signed(((v - 64) * 48 + 63) // 126 if v >= 64 else -(((64 - v) * 48 + 63) // 126))
+    return {0: lambda: None, 1: lambda: "ON" if v >= 64 else "OFF", 2: lambda: zone("loop", 3), 3: lambda: words("chd")[v if v < 16 else 0],
+            4: lambda: f"INV{v if v < 4 else 0}", 5: lambda: f"SPR{v if v < 3 else 0}", 6: lambda: str(v) if 1 <= v <= 6 else "AUTO",
+            8: lambda: zone("win", 4), 10: lambda: str(v * 99 // 119) if v < 120 else "FRZ", 11: lambda: words("anim")[v >> 4] if v else "OFF",
+            13: lambda: zone("inpt", 4), 14: lambda: zone("mon", 2), 15: lambda: f"{-80 + ((v - 1) * 60 + 63) // 126}DB" if v else "OFF",
+            16: lambda: str(v // 2 + 1), 18: lambda: f"{(v * 100 + 63) // 127}%", 19: lambda: str(v) if v else "OFF",
+            20: lambda: f"X{(v >> 3) + 1}" if v >> 3 else "SLC", 22: lambda: zone("tape", 4), 23: lambda: zone("dir", 3),
+            24: lambda: zone("cloop", 4), 25: lambda: str(v) if v else "SLC",
+            26: lambda: "HOLD" if v == 127 else str(v) if v else "SLC"}[kind]()
+
+
+@pytest.fixture
+def lib(p):  # noqa: F811
+    for f in ("sc_smpl_label", "sc_smpl_text", "sc_smpl_name", "sc_mach_name", "sc_mach_text"):
+        getattr(p.lib, f).restype = ctypes.c_char_p
+    p.lib.mi_tick(0)
+    p.lib.fc_select(TRACK)
+    return p.lib
+
+
+# --- the pages ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("m", TABLES)
+def test_the_src_page_is_0_5_3s(lib, m):
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    assert lib.sc_entry(m, 4) & SHARE                               # no records of its own: core-ar2's shared set
+    for n, (name, label, look, kind, default, steps) in enumerate(table(TABLES[m][0])):
+        k = (n + 1) & 7                                             # knobs[0] is P8
+        assert (lib.sc_mach_name(m, k).decode(), lib.sc_knob(m, k).decode()) == (name, label)
+        assert (lib.sc_mach_knob(m, k, 0), lib.sc_mach_knob(m, k, 3)) == (default, 127), label
+        banked = steps == 0xB80
+        assert lib.sc_mach_knob(m, k, 2) == banked, label            # a saved lock keeps the bank
+        want = 41 if banked or steps & 0x100 and steps < 0x110 else {"BIPOLAR": 40, "LEVEL": 101, "DIAL": 103}[look]
+        assert lib.sc_mach_knob(m, k, 1) == want, label
+        for v in [v << 8 | b << 5 for v in range(128) for b in ((0, 7) if banked else (0,))]:
+            assert (lib.sc_mach_text(m, k, v) or b"?").decode() == (reads(kind, v) or "?"), (label, v)
+
+
+@pytest.mark.parametrize("m", TABLES)
+def test_the_smpl_page_is_0_5_3s_second_page(lib, m):
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    shown = 1 if m == LIVEIN else 8
+    for page in (4, 5):
+        assert [lib.sc_smpl_id(page, k) for k in range(8)] == [SMPL + k if k < shown else 0 for k in range(8)]
+    for k, (name, label, look, kind, default, steps) in enumerate(table(TABLES[m][1])):
+        i, end = SMPL + k, (steps & 0xFF) - 1 if steps & 0x400 else 127
+        assert (lib.sc_smpl_name(i).decode(), lib.sc_smpl_label(i, None, 0).decode()) == (name, label)
+        assert (lib.sc_smpl_face(i, 3), lib.sc_smpl_face(i, 1), lib.sc_smpl_face(i, 2)) == (0, end << 8, default << 8), label
+        assert lib.sc_smpl_face(i, 0) == (41 if steps or label == "ANIM" else 40 if look == "BIPOLAR" else 410), label
+        for v in range(end + 1):
+            plain = signed(v - 64) if look == "BIPOLAR" else str(v)
+            assert lib.sc_smpl_text(i, v << 8).decode() == (reads(kind, v << 8) or plain), (label, v)
+    lib.fc_select(TRACK + 1)
+    assert lib.sc_smpl_id(4, 0) == -1 and lib.sc_smpl_label(SMPL, None, 0) is None and lib.sc_smpl_text(SMPL, 256) is None
+
+
+@pytest.mark.parametrize("m,index", [(GRANULAR, 10), (CHOP, 10), (MSAMP, 10)])
+def test_the_row_stays_in_its_bank_at_both_ends(lib, m, index):
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    for bank in (0, 2, 7):
+        lib.core_param_set(TRACK, index, 5 << 8 | bank << 5, 0)
+        assert (lib.sc_mach_face(m, 1, 0), lib.sc_mach_face(m, 1, 1)) == (bank << 5, 127 << 8 | bank << 5)
+    assert lib.sc_mach_face(m, 2, 0) == -1
+
+
+# --- the words ------------------------------------------------------------------------------------------------------------
+
+def second(m):
+    return [row[4] << 8 for row in table(TABLES[m][1])]
+
+
+@pytest.mark.parametrize("m", TABLES)
+def test_the_sample_words_change_hands_with_the_machine(p, lib, m):  # noqa: F811
+    mine = [70 << 8, 60 << 8, 5 << 8, 1 << 8, 2 << 8, 90 << 8, 1 << 8, 80 << 8]
+    lib.sc_set_machine(TRACK, 3)
+    sample_words(p, mine)
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    assert sample_words(p) == second(m)                              # its defaults, not the sample's words
+    lib.mi_tick(0)
+    assert lib.sc_fine(SMPL + 2) == 0 and lib.sc_midi_no_list(SMPL + 2) == 1   # P11 is no slot and no row here
+    snd = (ctypes.c_uint8 * 152)()
+    snd[104] = SLOTS[m]
+    assert lib.mi_no_sample(snd) == 1
+    turned = [(k + 1) << 8 for k in range(8)]
+    sample_words(p, turned)
+    for other in [o for o in TABLES if o != m]:                      # each has its own
+        lib.sc_set_machine(TRACK, SLOTS[other])
+        assert sample_words(p) == second(other)
+    lib.sc_set_machine(TRACK, 45)
+    assert sample_words(p)[2] == 0                                   # DSP SAMPLE: SMP OFF
+    lib.sc_set_machine(TRACK, MIDI)
+    assert sample_words(p) == [0] * 8
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    assert sample_words(p) == turned
+    lib.sc_set_machine(TRACK, 4)
+    assert sample_words(p) == mine
+
+
+@pytest.mark.parametrize("m", TABLES)
+def test_a_trig_carries_both_pages(w, m):  # noqa: F811
+    on(w, 0, m)
+    assert w.lib.sc_req(0, 0) & REQ_GRANTED
+    mark = len(w.box.sent)
+    values = [(k + 1) << 8 for k in range(16)]
+    values[1] = 5 << 8 | 2 << 5                                      # row 5 of bank C
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(*values), 60)
+    t = w.box.of("TRIG", mark)[-1]
+    want = {7: values[0] >> 1, **{k: values[k + 1] >> 1 for k in range(7)}, **{8 + k: values[8 + k] >> 1 for k in range(8)}}
+    if m == LIVEIN:
+        want = {k: v for k, v in want.items() if k <= 8}
+    assert dict(zip(t.param, t.value)) == want
+    assert w.lib.sc_muted(0) == 1                                    # the Rytm's own sample stays silent
+
+
+@pytest.mark.parametrize("m", [GRANULAR, CHOP, MSAMP])
+def test_the_row_goes_out_without_the_glide(w, m):  # noqa: F811
+    on(w, 0, m)
+    w.lib.fc_glide(0, 10, 0x0A00, 0x0990)
+    mark = len(w.box.sent)
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(*[0x0990] * 16), 60)
+    t = w.box.of("TRIG", mark)[-1]
+    got = dict(zip(t.param, t.value))
+    assert got.pop(0) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}
+
+
+@pytest.mark.parametrize("m,flag", [(GRANULAR, 0x38), (LIVEIN, 0x78), (CHOP, 0x18), (MSAMP, 0x30)])
+def test_play_is_told_0_5_3s_byte(p, m, flag):  # noqa: F811
+    mark = len(p.box.sent)
+    on(p, 4, m)                                                      # BT plays on voice 1
+    assert any(flag | 1 in msg for msg in told(p, mark))
+
+
+# --- what they hear ---------------------------------------------------------------------------------------------------------
+
+IN_ROUTE = REC_ROUTE + 51                                # after the recorder's
+CHANNELS = [10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]       # ports 0 up: AUDIO IN L R, MAIN L R, the eight voices
+
+
+def heard(w):  # noqa: F811
+    return {r[1] - IN_ROUTE: v[:3] for r, v in w.port.sess.routes.items() if r[0] == 0 and r[1] >= IN_ROUTE}
+
+
+@pytest.mark.parametrize("m,ports", [(GRANULAR, 12), (LIVEIN, 2)])
+def test_the_rytms_channels_reach_the_machine_while_the_track_has_it(w, m, ports):  # noqa: F811
+    assert heard(w) == {}
+    on(w, 3, m)
+    group = w.lib.sc_req(3, 1)
+    assert heard(w) == {12 * 3 + k: ((0, CHANNELS[k], 0), (1, group, k), GAIN_UNITY) for k in range(ports)}
+    w.lib.fc_kit_machine(3, SLOTS[MSAMP])                            # another kit: it stays loaded, and hears on for the way back
+    w.sim.run(2000)
+    assert len(heard(w)) == ports
+    w.pi.pool = 0                                                    # no room for a third: the core lets the oldest go
+    w.lib.fc_kit_machine(3, SLOTS[CHOP])
+    w.sim.run(5000)
+    assert heard(w) == {}
+
+
+def test_five_granular_tracks_fit_beside_the_rest(w):  # noqa: F811
+    w.pi.max_routes = 256                                            # as the Pi has it (platform/circle/runtime/kernel.cpp)
+    for t in (0, 1, 2, 4, 6):
+        on(w, t, GRANULAR)
+    w.sim.run(1000)
+    assert len(heard(w)) == 60 and not w.box.of("ERROR")

@@ -174,22 +174,27 @@ static void mi_told(int again) {        /* Play has the 33 */
   mi.on = (uint16_t)on;
 }
 /* A track's eight sample words change hands with the machine: they are a sample's, this machine's VAL1..SEL4, or DSP SAMPLE's
-   and SAMPLER's P9..P16 (samples.c; one kind, so their sample stays from one to the other, as in 0.5.3). What a side had
+   and SAMPLER's P9..P16 (samples.c; one kind, so their sample stays from one to the other, as in 0.5.3), or those of one of
+   samples.c's other four, a kind each. What a side had
    is kept as the track leaves it and given back as it returns. Kept with the sound's address and name, and dropped as its kit
    is loaded again, so that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8),
    VAL1..SEL4 0, and P9..P16 0.5.3's, with SMP OFF. RAM only */
 #define MI_NAME 4                       /* a live sound's name, 16 bytes */
-enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_KINDS };
+enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_KINDS };
 static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[MI_KINDS][8]; } mi_old[12];
-static const uint16_t mi_new[MI_KINDS][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
-                                              { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV */
-static int mi_kind(int machine) { return machine == MI_SLOT ? MI_VALS : sm_slot(machine) ? MI_ROWS : MI_SAMPLE; }
+static const uint16_t mi_new[MI_ROWS + 1][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
+                                              { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV; the others' are in samples.c's tables */
+static int mi_kind(int machine) {
+  return machine == MI_SLOT ? MI_VALS : sm_slot(machine) ? MI_ROWS : machine == SM_GRANULAR ? MI_GRANULAR :
+         machine == SM_LIVEIN ? MI_LIVEIN : machine == SM_CHOP ? MI_CHOP : machine == SM_MSAMP ? MI_MSAMP : MI_SAMPLE;
+}
 static int mi_kind_on(int t) { return mi_kind(sm_machine(sm_sound(t))); }
 static void mi_swap(int t, int keep, int give) {
   void *pat = core_current_pattern_item();
   const uint8_t *snd = pat ? core_pattern_sound(pat, t) : 0;
-  const uint16_t *w;
+  uint16_t w[8];
   int k, same = mi_old[t].snd == snd;
+  const struct sm_knob *second;
   if (!snd) return;
   for (k = 0; k < 16; k++) {
     same &= mi_old[t].name[k] == snd[MI_NAME + k];
@@ -199,7 +204,9 @@ static void mi_swap(int t, int keep, int give) {
   mi_old[t].snd = snd;
   /* what was set last: the sound's own words follow up to a second later, and the machine list is faster */
   for (k = 0; k < 8; k++) mi_old[t].v[keep][k] = (uint16_t)core_param_word(t, 17 + k);
-  w = mi_old[t].has >> give & 1 ? mi_old[t].v[give] : mi_new[give];
+  second = give == mi_kind(snd[SC_LIVE_MACHINE]) ? sm_second(snd[SC_LIVE_MACHINE]) : 0;
+  for (k = 0; k < 8; k++)
+    w[k] = mi_old[t].has >> give & 1 ? mi_old[t].v[give][k] : second ? (uint16_t)(second[k].def << 8) : mi_new[give <= MI_ROWS ? give : MI_SAMPLE][k];
   mi_old[t].has |= (uint8_t)(1u << keep);
   for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
 }
@@ -274,7 +281,7 @@ int mi_no_list(int32_t id) { return id == MI_REC + 2 && (mi_here() || sm_here())
 void mi_tick(void *ctrl);
 void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); sm_fine(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
 /* The word is not a sample slot's here, and stock would move it with the sample as the sound is loaded */
-int mi_no_sample(const void *snd) { return mi_is(snd) || sm_slot(sm_machine(snd)); }
+int mi_no_sample(const void *snd) { int m = sm_machine(snd); return mi_is(snd) || sm_slot(m) || sm_own(m); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;

@@ -25,6 +25,14 @@ file = "dsps.exb"
 [[item]]
 file = "sampler.exb"
 [[item]]
+file = "granular.exb"
+[[item]]
+file = "livein.exb"
+[[item]]
+file = "chop.exb"
+[[item]]
+file = "msamp.exb"
+[[item]]
 file = "sendfx.exb"
 [[item]]
 file = "trackout.exb"

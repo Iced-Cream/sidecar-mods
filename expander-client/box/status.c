@@ -33,10 +33,12 @@ static void st_page(uint8_t code) {     /* the core eats both keys */
 /* The Expander menu's row of the mod: SIDECAR, or the page of Library's that shows */
 #define ST_PAGE { "SIDECAR", XN_MENU, XN_BOX, 0, 0, &rec_page }
 
+static struct xr_machine sc_machines[SC_NMACH];
 static int sc_voice_byte(int track);
 static uint8_t st_machine(int t) {
   const struct xr_machine *m = xr_track(t, 0, 0);
   int b = sc_voice_byte(t);
+  if (m == &sc_machines[SC_LIVEIN]) return 0x78;         /* on RS and CP its byte is 33's for none */
   if (b == PL_NONE) return PL_NONE;
   if (mi_on(t)) return ST_MIDI;
   return m && m->slot == SC_SLOT(SC_SAMPLER) ? ST_SAMPLER : (uint8_t)(b & 0x78);

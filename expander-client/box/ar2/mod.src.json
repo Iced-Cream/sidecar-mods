@@ -476,6 +476,58 @@
     [
      0,
      "abs32",
+     "sym:sc_machine_granular",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_livein",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_chop",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
+     "sym:sc_machine_msamp",
+     0
+    ]
+   ]
+  },
+  {
+   "to": "core_machines",
+   "order": 52,
+   "data": "00000000",
+   "relocs": [
+    [
+     0,
+     "abs32",
      "sym:sc_machine_u1",
      0
     ]

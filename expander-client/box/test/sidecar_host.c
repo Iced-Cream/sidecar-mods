@@ -177,6 +177,7 @@ struct xb_decl *const xb_decls[] = { &sc_decl, 0 };
 struct xr_mod *const xr_mods[] = { &sc_xr, 0 };
 const struct core_machine *const sc_entries[SC_NMACH] = { &sc_machine_plaits, &sc_machine_juno,
   &sc_machine_daisysp, &sc_machine_fm, &sc_machine_md, &sc_machine_wavetable, &sc_machine_dsps, &sc_machine_sampler,
+  &sc_machine_granular, &sc_machine_livein, &sc_machine_chop, &sc_machine_msamp,
   &sc_machine_u1, &sc_machine_u2, &sc_machine_u3, &sc_machine_u4, &sc_machine_u5 };
 
 void sc_setup(int i, const uint8_t *hash, uint32_t size, uint32_t at, const char *label) {   /* -1 BOX RETURN, -2 BOX POOL */
@@ -520,6 +521,18 @@ int sc_mach_face(int m, int k, int what) {              /* the machine's own fac
   const struct core_knob_face *f = sc_entries[m]->fns->face ? sc_entries[m]->fns->face(k, 0) : 0;
   return !f ? -1 : what ? f->max : f->min;
 }
+/* the machine's knobs[k] as its entry has them: the long name; its default, look and flags; value's text, 0 for the look's own */
+const char *sc_mach_name(int m, int k) { return sc_entries[m]->knobs[k].name; }
+int sc_mach_knob(int m, int k, int what) {
+  const struct core_machine *e = sc_entries[m];
+  return what == 0 ? e->knobs[k].def : what == 1 ? e->looks[k].look : what == 2 ? e->knobs[k].centred : e->knobs[k].max;
+}
+const char *sc_mach_text(int m, int k, int value) {
+  static char buf[16];
+  buf[0] = 0;
+  return sc_entries[m]->fns && sc_entries[m]->fns->text && sc_entries[m]->fns->text(k, value, buf) ? buf : 0;
+}
+const char *sc_smpl_name(int id) { const struct core_knob_face *f = sm_faces.face(id, 0); return f ? f->name : 0; }
 int sc_smpl_face(int id, int what) {
   const struct core_knob_face *f = sm_faces.face(id, 0);
   return !f ? -1 : what == 0 ? f->look : what == 1 ? f->max : what == 2 ? f->def : f->min;
