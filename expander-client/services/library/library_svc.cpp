@@ -13,8 +13,9 @@
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
+// The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its REC page on the box's screen: rec_page.h.
-// Not here yet: a bundle's patterns, kits and songs. The sampler is a part of its own.
+// Not here yet: a bundle's patterns, kits and songs; the auto sampler and CHOP's RESAMPLE.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -45,7 +46,7 @@
 //     'U' 'P' seq, flags, n, n times: slot 1..5, fingerprint's high and low 7 bits, count     what the project's sounds use, from
 //                                  its records on (0.5.3's message 0x25 after its version): it decides over what is kept
 //     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
-//   from the mod, about the recorder ("rec=.." and "play=.." are console lines, 'P' 'C', upstream's words):
+//   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
 //     'P' 'O' code                 open a page of this service on the box's screen: 7 REC. This and the font, the LEDs: rec_page.h
@@ -107,8 +108,9 @@
 //   GET, POST /bundle/..         export and import (bundles.h)
 //   the commands "rec=...", "play=..."   the recorder, and its takes' playback; the answer in the log, a refusal in the
 //                                command's result too
+//   the commands "samp=..."      the sampler; the same
 //   POST /time                   the browser's clock, for the takes' names: the Expander has none
-//   the page's status, unasked   its members "rec" and "play", twice a second at most
+//   the page's status, unasked   its members "rec", "play" and "samp", twice a second at most
 #include "exb_desc.h"
 
 #include "bundles.h"
@@ -122,6 +124,7 @@
 #include "presets.h"
 #include "rec_page.h"
 #include "recorder.h"
+#include "sampler.h"
 #include "slices.h"
 #include "tables.h"
 #include "text.h"
@@ -151,6 +154,7 @@ struct Library {
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
   user::Slots um;                 // which plugin each user slot plays
   recorder::Recorder rec;         // the recorder and its takes
+  sampler::Sampler samp;           // the sampler
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -176,14 +180,14 @@ struct Library {
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (rec_page::msg(who, d, n, rec)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
-    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && (um.command(line, &o) || rec.command(line, &o))) r = 1;
+      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -234,6 +238,7 @@ struct Library {
       if (!r) r = cut.command(line, 0, true, &o);
       int u = r ? 0 : um.command(line, &o);
       if (!r && !u) u = rec.command(line, &o);
+      if (!r && !u) u = sampled(&o);
       if (u < 0) return exb_log(text), (void)web.result(m, 409, text);
       if (u) r = 1;
       if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
@@ -241,6 +246,11 @@ struct Library {
     if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
     exb_log(text);   // (cut in the middle: the page looks at both ends)
     web.result(m, 200, "");
+  }
+  int sampled(txt::Out* o) {
+    const int r = samp.command(line, o->b, o->cap);
+    if (r) o->n = (int)strlen(o->b);
+    return r;
   }
   void file(const struct exb_event& e) {   // a page put a file on the card, or removed one
     char path[card::kPath];
@@ -279,7 +289,7 @@ struct Library {
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
     um.start();
-    rec.start();
+    rec.start(), samp.start();
     if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
@@ -317,7 +327,7 @@ struct Library {
         um.reload();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !rec.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -339,6 +349,8 @@ struct Library {
     pre.step(now, &web);
     um.step(now, &web);
     rec_page::step(now, rec);
+    samp.step(now, playing());
+    if (samp.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();
@@ -362,6 +374,8 @@ struct Library {
     if (l < at) at = l;
     const uint32_t q = rec.due(now);
     if (q < at) at = q;
+    const uint32_t w = samp.due(now);
+    if (w < at) at = w;
     const uint32_t v = rec_page::due(now);
     if (v < at) at = v;
     const uint32_t k = bun ? bun->due(now) : ~0u;
@@ -389,6 +403,7 @@ struct Library {
     static_cast<Library*>(x)->changed(path, there);
     if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
   }
+  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o); }
   static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
@@ -423,7 +438,8 @@ void* make(const struct exb_make*) {
   x->cut.init(&x->lists, &x->idx, &x->vs);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
-  x->rec.came = Library::take_file, x->rec.ctx = x, x->rec.init();
+  x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
+  x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->files.moved = Library::file_moved, x->files.ctx = x;
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
@@ -439,12 +455,12 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr}
 }  // namespace
 
 // The sample block: WAVETABLE's tables (tables.h). Without it the service does all else.
-// The streams' ring (5.9 MB, a second of every source) comes with the grant: a take never fails for want of memory
+// The streams' ring (6.3 MB, a second of every source and the sampler's) comes with the grant: a take never fails for want of memory
 // Bundles' memory is wanted, not needed: without it all else runs
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
             .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + 128,
-            .sample_bytes = 64, .sample_want = tables::kBlock, .stream_channels = recorder::kStreamChannels, .stream_bits = 24};
+            .sample_bytes = 64, .sample_want = tables::kBlock, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }

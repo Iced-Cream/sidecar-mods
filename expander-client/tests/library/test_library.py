@@ -17,10 +17,10 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
-COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um", "rec", "play"]
+COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp"]
 PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets", "/um",
          *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel")), "/time"]
-SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes"]
+SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes", "/rec/sample"]
 LOAD, SAVE = 2, 4                                                 # PROJECT's why
 TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT MT-HT CH-OH CY-CB".split())] + [
     [11, "builtin", "PAD"], [12, "builtin", "BELLS"]]

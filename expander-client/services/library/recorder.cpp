@@ -17,15 +17,6 @@ constexpr uint64_t kGone = 2000000;       // a take or a playback and no word: i
 constexpr uint32_t kSoon = 10000, kLook = 250000;
 constexpr uint32_t kFadeFrames = 480;
 
-const char* card_words(int code) {
-  switch (code) {
-    case EXB_DONE_NO_ROOM: return "the card is full";
-    case EXB_DONE_LONG: return "4 GB file limit";
-    case EXB_DONE_ENDED: return "ended by the Expander";
-    case EXB_DONE_DENIED: case EXB_DONE_BUSY: case EXB_DONE_BAD: return "cannot create a file";
-    default: return "write failed (card full?)";
-  }
-}
 int number(const char* s) {               // upstream's: digits as far as they go
   int v = 0;
   for (; *s >= '0' && *s <= '9' && v < 100000000; ++s) v = v * 10 + (*s - '0');
@@ -35,11 +26,22 @@ const char* after(const char* s, const char* with) { return txt::starts(s, with)
 void put32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
 }  // namespace
 
+const char* card_words(int code) {
+  switch (code) {
+    case EXB_DONE_NO_ROOM: return "the card is full";
+    case EXB_DONE_LONG: return "4 GB file limit";
+    case EXB_DONE_ENDED: return "ended by the Expander";
+    case EXB_DONE_DENIED: case EXB_DONE_BUSY: case EXB_DONE_BAD: return "cannot create a file";
+    default: return "write failed (card full?)";
+  }
+}
+
 void Recorder::init() {
   void (*const c)(void*, const char*, bool) = came;
+  void (*const m)(void*, txt::Out*) = more;
   void* const x = ctx;
   memset(static_cast<void*>(this), 0, sizeof *this);
-  came = c, ctx = x;
+  came = c, more = m, ctx = x;
   list.init();
   mask = 1u << rec::kMaster, bits = 24, level = 100, want_nn = -1;   // upstream's
 }
@@ -570,7 +572,9 @@ void Recorder::write_status() {
   o.raw("]},\"play\":{\"state\":").num((uint32_t)play_state()).raw(",\"take\":").json(sel).raw(",\"ch\":").json(chs ? ch[ch_i].name : "");
   o.raw(",\"takeI\":").num(at < 0 ? 0 : (uint32_t)at).raw(",\"takes\":").num((uint32_t)list.n).raw(",\"chI\":").num((uint32_t)ch_i).raw(",\"chs\":").num((uint32_t)chs);
   o.raw(",\"posMs\":").num(pos / 48).raw(",\"lenMs\":").num(len / 48).raw(",\"level\":").num((uint32_t)level).raw(",\"underruns\":").num(underruns);
-  o.raw(",\"error\":").json(play_error).raw("}}");
+  o.raw(",\"error\":").json(play_error).ch('}');
+  more(ctx, &o);
+  o.ch('}');
 }
 
 // ---- the step

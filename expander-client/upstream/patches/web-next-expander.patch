@@ -233,6 +233,24 @@ index 0b7897e..cdadb55 100644
    if (x.state === 1) return `Armed: waiting for PLAY${x.take ? ` (last: ${x.take})` : ""}`;
    if (x.state === 2) return x.take ?? "recording";
    if (x.state === 3) return `${x.take}: closing the files`;
+diff --git a/web-next/src/pages/rec/SamplersCard.vue b/web-next/src/pages/rec/SamplersCard.vue
+index 98c1853..87f1600 100644
+--- a/web-next/src/pages/rec/SamplersCard.vue
++++ b/web-next/src/pages/rec/SamplersCard.vue
+@@ -42,10 +42,12 @@ async function run(lines: string[]) {
+         <template v-if="s.wav"> · last {{ s.wav }} ({{ s.nSlices }} slices)</template><template v-if="s.error"> · <span class="warm">{{ s.error }}</span></template>
+       </span>
+     </div>
++    <!-- Port: the auto-sampler's card, which has this line, shows once a service has one -->
++    <p v-if="msg && !a" class="small warm" role="status">{{ msg }}</p>
+     <p class="small">One take into /Samples/&lt;project&gt;/ (24-bit), trimmed and normalised, sliced; MULTISAMPLE lists it at once.</p>
+   </Card>
+ 
+-  <Card label="Auto-sampler">
++  <Card v-if="a" label="Auto-sampler">
+     <div class="grid">
+       <label>Source <input v-model="as.src" autocomplete="off" spellcheck="false" aria-describedby="as-help" /></label>
+       <label>Notes <input v-model="as.notes" autocomplete="off" spellcheck="false" /></label>
 diff --git a/web-next/src/router.ts b/web-next/src/router.ts
 index 83259fb..aa0fa90 100644
 --- a/web-next/src/router.ts

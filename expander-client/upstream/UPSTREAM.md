@@ -43,7 +43,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/rec-names.patch` (`core/rec/`): whether AUDIO IN has the FX return is said with each call instead of kept in a global, which
   a service may not have, and the includes are relative. Same names.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
-  (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, Home leaves out figures the runtime does not have,
+  (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, the auto-sampler's card shows once a service has one, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
 The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine

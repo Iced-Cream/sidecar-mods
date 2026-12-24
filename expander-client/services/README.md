@@ -385,7 +385,7 @@ what to do (`common/rec_msg.h`).
   (upstream's own code, `rec_names.cpp`), and that a playback and a take never run together.
 - **A take starts with the block PLAY comes in.** RECORDER keeps what sounds until the files are open, 85 ms at most, and writes that first.
   0.5.3 opens the files when it is armed.
-- **The streams hold a second** of every source (5.9 MB, which this service asks for with its grant, so a take cannot lack it), where 0.5.3 has
+- **The streams hold a second** of every source (6.3 MB with the sampler's, which this service asks for with its grant, so a take cannot lack it), where 0.5.3 has
   64 to 256 MB. A card that is away for longer leaves silence in the files, which keep their time; the page says how much.
 - **A power cut** costs what the runtime's streams lose: it repairs the files at the next start, with no `.recording` marker of ours.
 - **The Expander has no clock**: the page tells the time (`POST /time`) each time this service says hello, and until one has, takes are named
@@ -396,7 +396,6 @@ what to do (`common/rec_msg.h`).
 - **Takes are not hashed** by the card's index until a row of a pool names one of their files. So a take that a computer moved is found again
   only if a row had it.
 - **SD card only**: no USB drives (`rec=vol:`), no free space and no measured speed on the page. The load it shows is of upstream's guess of 4 MB/s.
-- **Not here yet**: the sampler and the auto sampler, and CHOP's RESAMPLE.
 - **The Rytm's side** is the client's `box/recorder.c` (`../box/README.md`, "The recorder"): request 30 with its routes, which voices are on
   PRE or POST (`'R' 'V'`), UP + T7. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
 - **The REC page** on the Rytm's screen (`library/rec_page.h`) is upstream's own (`core/ui/page_rec.cpp`, unchanged): the step gives it the
@@ -406,6 +405,32 @@ what to do (`common/rec_msg.h`).
 - **RECORDER's inputs are taps** (`EXB_PORT_TAP`, expander-runtime): the box's MAIN goes in although a take plays out on it.
 - **Times**, on a PC: RECORDER's worst state 2.2 us a block of 14 frames, 25 sources with 38 channels and a playback, with a stand-in for the runtime's
   packing into its streams, measured before the REC page's meters came. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
+
+**The sampler** (`sampler.h`, `takedsp.h`; upstream's `core/samp`): one take of one source into a sample of the card, cut to its sound,
+normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORDER service's too, beside a take of the recorder.
+
+| Words | |
+|---|---|
+| `samp=src:in`, `main`, `track:1..8`, `voice:1..8` | AUDIO IN, the Rytm's MAIN, a track's output, a Sidecar voice as its machine made it |
+| `samp=start:now`, `thr:DB`, `play`, `bar`, `pre:MS` | when it starts, and how much from before that it has |
+| `samp=len:BARS`, `max:S`, `bpm:N` | 0 bars: until `stop`, or STOP after a start with PLAY |
+| `samp=slices:off`, `trans:SENS`, `grid:N`, `norm:on`, `trim:on`, `name:NAME`, `name:auto` | |
+| `samp=arm`, `stop`, `cancel` | |
+
+- **As 0.5.3's**: the words and answers, `samp` in the page's status, `/Samples/<project>/SMP_NNN.wav` with its slice map beside it, the
+  two instruments in `/MULTISAMPLE/<project>/`, and the rows the sample and its slices get. The sample is the same to the bit for the same
+  take (`make check-samp` in this folder).
+- **The take goes to the card as it is played**, 32-bit float in the service's own folder (`library/sampler`), and is worked on from
+  there in pieces. 0.5.3 keeps it in memory, 46 MB for two minutes. A card that is away for over a second leaves silence in
+  the take, and the log says how much. What a power cut left in the folder goes at the next start.
+- **The finished sample is moved into `/Samples`**, so one that a power cut stopped is never there in half.
+- **A bar starts where its mark applies** and a take of bars ends on the frame before the next one, then is cut to the bars' exact length at the
+  Rytm's tempo, which the box says instead of its being measured from the MIDI clock.
+- **A name on the card already** is written over, as in 0.5.3, unless a computer put that file there: then the take fails in words.
+- **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
+- **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
+  card's time. Not measured on a Pi.
+- **Not here yet**: the auto sampler, CHOP's RESAMPLE, and the SAMPLE and AUTO pages on the Rytm's screen.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

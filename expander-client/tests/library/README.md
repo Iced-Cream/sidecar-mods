@@ -15,6 +15,8 @@ box pool, is checked by sound in `../pool`.
 
 - `test_user_slots.py` has the user slots: assigning, installing and removing, records, projects, the messages to and from the mod, a
   0.5.3 project's slots, `/um`. The plugins in it are made up: the Library never opens one.
+- `test_sampler.py` has the sampler on the same clicks: its sources, starts and ends, files, rows and names. The work on a take (trim, gain, slices,
+  the WAV's bytes) is compared with upstream's functions on 1500 random takes by `samp_check.cpp`, `make check-samp` in `services/`.
 - `test_recorder.py` has the recorder, with the RECORDER service: clicks from the box at another gain into each input, and the files compared click by
   click (which source, no frame lost, all from one frame), PLAY and STOP, very short takes, names, refusals, a RECORDER that goes, delete, and
   the playback as the box hears it. The simulated card is never slow or full.
