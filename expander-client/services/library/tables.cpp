@@ -104,6 +104,15 @@ void Tables::files_came() {
   memset(bad, 0, sizeof bad);
   news(0);
 }
+void Tables::replaced(const char* path) {
+  if (st != kIdle && txt::same_nocase(slot[to].path, path)) again = true;   // (once it is made)
+  for (int s = 0; s < kSlots; ++s) {
+    if (!slot[s].ready || !txt::same_nocase(slot[s].path, path)) continue;
+    slot[s].ready = false;
+    exb_pool_set(s, nullptr, 0, 0, 0);
+    news((uint8_t)(1u << s));
+  }
+}
 void Tables::lists_in() {
   memset(bad, 0, sizeof bad);
   news(0);
@@ -157,7 +166,7 @@ void Tables::choose() {                    // upstream's start_load and free_slo
   Slot& x = slot[s];
   x.has_sha = e.has_sha && e.st != card::kChanged;
   memcpy(x.sha, e.sha, 32), txt::copy(x.path, sizeof x.path, e.path);
-  to = s, code = c, st = kRoom, tries = 0, retry_at = 0, got = 0, job = 0;
+  to = s, code = c, st = kRoom, tries = 0, retry_at = 0, got = 0, job = 0, again = false;
 }
 
 // ---- the job
@@ -233,6 +242,7 @@ void Tables::step(uint64_t now) {
     st = kIdle;
     if (exb_pool_filled(to, (uint32_t)frames * kFrameFloats, 2, 48000.0f)) return fail("no memory for it");
     slot[to].ready = true, slot[to].frames = (uint16_t)frames, slot[to].used = now;
+    if (again) return replaced(slot[to].path);
     char t[sizeof slot[0].path + 80];
     txt::Out o(t, sizeof t);
     o.raw("wt: ").raw(slot[to].path).raw(": ").num((uint32_t)frames).raw(" frames of ").num((uint32_t)size);

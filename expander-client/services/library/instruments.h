@@ -146,6 +146,7 @@ struct Instruments {
   void moved(int code);                    // the row has another instrument now, or none
   void refound(int code);                  // its .sfz is there again, or elsewhere
   void files_came();                       // what was not on the card may be there
+  void replaced(const char* path);         // another file is there: an instrument that is it, or has it, is read again
   void pool_check();                       // the open instances changed (after Voices::pool_check)
 
   uint8_t text_buf[4 + kSamples * kMember];   // the kept members' file

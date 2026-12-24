@@ -92,7 +92,7 @@ struct Auto {
   void write(uint64_t now);
   void text(uint64_t now);
   void move(uint64_t now);
-  void add(bool playing);
+  void add(uint64_t now, bool playing);
   void file(int i, char* out, int cap) const;
   const char* target(char* out, int cap) const;   // of the file being moved, 0.. the samples, then the .sfz
 

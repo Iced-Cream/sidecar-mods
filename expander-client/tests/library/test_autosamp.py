@@ -167,8 +167,7 @@ def notes(got):
 
 
 def test_a_synth_on_usb_a_is_cut_by_its_latency(x):
-    """The first device there is gets its notes, its sound comes 30 ms later. (A track of the Rytm's is worked the same; this bench
-    has no way for a blob's message to the box's own MIDI, so its notes are for the emulator.)"""
+    """The first device there is gets its notes, its sound comes 30 ms later."""
     x.pi.input(x.w.port, 0, 0, 0)
     x.plan("src:track:3:5", "start")
     s = x.asamp(FAILED)
@@ -200,6 +199,51 @@ def test_a_synth_on_usb_a_is_cut_by_its_latency(x):
     for r, ch, f, _ in got:
         first = next(i for i, v in enumerate(f) if v[0])
         assert ch == 1 and first < 20 * 48
+
+
+def rytm(x):
+    """The box's own MIDI, which the runtime's loop has and this bench does not: its tracks as measured on a Rytm, notes 0 to
+    11 each a track and 12 to 59 the selected one; the sound comes into the box's channel 0."""
+    got = []
+
+    def take(_, m):
+        got.append(tuple(m))
+        on = m[0] & 0xF0 == 0x90 and m[1] < 60
+        x.pi.input(x.w.port, 0, 100 if on else 0, AMP if on else 0)
+        return True
+    x.pi.box_midi(take)
+    return got
+
+
+def test_a_track_of_the_rytm_by_its_own_note(x):
+    x.pi.input(x.w.port, 0, 0, 0)
+    got = rytm(x)
+    x.plan("src:track:3:5", "vel:100", "hold:200", "tail:200", "gap:50", "loop:off", "start")
+    s = x.asamp(DONE, FAILED)
+    assert (s["name"], s["error"], s["written"]) == ("RYTM_RS", "", 1)
+    assert got == [(0x94, 2, 100), (0x84, 2, 0)]
+    (r, *_), = x.made("RYTM_RS")
+    assert (r["pitch_keycenter"], r["lokey"], r["hikey"]) == ("60", "0", "127")
+
+
+def test_a_track_chromatically_by_the_notes_it_plays(x):
+    """It sounds two octaves over its MIDI note, from 36 to 83: the plan's other notes are left out."""
+    x.pi.input(x.w.port, 0, 0, 0)
+    got = rytm(x)
+    x.plan("src:track:3:14:chro", "notes:24:96:24", "vel:100", "hold:200", "tail:200", "gap:50", "loop:off", "start")
+    s = x.asamp(DONE, FAILED)
+    assert s["error"] == "" and [m[:2] for m in got if m[0] == 0x9D] == [(0x9D, 24), (0x9D, 48)]
+    assert [r["pitch_keycenter"] for r, *_ in x.made("RYTM_RS")] == ["48", "72"]
+    x.plan("notes:84:96")
+    assert x.refused("asamp=start").startswith("a track plays notes 36 to 83")
+
+
+def test_another_project_does_not_cost_a_run(x):
+    x.plan("src:juno:0", "notes:48:60:12", "vel:100", "hold:400", "tail:200", "loop:off", "start")
+    x.tick(1500)
+    x.w.box.set_project(0x22, "TWO")
+    s = x.asamp(DONE, FAILED)
+    assert s["error"] == "" and s["written"] == 2
 
 
 def test_an_external_synth_in_stereo(x):

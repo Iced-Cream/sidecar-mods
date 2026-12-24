@@ -23,6 +23,9 @@ constexpr uint32_t kBefore = 480;         // the spare's note may be heard this 
 constexpr float kSilent = 1e-4f;          // -80 dBFS
 constexpr int kDevices = 16, kComputer = 0x7F;   // exb_midi_out's: the devices' numbers at most
 constexpr uint64_t kRefused = 2000000;    // a note nobody takes
+// What the Rytm plays over MIDI (measured): notes 0..11 its tracks, each at its own pitch, 12..59 the selected track two
+// octaves above the note, nothing from 60 on
+constexpr int kTrackOf = 24, kTrackLo = 12 + kTrackOf, kTrackHi = 59 + kTrackOf;
 constexpr uint16_t kNobody = 0x3FFF;
 constexpr uint8_t kStem[kATracks] = {0, 1, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7};
 constexpr uint8_t kSliders[6] = {5, 6, 7, 11, 12, 14};   // CUT RES ENV ATK DEC REL in a JUNO patch
@@ -79,6 +82,11 @@ bool Auto::begin(const Plan& p, char* err, int cap) {
   if (run.step < 1) run.step = 1;
   if (run.lo < 0) run.lo = 0;
   if (run.hi > 127) run.hi = 127;
+  if (run.src == kATrack && run.chro) {
+    while (run.lo < kTrackLo) run.lo += run.step;   // (the notes of the plan it can play)
+    if (run.hi > kTrackHi) run.hi = kTrackHi;
+    if (run.lo > run.hi) return no("a track plays notes %d to %d", kTrackLo, kTrackHi);
+  }
   if (run.hi < run.lo) run.hi = run.lo;
   if (run.nvel < 1) run.nvel = 1, run.vels[0] = 100;
   if (run.nvel > 8) run.nvel = 8;
@@ -242,8 +250,7 @@ bool Auto::note(bool on) {
   const Take& x = t[cur];
   sent = on;
   if (spare()) return exb_send(inst, on ? EXB_EV_TRIG : EXB_EV_RELEASE, x.note, x.vel < 1 ? 1 : x.vel, nullptr, 0, 0) == 0;
-  const bool pitched = run.src == kAExt || run.chro;
-  const uint8_t m[3] = {(uint8_t)((on ? 0x90 : 0x80) | (run.midi_ch & 15)), pitched ? x.note : (uint8_t)60, on ? x.vel : (uint8_t)0};
+  const uint8_t m[3] = {(uint8_t)((on ? 0x90 : 0x80) | (run.midi_ch & 15)), (uint8_t)(run.src == kAExt ? x.note : run.chro ? x.note - kTrackOf : run.track), on ? x.vel : (uint8_t)0};
   if (run.src == kAExt && run.port != kPortRytm) return exb_midi_out(dst, m[0], m[1], m[2]) == 0;
   return exb_box_midi(m, 3) == 0;
 }
@@ -582,7 +589,8 @@ void Auto::move(uint64_t now) {
   came(ctx, to_, true);
   if (++moved > takes) phase = kAdd;
 }
-void Auto::add(bool playing) {
+void Auto::add(uint64_t now, bool playing) {
+  if (!pools->ready()) return void(at_us = now + kSoon);   // (another project's lists are being read)
   char to_[160], line[240];
   int row = -1;
   moved = takes, target(to_, sizeof to_);
@@ -608,7 +616,7 @@ void Auto::work(uint64_t now, bool playing) {
     case kText: return text(now);
     case kMove:
     case kClear: return move(now);
-    case kAdd: return add(playing);
+    case kAdd: return add(now, playing);
     default: return;
   }
 }

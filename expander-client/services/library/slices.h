@@ -147,6 +147,7 @@ struct Slices {
   uint32_t due(uint64_t now) const;        // microseconds until step() has work, ~0u none
   void moved(int list, int code);          // the row has something else
   void files_came();
+  void replaced(const char* path);         // another file is there: its map is looked for again, an edited one is fitted to it
   void lists_in();                         // another project's lists
   void pool_check();
   // "chop" and "chop=...": 0 another command, 1 answered in `out`, 2 the answer comes when it is done

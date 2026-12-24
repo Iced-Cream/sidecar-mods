@@ -35,7 +35,7 @@ struct Sampler {
   void* ctx;
 
   void init(pools::Pools* pools, const recorder::Recorder* rec);
-  void start() { tidy = true; }           // the card is there: what an earlier run left goes
+  void start() { tidy = true; }           // the card is there: what an earlier run left goes, after the take there is
   bool msg(uint16_t who, const uint8_t* d, uint32_t n);
   bool done(const struct exb_event& e);
   void step(uint64_t now, bool playing);
@@ -76,6 +76,7 @@ struct Sampler {
   enum Phase : uint8_t { kRest = 0, kWork, kName, kClear, kPlace, kMap, kInstrument, kSliceMap, kAdd, kHeld };
   int recorder() const { return rec->recorder(); }
   bool working() const { return phase != kRest; }
+  bool tidies() const { return tidy && !stream && !working() && !tidy_job; }   // (a project change does not cost a take)
   bool live() const { return state == core::samp::kArmed || state == core::samp::kRecording; }
   bool mine() const { return stream && stream_of == seq; }
   int shown() const { return raw ? (int)core::samp::kIdle : state; }   // the auto sampler's takes are not the user's
@@ -93,7 +94,7 @@ struct Sampler {
   void place(uint64_t now);
   void texts(uint64_t now);
   bool regions(const char* sample);       // the slice map's text, a bite; true: whole
-  void add(bool playing);
+  void add(uint64_t now, bool playing);
   void source(char* b, int cap) const;
   void path_of(char* out, int cap, const char* folder, const char* end) const;
 

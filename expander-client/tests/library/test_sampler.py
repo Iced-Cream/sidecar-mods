@@ -224,6 +224,27 @@ def test_cancel_and_again_at_once(x):
     assert x.own() == [] and len(list((x.shared / "Samples/ONE").glob("*.wav"))) == 1
 
 
+@pytest.mark.parametrize("ms", [None, 0, 10, 40, 100])
+def test_another_project_does_not_cost_a_take(x, ms):
+    """While it runs (None), and so long after its end: it belongs to the project it is finished in."""
+    x.set("trim:off", "slices:grid:4", "arm")
+    x.w.run(2000)
+    if ms is None:
+        x.w.box.set_project(0x22, "TWO")
+        x.w.run(700)
+        assert x.now()["samp"]["state"] == RECORDING
+        x.set("stop")
+    else:
+        x.set("stop")
+        x.w.run(ms)
+        x.w.box.set_project(0x22, "TWO")
+    s, (_, f) = x.whole()
+    assert s["error"] == "" and s["row"] == "A001" and len(f) >= 2000 * FRAME and s["nSlices"] == 4
+    assert all(q[0] - p[0] == PERIOD for p, q in zip(clicks(f), clicks(f)[1:]))
+    x.w.run(1000)
+    assert x.own() == []                                          # what the change was to tidy goes after it
+
+
 def test_a_very_short_one_is_whole(x):
     s, (_, f) = x.sample("trim:off", ms=0)
     assert len(f) == s["ms"] * FRAME + len(f) % FRAME and s["row"] == "A001"

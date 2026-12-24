@@ -355,7 +355,8 @@ void Sampler::texts(uint64_t now) {
   ran(exb_file_write(to, text, txt_n), now);
 }
 // Into the pools, the bank last shown; the instrument's row comes once its file is read
-void Sampler::add(bool playing) {
+void Sampler::add(uint64_t now, bool playing) {
+  if (!pools->ready()) return void(retry_at = now + kSoon);   // (another project's lists are being read)
   char to[128], line[200];
   int at = -1;
   path_of(to, sizeof to, "Samples", ".wav");
@@ -382,7 +383,7 @@ void Sampler::add(bool playing) {
 // ---- the step
 
 void Sampler::step(uint64_t now, bool playing) {
-  if (tidy && !stream && !job && !tidy_job) {
+  if (tidies() && !job) {
     tidy_job = exb_job(EXB_JOB_DELETE, kFolder, nullptr);
     if (tidy_job > 0) tidy = false;
     else tidy_job = 0;
@@ -399,13 +400,13 @@ void Sampler::step(uint64_t now, bool playing) {
   if (phase == kWork) work(now);
   else if (phase == kName) name_it(now);
   else if (phase == kClear || phase == kPlace) place(now);
-  else if (phase == kAdd) add(playing);
+  else if (phase == kAdd) add(now, playing);
   else texts(now);
 }
 uint32_t Sampler::due(uint64_t now) const {
   if (working() && phase != kHeld && !job) return now < retry_at ? (uint32_t)(retry_at - now) : 0;
   if (to_tell && (want != recmsg::kSampleArm || mine())) return 2000;
-  if ((tidy && !stream) || (state == kArmed && !stream)) return kSoon;
+  if (tidies() || (state == kArmed && !stream)) return kSoon;
   return live() ? kLook : ~0u;
 }
 
