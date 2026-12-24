@@ -78,6 +78,8 @@ def test_no_closes_it_and_the_box_can(x):
     x.glass.top(x.library)
     x.w.run(300)
     assert x.leds()[8] == BLUE and any(x.rows(*HEAD))
+    x.tell(b"PO\x07")                                             # its key again: out
+    assert x.wants()[-1] == 0
 
 
 def test_yes_makes_a_take_of_the_channels_the_trig_keys_chose(x):

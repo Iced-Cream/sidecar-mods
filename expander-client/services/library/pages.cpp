@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/library/pages.cpp - see pages.h.
+#include "pages.h"
+
+#include <string.h>
+
+#include "../common/box_keys.h"
+#include "../common/list_turn.h"
+#include "../common/rytm_font.h"
+#include "rec_page.h"
+#include "ui/page_keys.h"
+
+using namespace core;
+
+namespace {
+using pages::Page;
+
+// In upstream's order, which LEFT and RIGHT go through. NO goes to the first
+const Page* const kPages[] = {&rec_page::kPage};
+constexpr int kCount = sizeof kPages / sizeof kPages[0];
+
+constexpr int kFromMod = 0x3FFF;
+constexpr uint8_t kTrigLeds = 0x34;
+constexpr uint32_t kRepeatFirst = 400000, kRepeat = 80000, kRepeatEnd = 10000000;   // a key held (upstream's kRepeat*Ms)
+constexpr uint32_t kSoonest = 25000;         // between two pictures, whatever is pressed (upstream's kTickMs)
+
+box_keys::Table keys;
+uint64_t step_us;
+bool open_, func, shortcut;                  // shortcut: a key put the page up, and NO closes it
+bool leaving;                                // the box was asked to close it: the next time SIDECAR, unless another is asked for
+int at;                                      // the page, shown or to be when the box opens it
+bool fresh;                                  // it was not the one shown before
+bool drawn;                                  // it was, since: drawn_at
+uint64_t drawn_at;
+bool touched;                                // a key or a turn since the last picture
+int masked;                                  // what the last key mask was made from, -1 none
+uint8_t lit[16];
+bool lit_on;
+uint8_t held[32];                            // the keys whose release the page is told of, a bit each
+int rep_code;                                // the arrow it was told of that is still down, -1 none
+uint64_t rep_since, rep_next;
+
+// ---- the canvas, from the step to draw(): two and the newest whole one, handed over by one exchange a side
+ui::Canvas canvas[3];
+int back = 0, front = 1;                     // the step's, draw()'s
+int middle = 2;                              // the third; kNew: draw() has not had it
+constexpr int kNew = 4;
+bool any, owed;                              // one was handed over since the page opened; the runtime was not asked for draw() yet
+ui::Canvas last;                             // it
+
+const ui::ExtraPage& now_x() { return *kPages[at]->x; }
+bool alone(const ui::ExtraPage& x) { return x.off_ring || sc_streq(x.title, "POOL"); }   // (page_keys.h: only its key opens it)
+bool here(int i) { return !kPages[i]->x->shown || kPages[i]->x->shown(); }
+int find(const char* title) {
+  for (int i = 0; i < kCount; ++i)
+    if (!strcmp(kPages[i]->x->title, title)) return i;
+  return -1;
+}
+// Its place among the ring's pages, and how many those are, for the title bar's dots
+void place(int* page, int* n) {
+  *page = *n = 0;
+  for (int i = 0; i < kCount; ++i) {
+    if (i != at && (alone(*kPages[i]->x) || !here(i))) continue;
+    if (i == at) *page = *n;
+    ++*n;
+  }
+}
+
+void release() {
+  const ui::ExtraPage& x = now_x();
+  for (int c = 0; c < 256; ++c)
+    if (held[c >> 3] >> (c & 7) & 1 && x.key_up) x.key_up(c);
+  memset(held, 0, sizeof held);
+  rep_code = -1;
+}
+void go(int i, bool by_key) {
+  shortcut = by_key;
+  if (i == at) return;
+  if (open_) {
+    release();
+    if (kPages[at]->left) kPages[at]->left();
+  }
+  at = i, fresh = open_;
+  if (open_ && kPages[at]->opened) kPages[at]->opened();
+}
+void ring(int dir) {
+  int i = at;
+  do i = (i + dir + kCount) % kCount;
+  while (i != at && (alone(*kPages[i]->x) || !here(i)));
+  go(i, false);
+}
+
+// The keys the page takes: upstream's catch mask (send_mask). FUNC comes too, for a turn's
+void mask() {
+  const ui::ExtraPage& x = now_x();
+  const uint16_t trigs = x.trigs_now ? x.trigs_now() : 0;
+  const uint8_t encs = x.encs_now ? x.encs_now() : x.encs;
+  const bool updown = !alone(x) || x.updown;
+  const int want = trigs | encs << 16 | updown << 24;
+  if (want == masked) return;
+  uint8_t m[box_keys::kKeys / 8] = {};
+  for (int k = 0; k < box_keys::kKeys; ++k) {
+    const int c = keys.code[k];
+    const bool on = c == box_keys::kNone                          ? false
+                    : c < 16                                      ? trigs >> c & 1
+                    : c >= box_keys::kPush && c <= box_keys::kPush + 8 ? c < box_keys::kPush + 8 && encs >> (c - box_keys::kPush) & 1
+                    : c == box_keys::kUp || c == box_keys::kUp + 1 ? updown
+                                                                  : true;
+    if (on) m[k >> 3] |= (uint8_t)(1u << (k & 7));
+  }
+  if (exb_keys(m, sizeof m, 1) == 0) masked = want;
+}
+void leds(bool on) {
+  uint8_t b[3 + 16] = {kTrigLeds, 1, 1};
+  if (on && now_x().leds_now && now_x().leds_now(b + 3)) {
+    if ((!lit_on || memcmp(lit, b + 3, 16)) && exb_tell(b, sizeof b) == 0) memcpy(lit, b + 3, 16), lit_on = true;
+  } else if (lit_on) {
+    b[2] = 0;
+    if (exb_tell(b, 3) == 0) lit_on = false;
+  }
+}
+
+void press(int code) {
+  const int was = at;
+  const ui::ExtraPage& x = now_x();
+  if (x.key && x.key(code)) {
+    if (at != was || !open_) return;
+    if (x.key_up) held[code >> 3] |= (uint8_t)(1u << (code & 7));
+    const bool arrow = code == box_keys::kUp || code == box_keys::kUp + 1;
+    if (code == box_keys::kRight || code == box_keys::kRight - 1 || (arrow && x.updown && !x.key_up)) rep_code = code, rep_since = step_us, rep_next = step_us + kRepeatFirst;
+    return;
+  }
+  const bool next = code == box_keys::kRight || code == box_keys::kUp + 1 || code == box_keys::kPage;   // (UP is Sidecar's key)
+  if (next || code == box_keys::kRight - 1) {
+    if (!alone(x)) ring(next ? 1 : -1);
+  } else if (code == box_keys::kNo) {
+    if (shortcut || at == 0) ui::remote_request(false);
+    else go(0, false);
+  }
+}
+void key(int code, bool down) {
+  if (code == box_keys::kFunc) func = down;
+  touched = true;
+  if (code == rep_code || down) rep_code = -1;
+  if (down) return code == box_keys::kFunc ? (void)0 : press(code);
+  if (held[code >> 3] >> (code & 7) & 1) {
+    held[code >> 3] &= (uint8_t)~(1u << (code & 7));
+    if (now_x().key_up) now_x().key_up(code);
+  }
+}
+void repeat() {
+  if (rep_code < 0 || step_us < rep_next) return;
+  const int was = at;
+  if (step_us - rep_since >= kRepeatEnd || !now_x().key(rep_code) || at != was) return (void)(rep_code = -1);
+  rep_next = step_us + kRepeat, touched = true;
+}
+
+void hand_over() {
+  const ui::Canvas& c = canvas[back];
+  if (!any || memcmp(c.fb, last.fb, sizeof c.fb) || memcmp((const void*)c.txt, (const void*)last.txt, sizeof c.txt)) {
+    memcpy(last.fb, c.fb, sizeof c.fb), memcpy((void*)last.txt, (const void*)c.txt, sizeof c.txt);
+    back = __atomic_exchange_n(&middle, back | kNew, __ATOMIC_ACQ_REL) & 3;
+    any = owed = true;
+  }
+  if (owed) owed = exb_page_dirty() != 0;    // (after the exchange: draw() may run at once)
+}
+}  // namespace
+
+namespace core {
+uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
+namespace ui {
+bool remote_open() { return open_; }
+const char* remote_page_title() { return open_ ? now_x().title : nullptr; }
+void remote_request(bool on) {
+  if (on == open_) return;
+  leaving = !on;
+  exb_page(on);
+}
+void remote_show_page(const char* title) {
+  const int i = find(title);
+  if (i < 0) return;
+  go(i, i != 0 && !(open_ && sc_streq(now_x().title, "MENU")) && !sc_streq(title, "MENU"));   // (from the MENU, NO goes to SIDECAR)
+  touched = true;
+  remote_request(true);
+}
+}  // namespace ui
+}  // namespace core
+
+namespace pages {
+const Page* shown() { return open_ ? kPages[at] : nullptr; }
+
+void begin() {
+  open_ = func = shortcut = leaving = owed = fresh = drawn = touched = lit_on = any = false;
+  at = 0, masked = rep_code = -1, step_us = exb_now();
+  memset(held, 0, sizeof held);
+  keys.reset();
+}
+
+bool event(const struct exb_event& e) {
+  switch (e.type) {
+    case EXB_EV_PAGE:
+      if (e.b && !open_) {
+        open_ = true, drawn = any = false;
+        if (kPages[at]->opened) kPages[at]->opened();
+      }
+      if (!e.b && open_) {                   // covered or closed: what is held is let go
+        release(), leds(false);
+        if (kPages[at]->left) kPages[at]->left();
+        open_ = func = false;
+        if (leaving) at = 0, shortcut = leaving = false;
+      }
+      return true;
+    case EXB_EV_KEY:
+      if (open_ && e.a < (uint32_t)box_keys::kKeys && keys.code[e.a] != box_keys::kNone) key(keys.code[e.a], e.b != 0);
+      return true;
+    case EXB_EV_ENCODER: {
+      const ui::ExtraPage& x = now_x();
+      if (open_ && x.enc && e.a < 8 && (x.encs_now ? x.encs_now() : x.encs) >> e.a & 1) x.enc((int)e.a, (int)(int32_t)e.b, func), touched = true;
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
+  if (who != kFromMod) return false;
+  if (n >= 3 && d[0] == 'P' && d[1] == 'O') {
+    for (int i = 0; i < kCount; ++i)
+      if (d[2] && kPages[i]->code == d[2] && here(i)) {
+        if (open_ && i == at) ui::remote_request(false);
+        else ui::remote_show_page(kPages[i]->x->title);
+        break;
+      }
+    return true;
+  }
+  if (n < 2 || d[0] != rytm_font::kOp || d[1] != 1) return false;
+  if (rytm_font::take(d + 2, (int)n - 2)) any = false, touched = true;   // the page again, in it
+  return true;
+}
+
+void step(uint64_t now) {
+  step_us = now;
+  if (keys.reading()) keys.read();
+  else mask();
+  if (!open_) return;
+  repeat();
+  const Page& p = *kPages[at];
+  if (p.step) p.step(now);
+  if (!open_ || &p != kPages[at]) return;    // (the next step has the other one)
+  leds(true);
+  if (drawn && now - drawn_at < (fresh || touched ? kSoonest : p.frame)) return;
+  int page, n;
+  place(&page, &n);
+  p.x->draw(canvas[back], page, n, (uint32_t)(now / 1000));
+  drawn = true, fresh = touched = false, drawn_at = now;
+  hand_over();
+}
+
+uint32_t due(uint64_t now) {
+  if (keys.reading() || masked < 0) return 10000;
+  if (!open_) return ~0u;
+  if (!drawn) return 0;
+  const uint32_t every = fresh || touched ? kSoonest : kPages[at]->frame, gone = (uint32_t)(now - drawn_at);
+  uint32_t t = gone >= every ? 0 : every - gone;
+  if (rep_code >= 0) {
+    const uint32_t r = rep_next > now ? (uint32_t)(rep_next - now) : 0;
+    if (r < t) t = r;
+  }
+  return t;
+}
+
+void draw(const struct exb_canvas* c) {      // beside the steps
+  if (!rytm_font::fits(*c)) return;
+  if (__atomic_load_n(&middle, __ATOMIC_ACQUIRE) & kNew) front = __atomic_exchange_n(&middle, front, __ATOMIC_ACQ_REL) & 3;
+  rytm_font::show(canvas[front], *c);
+}
+}  // namespace pages
