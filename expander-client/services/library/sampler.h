@@ -59,6 +59,10 @@ struct Sampler {
   uint32_t messages() const { return heard_n; }     // how many came
   // The take cut to `len` frames from this one on (exb_block's frames), once it is over; for a take without trim
   void cut(uint64_t from, uint32_t len) { cut_from = from, cut_len = len; }
+  // For the SAMPLE page: the settings of the next take, and upstream's status
+  const Config& config() const { return cfg; }
+  void configure(const Config& c) { cfg = c, changed = true; }
+  void status(core::samp::Status* s) const;
   struct Status {
     uint8_t state, seq;                   // seq: the take's
     const char *wav, *row, *error;

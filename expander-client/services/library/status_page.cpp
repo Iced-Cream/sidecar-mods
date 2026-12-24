@@ -125,6 +125,7 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   for (int k = 0; k < 5; ++k) now_.ip |= (uint32_t)(a[k] & 127) << (7 * k);
   return true;
 }
+uint8_t machine_of(int voice) { return now_.machine[voice & 7]; }
 const pages::Page kSidecar = {&kSidecarX, 10, 200000, nullptr, nullptr, nullptr};
 const pages::Page kSystem = {&kSystemX, 0, 200000, nullptr, nullptr, nullptr};
 }  // namespace status_page

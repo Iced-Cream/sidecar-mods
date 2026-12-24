@@ -163,9 +163,10 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | --- | --- |
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
+| UP + T11 | SAMPLE; again: AUTO, the auto sampler |
 | UP + T12, UP + T13 | PROJECT and POOL, once Library has them; until then nothing opens |
 
-The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12, T13 and T14 still open pages and set no step.
+The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
 
@@ -246,7 +247,7 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
 is 40: when the Pi has no room it goes before any track does.
 
-**Not there yet**: the pages of the sampler, of the auto sampler and of CHOP.
+**Not there yet**: the pages of CHOP.
 
 ## Track OUT (`trackout.c`)
 

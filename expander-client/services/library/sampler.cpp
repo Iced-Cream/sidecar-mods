@@ -482,6 +482,14 @@ int Sampler::command(const char* line, char* o, int cap) {
   if (error[0]) put(", error: %s", error);
   return ok ? 1 : -1;
 }
+void Sampler::status(core::samp::Status* s) const {
+  *s = core::samp::Status();
+  s->state = shown(), s->cfg = run, s->bpm = (float)tempo_now() / 10.0f;
+  if (raw) return;
+  s->frames = frames, s->peak = peak, s->level = level, s->slices = t.slices, s->gain_db = t.gain_db;
+  txt::copy(s->take, sizeof s->take, take), txt::copy(s->wav, sizeof s->wav, wav);
+  txt::copy(s->row, sizeof s->row, row), txt::copy(s->error, sizeof s->error, error);
+}
 void Sampler::json(txt::Out* o) {
   const Config& c = shown() == kIdle ? cfg : run;
   char b[320];

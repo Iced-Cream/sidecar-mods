@@ -28,6 +28,9 @@
 //                                                  it is missing the voice drops it and asks again)
 //   'M' 'X' u16 row                                it is taken back (its samples may leave the pool)
 //   'M' 'A' u16 row, u8 state                      the answer to 'M' 'W': 0 no instrument in the row, 1 on its way, 2 here
+//   'M' 'P' u16 row, u8 key, u8 velocity            heard from a page: this row's instrument, every knob in its middle; a note that
+//                                                  comes first waits for it. Until velocity 0, or the track's own next trig: then
+//                                                  the voice has its own knobs again
 //   'S' 'N'                                        a new LIBRARY: the voice's instruments no longer count
 // To LIBRARY:
 //   'M' 'W' u16 row, u8 here                       the row INST has (0 none) and whether its instrument is here: at each new
@@ -126,6 +129,8 @@ struct Multi {
   Instrument* inst;                       // [slots]
   int slots;
   float p[16];
+  bool guest;                             // p is 'M' 'P''s, and `own` the voice's
+  float own[16];
   bool trig_seen;
   int row;                                // the row INST has
   int cur;                                // its instrument, -1 not here
@@ -144,9 +149,31 @@ struct Multi {
     memset((void*)this, 0, sizeof *this);
     sh = s, inst = in, slots = n;
     cur = next = -1, rnd = 22222;
+    middle();
+    head.g = 1.0f;
+  }
+  void middle() {
+    memset(p, 0, sizeof p);
     p[1] = 127, p[2] = 100;
     for (int k = 4; k < 10; ++k) p[k] = 64;
-    head.g = 1.0f;
+  }
+  // ---- heard from a page
+  void hear(int r, int key, int vel) {
+    if (!vel) return leave();
+    if (!guest) memcpy(own, p, sizeof own), guest = true;
+    middle();
+    p[0] = (float)((r - 1) % 127 + 1) + (float)((r - 1) / 127 * 16) / 128.0f;
+    select();
+    pend = false;
+    if (cur >= 0) trig(key, vel);
+    else pend = ask = true, pend_note = (uint8_t)key, pend_vel = (uint8_t)vel, pend_frames = 0;
+  }
+  void leave() {
+    if (!guest) return;
+    guest = pend = false;
+    release_voice(false);
+    memcpy(p, own, sizeof p);
+    select();
   }
   // ---- the instruments
   int find(int r) const {
@@ -164,6 +191,7 @@ struct Multi {
   void msg(int, const uint8_t* d, int n) {
     if (!n) return (void)(ask = row != 0);   // one the runtime had no room for: LIBRARY sends what is not here
     if (n == 2 && d[0] == 'S' && d[1] == 'N') {
+      leave();
       for (int k = 0; k < slots; ++k) inst[k].row = 0;
       cur = next = -1, ask = row != 0;
       return;
@@ -216,6 +244,9 @@ struct Multi {
         next = -1;
         break;
       }
+      case 'P':
+        if (n >= 6) hear(r, d[4] & 127, d[5] & 127);
+        break;
       case 'X':
         for (int k = 0; k < slots; ++k)
           if (inst[k].row == r) {
@@ -367,15 +398,17 @@ struct Multi {
   void event(const svc::Ev& e) {
     switch (e.type) {
       case EXB_EV_PARAM:
-        if (e.a < 16) p[e.a] = (float)e.b / 128.0f;
+        if (e.a < 16) (guest ? own : p)[e.a] = (float)e.b / 128.0f;
         break;
       case EXB_EV_TRIG:
         trig_seen = true;
+        leave();
         select();
         if (cur >= 0) trig(e.a & 127, (int)e.b);
         else if (row) pend = ask = true, pend_note = (uint8_t)(e.a & 127), pend_vel = (uint8_t)e.b, pend_frames = 0;
         break;
       case EXB_EV_RELEASE:
+        if (guest) break;
         pend = false;
         release_voice(p[3] >= 64);
         break;
@@ -506,7 +539,7 @@ struct Multi {
   bool render(int16_t* l, int16_t* r, bool st) {
     if (pend) {
       if (cur >= 0) pend = false, trig(pend_note, pend_vel);
-      else if ((pend_frames += kN) > kLate) pend = false;
+      else if ((pend_frames += kN) > kLate && !guest) pend = false;
     }
     tell();
     float a[kN] = {0}, b[kN] = {0};

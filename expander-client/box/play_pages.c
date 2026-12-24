@@ -34,7 +34,7 @@
 #define PL_P_TRIG 21                    /* the same keys in the profile's codes (expander-core box/ar2/profile.toml) */
 #define PL_P_T6 5
 #define PL_P_UP 29
-#define PL_UP_TRIGS (1u << 5 | 1u << 6 | 1u << 9 | 1u << 11 | 1u << 12 | 1u << 13)   /* UP + T6, T7, T10, T12, T13, T14: pages (status.c, modulation.c) */
+#define PL_UP_TRIGS (1u << 5 | 1u << 6 | 1u << 9 | 1u << 10 | 1u << 11 | 1u << 12 | 1u << 13)   /* UP + T6, T7, T10 to T14: pages (status.c, modulation.c) */
 #define PL_CODE_SONG 6                  /* 49 01 */
 #define PL_CODE_FILL 16
 #define PL_FONT_FIRST 0x20

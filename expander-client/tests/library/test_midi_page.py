@@ -12,7 +12,7 @@ from test_library_pages import Pages
 pytestmark = needs_c
 FADER, A, B, QP, ALL = range(5)
 NAMES = ["LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN"]
-TO_MIDI = 8                                                       # its row in the MENU
+TO_MIDI = 10                                                      # its row in the MENU
 RYTM, USB = 0x7D, 2
 
 

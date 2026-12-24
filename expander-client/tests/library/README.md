@@ -24,6 +24,8 @@ box pool, is checked by sound in `../pool`.
   the playback as the box hears it. The simulated card is never slow or full.
 - `test_rec_page.py` has the REC page on the box's screen, with a model of the Rytm's end (expander-runtime `tests/test_screen.py`): the
   keys and turns, a take and a playback made with them, the LEDs, the meters, opening and closing. How the page looks is upstream's own code.
+- `test_samp_pages.py` has SAMPLE and AUTO: their pictures against 0.5.3's, their knobs and keys, a run from the page, and its instrument
+  heard on a MULTISAMPLE track.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.

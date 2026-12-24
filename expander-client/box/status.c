@@ -2,10 +2,10 @@
 /* box/status.c - the pages Library draws on the Rytm (port plan WP6.1), included by sidecar.c after midi.c: their shortcuts and
  * what the SIDECAR and SYSTEM pages show of the Rytm's side.
  *
- * Replaces, for the expander, of upstream 0.5.3's remote UI (sidecar-mods a24720d mods/0026-remote-ui): UP + YES, UP + T10,
- * T12 and T13 (49 01), and what its host knew of the tracks' machines (33). recorder.c opens and closes the page; which of
+ * Replaces, for the expander, of upstream 0.5.3's remote UI (sidecar-mods a24720d mods/0026-remote-ui): UP + YES, UP + T10 to
+ * T13 (49 01), and what its host knew of the tracks' machines (33). recorder.c opens and closes the page; which of
  * them shows is Library's (services/library/pages.h), so a shortcut says its page's number each time, and the number of the page
- * that shows closes it.
+ * that shows closes it (SAMPLE's: AUTO).
  *
  *   to Library:  'P' 'O' code                    a page, by upstream's number
  *                'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address      services/library/status_page.h
@@ -15,6 +15,7 @@
 #define ST_P_YES 31                     /* the profile's codes (expander-core box/ar2/profile.toml); T1 is 0 */
 #define ST_CODE_REC 7
 #define ST_CODE_SIDECAR 10
+#define ST_CODE_SAMPLE 11               /* again while it shows: AUTO */
 #define ST_CODE_PROJECT 12
 #define ST_CODE_POOL 13
 #define ST_VOICES (TRK_VOICES)
@@ -28,7 +29,7 @@ static void st_page(uint8_t code) {     /* the core eats both keys */
 }
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
 #define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_page }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
-                     ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
+                     ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
 /* The Expander menu's row of the mod: SIDECAR, or the page of Library's that shows */
 #define ST_PAGE { "SIDECAR", XN_MENU, XN_BOX, 0, 0, &rec_page }
 

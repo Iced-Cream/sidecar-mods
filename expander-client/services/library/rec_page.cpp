@@ -86,11 +86,10 @@ void state(const recorder::Recorder& r) {
   ui::remote_rec(i);
   fx_in = s.fx;
 }
-void opened() { metered = false; }
 void step(uint64_t now) {
   step_us = now;
   requests(*rec_);
-  if (!metered || now - meters_at >= kMeters) metered = rec_->meters(), meters_at = now;
+  rec_page::meters(now);
   state(*rec_);
 }
 }  // namespace
@@ -154,8 +153,13 @@ void Meters::draw(Canvas& c, int y, int h, int slot0) const {
 }  // namespace core
 
 namespace rec_page {
-const pages::Page kPage = {&ui::kRecPage, 7, kFrame, opened, nullptr, ::step};
+const pages::Page kPage = {&ui::kRecPage, 7, kFrame, rec_page::opened, nullptr, ::step};
 
+void opened() { metered = false, memset(peak, 0, sizeof peak); }   // (what an earlier page left)
+
+void meters(uint64_t now) {
+  if (!metered || now - meters_at >= kMeters) metered = rec_->meters(), meters_at = now;
+}
 void begin(recorder::Recorder* r) {
   rec_ = r, step_us = exb_now(), metered = false, meters_at = 0;
   rec_error[0] = play_error[0] = 0;
