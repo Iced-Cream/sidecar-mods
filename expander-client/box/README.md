@@ -193,8 +193,8 @@ reads stock's own position of it and says it when it changes, at most once in 8 
 The header says it for a second: `A FRQ 67 >64`, the lock and how it stands to the kit's value. PAGE alone, and PAGE with any other key, are stock's: its press waits
 until PAGE is let go, another key comes or 300 ms are over. SEQ mode and Sidecar's own pages keep PAGE.
 
-NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample), SEND FX and AMPLITUDE 2, a machine's knob that does nothing. On the last two core-ar2
-takes the turn for one of theirs, so the project counts as changed and LIVE RECORDING records the value the knob has.
+NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
+Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
 0.5.3 locks from its INSERT and MASTER pages as well; the port has those from the expander's page of INSERT OUT, which does not lock yet.
 
 ## The recorder (`recorder.c`)

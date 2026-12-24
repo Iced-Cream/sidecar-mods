@@ -93,9 +93,10 @@ static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
 #define MD_QP_STAMP sc_qp_stamp
 #define MD_QP_MUTED sc_qp_muted
 /* scene_lock.c's: a parameter's word is its id here but for the SRC records the tests turn, and what the view's kit has */
-static int sc_codes[1024], sc_view_value;
+static int sc_codes[1024], sc_view_value, sc_knob_id;
 static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
 static int32_t sl_value(void *view, int32_t id) { (void)view; (void)id; return sc_view_value; }
+static int32_t sl_knob(int k) { (void)k; return sc_knob_id; }
 #define SL_CODE(id) sl_code(id)
 static char sc_line[20];
 static int sc_redraws;
@@ -415,7 +416,10 @@ int sc_md_line(const char *text) {
 int sc_page_turn(int id, int code, int v, int delta) {
   if (id > 0 && id < 1024) sc_codes[id] = code + 1;
   sc_view_value = v;
-  return sl_block.first <= id && id <= sl_block.last && sl_block.delta(0, id, delta, 0) ? 1 : sl_turn(0, id, delta, 0);
+  int32_t ev[6] = { 0, 0, 0, 0, delta / 256, 0 };
+  sc_knob_id = id;
+  if (sl_enc(0, ev)) return 1;
+  return id > PARAM_STOCK_LAST ? 0 : sl_turn(0, id, delta, 0);   /* a mod's own: its core_params entry's */
 }
 int sc_push(int id, int code, int knob, int flags) {
   if (id > 0 && id < 1024) sc_codes[id] = code + 1;

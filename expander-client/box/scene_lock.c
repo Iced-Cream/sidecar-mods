@@ -14,9 +14,9 @@
  * It answers with a line for the header, 5A 01 08 n text, which stays a second.
  *
  * PAGE alone is stock's: its press waits until it is let go, another key comes or 300 ms are over. Upstream's two
- * detours are core-ar2's events here, std_param_turn and ev_knob_key. The knobs that are a mod's (sl_block) never reach the
- * first, so an entry of core_params before theirs holds them still. core-ar2 takes that for a turn of theirs: the
- * project counts as changed, and LIVE RECORDING records the value the knob has.
+ * detours are core-ar2's events here, std_param_turn and ev_knob_key. The knobs that are a mod's never reach the first:
+ * sl_enc stops their turns at the encoder, before core-ar2 asks core_params (the linker lets no entry of ours there have their
+ * ids, and a turn taken there would mark the project as changed).
  *
  * Not lockable, as upstream: the TRIG page, a mod's own pages (SEND FX, AMPLITUDE 2) and what picks a thing from a list (a table, a
  * patch, a sample), which a fader would sweep through. Not here: INSERT OUT, a page of the expander's.
@@ -39,6 +39,12 @@ typedef void *(*sl_set_fn)(void *, int32_t);
 static int32_t sl_value(void *view, int32_t id) {       /* what the view's kit has, 8.8: the FX track's too */
   void *set = ((sl_set_fn)SL_CALL(view, 160))(view, -1);
   return ((sl_get_fn)SL_CALL(set, 0x28))(set, id);
+}
+/* the parameter knob k has on the page on top, as stock's own knob set looks it up (0026's design.md, "ms"); 0 none. Only a
+   parameter page has stock's key handler for one at vtable +12 */
+static int32_t sl_knob(int k) {
+  void *view = core_top_view();
+  return view && SL_CALL(view, 12) == 0x4003a544u ? ((sl_get_fn)SL_CALL(view, 156))(view, k) : 0;
 }
 #endif
 
@@ -202,13 +208,14 @@ int sl_turn(void *view, int32_t id, int32_t delta, int32_t knob) {   /* ev_param
   sl.turn += delta;
   return 1;
 }
-static int sl_blocked(void *view, int32_t id, int32_t delta, int32_t func) {
-  (void)view; (void)id; (void)delta; (void)func;
-  if (!sl.side) return 0;
+int32_t sl_enc(void *brain, void *ev);
+int32_t sl_enc(void *brain, void *ev) {                 /* before every other of the mod's: order 3. A..H */
+  int k = ((const int32_t *)ev)[3];
+  (void)brain;
+  if (!sl.side || k < 0 || k > 7 || sl_knob(k) <= PARAM_STOCK_LAST) return 0;
   sl_say("NOT LOCKABLE");
   return 1;
 }
-const struct core_param sl_block = { PARAM_STOCK_LAST + 1, 0x7fff, 0, sl_blocked, 0 };   /* first of core_params */
 
 int sl_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held);
 int sl_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held) {   /* ev_knob_key */

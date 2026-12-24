@@ -151,6 +151,11 @@
   },
   {
    "event": "ev_enc",
+   "fn": "sl_enc",
+   "order": 3
+  },
+  {
+   "event": "ev_enc",
    "fn": "pl_enc",
    "order": 4
   },
@@ -576,19 +581,6 @@
      0,
      "abs32",
      "sym:sm_page2",
-     0
-    ]
-   ]
-  },
-  {
-   "to": "core_params",
-   "order": 1,
-   "data": "00000000",
-   "relocs": [
-    [
-     0,
-     "abs32",
-     "sym:sl_block",
      0
     ]
    ]
