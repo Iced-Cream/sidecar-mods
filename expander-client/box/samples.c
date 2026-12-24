@@ -206,10 +206,11 @@ static int sm_word(const uint8_t *snd, int i) {
   else w = *(const uint16_t *)(snd + SC_LIVE_WORD(i));
   return w < 0 ? 0 : w;
 }
-/* the range of a knob with a bank in its fraction: index 0 to 127 of the bank word i is in */
+/* the range of a knob with a bank in its fraction: index 0 to 127 of the bank word i is in. The default is bank A's: stock reads it
+   while the word may still be the machine's before */
 static const struct core_knob_face *sm_banked(struct core_knob_face *f, const uint8_t *snd, int i, int def) {
   int bank = sm_word(snd, i) & 0xe0;
-  f->min = bank; f->max = 127 << 8 | bank; f->def = def << 8 | bank;
+  f->min = bank; f->max = 127 << 8 | bank; f->def = def << 8;
   return f;
 }
 static int sm_mode(const uint8_t *snd) { return sc_zone(sm_word(snd, 20) & ~0xff, 7); }   /* DSP SAMPLE's mode */

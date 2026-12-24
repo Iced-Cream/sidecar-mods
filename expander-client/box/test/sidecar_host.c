@@ -479,11 +479,19 @@ int core_sample_list_close(int32_t t, int32_t put_back) {
 }
 /* a set reaches the sound's own words later (here never): only this gives it */
 int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned)i) & 0xffff; }
+static void sc_first_default(int t, int m) {            /* and stock's defaults: P1's, for a machine whose face has it */
+  const struct core_knob_face *f;
+  int k;
+  for (k = 0; k < SC_NMACH; k++)
+    if (SC_SLOT(k) == m && sc_entries[k] && sc_entries[k]->fns && sc_entries[k]->fns->face && (f = sc_entries[k]->fns->face(1, 0)) != 0)
+      core_param_set(t, 10, f->def, 0);
+}
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
   sc_kit_sounds[t] = (uint8_t *)core_current_kit_item() + 42 + 152 * t;
   mi_machine(1, 0, m, t);
   usr_machine(1, 0, m, t);
   fc_machine(t, m);
+  sc_first_default(t, m);
   mi_machine(0, 0, m, t);
   usr_machine(0, 0, m, t);
 }
