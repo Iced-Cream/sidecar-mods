@@ -239,3 +239,18 @@ def test_multisample_plays_an_instrument_of_the_card(w):
     assert pitch(sounding(plays(w, MSAMP))) == pytest.approx(HZ, rel=0.02), why(w)
     w.sim.run(1500)
     assert pitch(sounding(plays(w, MSAMP, note=72, ms=400))) == pytest.approx(2 * HZ, rel=0.02)
+
+
+def test_chops_editor_has_the_sample_before_the_first_trig(w):
+    """Its page is the same before the track has ever played and after: the slices, and not NO SAMPLE ON SRC."""
+    fill(w, 1, "steps")
+    four(w, CHOP)
+    w.lib.fc_word(SD, 10, 1 << 8)                                 # SRC, turned to A001
+    w.sim.run(1500)
+    for flags in (1, 16):                                         # a push of C, and its release
+        assert w.lib.sc_push(w.lib.sc_src_id(CHOP, 2), 0, 2, flags)
+    w.sim.run(2500)
+    before = w.pic()
+    assert peak(w.pi.heard(0)[SD_VOICE]) < QUIET                  # it has not played
+    plays(w, CHOP, ms=3000)
+    assert w.pic() == before and any(before), why(w)

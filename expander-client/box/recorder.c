@@ -206,6 +206,7 @@ void rec_tick(void *ctrl) {
   (void)ctrl;
   if (!sc_decl.on) return;
   smp_routes();
+  smp_src();
   rec_routes();
   if (rec.lib != lib.inst) {
     rec_gone();

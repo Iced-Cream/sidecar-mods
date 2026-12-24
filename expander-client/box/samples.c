@@ -23,7 +23,7 @@
  *   49       SRC SLC TUNE MRPH SEED NBR VEL LEV     STUT SLEN TAPE TTIM / ATK DEC DIR LOOP
  *   52       INST VEL LEV RTRG ATK DEC SUS REL      TUNE FINE STRT LOOP / CHD INV SPR VOI
  *
- * Two of them hear the Rytm: smp_routes, at the end.
+ * Two of them hear the Rytm (smp_routes), and CHOP knows its SRC before it plays (smp_src): at the end.
  */
 #define SM_DSPS 45
 #define SM_SAMPLER 43
@@ -281,5 +281,36 @@ static void smp_routes(void) {
       sc_routes[SM_ROUTE + SM_INS * t + k].gain = XW_GAIN_UNITY;
       trk_route(SM_ROUTE + SM_INS * t + k, k < 2 ? in : all, ch, to);
     }
+  }
+}
+
+/* --- CHOP's SRC before the first trig ---------------------------------------------------------------------------------------- *
+ * A voice hears its track's knobs from the audio side, which knows none before the voice first plays. CHOP's has its sample and
+ * map in as soon as SRC names one, as on 0.5.3, so that its editor shows them: P1 goes from here, when the sound's word changes or
+ * the track gets another instance. A trig carries all its values, so a step's lock stays the trig's. From rec_tick. */
+static struct { uint16_t inst, word; } smp_told[XR_TRACKS];
+static void smp_src_again(void) {
+  int t;
+  for (t = 0; t < XR_TRACKS; t++) smp_told[t].inst = XW_NONE14;
+}
+static uint16_t smp_inst(int t, int m) {                /* track t's instance of machine m, XW_NONE14 while it has none */
+  const struct xl_req *r = &sc_reqs[t];
+  int k;
+  if (!(r->st & XL_REQ_GRANTED) || r->st & (XL_REQ_DUE | XL_REQ_ASKING)) return XW_NONE14;
+  for (k = 0; k < r->nparts; k++) if (r->parts[k].item == sc_machines[m].item && r->g_count[k]) return r->g_first[k];
+  return XW_NONE14;
+}
+static void smp_src(void) {
+  int t;
+  for (t = 0; t < XR_TRACKS; t++) {
+    int chop = sm_machine(sm_sound(t)) == SM_CHOP, w = chop ? core_param_word(t, 10) : -1;      /* P1: index 9 is P8 */
+    uint16_t v = (uint16_t)(w >> 1 & 0x3fff), inst = w < 0 ? XW_NONE14 : smp_inst(t, SC_CHOP);
+    uint8_t out[16];
+    struct xw_box_param p = { inst, XW_NONE14, 0, 1, &v };
+    if (inst == XW_NONE14) { smp_told[t].inst = XW_NONE14; continue; }
+    if (inst == smp_told[t].inst && v == smp_told[t].word) continue;
+    if (!xl_send(&xb_link, out, xw_enc_box_param(out, sizeof out, &p))) return;                 /* no room: the next tick */
+    smp_told[t].inst = inst;
+    smp_told[t].word = v;
   }
 }

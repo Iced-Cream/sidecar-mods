@@ -408,7 +408,9 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 - **CHOP and the sequencer.** A trig of the Rytm's plays slice SLC and the notes above 60 the ones after it. A step of Play's plays
   the slice of its note, and a step's notes are a chord of slices (Play sets the service's LANE around them), as on 0.5.3.
 - **CHOP's slice editor** opens with a push of B to H on the track's SRC page (`st_push` in `status.c`), as on 0.5.3; A keeps its
-  list, and with a trig or a pad held a push is stock's, which clears a lock. Library draws it, and with it goes everything the
+  list, and with a trig or a scene's or performance's pad held a push is stock's, which clears a lock there. A pad that only plays
+  its track changes nothing: the push opens the editor, as on 0.5.3. The voice is told SRC before its first trig too (`smp_src` in
+  `samples.c`), so the editor has the sample on a track that has not played yet. Library draws it, and with it goes everything the
   editor does, RESAMPLE's question too (`services/README.md`, "CHOP's slice editor"). Without Library the push shows stock's knob name.
   RSET, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 

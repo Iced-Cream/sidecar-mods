@@ -182,6 +182,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
   (void)x; (void)mod; (void)turn;
   sfx_again();
   trk_again();
+  smp_src_again();
   pl_live();
   usr_again();
   rec_again();
