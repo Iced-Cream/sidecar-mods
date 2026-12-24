@@ -225,8 +225,11 @@ static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
   return 1;
 }
 
+static volatile uint8_t trk_rest;                       /* trk_block found nothing to do: until the kit changes, a look or a hit */
+
 /* struct xr_mod's `hit`: ahead of a note, or as the track goes to a kit without Sidecar's machines */
 static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
+  trk_rest = 0;
   if (on) return trk_adopt(t, 1, first, n) ? XR_HIT_DONE : XR_HIT_LATER;
   if (trk[t].inst == XW_NONE14) return XR_HIT_CORE;     /* the voice goes straight to its track, or nowhere */
   return trk_close(t) ? XR_HIT_DONE : XR_HIT_LATER;
@@ -240,9 +243,10 @@ void trk_block(uint32_t pre) {
   static int32_t was = -1;
   static uint32_t since;
   int32_t kit = TRK_AUDIO_KIT();
-  int k, t, settled;
+  int k, t, settled, rest = 1;
   if (!pre || !sc_decl.on || xl_state(&xb_link) != XL_OPEN) return;
-  if (kit != was) { was = kit; since = core_block; }
+  if (kit != was) { was = kit; since = core_block; trk_rest = 0; }
+  if (trk_rest) return;
   /* stopped: the next note may be a keyboard's, which the box does not see */
   settled = !core_transport() && core_block - since > TRK_STOPPED;
   for (k = 0; k < XR_TRACKS; k++) {
@@ -251,7 +255,7 @@ void trk_block(uint32_t pre) {
     t = at;
     at = (uint8_t)(at + 1 < XR_TRACKS ? at + 1 : 0);
     if (trk[t].inst == XW_NONE14 && !trk[t].member) continue;
-    if (trk[t].shut && (xr_away(t) || (trk_silent(t) && !trk[t].due))) { trk[t].look = 0; continue; }
+    if (trk[t].shut && (xr_away(t) || (trk_silent(t) && !trk[t].due))) { trk[t].look = rest = 0; continue; }
     fresh = trk[t].shut || trk[t].kit != kit;
     if (!fresh && !trk[t].look) continue;
     /* A new kit's values wait for its first note, unless nothing can ring on: a fresh service; or no trig will come: Play
@@ -259,6 +263,7 @@ void trk_block(uint32_t pre) {
     mine = trk[t].shut || trk[t].adopt || trk[t].due || trk[t].kit < 0 || settled || pl_sequences(t) || trk[t].late;
     if (fresh && !mine) {
       trk[t].late = !xr_old_kit(t);
+      rest = 0;
       continue;
     }
     trk[t].look = 0;
@@ -266,6 +271,7 @@ void trk_block(uint32_t pre) {
     if (!trk_adopt(t, 0, (uint16_t)m, (uint8_t)(m >> 16))) trk[t].look = 1;
     return;
   }
+  trk_rest = (uint8_t)rest;
 }
 
 /* --- the UI task's side ---------------------------------------------------------------------------------------------- */
@@ -298,6 +304,7 @@ static void trk_track(int t) {
   if (!xr_track(t, &member, &owner) || owner != sc_decl.place || member == XW_NONE14) trk[t].member = 0;
   else trk[t].member = (uint32_t)(voice->g_first[0] == member && voice->g_count[0] ? voice->g_count[0] : 1) << 16 | member;
   trk[t].look = 1;
+  trk_rest = 0;
 }
 
 /* A GRANT for a track's voice (req 0..11) or its service. */
