@@ -49,7 +49,7 @@ SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
 # control services with no glue from common/ (modulation: ../tests/modulation)
 PLAIN := modulation
 modulation_SRC := modulation/modulation_svc.cpp
-modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h common/display_feed.h
+modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h common/display_feed.h common/learn_msg.h
 modulation_FLAGS := -I../upstream/pi/ui
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
@@ -74,7 +74,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp \
-  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp \
+  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/midi_page.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)

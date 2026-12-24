@@ -16,7 +16,7 @@ bool begins(const char* s, const char* with) { return !strncmp(s, with, strlen(w
 // Upstream's rows that name a page or a list the port does not have yet. As one comes, its row goes from here
 bool missing(const sc_combo_t& c) {
   static const char* const kIds[] = {"srclist", "lfo", "ins", "arp", "gen", "poly", "chop"};
-  static const char* const kKeys[] = {"SRC: PUSH B", "LIST:", "FILE:", "CHOP:", "SEDIT:", "MENU: MIDI"};
+  static const char* const kKeys[] = {"SRC: PUSH B", "LIST:", "FILE:", "CHOP:", "SEDIT:"};
   for (const char* i : kIds)
     if (sc_streq(c.id, i)) return true;
   for (const char* k : kKeys)
@@ -36,7 +36,6 @@ namespace core {
 namespace ui {
 // (their rows are not in the MENU: extra_for_box)
 void poly_page_open(int, bool) {}
-void midi_page_open() {}
 void sedit_page_open(int, int) {}
 }  // namespace ui
 }  // namespace core
