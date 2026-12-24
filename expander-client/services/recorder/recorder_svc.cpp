@@ -79,6 +79,7 @@ struct Inst {
   uint64_t old_mark;                      // the mark that was there at that start: of the run before it
   uint32_t shead, sheld;                  // the ring: sheld frames up to shead that are not written
   uint32_t sframes, sbefore, swant, slost, ssince;
+  uint64_t sstart;                        // the frame of the take's first
   uint32_t bars_left;
   float slevel, speak;
   // what it says
@@ -336,7 +337,7 @@ void sample(Inst& x, const exb_block* b, const Moves& m) {
     if (x.sphase == kWaits) {
       const bool go = a.start == kManual || (a.start == kThreshold && top > a.threshold) || (a.start == kOnPlay && i == m.play) ||
                       (a.start == kOnBar && i == m.bar);
-      if (go) x.speak = top, sample_begins(x);
+      if (go) x.speak = top, sample_begins(x), x.sstart = b->frame + i - x.sbefore;
       else if (x.sheld > a.before) x.sheld = a.before;
       if (!go || x.sframes < x.swant) continue;
     } else {
@@ -371,7 +372,7 @@ void sample_say(Inst& x, uint32_t n) {
   if (x.worst) return;
   if (x.sphase != kIdle && x.sphase != kEnded && (x.ssince += n) >= kSay) x.ssay = true;
   if (!x.ssay) return;
-  const Sampled s = {'R', 'U', x.arm.seq, x.sphase, x.sframes, x.sbefore, x.slost, x.slevel, x.speak, {}};
+  const Sampled s = {'R', 'U', x.arm.seq, x.sphase, x.sframes, x.sbefore, x.slost, x.slevel, x.speak, x.sstart};
   if (exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, &s, sizeof s, 0)) return;   // (no room: with the next block)
   x.ssay = false, x.ssince = 0, x.slevel = 0.0f;
 }

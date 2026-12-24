@@ -13,13 +13,15 @@
 //   kept    a map that may not be written over (a computer put it on the card, D10) is saved beside it under another name, and
 //           its row takes the new one.
 //   voices  are said by their track, 0..11; upstream's are the eight voices.
-//   RESAMPLE is the recorder's, which is not here yet. A slice that has a sample of its own from 0.5.3 plays it.
+//   RESAMPLE  the slice is played once by its voice and taken by the sampler (sampler.h). The voice says at which frame it
+//           begins to sound and how long it lasts, and the take is cut to that: upstream starts both at the same moment.
 #pragma once
 #include "../../upstream/core/chop/chop.h"
 #include "../../upstream/core/wavetable/wav_read.h"
 #include "exb.h"
 #include "index.h"
 #include "pools.h"
+#include "sampler.h"
 #include "slicefile.h"
 #include "voices.h"
 
@@ -37,6 +39,7 @@ constexpr int kDrops = 32;
 
 struct Alt {                               // a slice's own sample
   uint8_t st;                              // voices.h: kNone, kLoading, kReady; 3 it cannot be had
+  bool hashing;                            // kNone: asked for once its file is hashed
   uint16_t tag, entry, slot, pin;
   uint32_t frames;
   char path[card::kPath];
@@ -81,6 +84,8 @@ struct Op {
   int a, b;
 };
 
+enum : uint8_t { kRsIdle = 0, kRsPlaying, kRsWriting, kRsOffer, kRsFailed };   // RESAMPLE's: upstream's RsState (chop.h)
+
 struct Slices {
   Slot slot[kMaps];
   Voice v[kVoices];
@@ -90,6 +95,7 @@ struct Slices {
   pools::Pools* list;
   card::Index* idx;
   voices::Voices* vs;
+  sampler::Sampler* samp;
   int pool;                                // BOX POOL as this last saw it
   uint32_t ids;                            // the last given, 0 none yet
   int lat;                                 // chop=lat:N, -1 the estimate
@@ -99,6 +105,19 @@ struct Slices {
   uint32_t read_n, written, fails;
   struct { uint16_t slot; uint64_t at; } drop[kDrops];   // pins to let go once no voice can use them any more
   int ndrop;
+
+  // RESAMPLE: one take at a time, an offer not yet answered included
+  struct {
+    uint8_t st, seq;                       // kRsIdle ..; the take's number
+    bool played, fx;                       // kRsPlaying: the voice was told to play it; it said that it does: `length`
+    int8_t voice, k;                       // the slice, from 0
+    uint8_t track;
+    uint16_t inst;
+    uint32_t a, b, length;
+    uint64_t until;
+    char path[card::kPath], wav[96];       // its sample's; the take's
+  } rs;
+  uint32_t resamples;
 
   // The finder: one map at a time
   int fs, find_at, find_job;               // its slot, -1 none
@@ -120,8 +139,8 @@ struct Slices {
   Map before;
   slicefile::Save save;
 
-  void init(pools::Pools* l, card::Index* i, voices::Voices* w);
-  bool msg(uint16_t who, const uint8_t* d, uint32_t n);    // a voice's 'C' 'R' or 'C' 'T'; false: another message
+  void init(pools::Pools* l, card::Index* i, voices::Voices* w, sampler::Sampler* s);
+  bool msg(uint16_t who, const uint8_t* d, uint32_t n);    // a voice's 'C' 'R', 'C' 'T' or 'C' 'P'; false: another message
   void from_pool(const uint8_t* d, uint32_t n);
   bool done(const struct exb_event& e);
   void step(uint64_t now, bool playing);
@@ -170,6 +189,10 @@ struct Slices {
   void answer(const Op& o, const char* what) const;
   int latency() const;
   bool to_voice(int k, const uint8_t* d, int n);
+  bool resample(const Op& o, const Slot& x, uint64_t now);
+  void resample_step(uint64_t now);
+  void resample_failed(const char* why);
+  bool replace(Slot* x);
   // the voices and the slices' own samples
   void tell(uint64_t now);
   bool send_map(int s, int k);

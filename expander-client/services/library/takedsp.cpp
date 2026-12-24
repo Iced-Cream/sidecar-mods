@@ -26,7 +26,8 @@ void Take::begin(const Work& work) {
   if (w.grid < 1) w.grid = 1;
   pass = kFloor, at = 0, end = w.before < w.frames ? w.before : w.frames;
   sum = 0, floor = peak = 0, first = ~0u, last = 0;
-  start = 0, len = w.frames, gain = 1, gain_db = 0, slices = 0;
+  if (w.trim || w.from > w.frames) w.from = 0;
+  start = w.from, len = w.frames - w.from, gain = 1, gain_db = 0, slices = 0;
   if (!w.trim || !end) next();
 }
 
@@ -37,7 +38,7 @@ void Take::next() {
       const float r = (float)sqrt(sum / ((double)end * w.ch)) * 3.98f;   // + 12 dB
       if (r > floor) floor = r;
     }
-    pass = kScan, at = 0, end = w.frames;
+    pass = kScan, at = w.from, end = w.frames;
     if (at < end) return;
   }
   if (pass == kScan) {

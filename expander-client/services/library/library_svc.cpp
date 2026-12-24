@@ -15,7 +15,7 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its REC page on the box's screen: rec_page.h.
-// Not here yet: a bundle's patterns, kits and songs; the auto sampler and CHOP's RESAMPLE.
+// Not here yet: a bundle's patterns, kits and songs; the auto sampler.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -435,7 +435,7 @@ void* make(const struct exb_make*) {
   x->vs.init(&x->lists);
   x->ins.init(&x->lists, &x->idx, &x->vs);
   x->tabs.init(&x->lists);
-  x->cut.init(&x->lists, &x->idx, &x->vs);
+  x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
