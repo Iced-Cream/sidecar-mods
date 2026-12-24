@@ -11,7 +11,7 @@
 //   06 CLEAR    kit ramp mask(2)                 all of these tracks' parameters
 //   09 MORPH    kit n {t w flags a(2) b(2)} x n  1/128 step; flags 1 A, 2 B; 0 ends it
 //   0A FADER    kit f(2) ramp
-//   02 SCENE    n 0..12        03 PERF  macro 1..12, value
+//   02 SCENE    n 0..12        03 PERF  macro 1..12, value        08 LINE  n text, for the header (scene_edit.h)
 // with t the track (12 the FX track), w the word, a number of two bytes its upper 7 bits first, kit the Rytm's kit as it
 // last said (it drops what is meant for another) and ramp the way there in its audio blocks.
 //   - An 04, 05, 09 and 0A at most every 5 ms each, with what changed (what lets go first, then the oldest).
@@ -34,7 +34,7 @@ namespace modsvc {
 
 constexpr int kRytmParams = 128, kRytmMsgMax = 2 + 4 + 7 * 20;
 constexpr uint8_t kRytmMsg = 0x5A;
-enum : uint8_t { kOpScene = 2, kOpPerf = 3, kOpOffset = 4, kOpOverride = 5, kOpClear = 6, kOpMorph = 9, kOpFader = 10, kOpBox = 0x20 };
+enum : uint8_t { kOpScene = 2, kOpPerf = 3, kOpOffset = 4, kOpOverride = 5, kOpClear = 6, kOpMorph = 9, kOpFader = 10, kOpLine = 8, kOpBox = 0x20 };
 constexpr int kMostOffsets = 28, kMostOverrides = 22, kMostMorphs = 20;
 constexpr uint32_t kGridUs = 5000, kRefreshMs = 100, kMorphRefreshMs = 1000, kKitWaitMs = 100, kSpacingMs = 5;
 constexpr uint32_t kBytesPerS = 16384;

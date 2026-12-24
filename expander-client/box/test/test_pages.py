@@ -133,8 +133,11 @@ def test_the_page_goes_when_the_link_does(q):
 
 def test_outside_seq_mode_the_keys_are_the_rytms(q):
     mark = len(q.box.sent)
-    for n in ("T1", "PAGE", "TRIG", "FUNC", "SRC"):
+    for n in ("T1", "TRIG", "FUNC", "SRC"):
         assert tap(q, n) == [STOCK]
+    n = q.lib.fc_stock_keys()
+    assert key(q, "PAGE", 1) == MOD and q.lib.fc_stock_keys() == n         # kept until it is let go (scene_lock.c),
+    assert key(q, "PAGE", 0) == STOCK and q.lib.fc_stock_keys() > n        # then stock gets its press and its release
     assert q.lib.sc_enc(0, 1) == STOCK
     assert not keys(q, mark) and not told(q, mark, TURN)
 

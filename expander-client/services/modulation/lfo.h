@@ -91,11 +91,15 @@ struct Lfos {
   }
   // An LFO moves the Sidecar's own sound only: never the Rytm's parameters, its scene and macros, nor a sequencer's,
   // arpeggiator's or the looper's setting (upstream's target list, lfo.h kTVoice..kTIsnd)
+  static int params(core::mod::Kind k) {          // how many of a target's parameters, 0 no target of an LFO's
+    static const uint8_t par[core::mod::kOut + 1] = {0, 16, 4, 2, 12, 3, 11, 3};
+    return k <= core::mod::kOut ? par[k] : 0;
+  }
   static bool target_ok(Tid t) {
     using namespace core::mod;
-    static const uint8_t idx[kOut + 1] = {0, 8, 2, 12, 13, 8, 1, 8}, par[kOut + 1] = {0, 16, 4, 2, 12, 3, 11, 3};
+    static const uint8_t idx[kOut + 1] = {0, 8, 2, 12, 13, 8, 1, 8};
     const Kind k = kind_of(t);
-    return !t || (k >= kV && k <= kOut && index_of(t) < idx[k] && param_of(t) < par[k]);
+    return !t || (k >= kV && k <= kOut && index_of(t) < idx[k] && param_of(t) < params(k));
   }
   static void sanitize(LfoSet* s) {
     if (!target_ok(s->t)) s->t = 0;

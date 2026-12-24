@@ -43,7 +43,7 @@ CORE=(
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h
   sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp ui/page_song.cpp
-  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp
+  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp ui/page_lfo.cpp ui/page_morph.cpp
   ui/fonts/font3x5.h ui/fonts/font5x7.h ui/fonts/LICENSE
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
   fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt

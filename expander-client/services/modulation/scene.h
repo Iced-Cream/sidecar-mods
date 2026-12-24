@@ -7,6 +7,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "../common/learn_msg.h"
 #include "mod/target.h"
 
 namespace modsvc {
@@ -18,8 +19,14 @@ constexpr int kFaderMax = 16383;
 constexpr uint32_t kSmoothMs = 20, kHandoverMs = 200, kQpSmoothMaxMs = 100;
 constexpr int kQpTakeSteps = 2;
 enum Source : uint8_t { kPage = 1, kTouch, kWeb, kLearn, kQperf, kConsole };
-enum QpMode : uint8_t { kQpMutedOnly, kQpOff, kQpAlways };
+using learn_msg::QpMode, learn_msg::kQpMutedOnly, learn_msg::kQpOff, learn_msg::kQpAlways;
 constexpr uint8_t kQpMoved = 2, kQpMuted = 4;   // the knob's flags: moved since the Rytm booted, its macros muted
+
+struct QpView {                                 // what the MORPH page says of the knob
+  int pos;                                      // its last position, -1 none yet
+  bool moved, muted;
+  uint32_t ignored_ms;                          // when a turn was last not taken, the macros playing (MUTED ONLY); 0 never
+};
 
 struct Lock { uint16_t t, v; };                 // a target (target.h) and its value x 128
 struct Scene {
@@ -41,6 +48,7 @@ struct Scenes {
   int qp_pos, qp_mode;
   bool qp_seen, qp_muted;
   uint32_t qp_ms;
+  QpView qv;
   Merged m[2 * kLocks];
   int mn;
   bool stale;
@@ -62,7 +70,7 @@ struct Scenes {
   void init() {
     clear_all();
     fader = played = from = 0, set_ms = 0, smooth_ms = kSmoothMs, src = 0, upper = false;
-    qp_pos = -1, qp_mode = kQpMutedOnly, qp_seen = qp_muted = false, qp_ms = 0;
+    qp_pos = -1, qp_mode = kQpMutedOnly, qp_seen = qp_muted = false, qp_ms = 0, qv = QpView{-1, false, false, 0};
   }
   void clear_all() {                            // no locks, no A, no B; the fader stays where it is
     for (Scene& x : s) x.n = 0;
@@ -117,7 +125,12 @@ struct Scenes {
     if (!(flags & kQpMoved) || pos < 0 || pos > 255) return false;
     const bool muted = (flags & kQpMuted) != 0;
     if (muted != qp_muted) qp_muted = muted, qp_rebase();
-    if (qp_mode == kQpOff || (qp_mode == kQpMutedOnly && !muted)) return qp_rebase(), false;
+    const int was = qv.pos;
+    qv.pos = pos, qv.moved = true, qv.muted = muted;
+    if (qp_mode == kQpOff || (qp_mode == kQpMutedOnly && !muted)) {
+      if (qp_mode == kQpMutedOnly && pos != was) qv.ignored_ms = ms | 1;
+      return qp_rebase(), false;
+    }
     if (qp_pos < 0) return qp_pos = pos, false;
     const int d = pos > qp_pos ? pos - qp_pos : qp_pos - pos;
     if (!d || ((src != kQperf || held) && d < kQpTakeSteps)) return false;
