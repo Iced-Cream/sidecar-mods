@@ -93,7 +93,7 @@ bool Sampler::arm(const Config& c, char* err, int cap) {
   const bool pair = rec->on_pair(run.sub & 7);
   ch = run.src == kSrcIn || run.src == kSrcMain || (run.src == kSrcVoice && (pair || run.fx)) ? 2 : 1;
   ++seq, heard_it = ending = false;
-  frames = before = lost = 0, level = peak = 0;
+  frames = before = lost = cut_len = 0, level = peak = 0;
   take[0] = wav[0] = error[0] = row[0] = 0;
   t.slices = 0, t.gain_db = 0;
   want = recmsg::kSampleArm, to_tell = true;   // (once its stream is open: step())
@@ -137,7 +137,7 @@ void Sampler::send(uint64_t now) {
 void Sampler::heard(const recmsg::Sampled& s, uint64_t now) {
   if (s.seq != seq || !live() || s.phase == recmsg::kIdle) return;
   heard_at = now, heard_it = changed = true;
-  frames = s.frames, before = s.before, lost = s.lost, peak = s.peak;
+  frames = s.frames, before = s.before, lost = s.lost, peak = s.peak, begun = s.start;
   if (s.level > level) level = s.level;
   if (state == kArmed && s.phase != recmsg::kWaits) set(kRecording);
   if (ending && s.phase == recmsg::kTakes) ending = false, want = recmsg::kSampleEnd, to_tell = true;
@@ -159,6 +159,11 @@ void Sampler::took() {
     const float bpm = tempo >= 300 && tempo <= 3000 ? (float)tempo / 10.0f : run.bpm;
     const uint32_t exact = before + (uint32_t)(run.bars * 4 * 60.0f / bpm * kRate + 0.5f);
     if (exact < w.frames) w.frames = exact;
+  }
+  if (cut_len) {
+    const uint64_t from = cut_from > begun ? cut_from - begun : 0;
+    if (from < w.frames) w.from = (uint32_t)from;
+    if (cut_len < w.frames - w.from) w.frames = w.from + cut_len;
   }
   struct exb_project p;
   safe_name(exb_project(&p) == 0 && p.name[0] ? p.name : "Sidecar", project, sizeof project);

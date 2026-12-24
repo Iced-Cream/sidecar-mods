@@ -42,6 +42,13 @@ struct Sampler {
   bool arm(const Config& c, char* err, int cap);
   void stop();
   void cancel();
+  // The take cut to `len` frames from this one on (exb_block's frames), once it is over; for a take without trim
+  void cut(uint64_t from, uint32_t len) { cut_from = from, cut_len = len; }
+  struct Status {
+    uint8_t state, seq;                   // seq: the take's
+    const char *wav, *row, *error;
+  };
+  Status status() const { return {state, seq, wav, row, error}; }
   int command(const char* line, char* out, int cap);   // "samp=..": 0 not one of them, 1 done, -1 refused; out: the words
   void json(txt::Out* o);                 // the status member's value
   bool take_changed() { const bool c = changed; return changed = false, c; }
@@ -77,6 +84,8 @@ struct Sampler {
   uint8_t ch;
   uint64_t heard_at, retry_at;
   uint32_t frames, before, lost, tempo;
+  uint64_t begun, cut_from;               // the frame of the take's first
+  uint32_t cut_len;                       // 0 the whole take
   float level, peak;
   int stream;                             // 0 none
   uint8_t stream_of;                      // its take's seq: a cancelled one's may still be closing when the next is armed

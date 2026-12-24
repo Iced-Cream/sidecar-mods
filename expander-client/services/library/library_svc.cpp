@@ -16,7 +16,7 @@
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
-// Not here yet: a bundle's patterns, kits and songs; the auto sampler and CHOP's RESAMPLE.
+// Not here yet: a bundle's patterns, kits and songs; the auto sampler.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -450,7 +450,7 @@ void* make(const struct exb_make*) {
   x->vs.init(&x->lists);
   x->ins.init(&x->lists, &x->idx, &x->vs);
   x->tabs.init(&x->lists);
-  x->cut.init(&x->lists, &x->idx, &x->vs);
+  x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();

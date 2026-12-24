@@ -24,6 +24,7 @@ struct Work {
   float least_db;                         // what is never silence
   int slices, grid;                       // samp::Slices
   float sens;
+  uint32_t from = 0;                      // the sample's first frame, when it is not trimmed
 };
 
 enum Pass : uint8_t { kFloor = 0, kScan, kWrite, kOver, kSilent };   // kSilent: no sound in it

@@ -5,8 +5,7 @@
 // audition and the render core. chop.h has what every parameter and slice field does. The slice map's own code
 // (GRID, the span, SHUFFLE, NEIGHBOUR CHANCE) is upstream's core/chop/slicemap.cpp, unchanged.
 //
-// What is not here is LIBRARY's (../library/slices.h): the map files, the edits, TRANSIENT, LAZY's markers. RESAMPLE is the
-// recorder's.
+// What is not here is LIBRARY's (../library/slices.h): the map files, the edits, TRANSIENT, LAZY's markers, RESAMPLE.
 //
 // The sample is a row of Sidecar's SAMPLES pool, read whole from expander-core's box pool (common/row_slots.h); a trig
 // whose sample is not in yet plays when it is, within 250 ms (kLateMs). The row's map is asked of LIBRARY each time the row
@@ -34,11 +33,14 @@
 //                                 there is none (0): GRID 16
 //   'C' 'X' u16 row               the row's map is no longer to be used, 0 every row's: another sample may be in it
 //   'C' 'A' u8 slice, u8 vel      an audition: the slice once, at its own settings
+//   'C' 'A' u8 slice, u8 vel, u8 1     RESAMPLE's: alone, once, with the knobs too, no hit cuts it; answered 'C' 'P'
 //   'C' 'L' u8 on                 LAZY: 1 plays the sample from its start, and every trig is a tap; 0 stops it; 2 is a tap
 // to the control instance:
 //   'C' 'R' u16 row, u32 id       this row is chosen, and that is the map it has here, 0 none
 //   'C' 'T' u32 frames            a LAZY tap: the sample's frames played by then (the marker, its latency and its zero
 //                                 crossing are the control service's)
+//   'C' 'P' u16 0, u32 length, u64 frame     RESAMPLE's slice starts to sound at this frame (exb_block's) and lasts so many;
+//                                 length 0: it cannot be played now
 // The voice keeps the last ten rows' maps (kMaps, as upstream).
 #include <new>
 #include <math.h>
@@ -91,7 +93,7 @@ struct Start {
   Ref src, src2;                          // src2: MORPH's partner
   uint8_t rev, loop, tape, stut;
   uint8_t choke, poly, gate;
-  bool lazy;
+  bool lazy, keep;                        // keep: RESAMPLE's, which no hit, release or new note cuts
   uint32_t a, b, a2, b2;                  // frames of the sources
   float inc, gain;
   float stut_len, stut_g;                 // a repeat's frames, the level a repeat keeps
@@ -182,6 +184,9 @@ struct Chop {
   uint32_t map_frames;                    // since the row was chosen, while it has not
   uint32_t tap;                           // a 'C' 'T' to send
   bool tap_due;
+  bool take_due;                          // a 'C' 'P' to send
+  uint32_t take_len;
+  uint64_t take_at;
   Ref got;                                // the pool slot asked for last this chunk, and what it gave
   rows::Pcm got_pcm;
   bool got_ok;
@@ -369,7 +374,7 @@ struct Chop {
   void start_note(const Start& s, bool live, int key) {
     if (s.choke)   // CHOKE: the voice's other notes of the group cut
       for (Note& n : note)
-        if (!n.free() && n.st.choke == s.choke) kill_note(n);
+        if (!n.free() && !n.st.keep && n.st.choke == s.choke) kill_note(n);
     if (!s.poly && !s.lazy)   // MONO: the voice's playing notes cut, but POLY ones and the lane's of this step
       for (Note& n : note) {
         if (n.free() || n.cut || n.st.poly || n.st.lazy) continue;
@@ -406,6 +411,21 @@ struct Chop {
     Start s;
     if (make_start(choose(key, seq), vel, true, &s)) start_note(s, live, key);
   }
+  // RESAMPLE's: the slice as a hit at full velocity plays it, once
+  void take(int k, int vel) {
+    Start s;
+    take_len = 0, take_due = true;
+    if (lazy || !ready() || !make_start(k, vel, true, &s)) return;
+    s.keep = true, s.poly = 1, s.gate = s.choke = 0, s.loop = kLoopOff;
+    const float len = (float)(s.b - s.a), part = s.stut_len < len ? s.stut_len : len;
+    float way = len + (float)(s.stut - 1) * part;
+    if (s.tape == kTapeStop || s.tape == kTapeSpin) way += s.tape_r0;   // the ramp takes twice its frames' time
+    const float t = way / (s.inc > 0.01f ? s.inc : 0.01f);
+    take_len = t < 1.0f ? 1 : t > 1e9f ? 1000000000u : (uint32_t)t;
+    for (Note& x : note) kill_note(x);
+    start_note(s, false, 0);
+    take_due = false;                     // (once it sounds: players())
+  }
   void lazy_tap() {
     for (const Note& n : note)
       if (!n.free() && n.st.lazy) tap = lazy_u, tap_due = true;
@@ -425,7 +445,7 @@ struct Chop {
     int b = -1;
     for (int k = 0; k < kNotes; ++k) {
       const Note& n = note[k];
-      if (n.live || !n.held || n.free()) continue;
+      if (n.live || !n.held || n.free() || n.st.keep) continue;
       if (b < 0 || (int32_t)(n.order - note[b].order) > 0) b = k;
     }
     if (b < 0) return;
@@ -433,7 +453,7 @@ struct Chop {
       int c = -1;
       for (int k = 0; k < kNotes; ++k) {
         const Note& n = note[k];
-        if (k == b || n.live || !n.held || n.free() || !n.st.gate) continue;
+        if (k == b || n.live || !n.held || n.free() || n.st.keep || !n.st.gate) continue;
         if (c < 0 || (int32_t)(n.order - note[c].order) > 0) c = k;
       }
       if (c < 0) return;
@@ -521,6 +541,7 @@ struct Chop {
         break;
       case 'A': {
         Start s;
+        if (n >= 5 && d[4] == 1) return take(d[2], d[3]);
         if (n >= 4 && !lazy && ready() && make_start(d[2], d[3], false, &s)) {
           start_note(s, false, 0);
           for (Note& x : note) x.held = x.held && x.order != order_n;   // plays to its end: no release
@@ -566,7 +587,7 @@ struct Chop {
     s.poly = q[28] != 0, s.gate = q[29] != 0;
     return s;
   }
-  bool to_tell() const { return map_ask || map_wait || tap_due; }
+  bool to_tell() const { return map_ask || map_wait || tap_due || take_due; }
   void tell() {   // once a chunk; what the runtime has no room for waits for the next
     rs.tell();
     if (map_ask || map_wait) map_frames += kN;
@@ -579,6 +600,11 @@ struct Chop {
     if (tap_due) {
       const uint8_t m[6] = {'C', 'T', (uint8_t)tap, (uint8_t)(tap >> 8), (uint8_t)(tap >> 16), (uint8_t)(tap >> 24)};
       if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 6, 0) == 0) tap_due = false;
+    }
+    if (take_due) {
+      uint8_t m[16] = {'C', 'P'};
+      memcpy(m + 4, &take_len, 4), memcpy(m + 8, &take_at, 8);
+      if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 16, 0) == 0) take_due = false;
     }
   }
   bool sounding() const {
@@ -687,6 +713,7 @@ struct Chop {
     for (Note& n : note) {
       if (n.posted) {
         n.posted = false;
+        if (n.st.keep) take_at = svc::cur()->frame, take_due = true;
         if (n.on) {   // the player was busy: its sound fades out as a tail
           Tail& t = n.tail;
           t.src = n.r.src;

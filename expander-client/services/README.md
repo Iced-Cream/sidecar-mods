@@ -200,6 +200,7 @@ sample, and edited with upstream's console words. V is the track, 0 to 11:
 | `undo:V` | one level, and back |
 | `lazy:V:arm`, `:tap`, `:undo`, `:stop`, `:cancel`, `lat:N`, `lat:auto` | LAZY, and how far back a tap goes |
 | `play:V:K`, `map:V` | a slice once; the slices as text |
+| `resample:V:K`, `resample:V:K:fx`, `replace:yes`, `replace:no` | the slice taken as its voice plays it, with the send FX's returns; the take offered as its own sample |
 
 - **The same maps** as 0.5.3's: the slices' arithmetic, the reader and the writer are upstream's code, called on pieces of the
   text and of the sample. `make check-slices` compares them with upstream's whole calls, on damaged files too.
@@ -213,7 +214,14 @@ sample, and edited with upstream's console words. V is the track, 0 to 11:
   start ("a region of another sample"), and plays GRID 16.
 - **LAZY's latency** without `lat:N` is CLOCK's lead and upstream's 96 frames for the key. Not checked by ear.
 - **A header over 64 KB** before a sample's data: its map plays but cannot be edited.
-- **RESAMPLE** (`resample`, `replace`) comes with the sampler, not here yet; slices that have a sample from it play it.
+- **RESAMPLE** is the sampler's take (below) of the track's voice while CHOP plays the slice once, alone: `/Samples/<project>/<name>-S<K>.wav`
+  and its row in SAMPLES, then the offer in the log. The words, names, tails (60 ms, 1.5 s with FX) and what YES resets are upstream's.
+  Different:
+  - The take begins first and the slice after it. CHOP says at which frame the slice begins to sound and how long it lasts, and the take is
+    cut to that. The length counts TUNE, STUTTER's repeats and TAPE's ramp, where 0.5.3 estimates the repeats and leaves out the ramp.
+  - A take that comes to nothing (cancelled, no sound, no free row) ends RESAMPLE at once and says why. 0.5.3 waits a minute.
+  - A slice taken twice has a file of the same name again, so a slice's own sample is loaded by its hash, once the card's index has it.
+  - As in 0.5.3 the slice's GAIN and the voice's level are in the take and are applied again when it plays, so it comes back softer.
 - **Step times**: this service's own work 10 us at most in a step on a PC, about 30 us on a Pi 4 by the host x 3 rule, beside the
   runtime's for a message. Not measured on one.
 
@@ -429,7 +437,7 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
-- **Not here yet**: the auto sampler, CHOP's RESAMPLE, and the SAMPLE and AUTO pages on the Rytm's screen.
+- **Not here yet**: the auto sampler, and the SAMPLE and AUTO pages on the Rytm's screen.
 
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO
@@ -487,6 +495,7 @@ browser.
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
+`../tests/pool/test_resample.py`: RESAMPLE;
 `../tests/pool/test_slices.py`: CHOP's maps and edits, the files against upstream's functions;
 `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so

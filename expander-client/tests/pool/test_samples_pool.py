@@ -36,7 +36,7 @@ NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 K = CODEC.kind
 os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
-LIBRARY = 14                                                      # services/common/requests.h
+LIBRARY, RECORDER = 14, 30                                        # services/common/requests.h
 SMP = 10                                                         # P11
 TOLERANCE = {"dsps": 1, "sampler": 0}
 CASES = [(s, *c) for s in ("dsps", "sampler") for c in check_refs.SCASES]
@@ -64,9 +64,10 @@ LABEL = {"dsps": "DSP SAMPLE", "sampler": "SAMPLER", "juno": "JUNO", "fm": "6-OP
 
 class Track:
     """`tracks`: the requests with a voice group of `machines`; one track is heard on both outs, of two or more the
-    first two, the left side of each on one. The methods below are about the first. `library`: whether LIBRARY's request is there from the start."""
+    first two, the left side of each on one. The methods below are about the first. `library`: whether LIBRARY's request is there from the start.
+    `recorder`: RECORDER too, with the first track at its input for that track's voice, at the voice gain."""
 
-    def __init__(self, tmp_path, tracks=(0,), machines=("dsps", "sampler"), library=True):
+    def __init__(self, tmp_path, tracks=(0,), machines=("dsps", "sampler"), library=True, recorder=None):
         pool = (K.BLOB, "BOX POOL", (CORE / "boxpool_small.exb").read_bytes(), 1)
         user = (K.BLOB, "~T PUSER", (CORE / "t_puser.exb").read_bytes(), 1)
 
@@ -77,11 +78,16 @@ class Track:
 
         def routes(g):
             ends = [(tracks[0], 0), (tracks[0], 1)] if len(tracks) == 1 else [(tracks[0], 0), (tracks[1], 0)]
-            return {out: ((1, g[r].group, p), (0, out, 0), UNITY) for out, (r, p) in enumerate(ends)
-                    if g.get(r) and g[r].group != NONE}
-        sidecar = Mod(4, items=[blob(LABEL[m], m) for m in machines] + [blob("LIBRARY", "library")],
+            out = {out: ((1, g[r].group, p), (0, out, 0), UNITY) for out, (r, p) in enumerate(ends)
+                   if g.get(r) and g[r].group != NONE}
+            if recorder is not None and g.get(RECORDER) and sum(g[RECORDER].counts) and 0 in out:
+                out.update({10 + p: ((1, g[tracks[0]].group, p), (1, g[RECORDER].handles(0)[0], recorder + 16 * p), round(UNITY * 0.35))
+                            for p in (0, 1)})
+            return out
+        sidecar = Mod(4, items=[blob(LABEL[m], m) for m in machines] + [blob("LIBRARY", "library")] + [blob("RECORDER", "recorder")] * (recorder is not None),
                       requests=[ModReq(r, [[LABEL[m], 1, 1] for m in machines], plays=1) for r in tracks] +
-                               [ModReq(LIBRARY, [], control="LIBRARY")] * library,
+                               [ModReq(LIBRARY, [], control="LIBRARY")] * library +
+                               [ModReq(RECORDER, [["RECORDER", 1, 1]])] * (recorder is not None),
                       routes=routes, invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         # a third mod's control blob that reads the pool's figures and fills it (expander-core's test user)
         other = Mod(5, items=[user], requests=[ModReq(0, [], control="~T PUSER")],
@@ -92,7 +98,7 @@ class Track:
         for n in ("mono", "mono2", "mono3"):
             shutil.copy(mono, self.dir / f"{n}.wav")
         shutil.copy(stereo, self.dir / "stereo.wav")
-        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 8))
+        self.w = t.running(core, sidecar, other, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 6, 8))
         self.mod, self.other = self.w.box.mods[1], self.w.box.mods[2]
         self.voices = [{m: self.mod.grants[r].handles(k)[0] for k, m in enumerate(machines)} for r in tracks]
         self.voice = self.voices[0]

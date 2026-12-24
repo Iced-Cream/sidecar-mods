@@ -241,7 +241,7 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 - UP + RIGHT does not open FILL from the page.
 - When the link or the Library goes, the page closes and does not come back by itself.
 
-**Not there yet**: the sampler and auto sampler, RESAMPLE.
+**Not there yet**: the auto sampler, and the pages of the sampler and of CHOP.
 
 ## Track OUT (`trackout.c`)
 
