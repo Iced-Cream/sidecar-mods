@@ -43,14 +43,15 @@ MACHINES := plaits juno daisy fm md wavetable dsps sampler livein granular chop 
 EFFECTS := insert insertamp insertbus sendfx sendfxins master masteramp masterfx trackout
 # the recorder's audio (its control part is in library): no reference renders, ../tests/library/test_recorder.py
 TAPS := recorder
-# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play)
-CONTROLS := library play
+# the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play, modulation: ../tests/modulation)
+CONTROLS := library play modulation
 SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
-# control services with no glue from common/ (modulation: ../tests/modulation)
-PLAIN := modulation
-modulation_SRC := modulation/modulation_svc.cpp
-modulation_DEPS := $(wildcard modulation/*.h) ../upstream/core/mod/target.h common/requests.h common/display_feed.h common/learn_msg.h
-modulation_FLAGS := -I../upstream/pi/ui
+# Modulation: its two pages are upstream's, shown by LIBRARY's page code with a table of its own
+modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp library/pages.cpp \
+  ../upstream/core/ui/canvas.cpp ../upstream/core/ui/widgets.cpp library/libc.cpp play/libc.cpp
+modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -DPAGES_LIST='"../modulation/page_list.h"' \
+  -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+modulation_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
@@ -119,7 +120,7 @@ trackout_SRC := trackout/trackout_svc.cpp
 recorder_SRC := recorder/recorder_svc.cpp library/rec_engine.cpp play/libc.cpp
 recorder_FLAGS := -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 
-all: $(foreach s,$(SERVICES) $(PLAIN) display,build/aarch64/$(s).exb build/host/$(s).exb)
+all: $(foreach s,$(SERVICES) display,build/aarch64/$(s).exb build/host/$(s).exb)
 
 # The runtime's blob/ and tools/, with the imports the checkout does not declare yet added (common/add_imports.py:
 # exb_core, exb_pool_pcm). This step goes once the runtime's main has them.
@@ -142,17 +143,8 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
 build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_samp.cpp page_auto.cpp) $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
+build/aarch64/modulation.elf build/host/modulation.elf: $(wildcard library/pages.* library/shim/*/*.h ../upstream/core/ui/page_*.cpp ../upstream/pi/ui/*.h)   # (included)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
-
-define plain
-build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
-	@mkdir -p build/aarch64
-	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
-build/host/$(1).elf: $$($(1)_SRC) $$($(1)_DEPS) $(OV)/stamp
-	@mkdir -p build/host
-	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) -I../upstream/core -I$(OV)/blob $(LDFLAGS) -o $$@ $$($(1)_SRC)
-endef
-$(foreach s,$(PLAIN),$(eval $(call plain,$(s))))
 
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)

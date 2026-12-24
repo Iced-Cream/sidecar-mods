@@ -170,7 +170,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 11                                             # SAMPLE AUTO SONG REC STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+    assert rows == 13                                             # SAMPLE AUTO SONG REC LFO MORPH STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -178,12 +178,13 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        if n in (2, 7):                                           # Play's: the mod asks it, and SIDECAR waits under it
-            assert x.told(b"PO")[before:] == [bytes([*b"PO", 6 if n == 2 else 16])] and x.picture() == first
+        others = {2: 6, 4: 33, 5: 14, 9: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
+        if n in others:
+            assert x.told(b"PO")[before:] == [bytes([*b"PO", others[n]])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 4:
+            if n != 6:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
@@ -224,7 +225,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 9, "YES")
+    x.press("YES", *["DOWN"] * 11, "YES")
 
 
 def font():
