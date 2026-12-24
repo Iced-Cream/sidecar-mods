@@ -279,7 +279,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library recorder granular msamp juno fm,build/host/$(s).exb)
+test-library: $(foreach s,library recorder granular msamp juno fm modulation,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

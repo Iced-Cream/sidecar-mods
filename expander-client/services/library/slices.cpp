@@ -148,6 +148,18 @@ void Slices::files_came() {
     for (Alt& a : x.alt)
       if (a.st == kGaveUp) a.st = voices::kNone;
 }
+void Slices::replaced(const char* path) {
+  for (int s = 0; s < kMaps; ++s) {
+    Slot& x = slot[s];
+    if (x.st != Slot::kReady || x.gone || !txt::same_nocase(x.path, path)) continue;
+    if (x.dirty || s == es || rs.st != kRsIdle) {
+      x.st = Slot::kHead;
+      continue;
+    }
+    for (Voice& y : v) y.forget = y.forget || (y.on && y.slot == s);
+    set_free(s);
+  }
+}
 void Slices::lists_in() {
   memset(fact, 0, sizeof fact);
   for (Slot& x : slot) x.gone = x.st != Slot::kFree;
@@ -361,7 +373,7 @@ void Slices::prepare(uint32_t len) {       // the sample's head is read: upstrea
     if (s.start + kMinSlice > a.frames) memmove(x.m.s + k, x.m.s + k + 1, sizeof(Slice) * (size_t)(x.m.n - k - 1)), --x.m.n, cut = true;
     else if (s.end > a.frames) s.end = a.frames, cut = true;
   }
-  if (cut) exb_log("chop: the map is longer than its sample: cut to it");
+  if (cut) exb_log("chop: the map is longer than its sample: cut to it"), x.id = new_id(), x.due |= x.has;
   if (x.m.n) return (void)(es = -1);
   doing = kFirst, n = kDefaultGrid, reach = slicefile::reach(a.rate);
   slicefile::grid_points(a.frames, &n, point);

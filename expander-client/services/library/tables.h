@@ -63,6 +63,7 @@ struct Tables {
   int size, frames, at;                    // a frame's samples, how many frames, the one being done
   float peak, gain;
   bool in_frame;
+  bool again;                              // its file is another since it was read
   levels::Frame frame;
 
   void init(pools::Pools* l);
@@ -74,6 +75,7 @@ struct Tables {
   int resident(int code) const;            // the slot that has the row's table, -1 none
   void moved(int code);                    // the row has another entry now, or its file is there again
   void files_came();                       // a file that made no table may be another now
+  void replaced(const char* path);         // another file is there: a table made from it is made again
   void lists_in();                         // the project's lists are read
 
  private:

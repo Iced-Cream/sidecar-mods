@@ -285,6 +285,7 @@ struct Library {
   void changed(const char* path, bool there) {
     idx.touched(path, there, exb_now());
     pre.card.changed(path, exb_now());
+    if (there) vs.replaced(path), ins.replaced(path), tabs.replaced(path), cut.replaced(path);
     if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
   }
   // "lib" and "lib=...": the card's index. False: not one of them

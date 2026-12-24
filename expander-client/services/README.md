@@ -451,7 +451,11 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
-- **Not here yet**: the SAMPLE page on the Rytm's screen.
+- **Another project** does not end a take, nor a run of the auto sampler: its file goes into the folder of the project it ended in,
+  and its rows into the lists that are there once it is saved.
+- **A file written over**, by a take, the auto sampler or the web page, is heard with the next note: BOX POOL is told that the
+  file is another (CHANGED), and instruments, wavetables and slice maps made from it are read again. An edited slice map stays,
+  cut to the new length. The row in the list says CHANGED, as in 0.5.3.
 
 **The auto sampler** (`autosamp.h`, `loopfind.h`; upstream's `core/samp/autosamp.cpp`): notes played on a source, recorded, and made into an
 instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, which gets a row of the INSTRUMENTS list.
@@ -476,7 +480,9 @@ instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, w
   made in `library/autosamp` and moved at the end: a cancelled run leaves nothing, and one of the same name takes the older one's place file by file.
 - **An external synth on USB-A** is the first MIDI device there, as upstream's. Without one, or without a computer for `usb`, the start is refused.
 - **Step times** on a PC: the loop finder 9 us in the middle and 43 at most, three lags or 48 seams a step; the work on the samples as the sampler's. Not measured on a Pi.
-- **Not run yet**: a track of the Rytm as the source, which the simulated box has no MIDI for.
+- **A track of the Rytm** is played by the note that is its number (0 to 11), at the track's own pitch, on whatever channel. 0.5.3 sends note 60, which a
+  Rytm does not play (measured: 12 to 59 play the selected track, 60 and up nothing). With `chro` the selected track sounds two octaves above
+  the note it gets, so the notes 36 to 83 are there and a plan's others are left out.
 
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO

@@ -22,11 +22,12 @@ using namespace rows;
 constexpr int kVoices = 64;           // four sample machines on each of the twelve tracks, and room
 constexpr int kParts = 32;            // a track's machines, at most
 constexpr uint16_t kNoEntry = 0x3FFF, kNews = 0x3FFF;
+constexpr int kChanged = 8;            // files whose news the pool has not taken yet
 constexpr uint32_t kRetryUs = 2000;   // a full queue: tried again
 constexpr uint32_t kCheckUs = 1000000;   // whether the voices are still there: another request's grant brings no event
 constexpr uint32_t kStart = 65536;       // frames loaded first of a longer sample: a voice plays from it, and on from the card
 enum : uint8_t { kNone, kLoading, kPart, kReady };   // kPart: its start is in, the whole asked for
-enum { WANT = 1, PIN = 2, UNPIN = 3, FORGET = 4, TOUCH = 5, STATS = 6, STATE = 0x41, STATS_IS = 0x46 };   // BOX POOL's
+enum { WANT = 1, PIN = 2, UNPIN = 3, FORGET = 4, TOUCH = 5, STATS = 6, CHANGED = 7, STATE = 0x41, STATS_IS = 0x46 };   // BOX POOL's
 
 // A row as the machines count them (sample_rows.h) and as the lists do
 inline int code_of(int row) { return pools::code((row - 1) / 127, (row - 1) % 127 + 1); }
@@ -59,6 +60,8 @@ struct Voices {
   Ram ram;                 // what it said of its room
   bool retry, old;                    // old: the voices have heard that it is new
   uint64_t checked;                   // when the voices were last looked for
+  char other[kChanged][pools::kPath]; // the paths of those
+  int others;
 
   void send(const uint8_t* d, int n, bool* ok) {
     if (pool < 0 || exb_send(pool, EXB_EV_MSG, 0, 0, d, n, 0) < 0) *ok = false, retry = retry || pool >= 0;
@@ -114,13 +117,11 @@ struct Voices {
     Row& w = row[r];
     const char* path = file(r);
     if (!path) return;
-    const pools::Entry& e = list->e[pools::kSamples][code_of(r)];
-    const bool sha = e.has_sha && (e.st == card::kExact || e.st == card::kMoved);
-    const int h = list->idx->find(path);
+    const int h = list->idx->find(path);   // (what the card has there: the row may still name what it was)
     const uint64_t size = h < 0 || list->idx->f[h].size == ~0ull ? 0 : list->idx->f[h].size;
     uint8_t m[kWantBytes];
     bool ok = true;
-    send(m, want_msg(m, (uint32_t)r, path, size, sha ? e.sha : nullptr, w.st < kPart ? kStart : 0), &ok);   // the tag: the row
+    send(m, want_msg(m, (uint32_t)r, path, size, h >= 0 && list->idx->hashed(h) ? list->idx->f[h].sha : nullptr, w.st < kPart ? kStart : 0), &ok);   // the tag: the row
     w.due = !ok;
     if (w.st == kNone) w.st = kLoading;
   }
@@ -238,8 +239,11 @@ struct Voices {
     }
     if (entry == kNoEntry) return;
     if (d[7] == 3 && !(d[8] & 4)) ask14(FORGET, entry);   // a file it could not read, which it would not try again: it may come
+    bool went = false;
     for (int r = 1; r <= kRows; ++r)   // (two rows may name one content: one entry)
-      if (row[r].st != kNone && row[r].entry == entry) told(r, d), state(r, entry, st, slot, frames, length);
+      if (row[r].st != kNone && row[r].entry == entry) told(r, d), state(r, entry, st, slot, frames, length), went = went || !d[7];
+    for (int r = 1; went && r <= kRows; ++r)   // its file is another now: what a voice has selected is loaded again
+      if (row[r].st == kNone && selected(r)) want(r);
   }
   void told(int r, const uint8_t* d) {   // what the pool found in the row's file
     if (d[7] == 2) list->info(pools::kSamples, code_of(r), get5(d + 14), get5(d + 19), d[25]);
@@ -279,6 +283,24 @@ struct Voices {
   void refound(int code) {   // its file is there again, or under another name: loaded unless its samples are here
     const int r = row_of(code);
     if (r && row[r].st == kNone && selected(r)) want(r);
+  }
+  // Another file is at the path: the pool lets go of what it loaded from it and says so, to every user of it
+  void replaced(const char* path) {
+    if (pool < 0) return;
+    if (others == kChanged) memmove(other[0], other[1], sizeof other - sizeof other[0]), --others;
+    txt::copy(other[others++], sizeof other[0], path);
+    tell_replaced();
+  }
+  void tell_replaced() {
+    while (others) {
+      uint8_t m[1 + pools::kPath] = {CHANGED};
+      const size_t n = strlen(other[0]);
+      bool ok = true;
+      memcpy(m + 1, other[0], n);
+      send(m, 1 + (int)n, &ok);
+      if (!ok) return;
+      memmove(other[0], other[1], sizeof other - sizeof other[0]), --others;
+    }
   }
   void files_came() {   // the rows in use whose file was not there: asked for again
     for (int r = 1; r <= kRows; ++r)
@@ -326,6 +348,7 @@ struct Voices {
   }
   void wake() {
     retry = false;
+    tell_replaced();
     for (int r = 1; r <= kRows; ++r)
       if (row[r].due) want(r);
     all_pins();

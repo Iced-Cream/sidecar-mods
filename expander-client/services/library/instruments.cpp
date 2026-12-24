@@ -205,6 +205,15 @@ void Instruments::files_came() {
     for (int i = 0; i < x.nsamples; ++i) x.smp[i].absent |= x.smp[i].st == Smp::kMissing;   // (a file it could not read may be another now)
   }
 }
+void Instruments::replaced(const char* path) {
+  for (int s = 0; s < kSets; ++s) {
+    const Set& x = set[s];
+    if (x.st == Set::kFree || x.st == Set::kLeaving) continue;
+    bool is = txt::same_nocase(list->e[pools::kInstr][x.code].path, path);
+    for (int i = 0; i < x.nsamples && !is; ++i) is = txt::same_nocase(x.path[i], path);
+    if (is) leave(s);                      // (read again as a voice has it)
+  }
+}
 void Instruments::pool_check() {
   if (vs->pool != pool) {   // what it held, and its pins, went with it
     pool = vs->pool;
