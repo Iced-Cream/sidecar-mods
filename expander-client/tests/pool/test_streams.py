@@ -13,7 +13,9 @@ import pytest
 import crt
 import test_blobs_run as t
 import world
+from test_instruments import Band
 from test_samples_pool import SERVICES, SMP, Track
+from test_shared_service import crowd
 
 pytestmark = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_RUNTIME=c")
 MOD, STA, END, LOP = 11, 12, 13, 14
@@ -192,4 +194,135 @@ def test_a_mode_that_needs_the_whole_sample_waits_for_it(tmp_path):
     late, got = x.heard_rows(start)
     assert AT_ONCE < late < 48000 and any(got[0])
     assert x.stats()["grows"] == 1
+    x.sound()
+
+
+class Set(Band):
+    """MULTISAMPLE with one instrument in two rows: A006 held whole, A007 only its samples' starts."""
+
+    def __init__(self, tmp_path, files, regions, pre=False, rate=48000):
+        super().__init__(tmp_path, only=[])
+        self.pre = pre
+        for name, (data, ch) in files.items():
+            with wave.open(str(self.set / name), "wb") as w:
+                w.setnchannels(ch), w.setsampwidth(2), w.setframerate(rate), w.writeframes(data)
+        for row, load in ((6, "ram"), (7, "stream")):
+            (self.set / f"{load}.sfz").write_text(f"<control> sidecar_load={load}\n{regions}\n")
+            self.instrument(row, f"{load}.sfz")
+
+    def choose(self, row, **k):
+        p = [row, 127, 100, 0, 64, 64, 64, 64, 64, 64, 0, 0, 0, 0, 0, 0]
+        for n, v in k.items():
+            p[{"strt": 10, "loop": 11, "chd": 12, "rel": 7}[n]] = v
+        t.param(self.w, self.voice["msamp"], 0, *[x * 128 for x in p])
+        t.param(self.w, self.voice["msamp"], 16, 16383 if self.pre else 0)
+        self.w.run(700)
+
+    def play(self, ms, gate=None, note=60):
+        start = self.mark()
+        t.trig(self.w, self.voice["msamp"], note=note, velocity=100)
+        if gate:
+            self.w.run(gate)
+            self.off(note)
+        self.w.run(ms - (gate or 0))
+        late, got = self.heard(start)
+        assert late < AT_ONCE and any(got[0][-2000:]) == any(got[1][-2000:])
+        return got
+
+    def quiet(self):
+        self.off(60)
+        self.w.run(1800)
+
+
+def both(x, ms, **k):
+    """The row held whole, then the one from the card; frames compared: all that were heard of both"""
+    note = k.pop("note", 60)
+    gate = k.pop("gate", None)
+    out = []
+    for row in (6, 7):
+        x.choose(row, **k)
+        out.append(x.play(ms, gate, note))
+        x.quiet()
+    n = min(len(g[0]) for g in out)
+    assert n > 40 * ms and any(out[0][0][n - 3000:n])
+    for a, b in zip(*out):
+        assert a[:n] == b[:n], next((i, a[i:i + 4], b[i:i + 4]) for i in range(n) if a[i] != b[i])
+
+
+FOREVER = "ampeg_release=0.05"
+SETS = {   # channels, frames, region, a pair, what is done
+    "one": (1, 100000, "", False, {}),
+    "pair": (2, 60000, "pan=30 width=50 position=-20", True, {}),
+    "stereo_on_a_mono_track": (2, 60000, "", False, {}),
+    "two_octaves_up": (2, 60000, "", True, dict(note=84, ms=200)),
+    "a_sustain_loop_in_the_start": (1, 100000, "loop_mode=loop_sustain loop_start=3000 loop_end=9000 ampeg_release=1", False, dict(gate=400)),
+    "a_loop_further_on": (1, 100000, "loop_mode=loop_continuous loop_start=50000 loop_end=60000", False, dict(ms=2000)),
+    "a_chord": (2, 60000, "", True, dict(chd=16)),
+    "an_offset": (1, 100000, "offset=40000", False, dict(ms=900)),
+    "an_end": (1, 100000, "end=50000", False, dict(ms=1000)),
+    "a_part_of_the_start": (1, 100000, "", False, dict(strt=20, ms=1200)),
+}
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_an_instrument_sounds_the_same_from_the_card(tmp_path, name):
+    ch, frames, region, pre, how = SETS[name]
+    x = Set(tmp_path, {"long.wav": (noise(frames, ch), ch)}, f"<region> sample=long.wav pitch_keycenter=60 {FOREVER} {region}", pre)
+    how = dict(how)
+    both(x, how.pop("ms", 1100), **how)
+    x.sound()
+
+
+def test_an_instruments_very_long_sample_plays_to_its_end(tmp_path):
+    """Past what the pool holds of one sample, against a file with that part of it alone."""
+    data = noise(180000, 1)
+    x = Set(tmp_path, {"long.wav": (data, 1), "part.wav": (data[2 * 139990:], 1)}, "")
+    for row, name, at in ((8, "long", 140000), (9, "part", 10)):
+        (x.set / f"{name}.sfz").write_text(f"<region> sample={name}.wav pitch_keycenter=60 offset={at}\n")
+        x.instrument(row, f"{name}.sfz")
+    out = []
+    for row in (8, 9):
+        x.choose(row)
+        start = x.mark()
+        x.w.run(20)
+        t.trig(x.w, x.voice["msamp"], note=60, velocity=100)
+        x.w.run(1100)
+        out.append(x.heard(start)[1][0])
+        x.quiet()
+    assert len(out[0]) > 39900 and out[0][:39900] == out[1][:39900]
+    x.sound()
+
+
+def test_many_notes_stream_at_once(tmp_path):
+    """Ten stereo ones: the simulated card brings 32 KB every 10 ms, enough for sixteen at 48 kHz and no more."""
+    x = Set(tmp_path, {"long.wav": (noise(60000, 2), 2)}, "<region> sample=long.wav pitch_keycenter=60 ampeg_release=4", True)
+    out = []
+    for row in (6, 7):
+        x.choose(row)
+        start = x.mark()
+        for k in range(10):
+            t.trig(x.w, x.voice["msamp"], note=48 + k, velocity=100)
+        x.w.run(900)
+        out.append(x.heard(start)[1])
+        x.quiet()
+        x.w.run(4000)
+    n = 48 * 850
+    for a, b in zip(*out):
+        assert len(a) >= n and a[:n] == b[:n], next((i, a[i:i + 4], b[i:i + 4]) for i in range(n) if a[i] != b[i])
+    x.sound()
+
+
+def test_a_loop_there_is_no_room_for_does_not_play(tmp_path):
+    """The start of the sample is all the pool takes: the note plays on past the loop, as upstream's does."""
+    x = Set(tmp_path, {"long.wav": (noise(140000, 2), 2)}, "")
+    crowd(x)
+    (x.set / "loop.sfz").write_text("<region> sample=long.wav pitch_keycenter=60 loop_mode=loop_continuous loop_start=50000 loop_end=60000\n")
+    x.instrument(8, "loop.sfz")
+    out = []
+    for loop in (0, 64):                                         # AUTO, then OFF
+        x.choose(8, loop=loop)
+        x.w.run(1000)
+        out.append(x.play(3500)[0])
+        x.quiet()
+    assert len(out[0]) > 139000 and any(out[0][136000:139000]) and out[0][:139000] == out[1][:139000]
     x.sound()

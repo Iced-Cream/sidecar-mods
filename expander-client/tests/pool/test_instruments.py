@@ -163,15 +163,16 @@ def test_a_missing_sample_is_silent_and_comes_when_the_file_does(tmp_path):
 
 
 def test_what_the_pool_has_no_room_for_is_left_out(tmp_path):
+    """Fourteen samples of which even the first half seconds, 86 KB each, do not all fit."""
     x = Band(tmp_path, only=[])                                   # 1 MB of pool
     data = (INPUTS / "steps_st.wav").read_bytes()
-    for k in range(5):
+    for k in range(14):
         (x.set / f"big{k}.wav").write_bytes(data[:-2] + bytes([k, 0]))
-    (x.set / "big.sfz").write_text("".join(f"<region> sample=big{k}.wav key={60 + k} pitch_keycenter={60 + k}\n" for k in range(5)))
+    (x.set / "big.sfz").write_text("".join(f"<region> sample=big{k}.wav key={60 + k} pitch_keycenter={60 + k}\n" for k in range(14)))
     x.instrument(1, "big.sfz")
     x.knob(1)
     x.w.run(2500)
-    plays = [any(x.hit(note=60 + k)[1][:9000]) for k in range(5) if x.w.run(1500) or True]
+    plays = [any(x.hit(note=60 + k)[1][:9000]) for k in range(14) if x.w.run(1500) or True]
     assert plays[:2] == [True, True] and plays[-1] is False
     x.sound()
 

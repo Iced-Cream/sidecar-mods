@@ -49,19 +49,19 @@ the trig is the sequencer lane's, its note a slice's number).
 | 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
 | WAVETABLE | 26 KB | 64 KB | 6 KB | 6 KB | 10.6 MB |
-| DSP SAMPLE | 28 KB | 64 KB | 22 KB | 22 KB | 8 KB |
-| SAMPLER | 19 KB | 64 KB | 22 KB | 22 KB | 8 KB |
+| DSP SAMPLE | 39 KB | 64 KB | 77 KB | 77 KB | 8 KB |
+| SAMPLER | 30 KB | 64 KB | 77 KB | 77 KB | 8 KB |
 | LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
-| GRANULAR | 21 KB | 64 KB | 13 KB | 1.0 MB | 1.1 MB |
-| CHOP | 22 KB | 64 KB | 48 KB | 48 KB | 64 KB |
-| MULTISAMPLE | 15 KB | 64 KB | 209 KB | 821 KB | 64 KB |
+| GRANULAR | 21 KB | 64 KB | 19 KB | 1.0 MB | 1.1 MB |
+| CHOP | 22 KB | 64 KB | 54 KB | 54 KB | 64 KB |
+| MULTISAMPLE | 21 KB | 64 KB | 466 KB | 2.8 MB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
 the grain window; their instance holds the pluck's delay line. The samples themselves are the pool's, not counted.
 GRANULAR's wanted memory is its live ring (5.46 s): with the least its live sources are silent and the rest plays. Its
-shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments, as upstream; the least
-holds two. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
+shared part is PAD, BELLS and the windows. MULTISAMPLE's wanted memory holds eight instruments and
+a stream ring of 128 KB for each of its sixteen notes, as upstream; the least holds two, and rings of 16 KB. CHOP's and MULTISAMPLE's shared part is a noise sample that only `stress()` reads.
 
 ## The sample services
 
@@ -110,8 +110,12 @@ Where they differ from 0.5.3:
 - **GRANULAR's files** play their first 2^22 frames, as upstream's.
 - **CHOP asks LIBRARY for its row's map** when the row is chosen; a trig before the answer waits for it, 200 ms at most. A
   sample without a map plays GRID 16, as upstream.
-- **MULTISAMPLE does not stream**: every sample of an instrument is whole in the pool before `'M' 'E'` (see LIBRARY's
-  instruments below for what that changes).
+- **MULTISAMPLE streams** what the pool holds only the start of, by upstream's rules: 300 ms read ahead, STRT stays inside
+  the start, a note that runs dry fades and keeps its time. Reads are `exb_pool_fetch`, one a note, straight into its ring,
+  and the runtime serves the most urgent of all voices' first; so there is no limit of 32 streams over all voices, and only
+  a voice's own oldest released note gives up its reads for one about to run dry. A sample that has been played is not then
+  kept whole in the pool, as upstream does in the background: its next note reads the card again. Whole and streamed notes are
+  equal to the bit (`../tests/pool/test_streams.py`).
 - **LIVE IN's guard and limiter come before the INSERT chain**, after it upstream, because the chain is a later stage here.
   With an empty chain the two are the same to the bit; with one, the limiter does not see what the chain adds.
 - **LIVE IN's input** is a route from the box's AUDIO IN, 12 frames late (`latency`). Upstream's round trip measure
@@ -273,10 +277,12 @@ edit of INSTRUMENTS answers READING, and the row is set once its .sfz or .elmult
 why not); nine can wait, then BUSY. When a MULTISAMPLE voice has the row, its samples are loaded and pinned, and every voice
 that has it gets the regions as numbers. Upstream's own readers run, a bite a step (`../upstream/core/msamp`).
 
-- **Whole, not streamed**: a voice hears of an instrument once all its samples are in the pool, so the first trig after a row
-  is chosen can come too early (it waits 250 ms, as upstream) where upstream streams at once. Every sample stays pinned
-  whole, where upstream keeps the heads: an instrument larger than the pool does not play whole. A sample there is no room
-  for is left out, its regions are silent, and the log says how many.
+- **RAM or STREAM**, as upstream: an instrument of 8 MB or less is held whole, of a larger one the first 500 ms of each
+  sample; `sidecar_load=ram` or `stream` in the .sfz chooses, and nothing over half the pool is held whole. A sample that
+  loops further on is held whole, where upstream holds its start and the loop. One that has no room whole is held as its
+  start, which plays without that loop; one that has no room for that either is left out, its regions are silent, and the log
+  says how many. Not here: the "always in RAM" mark of a row or a list, and upstream's measured budget of a card volume, by
+  which it holds a stereo instrument whole.
 - **Room** for eight instruments of 1024 regions and 512 samples. The one no voice has had for the longest makes room, as
   upstream. A text of more than 256 KB is refused, as upstream.
 - **Held for ten seconds** after the last voice leaves the row, then its samples may go from the pool.
@@ -492,8 +498,7 @@ SIDECAR is under them when they close.
   page. They belong to the runtime, and `xrt.py` has them.
 - **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
   stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
-- **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE. A finished instrument
-  says RAM whatever its size, because no instrument streams yet.
+- **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
 - **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
   tells a service none of them.
 

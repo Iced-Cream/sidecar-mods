@@ -204,6 +204,7 @@ struct Voices {
     }
     for (int k = 0; k < kVoices; ++k) v[k].from = false;
     if (pool < 0) return;
+    if (!ram.budget_kb) pool_stats();
     for (int k = 0; k < kVoices; ++k)
       if (v[k].on) reads(k), want(v[k].sel);
   }
