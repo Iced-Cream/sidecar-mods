@@ -432,6 +432,6 @@ expander-runtime b1f6fb7 with its PR 115. The emulator passed takes and playback
 The runtime Play itself needs is newer (its README).
 Modulation, 2026-12-24: 619 passed with expander-core c80c912, expander-runtime 2f3c39d and elekloader branch
 upstream-main-1220; `live` with the real Modulation too, a controller learned from a USB-A device. No emulator or unit yet.
-The Rytm's own parameters, 2026-12-24: 659 passed at the same commits. `live`: a learned controller moves BD's filter and the
+The Rytm's own parameters, 2026-12-24: 681 passed at the same commits. `live`: a learned controller moves BD's filter and the
 Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the same words over 1.5 million blocks of
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
