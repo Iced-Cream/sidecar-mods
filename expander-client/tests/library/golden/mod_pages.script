@@ -1,0 +1,101 @@
+# What test_mod_pages.py and mod_pages_oracle.cpp both do on the LFO and MORPH pages. BD plays JUNO; every line but `show` takes 200 ms.
+page LFO
+track 0
+show lfo-off
+turn 1 4
+show lfo-target
+turn 1 8
+show lfo-target-2
+turn 1 -8
+turn 2 4
+turn 2 4
+show lfo-param
+turn 3 20
+show lfo-depth
+turn 4 16
+show lfo-wave
+turn 5 9
+show lfo-rate
+turn 6 8
+show lfo-sync
+turn 7 8
+turn 7 8
+show lfo-trig
+press RIGHT
+show lfo-b
+track 4
+show lfo-t5
+track 12
+show lfo-fx
+track 0
+press LEFT
+press YES
+show design
+press T5
+turn 1 30
+show design-step
+turn 2 8
+show design-shape
+turn 3 8
+show design-preset
+press RIGHT
+press NO
+turn 4 8
+turn 4 8
+turn 4 8
+turn 4 8
+turn 4 8
+turn 4 8
+turn 4 8
+turn 4 8
+show lfo-design
+turn 3 -60
+turn 3 -30
+show lfo-negative
+press YES
+show design-heard
+press NO
+page MORPH
+show morph
+press T3
+show morph-select
+down T15
+press T1
+up T15
+show morph-a
+down T16
+press T4
+up T16
+turn 0 40
+wait 400
+show morph-fader
+down T1
+wait 400
+show morph-add
+turn 1 13
+show morph-add-voice
+turn 3 1
+turn 4 20
+show morph-add-value
+press YES
+show morph-added
+press LEFT
+show morph-list
+turn 1 -7
+show morph-edit
+press YES
+show morph-clear
+press NO
+press NO
+show morph-gone
+press NO
+show morph-back
+up T1
+show morph-locks
+knob 100 muted
+knob 180 muted
+wait 400
+show morph-knob
+knob 180 playing
+knob 120 playing
+show morph-ignored

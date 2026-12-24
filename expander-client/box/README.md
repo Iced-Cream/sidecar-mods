@@ -27,7 +27,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays and each track's own machine |
+| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
@@ -164,9 +164,21 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | UP + T7 | REC |
 | UP + T12, UP + T13 | PROJECT and POOL, once Library has them; until then nothing opens |
 
-The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12 and T13 still open pages and set no step.
+The number of the page that shows closes it. In SEQ mode UP + T7, T10, T12, T13 and T14 still open pages and set no step.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
+
+## Modulation's pages (`modulation.c`)
+
+| Keys | Page |
+| --- | --- |
+| UP + LFO | the selected track's two LFOs, A and B (LEFT, RIGHT). A to H: LFO, target, parameter, depth, wave, rate, sync, trig. YES: the DESIGN wave's 16 steps, on T1 to T16 |
+| UP + T14 | MORPH: A the fader; T1 to T12 select a scene, held they show its locks, with ADD after the last; T15 or T16 held with one of them makes it scene A or B |
+
+They are rows of the MENU too, over SIDECAR. The same keys again, or NO, close the page.
+
+**The QUICK PERF knob** moves the MORPH fader while its macros are muted (FUNC + QPER), or always, or never: QPERF FADER on the MIDI page. The audio interrupt
+reads stock's own position of it and says it when it changes, at most once in 8 ms. Nothing of stock's is changed, so with ALWAYS it moves its macros too, as in 0.5.3.
 
 ## The recorder (`recorder.c`)
 
@@ -435,3 +447,5 @@ upstream-main-1220; `live` with the real Modulation too, a controller learned fr
 The Rytm's own parameters, 2026-12-24: 681 passed at the same commits. `live`: a learned controller moves BD's filter and the
 Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the same words over 1.5 million blocks of
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
+The LFO and MORPH pages and the QUICK PERF knob, 2026-12-24: 699 passed at the same commits, `live` too. No emulator or unit yet: the knob's position, time and mute
+are read at 0026's addresses for 1.74, and what a page that moves costs the Rytm is not measured.

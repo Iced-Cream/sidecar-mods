@@ -10,9 +10,9 @@ from lib_world import MODULATION, needs_c
 from test_library_pages import Pages
 
 pytestmark = needs_c
-FADER, A, B, ALL = range(4)
-NAMES = ["LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "MIDI LEARN"]
-TO_MIDI = 6                                                       # its row in the MENU
+FADER, A, B, QP, ALL = range(5)
+NAMES = ["LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN"]
+TO_MIDI = 8                                                       # its row in the MENU
 RYTM, USB = 0x7D, 2
 
 
@@ -37,7 +37,7 @@ class Midi(Pages):
         self.into()
 
     def into(self):
-        self.press("YES", *["UP"] * 9, *["DOWN"] * TO_MIDI, "YES")
+        self.press("YES", *["UP"] * 11, *["DOWN"] * TO_MIDI, "YES")
 
     def cc(self, src, ch, cc, v):
         self.w.pi.midi(src, 0xB0 | ch - 1, cc, v, box=0)
@@ -69,48 +69,65 @@ def x(tmp_path):
 
 
 def test_a_fader_and_two_scenes_are_learned_and_cleared(x):
-    assert x.values() == [">-", "-", "-", "NONE"]
+    assert x.values() == [">-", "-", "-", "MUTED ONLY", "NONE"]
     x.press("YES")
-    assert x.values() == [">MOVE IT", "-", "-", "WAITING"]
+    assert x.values() == [">MOVE IT", "-", "-", "MUTED ONLY", "WAITING"]
     x.cc(USB, 1, 7, 64)
-    assert x.values() == [">CC7 CH1", "-", "-", "1 ROUTE"] and "LEARNED CC7 CH1" in x.foot()
+    assert x.values() == [">CC7 CH1", "-", "-", "MUTED ONLY", "1 ROUTE"] and "LEARNED CC7 CH1" in x.foot()
     x.press("DOWN", "YES")
     x.cc(RYTM, 3, 20, 5)
     x.turn(0, 8)
     x.press("YES")
     x.cc(USB, 16, 119, 5)
-    assert x.values() == ["CC7 CH1", "CC20 CH3", ">CC119 CH16", "3 ROUTES"]
+    assert x.values() == ["CC7 CH1", "CC20 CH3", ">CC119 CH16", "MUTED ONLY", "3 ROUTES"]
     x.w.run(500)
     x.press("UP", "UP", "YES")                                    # again: in place of the one it had
     x.cc(USB, 1, 8, 64)
-    assert x.values() == [">CC8 CH1", "CC20 CH3", "CC119 CH16", "3 ROUTES"]
-    x.press("DOWN", "DOWN", "DOWN", "YES")
+    assert x.values() == [">CC8 CH1", "CC20 CH3", "CC119 CH16", "MUTED ONLY", "3 ROUTES"]
+    x.press("DOWN", "DOWN", "DOWN", "DOWN", "YES")
     assert "YES: CLEAR ALL" in x.foot()
     x.press("NO")
     assert x.values()[ALL] == ">3 ROUTES" and "KEPT" in x.foot()
     x.press("YES", "YES")
-    assert x.values() == ["-", "-", "-", ">NONE"]
+    assert x.values() == ["-", "-", "-", "MUTED ONLY", ">NONE"]
 
 
 def test_yes_and_no_stop_a_learn(x):
     x.press("YES", "YES")
-    assert x.values() == [">-", "-", "-", "NONE"]
+    assert x.values() == [">-", "-", "-", "MUTED ONLY", "NONE"]
     x.cc(USB, 1, 7, 64)
     assert x.values()[FADER] == ">-"
-    x.press("YES", "DOWN", "DOWN", "DOWN", "YES")                 # by MIDI LEARN's row
+    x.press("YES", "DOWN", "DOWN", "DOWN", "DOWN", "YES")               # by MIDI LEARN's row
     assert x.values()[ALL] == ">NONE"
-    x.press("UP", "YES", "NO")                                    # leaving
+    x.press("UP", "UP", "YES", "NO")                              # leaving
     x.cc(USB, 1, 7, 64)
     x.into()
-    assert x.values() == [">-", "-", "-", "NONE"]
+    assert x.values() == [">-", "-", "-", "MUTED ONLY", "NONE"]
+
+
+def test_the_quick_perf_knob_as_the_fader(x):
+    x.press("DOWN", "DOWN", "DOWN")
+    assert x.values()[QP] == ">MUTED ONLY" and "YES / B: SET" in x.foot()
+    x.press("YES")
+    assert x.values()[QP] == ">OFF" and "PERF ONLY" in x.foot()
+    x.turn(1, 8)
+    assert x.values()[QP] == ">ALWAYS"
+    x.turn(1, 8)                                                  # the last one
+    assert x.values()[QP] == ">ALWAYS"
+    x.press("NO")
+    x.into()
+    x.press("DOWN", "DOWN", "DOWN")
+    assert x.values()[QP] == ">ALWAYS"                            # Modulation has it
+    x.press("YES")
+    assert x.values()[QP] == ">MUTED ONLY" and "MUTED: THE KNOB" in x.foot()
 
 
 def test_a_console_line_shows_here(x):
     say = lambda s: (x.w.box.send("MSG", inst=x.mod.grants[MODULATION].control, stamp=0x3FFF, data=b"\x60\x01" + s), x.w.run(500))   # noqa: E731
     say(b"learn=V3:P1:10")
-    assert x.values() == [">-", "-", "-", "WAITING"]
+    assert x.values() == [">-", "-", "-", "MUTED ONLY", "WAITING"]
     x.cc(USB, 1, 9, 1)
-    assert x.values() == [">-", "-", "-", "1 ROUTE"]
+    assert x.values() == [">-", "-", "-", "MUTED ONLY", "1 ROUTE"]
 
 
 def test_without_modulation_it_says_so(tmp_path):

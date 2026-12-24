@@ -12,7 +12,7 @@ using namespace core;
 
 namespace {
 enum : int { kYes = 0x44, kNo = 0x45, kUp = 0x42, kDown = 0x43 };
-enum : int { kLearn = learn_msg::kWhats, kRows };             // the rows before MIDI LEARN: a What each
+enum : int { kQp = learn_msg::kWhats, kLearn, kRows };        // the rows before QPERF FADER: a What each
 constexpr int kRowY = 11, kRowH = 7;
 constexpr uint32_t kFrameUs = 200000, kNoteMs = 2000;
 
@@ -27,11 +27,14 @@ uint32_t note_ms;
 char note_[26];
 
 void note(const char* s) { sniprintf(note_, sizeof note_, "%s", s), note_new = true; }
-void ask(uint8_t what, uint8_t arg = 0) {
-  const uint8_t m[4] = {'M', 'I', what, arg};
+void send(const uint8_t* m, uint32_t n) {
   int count;
   if (exb_part(req::kModulation, -1, &modulation, &count) != 0) modulation = -1;
-  if (modulation < 0 || exb_send(modulation, EXB_EV_MSG, 0, 0, m, sizeof m, 0) < 0) there = modulation >= 0 && there;
+  if (modulation < 0 || exb_send(modulation, EXB_EV_MSG, 0, 0, m, n, 0) < 0) there = modulation >= 0 && there;
+}
+void ask(uint8_t what, uint8_t arg = 0) {
+  const uint8_t m[4] = {'M', 'I', what, arg};
+  send(m, sizeof m);
 }
 bool route(int what, char* v, int cap) {
   const learn_msg::Route& r = st.route[what];
@@ -52,10 +55,20 @@ void learn_yes() {
   ask(learn_msg::kClear), note("LEARN ROUTES CLEARED");
 }
 
+// QPERF FADER: dir +1 / -1 (knob B, clamped), 0 the next (YES, wrapping)
+void qperf(int dir) {
+  const int n = dir ? st.qperf + dir : (st.qperf + 1) % 3;
+  if (!there || n < learn_msg::kQpMutedOnly || n > learn_msg::kQpAlways) return;
+  const uint8_t m[3] = {'M', 'K', (uint8_t)n};
+  send(m, sizeof m), ask(learn_msg::kAsk);
+  note(n == learn_msg::kQpOff ? "THE KNOB: PERF ONLY" : n == learn_msg::kQpAlways ? "THE KNOB IS THE FADER" : "MUTED: THE KNOB IS FADER");
+}
+
 void row_text(int i, const char** name, char* v, int cap) {
-  static const char* const kName[kRows] = {"LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "MIDI LEARN"};
+  static const char* const kName[kRows] = {"LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN"};
   *name = kName[i];
-  if (i < kLearn) {
+  if (i == kQp) sniprintf(v, cap, "%s", !there ? "-" : st.qperf == learn_msg::kQpOff ? "OFF" : st.qperf == learn_msg::kQpAlways ? "ALWAYS" : "MUTED ONLY");
+  else if (i < kQp) {
     if (st.waiting == i + 1) sniprintf(v, cap, "MOVE IT");
     else if (!route(i, v, cap)) sniprintf(v, cap, "-");
   } else if (st.waiting) sniprintf(v, cap, "WAITING");
@@ -79,7 +92,8 @@ void draw(ui::Canvas& c, int page, int npages, uint32_t ms) {
   if (!there) ui::footer(c, "NOT READY YET  NO: BACK");
   else if (confirm) ui::footer(c, "YES: CLEAR ALL  NO: KEEP");
   else if (note_new || (note_ms && ms - note_ms < kNoteMs)) ui::footer(c, note_);
-  else if (cur < kLearn) ui::footer(c, st.waiting == cur + 1 ? "MOVE A CONTROL  YES: STOP" : "YES: LEARN  NO: BACK");
+  else if (cur == kQp) ui::footer(c, "YES / B: SET  NO: BACK");
+  else if (cur < kQp) ui::footer(c, st.waiting == cur + 1 ? "MOVE A CONTROL  YES: STOP" : "YES: LEARN  NO: BACK");
   else if (st.waiting) ui::footer(c, "YES: STOP LEARN  NO: BACK");
   else if (st.n && !st.locked) ui::footer(c, "YES TWICE: CLEAR ALL");
   else ui::footer(c, "NO: BACK");
@@ -92,7 +106,9 @@ void move(int d) {
   cur = cur < 0 ? 0 : cur >= kRows ? kRows - 1 : cur;
 }
 void enc(int e, int delta, bool) {
-  if (e == 0) move(ui::list_turn(e, delta));
+  const int l = e <= 1 ? ui::list_turn(e, delta) : 0;
+  if (e == 0) move(l);
+  else if (e == 1 && l && cur == kQp) qperf(l > 0 ? 1 : -1);
 }
 bool key(int code) {
   if (code == kUp || code == kDown) return move(code == kUp ? -1 : 1), true;
@@ -105,6 +121,7 @@ bool key(int code) {
   if (code != kYes) return false;
   if (!there) return true;
   if (cur == kLearn) learn_yes();
+  else if (cur == kQp) qperf(0);
   else learn_row(cur);
   return true;
 }
@@ -113,7 +130,7 @@ void step(uint64_t now) {
   static uint64_t asked;
   if (now - asked >= kFrameUs) asked = now, ask(learn_msg::kAsk);
 }
-// (B is the page's too, though no row is set by it: a turn is not to change the sound under the page)
+// (B is the page's on every row: a turn is not to change the sound under the page)
 const ui::ExtraPage kExtra = {"MIDI", shown, draw, enc, key, 0x03, false, nullptr, nullptr, nullptr, true, nullptr, nullptr, true};
 }  // namespace
 

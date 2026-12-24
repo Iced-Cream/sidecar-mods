@@ -25,7 +25,9 @@ box pool, is checked by sound in `../pool`.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
-- `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, read off the screen.
+- `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, and the QPERF FADER setting, read off the screen.
+- `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those
+  0.5.3's own code draws for them (`golden/mod_pages.txt`, from `mod_pages_oracle.cpp`; an LFO's dot, which runs, may stand elsewhere), the LEDs, opening and closing.
 - `check_sfz.py --upstream <sidecar-firmware>` reads random .sfz and .elmulti texts with upstream's reader and with the
   Library's, which stops every few characters, and compares samples, regions and counts.
 - `check_old.py --upstream <sidecar-firmware>` reads random and damaged pool files of a 0.5.3 project with upstream's reader
@@ -67,6 +69,8 @@ The pages' pictures:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/pages_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/pages_oracle > golden/pages.txt
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/mod_pages_oracle CXX=g++ CC=gcc
+    <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
 
 0.5.3's bundle job:
 
