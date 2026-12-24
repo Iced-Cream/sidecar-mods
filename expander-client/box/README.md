@@ -167,6 +167,9 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | UP + T12 | PROJECT: T1 exports the project to a bundle on the card, T2 imports one into it |
 | UP + T13 | POOL: the project's samples, tables and instruments |
 
+A page a shortcut puts up is the only one of Sidecar's: NO leaves it for the Rytm's screen at once, whatever it was opened over, as in 0.5.3. This goes for
+Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR.
+
 The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.

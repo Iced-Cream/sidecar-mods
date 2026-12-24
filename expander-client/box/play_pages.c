@@ -118,10 +118,12 @@ static void pp_gone(void) {             /* Play went, or starts over: it shows n
   pp.trigs = 0;
 }
 
+static void st_by_key(void);            /* status.c */
 static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
   int t = core_current_track();
   uint8_t m[3] = { 0x30, 1, (uint8_t)(0x10 + (t >= 0 && t < 12 ? t : 0)) };
   if (!pl.on) return;
+  st_by_key();
   if (arg) { pp_ask(arg); return; }
   if (pp.seq_view && pl_page.in) { pp_close(); return; }
   if (pp_put(m, 3, PL_QN / 2)) pp.seq_view = 1;

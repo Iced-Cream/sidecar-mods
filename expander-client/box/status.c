@@ -23,8 +23,37 @@
 #define ST_MIDI 0x01                    /* the machines without a flag of their own */
 #define ST_SAMPLER 0x21
 
+/* A page a shortcut puts up is the only one of Sidecar's, so NO leaves it for the Rytm's screen at once, as in 0.5.3. Those
+ * under it go as the key is pressed, the one on top when the new one is there. A page from Library's MENU keeps SIDECAR
+ * under it. */
+static uint8_t st_key;                  /* a shortcut asked for a page that has not come */
+static void st_close(struct xb_page *p) {
+  if (!p->in) return;
+  if (p == &pl_page) pp_close(); else xb_page_close(p);
+}
+static struct xb_page *const st_pages[] = { &pl_page, &rec_page, &md_page, &trk_page };
+static void st_alone(const struct xb_page *keep) {
+  unsigned k;
+  for (k = 0; k < sizeof st_pages / sizeof st_pages[0]; k++)
+    if (st_pages[k] != keep) st_close(st_pages[k]);
+}
+static void st_by_key(void) {
+  unsigned k;
+  st_key = 1;
+  for (k = 0; k < sizeof st_pages / sizeof st_pages[0]; k++)
+    if (!xb_page_on_top(st_pages[k])) st_close(st_pages[k]);
+}
+static void st_by_menu(void) { st_key = 0; }
+static void st_wanted(uint16_t inst, int open) {   /* sc_page_want's, after the page's own */
+  const struct xb_page *p = inst == pl.inst ? &pl_page : inst == lib.inst ? &rec_page : inst == md.inst ? &md_page : 0;
+  if (!p || inst == XW_NONE14) return;
+  if (st_key && open) st_alone(p);
+  st_key = 0;
+}
+
 static void st_page(uint8_t code) {     /* the core eats both keys */
   uint8_t m[3] = { 'P', 'O', code };
+  st_by_key();
   usr_send(m, 3);
 }
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }

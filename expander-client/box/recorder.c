@@ -153,6 +153,7 @@ static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
   if (!xb_page_on_top(&rec_page)) xb_page_open(&rec_page);
 }
 static int md_asked(uint8_t code);                       /* modulation.c */
+static void st_by_menu(void);                           /* status.c */
 /* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's or Modulation's, from the MENU; Library's is under it, and shows
    again as it closes. 1: it was one of these, from Library */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
@@ -161,6 +162,7 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (n >= 3 && b[0] == 'P' && b[1] == 'O') {
+    st_by_menu();
     if (!md_asked(b[2]) && pl.on) pp_ask(b[2]);
     return 1;
   }
