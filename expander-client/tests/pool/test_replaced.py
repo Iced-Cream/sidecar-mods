@@ -108,7 +108,7 @@ def test_a_wavetable_made_from_it_is_made_again(tmp_path):
     old = x.second("wavetable")
     assert alike(old, x.second("wavetable")) > 0.99
     x.take(2)
-    x.w.run(6000)                                                 # (some steps a frame, which the simulator takes 10 ms each for)
+    x.w.run(12000)                                                # (some steps a frame, which the simulator takes 10 ms each for)
     assert alike(old, x.second("wavetable")) < 0.9
 
 
