@@ -19,3 +19,6 @@ $(B)/pages_oracle: $(POOLS_TESTS)pages_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 # and its LFO and MORPH pages' (test_mod_pages.py):  ... build/mod_pages_oracle
 $(B)/mod_pages_oracle: $(POOLS_TESTS)mod_pages_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and CHOP's editor's (test_chop_page.py):  ... build/chop_page_oracle
+$(B)/chop_page_oracle: $(POOLS_TESTS)chop_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

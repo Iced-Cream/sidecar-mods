@@ -23,7 +23,7 @@ NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 LIBRARY, RECORDER, SPARE, MODULATION = 14, 30, 33, 13             # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
-BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "JUNO": "juno", "6-OP FM": "fm"}
+BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "CHOP": "chop", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
 # the keys a page may take, by the names the Rytm's profile gives them; here a key's code is its place in the list

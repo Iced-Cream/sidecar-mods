@@ -248,8 +248,6 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
 is 40: when the Pi has no room it goes before any track does.
 
-**Not there yet**: the pages of CHOP, where its RESAMPLE is asked for.
-
 ## Track OUT (`trackout.c`)
 
 Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.11.0 (`xr_mod`'s `hit`, `xr_away`, `xr_old_kit`).
@@ -406,9 +404,12 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   the 256th the highest tracks' GRANULAR lacks channels; their files play.
 - **CHOP and the sequencer.** A trig of the Rytm's plays slice SLC and the notes above 60 the ones after it. A step of Play's plays
   the slice of its note, and a step's notes are a chord of slices (Play sets the service's LANE around them), as on 0.5.3.
+- **CHOP's slice editor** opens with a push of B to H on the track's SRC page (`st_push` in `status.c`), as on 0.5.3; A keeps its
+  list, and with a trig or a pad held a push is stock's, which clears a lock. Library draws it, and with it goes everything the
+  editor does, RESAMPLE's question too (`services/README.md`, "CHOP's slice editor"). Without Library the push shows stock's knob name.
+  RSET, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
-- CHOP's page (the slice editor) with its RESAMPLE question. Without a map a sample has sixteen equal slices.
 - The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (the card browser, WP5.3 and 6.1). A bank
   other than A comes from the web page's list or a 0.5.3 sound.
 - DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.

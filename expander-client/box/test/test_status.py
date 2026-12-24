@@ -3,7 +3,7 @@
 told, and a page of Play's opened over them. Library's part is played by the test. Flashed and on the +Drive."""
 import pytest
 
-from test_client import SLOTS, on, w  # noqa: F401
+from test_client import NONE14, SLOTS, on, w  # noqa: F401
 from test_midi import MIDI
 from test_pages import GRID, ON_TOP, OUT, STACK, STOCK, pi, tap
 from test_play import p as play_answers  # noqa: F401
@@ -13,6 +13,8 @@ from test_sendfx import CHORUS, ROUT, STUTTER, TYPE
 from test_sendfx import put as put_fx
 from test_users import lib
 
+CHOP, GRANULAR = 10, 8
+PRESS, REPEAT, RELEASE = 1, 9, 0x10
 NONE = 0x7F
 PLAITS, SAMPLER_AT, WAVETABLE = 0, 7, 5                      # items.toml's order
 DOWN_TO = {"YES": 10, "T10": 10, "T7": 7, "T11": 11, "T12": 12, "T13": 13}
@@ -104,3 +106,65 @@ def test_seq_mode_leaves_the_shortcuts_alone(play_answers):  # noqa: F811
         mark = len(w.box.sent)
         assert tap(w, "UP", key) == [STOCK, STACK]
         assert to_library(w, b"PO", mark) == [[code]] and not told(w, mark, 0x31)
+
+
+# --- CHOP's slice editor ----------------------------------------------------------------------------------------------------
+
+def src(w, track, machine):  # noqa: F811
+    w.lib.sc_set_machine(track, SLOTS[machine])
+    w.sim.run(1000)
+
+
+def push(w, knob, *flags, machine=49):  # noqa: F811
+    return [w.lib.sc_push(w.lib.sc_src_id(machine, knob), 0, knob, f) for f in flags or (PRESS, REPEAT, RELEASE)]
+
+
+@pytest.mark.parametrize("track", (0, 7))
+def test_a_push_on_chops_src_page_opens_its_editor(r, track):  # noqa: F811
+    src(r, track, CHOP)
+    r.lib.fc_select(track)
+    for knob in range(1, 8):
+        mark = len(r.box.sent)
+        assert push(r, knob) == [1, 1, 1] and to_library(r, b"PO", mark) == [[34, track]]
+    mark = len(r.box.sent)
+    assert push(r, 0) == [0, 0, 0]                           # SLC's neighbour SRC keeps its list
+    assert r.lib.sc_push(300, 0, 3, PRESS) == 0              # another page's knob
+    for held in (1, 2, 3):                                   # a trig or a pad held: stock clears the lock
+        assert not r.lib.sc_push_held(r.lib.sc_src_id(49, 3), 3, held)
+    assert to_library(r, b"PO", mark) == []
+
+
+def test_not_on_a_track_that_plays_something_else(r):  # noqa: F811
+    src(r, 0, CHOP), src(r, 1, GRANULAR)                       # which shares CHOP's records
+    r.lib.fc_select(1)
+    mark = len(r.box.sent)
+    assert push(r, 3) == [0, 0, 0] and to_library(r, b"PO", mark) == []
+
+
+def test_a_release_goes_to_whoever_had_the_press(r):  # noqa: F811
+    src(r, 0, CHOP)
+    r.lib.fc_select(0)
+    assert push(r, 2, PRESS) == [1]
+    r.lib.fc_select(5)                                       # meanwhile
+    assert push(r, 2, REPEAT, RELEASE, PRESS, RELEASE) == [1, 1, 0, 0]
+
+
+def test_without_a_library_the_push_is_stocks(w):  # noqa: F811
+    src(w, 0, CHOP)
+    w.lib.fc_select(0)
+    w.pi.restart()
+    for _ in range(200):
+        w.sim.run(50)
+        if w.lib.sc_library() == NONE14:
+            break
+    assert w.lib.sc_library() == NONE14 and push(w, 3) == [0, 0, 0]
+
+
+def test_rset_turns_the_knob_of_a_chop_track_only(r):  # noqa: F811
+    src(r, 2, CHOP), src(r, 3, GRANULAR)
+    n = r.lib.fc_sets()
+    lib(r, *b"PW", 3, 4, 0, 5), lib(r, *b"PW", 12, 4, 0, 5), lib(r, *b"PW", 2, 16, 0, 5)
+    assert r.lib.fc_sets() == n
+    lib(r, *b"PW", 2, 4, 3, 5)
+    assert r.lib.fc_sets() == n + 1
+    assert [r.lib.fc_last_set(k) for k in range(3)] == [2, 9 + 5, (5 << 7 | 3) << 1]      # P5: the first of the eight words is P8's

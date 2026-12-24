@@ -500,6 +500,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | MENU | the port's |
+| CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
@@ -512,6 +513,14 @@ Rytm's, whose screen covers the page until it closes.
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
 - **WEB UI differs from 0.5.3**: turning the web page on and off, the number of paired browsers and forgetting them are not on the
   page. They belong to the runtime, and `xrt.py` has them.
+- **CHOP's slice editor** has all of 0.5.3's: EDIT and SLICE 1 to 3 (PAGE), ONE and ALL slices (a tap of UP), GRID, TRANSIENT, LAZY,
+  RESAMPLE and UNDO. The same keys and turns give the same pictures, pixel by pixel (`../tests/library/test_chop_page.py`). What is behind it differs:
+  - The outline comes from the CHOP voice, which can read the sample: once for the whole file, and again for each close view. For a
+    moment after the page opens or the view changes it is not whole.
+  - An edit that has to look at the sample (GRID, ADD, TRANSIENT) is done some steps after its key, because Library reads the
+    sample from the card. The page says at once what 0.5.3 says, and corrects itself if the edit is refused after all.
+  - A LAZY tap counts from where the voice is when it hears of it, less the latency. That was not checked by ear.
+  - The pages off the LEFT and RIGHT ring (this one, POOL, MENU, KEYS) have no dots in their title, as in 0.5.3.
 - **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
   stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
@@ -775,7 +784,7 @@ modulated values, step locks are kept, controllers arrive by note routes.
   starts over. expander-core's box pool may not move or evict a slot that a guest voice is playing (between blocks
   too), or the note stops.
 - **The control side of GRANULAR, CHOP and MULTISAMPLE** (row kinds, slice maps, instruments) is WP5.2's; slice maps are
-  there (`slices.cpp`), their editor's page on the Rytm is not. The client has all four (`../box/README.md`).
+  there (`slices.cpp`) with their editor's page on the Rytm (`chop_page.cpp`). The client has all four (`../box/README.md`).
 - **Group members at rest**: PR 62 does not call a resting member, keeping its parameters and queuing its events.
   A service must not rely on a RESET to start afresh when it is switched back in; this needs checking with WP1.4.
 - **The stress table** ranks states by host timings (`stress.py`). The Expander's budget comes from the runtime's
