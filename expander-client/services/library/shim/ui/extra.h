@@ -23,6 +23,18 @@ struct ExtraPage {   // (each page fills it by position)
   uint16_t (*enc_tid)(int e);            // (scenes: not in the port)
   bool updown;                           // UP and DOWN are its own (off the ring they are the box's otherwise)
 };
+// The pages there are, for the MENU's rows (../../pages.cpp); a title of a page of PLAY's counts as one
+int extra_pages();
+const ExtraPage& extra_page(int i);
+bool extra_for_box(const char* title);
+extern const ExtraPage kMenuPage, kKeysPage, kSlotsPage;
+void menu_open();
+// Pages the MENU opens by a call of their own: FILL is PLAY's; the others are not in the port, and the MENU has no row of them
+void fill_page_open(int track);
+void poly_page_open(int track, bool toggle);
+void midi_page_open();
+void sedit_page_open(int list, int code);
+
 // The trig keys' LEDs a page sets: the Rytm's palette
 enum : uint8_t { kLedOff = 0, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };
 

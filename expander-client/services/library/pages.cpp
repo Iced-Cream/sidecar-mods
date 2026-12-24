@@ -7,7 +7,11 @@
 #include "../common/box_keys.h"
 #include "../common/list_turn.h"
 #include "../common/rytm_font.h"
+#include "menu_page.h"
+#include "pair_page.h"
 #include "rec_page.h"
+#include "slots_page.h"
+#include "status_page.h"
 #include "ui/page_keys.h"
 
 using namespace core;
@@ -16,8 +20,14 @@ namespace {
 using pages::Page;
 
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
-const Page* const kPages[] = {&rec_page::kPage};
+const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &slots_page::kPage,
+                              &menu_page::kMenu, &menu_page::kKeys, &pair_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
+
+// Play's pages, which the MENU has a row for
+const ui::ExtraPage kPlays[] = {{"SONG"}, {"FILL"}};
+constexpr uint8_t kPlaysCode[] = {6, 16};
+constexpr int kPlaysCount = sizeof kPlaysCode;
 
 constexpr int kFromMod = 0x3FFF;
 constexpr uint8_t kTrigLeds = 0x34;
@@ -178,16 +188,30 @@ void remote_request(bool on) {
 }
 void remote_show_page(const char* title) {
   const int i = find(title);
+  for (int k = 0; i < 0 && k < kPlaysCount; ++k) {
+    const uint8_t m[3] = {'P', 'O', kPlaysCode[k]};
+    if (!strcmp(kPlays[k].title, title)) go(0, false), touched = true, exb_tell(m, sizeof m);
+  }
   if (i < 0) return;
   go(i, i != 0 && !(open_ && sc_streq(now_x().title, "MENU")) && !sc_streq(title, "MENU"));   // (from the MENU, NO goes to SIDECAR)
   touched = true;
   remote_request(true);
 }
+int extra_pages() { return kCount + kPlaysCount; }
+const ExtraPage& extra_page(int i) { return i < kCount ? *kPages[i]->x : kPlays[i - kCount]; }
+bool extra_for_box(const char* title) {
+  for (int i = 0; i < extra_pages(); ++i)
+    if (!strcmp(extra_page(i).title, title)) return true;
+  return false;
+}
+void fill_page_open(int) { remote_show_page("FILL"); }
 }  // namespace ui
 }  // namespace core
 
 namespace pages {
 const Page* shown() { return open_ ? kPages[at] : nullptr; }
+
+void changed() { touched = true; }
 
 void begin() {
   open_ = func = shortcut = leaving = owed = fresh = drawn = touched = lit_on = any = false;

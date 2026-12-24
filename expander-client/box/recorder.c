@@ -9,14 +9,12 @@
  *     nothing recorded, played or metered it looks at none of it;
  *   - out of it, the take that plays: into MAIN;
  *   - Library is told which voices play on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX return;
- *   - the REC page is Library's, as Play's are Play's: this file asks for it, opens and closes it, shows its LEDs and sends
- *     Library the Rytm's font.
+ *   - the pages of Library's (REC among them; status.c has their shortcuts) are its, as Play's are Play's: this file opens and
+ *     closes them, which are one page of the box's stack, shows their LEDs and sends Library the Rytm's font.
  *
  * All of this runs in the UI task.
  */
 #define REC_RANK 6                                      /* Q33: shed after the send FX, before Library */
-#define REC_CODE 7                                      /* 'P' 'O': the REC page */
-#define REC_P_T7 6                                      /* the profile's code of T7 */
 /* the service's ports (services/recorder/recorder_svc.cpp) */
 #define REC_CHANNELS 12                                 /* IN 0..11, the box's channels in its own order */
 #define REC_VOICE_L 12                                  /* + 0..7 */
@@ -121,19 +119,17 @@ static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
   rec_page.inst = inst;
   if (!xb_page_on_top(&rec_page)) xb_page_open(&rec_page);
 }
-static void rec_shortcut(uint8_t arg) {                 /* UP + T7; the core eats both keys */
-  uint8_t m[3] = { 'P', 'O', arg };
-  if (xb_page_on_top(&rec_page)) xb_page_close(&rec_page);
-  else usr_send(m, 3);
-}
-#define REC_SHORTCUT { PL_P_UP, REC_P_T7, XN_K_CALL, REC_CODE, rec_shortcut }   /* sc_decl's */
-
-/* 34 01 on, 16 colours: the page's LEDs. 1: it was that, from Library */
+/* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's, from the MENU; Library's is under it, and shows
+   again as it closes. 1: it was one of these, from Library */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[80];
   int n, k;
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
+  if (n >= 3 && b[0] == 'P' && b[1] == 'O') {
+    if (pl.on) pp_ask(b[2]);
+    return 1;
+  }
   if (n < 3 || b[0] != 0x34) return 0;
   rec.lit = b[2] == 1 && n >= 19;
   for (k = 0; rec.lit && k < 16; k++) rec.led[k] = b[3 + k];
@@ -157,6 +153,8 @@ static void rec_closed(int fresh) {
   if (fresh) rec.inst = rec.lib = XW_NONE14;
 }
 
+static void st_say(int again);                          /* status.c */
+
 /* ev_tick, after trk_tick */
 void rec_tick(void *ctrl);
 void rec_tick(void *ctrl) {
@@ -165,10 +163,11 @@ void rec_tick(void *ctrl) {
   rec_routes();
   if (rec.lib != lib.inst) {
     rec_gone();
-    rec.lib = lib.inst;
+    rec.lib = rec_page.inst = lib.inst;                 /* (the Expander menu opens the page as it is) */
     rec_again();
   }
   if (lib.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
+  st_say(rec.due);
   rec_say();
   rec.font = (uint8_t)pp_font(rec.font, usr_send);
 }

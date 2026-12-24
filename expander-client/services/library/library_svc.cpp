@@ -13,7 +13,8 @@
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
-// Its pages on the box's screen: pages.h (REC: rec_page.h).
+// Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
+// slots_page.h, WEB UI: pair_page.h, MENU and KEYS: menu_page.h).
 // Not here yet: a bundle's patterns, kits and songs. The sampler is a part of its own.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -48,7 +49,10 @@
 //   from the mod, about the recorder ("rec=.." and "play=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
-//     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC. This and the font, the LEDs: pages.h
+//     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR. This and the font, the
+//                                  LEDs: pages.h
+//     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
+//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU and LEFT and RIGHT reach them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -116,14 +120,18 @@
 #include "fill.h"
 #include "index.h"
 #include "instruments.h"
+#include "menu_page.h"
 #include "old_lists.h"
 #include "pages.h"
+#include "pair_page.h"
 #include "pool_page.h"
 #include "pools.h"
 #include "presets.h"
 #include "rec_page.h"
 #include "recorder.h"
 #include "slices.h"
+#include "slots_page.h"
+#include "status_page.h"
 #include "tables.h"
 #include "text.h"
 #include "user_slots.h"
@@ -175,7 +183,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (pages::msg(who, d, n) || rec_page::msg(who, d, n)) return;
+    if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
@@ -295,12 +303,16 @@ struct Library {
   }
   void step(const struct exb_step* s) {
     const bool first = !stepped;
-    if (first) stepped = true, pages::begin(), rec_page::begin(&rec);   // (make() may not write globals)
+    if (first) {                   // (make() may not write globals)
+      stepped = true;
+      pages::begin(), rec_page::begin(&rec), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
+    }
     vs.start();
     bool wake = false;
     for (uint32_t i = 0; i < s->n_events; ++i) {
       const struct exb_event& e = s->events[i];
       if (e.type == EXB_EV_MSG) msg(e.a, (const uint8_t*)e.data, e.n);
+      else if (pair_page::event(e)) continue;
       else if (e.type == EXB_EV_WEB) {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats(), rec.opened();
@@ -340,6 +352,7 @@ struct Library {
     pre.step(now, &web);
     um.step(now, &web);
     pages::step(now);
+    pair_page::step(now);
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     changes();

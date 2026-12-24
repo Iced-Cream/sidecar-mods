@@ -412,6 +412,24 @@ back, a held arrow that repeats, and the title bar's dots. The pages are upstrea
 when something was pressed or the page's own time is up. `draw()` gets a whole canvas and sets its words in the Rytm's font. A new page is a
 file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages' state is in the blob's globals, so Library is loaded once a box.
 
+| Page | Opens with | Whose drawing |
+| --- | --- | --- |
+| SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
+| REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
+| USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
+| MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
+| WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
+
+SONG and FILL are Play's pages, on an instance of their own. LEFT, RIGHT and MENU reach them through the mod (`'P' 'O'`), and
+SIDECAR is under them when they close.
+
+- **Pairing a browser**: YES on WEB UI asks the runtime for a code (`exb_web_pair`). It shows there and on SIDECAR for its two
+  minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
+- **WEB UI differs from 0.5.3**: turning the web page on and off, the number of paired browsers and forgetting them are not on the
+  page. They belong to the runtime, and `xrt.py` has them.
+- **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
+  tells a service none of them.
+
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
 

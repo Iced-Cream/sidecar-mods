@@ -34,6 +34,7 @@
 #define PL_P_TRIG 21                    /* the same keys in the profile's codes (expander-core box/ar2/profile.toml) */
 #define PL_P_T6 5
 #define PL_P_UP 29
+#define PL_UP_TRIGS (1u << 5 | 1u << 6 | 1u << 9 | 1u << 11 | 1u << 12)   /* UP + T6, T7, T10, T12, T13: pages (status.c) */
 #define PL_CODE_SONG 6                  /* 49 01 */
 #define PL_CODE_FILL 16
 #define PL_FONT_FIRST 0x20
@@ -189,7 +190,7 @@ static int32_t pp_press(unsigned code, int func) {
   if (code == PL_K_UP) return pp.trigs ? pp_eat(code) : 0;
   if (code == PL_K_PAGE && func) return 0;                       /* SCALE */
   if (pp.up && !pp.trigs) {
-    if (code == PL_P_T6 || code == PL_P_T6 + 1 || code == PL_K_TRIG) return 0;   /* the shortcuts: the core's to take */
+    if (code == PL_K_TRIG || (code < 14 && PL_UP_TRIGS >> code & 1)) return 0;   /* the shortcuts: the core's to take */
     if (code < 14) return pp_eat(code);                          /* a page of upstream's: never a step */
   }
   /* The steps' keys are said here with the page open too, not left to its key mask, which comes some time after the page:
