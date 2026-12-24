@@ -34,6 +34,10 @@
 //   'C' 'X' u16 row               the row's map is no longer to be used, 0 every row's: another sample may be in it
 //   'C' 'A' u8 slice, u8 vel      an audition: the slice once, at its own settings
 //   'C' 'A' u8 slice, u8 vel, u8 1     RESAMPLE's: alone, once, with the knobs too, no hit cuts it; answered 'C' 'P'
+//   'C' 'O' u8 tag, u8 columns, u16 row, u16 pool slot, u32 a, u32 b     the sample's outline, for the editor's page, while the row
+//                                 is in that slot: frames a up to b in so many columns; columns 0: the whole sample's, 256 frames a
+//                                 bin, from bin a on. Another one ends the one before
+//   'C' 'H'                       the playheads are wanted for the next 1.5 s
 //   'C' 'L' u8 on                 LAZY: 1 plays the sample from its start, and every trig is a tap; 0 stops it; 2 is a tap
 // to the control instance:
 //   'C' 'R' u16 row, u32 id       this row is chosen, and that is the map it has here, 0 none
@@ -41,6 +45,9 @@
 //                                 crossing are the control service's)
 //   'C' 'P' u16 0, u32 length, u64 frame     RESAMPLE's slice starts to sound at this frame (exb_block's) and lasts so many;
 //                                 length 0: it cannot be played now
+//   'C' 'O' u8 tag, u8 n, u32 first, n of them     the outline's next columns (i16 lowest, i16 highest) or bins (i8 each, the
+//                                 upper bytes), from number `first` on
+//   'C' 'H' u8 n, n x u24 frame   where its notes play now: at once, then 20 times a second while any does, and as they end
 // The voice keeps the last ten rows' maps (kMaps, as upstream).
 #include <new>
 #include <math.h>
@@ -80,6 +87,10 @@ constexpr float kRelFrames = 1440.0f;     // a looped slice's release: 30 ms
 constexpr uint32_t kGateRelMs = 5;        // GATE with DEC HOLD
 constexpr uint32_t kStaleOffMs = 3;       // a release this soon after a GATE note is the trig before's
 constexpr uint32_t kChordMs = 8;          // the lane's notes this close together are one step's
+constexpr uint32_t kBin = 256;            // the outline's (upstream's kBins)
+constexpr int kLookData = 24;             // and a message's bytes of it: process() sends 32 at most
+constexpr int kLookBins = 2, kLookCols = 2;   // looked at in a chunk: a column is 64 frames at most
+constexpr int kWatch = 6000, kHeadsEvery = 200;   // chunks: 1.5 s, 50 ms
 
 inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 inline uint32_t le16(const uint8_t* d) { return d[0] | (uint32_t)d[1] << 8; }
@@ -187,6 +198,15 @@ struct Chop {
   bool take_due;                          // a 'C' 'P' to send
   uint32_t take_len;
   uint64_t take_at;
+  struct {                                // the outline LIBRARY asked for
+    bool on;
+    uint8_t tag, n;                       // n: of buf
+    uint16_t row, slot;
+    uint32_t a, b, at, end, cols;         // the next column or bin, and where they end; cols 0: bins
+    uint8_t buf[kLookData];
+  } look;
+  int watch, heads_in;                    // the playheads are wanted so long yet; until the next are due
+  bool heads_due, heads_on;               // asked for; the last ones sent were some
   Ref got;                                // the pool slot asked for last this chunk, and what it gave
   rows::Pcm got_pcm;
   bool got_ok;
@@ -496,6 +516,7 @@ struct Chop {
       lazy = false;
       return;
     }
+    if (n == 2 && d[0] == 'C' && d[1] == 'H') watch = kWatch, heads_due = true;
     if (n < 3 || d[0] != 'C') return;
     const int r = n >= 4 ? (int)le16(d + 2) : 0;
     const bool a_row = r >= 1 && r <= rows::kRows;
@@ -548,6 +569,11 @@ struct Chop {
         }
         break;
       }
+      case 'O':
+        if (n < 16 || !a_row_of(le16(d + 4))) return;
+        look.on = true, look.tag = d[2], look.n = 0, look.cols = d[3], look.row = (uint16_t)le16(d + 4), look.slot = (uint16_t)le16(d + 6);
+        look.a = le32(d + 8), look.b = le32(d + 12), look.at = look.cols ? 0 : look.a;
+        break;
       case 'L':
         if (d[2] == 2) {
           if (lazy) lazy_tap();
@@ -587,7 +613,55 @@ struct Chop {
     s.poly = q[28] != 0, s.gate = q[29] != 0;
     return s;
   }
-  bool to_tell() const { return map_ask || map_wait || tap_due || take_due; }
+  static bool a_row_of(uint32_t r) { return r >= 1 && r <= (uint32_t)rows::kRows; }
+  // ---- the editor's page: the outline, upstream's (outline() and overview_step()), a little of it a chunk
+  void look_step() {
+    rows::Pcm q;
+    if (rs.slot_of[look.row] != look.slot || !rows::RowSlots::slot_pcm(look.slot, rs.frames_of[look.row], &q)) return (void)(look.on = false);
+    if (q.frames > kFrames) q.frames = kFrames;
+    const uint32_t b = look.b < q.frames ? look.b : q.frames;
+    look.end = look.cols ? look.cols : (q.frames + kBin - 1) / kBin;
+    if (look.at >= look.end || (look.cols && look.a >= b)) return (void)(look.on = false);
+    const int size = look.cols ? 4 : 2, room = kLookData / size;
+    const double span = look.cols ? (double)(b - look.a) / look.cols : 0;
+    for (int k = 0; k < (look.cols ? kLookCols : kLookBins) && look.n < room && look.at < look.end; ++k, ++look.at) {
+      uint32_t i0 = look.at * kBin, i1 = i0 + kBin < q.frames ? i0 + kBin : q.frames, stp = 1;
+      if (look.cols) {
+        i0 = look.a + (uint32_t)(span * look.at), i1 = look.a + (uint32_t)(span * (look.at + 1));
+        if (i1 <= i0) i1 = i0 + 1;
+        if (i1 > b) i1 = b;
+        stp = (i1 - i0) / 64 + 1;
+      }
+      int lo = 0, hi = 0;
+      for (uint32_t i = i0; i < i1; i += stp) {
+        const int x = q.ch == 2 ? ((int)q.data[2 * i] + q.data[2 * i + 1]) >> 1 : q.data[i];
+        lo = x < lo ? x : lo, hi = x > hi ? x : hi;
+      }
+      uint8_t* o = look.buf + size * look.n++;
+      if (look.cols) o[0] = (uint8_t)lo, o[1] = (uint8_t)(lo >> 8), o[2] = (uint8_t)hi, o[3] = (uint8_t)(hi >> 8);
+      else o[0] = (uint8_t)(lo >> 8), o[1] = (uint8_t)(hi >> 8);
+    }
+    if (look.n < room && look.at < look.end) return;
+    uint8_t m[8 + kLookData] = {'C', 'O', look.tag, look.n};
+    const uint32_t first = look.at - look.n;
+    memcpy(m + 4, &first, 4), memcpy(m + 8, look.buf, (size_t)(size * look.n));
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 8 + size * look.n, 0) == 0) look.n = 0, look.on = look.at < look.end;
+  }
+  void heads() {
+    if (watch) --watch;
+    if (heads_in) --heads_in;
+    if (!watch || (heads_in && !heads_due)) return;
+    uint8_t m[3 + 3 * kNotes] = {'C', 'H'};
+    int k = 0;
+    for (const Note& n : note) {
+      const int32_t at = n.on ? (int32_t)(n.r.rev ? (double)n.r.b - 1.0 - n.u : (double)n.r.a + n.u) : -1;
+      if (at >= 0) m[3 + 3 * k] = (uint8_t)at, m[4 + 3 * k] = (uint8_t)(at >> 8), m[5 + 3 * k++] = (uint8_t)(at >> 16);
+    }
+    m[2] = (uint8_t)k;
+    if (!k && !heads_on && !heads_due) return;
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 3 + 3 * k, 0) == 0) heads_due = false, heads_on = k > 0, heads_in = kHeadsEvery;
+  }
+  bool to_tell() const { return map_ask || map_wait || tap_due || take_due || look.on || (watch && (heads_due || heads_on)); }
   void tell() {   // once a chunk; what the runtime has no room for waits for the next
     rs.tell();
     if (map_ask || map_wait) map_frames += kN;
@@ -606,6 +680,8 @@ struct Chop {
       memcpy(m + 4, &take_len, 4), memcpy(m + 8, &take_at, 8);
       if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 16, 0) == 0) take_due = false;
     }
+    if (look.on) look_step();
+    heads();
   }
   bool sounding() const {
     if (pend || rs.to_tell() || to_tell()) return true;

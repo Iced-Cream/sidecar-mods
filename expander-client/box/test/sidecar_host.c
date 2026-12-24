@@ -126,7 +126,7 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 #define core_font_height(f) ((void)(f), 5)
 #define core_led sc_led_set
 /* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
-static int32_t sc_src_ids[53][8] = { [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 } };
+static int32_t sc_src_ids[53][8] = { [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 } };
 #define SM_SRC_IDS(m) sc_src_ids[m]
 static int32_t sc_fine_flag[469];
 #define SM_FINE(id) sc_fine_flag[id]
@@ -424,8 +424,9 @@ int sc_page_turn(int id, int code, int v, int delta) {
 }
 int sc_push(int id, int code, int knob, int flags) {
   if (id > 0 && id < 1024) sc_codes[id] = code + 1;
-  return sl_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0);
+  return sl_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0) || st_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0);
 }
+int sc_push_held(int id, int knob, int held) { return st_push(0, id, knob, 0x70 + knob, KEY_PRESS, (uint32_t)held); }
 const char *sc_header(void) { sc_line[0] = 0; sl_draw(0, 0); return sc_line; }
 int sc_frames_asked(void) { return sc_redraws; }
 int sc_track_voices(int t) { return sc_xr.voices[t]; }

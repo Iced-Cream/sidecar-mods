@@ -8,6 +8,7 @@
 #include "../common/list_turn.h"
 #include "../common/page_codes.h"
 #include "../common/rytm_font.h"
+#include "chop_page.h"
 #include "lists_page.h"
 #include "menu_page.h"
 #include "midi_page.h"
@@ -31,7 +32,7 @@ using pages::Page;
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
 const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &samp_page::kSample, &samp_page::kAuto,
                               &slots_page::kPage, &lists_page::kPage, &project_page::kPage, &menu_page::kMenu, &menu_page::kKeys,
-                              &pair_page::kPage, &midi_page::kPage};
+                              &pair_page::kPage, &midi_page::kPage, &chop_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
 // Play's and Modulation's pages, which the MENU has a row for
@@ -48,6 +49,7 @@ constexpr uint32_t kSoonest = 25000;         // between two pictures, whatever i
 box_keys::Table keys;
 uint64_t step_us;
 bool open_, func, shortcut;                  // shortcut: a key put the page up, and NO closes it
+bool letting_go;                             // the keys held are let go because the page goes
 bool leaving;                                // the box was asked to close it: the next time SIDECAR, unless another is asked for
 int at;                                      // the page, shown or to be when the box opens it
 bool fresh;                                  // it was not the one shown before
@@ -77,11 +79,13 @@ int find(const char* title) {
     if (!strcmp(kPages[i]->x->title, title)) return i;
   return -1;
 }
-// Its place among the ring's pages, and how many those are, for the title bar's dots
+// Its place among the ring's pages, and how many those are, for the title bar's dots. A page off the ring has none, as upstream's
 void place(int* page, int* n) {
-  *page = *n = 0;
+  *page = 0, *n = 1;
+  if (alone(now_x())) return;
+  *n = 0;
   for (int i = 0; i < kCount; ++i) {
-    if (i != at && (alone(*kPages[i]->x) || !here(i))) continue;
+    if (alone(*kPages[i]->x) || (i != at && !here(i))) continue;
     if (i == at) *page = *n;
     ++*n;
   }
@@ -89,8 +93,10 @@ void place(int* page, int* n) {
 
 void release() {
   const ui::ExtraPage& x = now_x();
+  letting_go = true;                         // (CHOP's editor: UP and a page's key is no tap of UP)
   for (int c = 0; c < 256; ++c)
     if (held[c >> 3] >> (c & 7) & 1 && x.key_up) x.key_up(c);
+  letting_go = false;
   memset(held, 0, sizeof held);
   rep_code = -1;
 }
@@ -191,7 +197,7 @@ namespace core {
 uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
 namespace ui {
 bool remote_open() { return open_; }
-const char* remote_page_title() { return open_ ? now_x().title : nullptr; }
+const char* remote_page_title() { return open_ && !letting_go ? now_x().title : nullptr; }
 void remote_request(bool on) {
   if (on == open_) return;
   leaving = !on;
@@ -225,7 +231,7 @@ const Page* shown() { return open_ ? kPages[at] : nullptr; }
 void changed() { touched = true; }
 
 void begin() {
-  open_ = func = shortcut = leaving = owed = fresh = drawn = touched = lit_on = any = false;
+  open_ = func = shortcut = leaving = letting_go = owed = fresh = drawn = touched = lit_on = any = false;
   at = 0, masked = rep_code = -1, step_us = exb_now();
   memset(held, 0, sizeof held);
   keys.reset();

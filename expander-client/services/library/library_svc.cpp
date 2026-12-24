@@ -15,7 +15,7 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
-// slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
+// slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
 // Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -53,6 +53,8 @@
 //     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. This and the font, the
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
+//     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
+//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
@@ -87,6 +89,7 @@
 //     'C' 'R' u16 row, u32 id      from a voice: it has this row of SAMPLES, and that map for it (0 none). It asks again until
 //                                  it is answered with a map or 'C' 'K'
 //     'C' 'T' u32 frames           from a voice: a LAZY tap
+//     'C' 'O', 'C' 'H'             to and from a voice while the editor's page shows it: the sample's outline, the playheads
 //     'C' 'B' 'C' 'S' 'C' 'E'      the row's map, and again after each edit to every voice that has it; 'C' 'K' the voice has it
 //                                  already, or there is none (GRID 16); 'C' 'X' maps are to be dropped
 //     'C' 'A', 'C' 'L'             an audition; LAZY starts, ends or is tapped
@@ -123,6 +126,7 @@
 
 #include "autosamp.h"
 #include "bundles.h"
+#include "chop_page.h"
 #include "files_page.h"
 #include "fill.h"
 #include "index.h"
@@ -197,7 +201,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
+    if (chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
@@ -286,7 +290,7 @@ struct Library {
     idx.touched(path, there, exb_now());
     pre.card.changed(path, exb_now());
     if (there) vs.replaced(path), ins.replaced(path), tabs.replaced(path), cut.replaced(path);
-    if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
+    if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came(path);
   }
   // "lib" and "lib=...": the card's index. False: not one of them
   bool lib(txt::Out* o) {
@@ -327,7 +331,7 @@ struct Library {
     const bool first = !stepped;
     if (first) {                   // (make() may not write globals)
       stepped = true;
-      pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin(), midi_page::begin();
+      pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
     }
     vs.start();

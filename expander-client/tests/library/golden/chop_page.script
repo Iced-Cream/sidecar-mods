@@ -1,0 +1,154 @@
+# What test_chop_page.py and chop_page_oracle.cpp both do on CHOP's editor. BD plays CHOP with the sample both make by the same
+# sum; every line but `show` and `wait` takes 200 ms. A map that is not saved yet has a * in the title: 1700 ms after an edit it is.
+lat 1234
+open 0
+wait 300
+show edit
+turn 0 8
+show turn-slice
+wait 1500
+show edit-2
+turn 0 8
+press RIGHT
+turn 3 8
+wait 1500
+show zoom-slice
+turn 3 8
+wait 1500
+show zoom-start
+turn 3 8
+wait 1500
+show zoom-end
+turn 3 -8
+turn 3 -8
+turn 3 -8
+turn 3 -8
+wait 1500
+show zoom-all
+turn 3 8
+press DOWN
+press DOWN
+wait 1500
+show bank-3
+press DOWN
+press DOWN
+turn 1 9
+show turn-start
+wait 1700
+show start
+down FUNC
+turn 1 5
+turn 2 -3
+up FUNC
+turn 2 -20
+wait 1700
+show end
+press PUSHD
+wait 1700
+show undone
+press PUSHD
+wait 1700
+show redone
+turn 4 -8
+show turn-grid
+wait 400
+turn 4 -8
+press PUSHE
+wait 1500
+show grid
+wait 1000
+press PUSHB
+wait 1500
+show deleted
+press LEFT
+press LEFT
+press PUSHC
+wait 1500
+show merged
+turn 0 60
+wait 300
+turn 0 60
+press PUSHC
+wait 1500
+show no-next
+wait 1000
+press PUSHA
+wait 1500
+show added
+turn 5 8
+show turn-sens
+press PUSHF
+wait 5000
+show transient
+turn 6 4
+show turn-lat
+turn 7 8
+show turn-fx
+wait 1500
+press PAGE
+wait 200
+show slice1
+turn 0 -20
+show turn-pitch
+turn 1 5
+turn 2 -9
+turn 3 8
+turn 4 30
+turn 5 40
+turn 6 8
+turn 7 8
+wait 1700
+show slice1-set
+press PAGE
+turn 0 7
+turn 1 8
+turn 2 -9
+turn 3 12
+turn 4 8
+turn 5 11
+turn 6 13
+wait 1700
+show slice2-set
+press PUSHH
+wait 400
+show rset
+press PAGE
+wait 2500
+show slice3
+turn 2 5
+wait 300
+turn 0 8
+turn 1 8
+wait 1700
+show slice3-set
+press UP
+show all
+press PAGE
+press PAGE
+turn 0 12
+wait 2400
+show all-pitch
+press LEFT
+press LEFT
+wait 200
+show all-next
+press PUSHA
+press UP
+wait 2600
+show one
+press PAGE
+press PAGE
+press PAGE
+press T3
+wait 1500
+show t3
+press T16
+wait 1500
+show t16
+press PUSHG
+show lazy
+press PUSHD
+press NO
+show lazy-gone
+wait 2500
+show end-of-it

@@ -8,6 +8,7 @@
  * that shows closes it (SAMPLE's: AUTO).
  *
  *   to Library:  'P' 'O' code                    a page, by upstream's number
+ *                'P' 'O' 34 track             CHOP's slice editor, for a push of B..H on its SRC page (0.5.3's 49 01 34)
  *                'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address      services/library/status_page.h
  *
  * All of this runs in the UI task.
@@ -18,6 +19,7 @@
 #define ST_CODE_SAMPLE 11               /* again while it shows: AUTO */
 #define ST_CODE_PROJECT 12
 #define ST_CODE_POOL 13
+#define ST_CODE_CHOP 34
 #define ST_VOICES (TRK_VOICES)
 #define ST_N (2 + ST_VOICES + 2 * SFX_SLOTS + 5)
 #define ST_MIDI 0x01                    /* the machines without a flag of their own */
@@ -30,6 +32,30 @@ static void st_page(uint8_t code) {     /* the core eats both keys */
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
 #define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_page }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
                      ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
+
+/* CHOP's editor: a push of B..H on the SRC page of a track that has it. A keeps stock's push (its list, SRC's rows), and with a
+   trig or a pad held a push is stock's too (it clears the knob's lock). ev_knob_key, after sl_push: a scene's side comes first */
+int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held);
+int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held) {
+  static uint8_t pushed;                /* these presses were ours: their repeats and releases are too */
+  unsigned bit = 1u << (knob & 7);
+  uint8_t m[4] = { 'P', 'O', ST_CODE_CHOP, 0 };
+  int t = core_current_track();
+  (void)view; (void)key;
+  if (!(flags & KEY_PRESS) || (flags & KEY_REPEAT)) {
+    int mine = (pushed & bit) != 0;
+    if (!(flags & KEY_PRESS)) pushed &= (uint8_t)~bit;
+    return mine;
+  }
+  pushed &= (uint8_t)~bit;
+  if (held || knob < 1 || knob > 7 || t < 0 || t >= XR_TRACKS) return 0;
+  if (sm_machine(sm_sound(t)) != SM_CHOP || id != SM_SRC_IDS(SM_CHOP)[knob]) return 0;
+  m[3] = (uint8_t)t;
+  if (!usr_send(m, 4)) return 0;        /* no Library: stock's, the knob's name */
+  pushed |= (uint8_t)bit;
+  return 1;
+}
+
 /* The Expander menu's row of the mod: SIDECAR, or the page of Library's that shows */
 #define ST_PAGE { "SIDECAR", XN_MENU, XN_BOX, 0, 0, &rec_page }
 

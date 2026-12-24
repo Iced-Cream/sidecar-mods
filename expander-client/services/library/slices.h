@@ -48,6 +48,7 @@ struct Slot {
   enum : uint8_t { kFree = 0, kFind, kText, kParse, kHead, kReady };   // from kHead on the voices can be told
   uint8_t st;
   bool has_sha, none, gone;                // none: no map (GRID 16, never edited); gone: another project's, saved and then free
+  bool seek;                               // it has none, and one is looked for among INSTRUMENTS rows that changed
   bool has_undo, dirty, saved, accept, add;   // add: its file is still to go into INSTRUMENTS
   uint8_t names;                           // other names tried for its file
   int code;                                // the SAMPLES row it was last asked for
@@ -83,6 +84,10 @@ struct Op {
   int8_t voice;
   int a, b;
 };
+// Op's `what`; kFirst: a sample's first GRID 16
+enum Word : uint8_t { kGrid, kTrans, kAdd, kDel, kMerge, kSplit, kStart, kEnd, kSet, kUndo, kPlay, kArm, kTap, kTapNow, kBack, kStop,
+                      kCancel, kResample, kReplace, kFirst };
+constexpr uint16_t kNobody = 0xFFFF;       // Op's `who`: the editor's page, which looks for itself
 
 enum : uint8_t { kRsIdle = 0, kRsPlaying, kRsWriting, kRsOffer, kRsFailed };   // RESAMPLE's: upstream's RsState (chop.h)
 
@@ -116,6 +121,7 @@ struct Slices {
     uint32_t a, b, length;
     uint64_t until;
     char path[card::kPath], wav[96];       // its sample's; the take's
+    char row[8];                           // and its row, "A012"
   } rs;
   uint32_t resamples;
 
@@ -130,6 +136,7 @@ struct Slices {
   int es, job;
   uint64_t ed_at;                          // not before
   uint8_t doing;                           // the edit's `what`
+  bool inside, fine;                       // inside edit_now(); how its edit ended
   bool ended;                              // one did in this step: the voices are told in the next
   int n, at_point;
   uint32_t point[core::chop::kMaxSlices], reach;
@@ -146,12 +153,23 @@ struct Slices {
   void step(uint64_t now, bool playing);
   uint32_t due(uint64_t now) const;        // microseconds until step() has work, ~0u none
   void moved(int list, int code);          // the row has something else
-  void files_came();
+  void files_came(const char* path = nullptr);   // null: any
   void replaced(const char* path);         // another file is there: its map is looked for again, an edited one is fitted to it
   void lists_in();                         // another project's lists
   void pool_check();
   // "chop" and "chop=...": 0 another command, 1 answered in `out`, 2 the answer comes when it is done
   int command(const char* p, uint16_t who, bool page, txt::Out* out);
+
+  // ---- for the editor on the box's screen (chop_page.h), by track. Upstream's are done as they return; so are these, but
+  // those that look at the sample and those after one of these: they are in line, and `refused` says if one was not done
+  const Slot* slot_of(int t) const;        // its CHOP's map, once it can be edited; null: none
+  const Voice* voice_of(int t) const;      // null: no CHOP there has a row
+  bool edit_now(int t, Word what, int a = 0, int b = 0, int field = 0);   // a: the slice from 1. false: refused
+  bool keep_slice();                       // RESAMPLE's NO
+  bool transient_on(int t) const;
+  int latency() const;
+  int refused;                             // the last of the page's that was refused later, a Word, -1 none; the page takes it
+  uint64_t tapped;                         // the page's LAZY tap the voice has not answered, 0 none
 
   char text[slicefile::kText + 1], up[slicefile::kText + 1], out[slicefile::kText + 1];
   uint8_t raw[kRaw];
@@ -188,7 +206,6 @@ struct Slices {
   void wrote(int code, uint64_t now, bool playing);
   void lists_step(uint64_t now, bool playing);
   void answer(const Op& o, const char* what) const;
-  int latency() const;
   bool to_voice(int k, const uint8_t* d, int n);
   bool resample(const Op& o, const Slot& x, uint64_t now);
   void resample_step(uint64_t now);

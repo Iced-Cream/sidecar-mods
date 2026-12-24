@@ -15,8 +15,8 @@ sc_keymap_t keymap;
 bool begins(const char* s, const char* with) { return !strncmp(s, with, strlen(with)); }
 // Upstream's rows that name a page or a list the port does not have yet. As one comes, its row goes from here
 bool missing(const sc_combo_t& c) {
-  static const char* const kIds[] = {"srclist", "ins", "arp", "gen", "poly", "chop"};
-  static const char* const kKeys[] = {"SRC: PUSH B", "LIST:", "FILE:", "CHOP:", "SEDIT:"};
+  static const char* const kIds[] = {"srclist", "ins", "arp", "gen", "poly"};
+  static const char* const kKeys[] = {"SRC: PUSH B", "LIST:", "FILE:", "SEDIT:"};
   for (const char* i : kIds)
     if (sc_streq(c.id, i)) return true;
   for (const char* k : kKeys)

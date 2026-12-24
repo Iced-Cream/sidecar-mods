@@ -85,6 +85,15 @@ void remote_play(const PlayInfo& i);
 bool remote_play_take(PlayInput* in);    // B pushed, B, C and D turned since; false: nothing
 extern const ExtraPage kRecPage;
 
+// CHOP's editor (../../chop_page.cpp), and what the rest of its file takes, its SRC view, which is not in the port: nothing calls it
+// and the linker drops it
+extern const ExtraPage kChopPage;
+extern const Page kChopSrcPage;
+void chop_page_open(int track);
+constexpr int kDrawChop = 0;
+struct LiveKey { uint32_t get(uint32_t id, uint32_t live, uint32_t now); };
+const char* src_value_name(const Page& p, int param, const Source& s);
+
 // The sampler's pages (../../samp_page.cpp): a source's level, in kSampPage's file
 extern const ExtraPage kSampPage, kAutoPage;
 int tap_channel_of_voice(int vi);        // a Sidecar voice's, by upstream's number of it
