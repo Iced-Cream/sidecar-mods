@@ -464,7 +464,9 @@ upstream-main-1220; `live` with the real Modulation too, a controller learned fr
 The Rytm's own parameters, 2026-12-24: 681 passed at the same commits. `live`: a learned controller moves BD's filter and the
 Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the same words over 1.5 million blocks of
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
-The LFO and MORPH pages and the QUICK PERF knob, 2026-12-24: 699 passed at the same commits, `live` too. No emulator or unit yet: the knob's position, time and mute
-are read at 0026's addresses for 1.74, and what a page that moves costs the Rytm is not measured.
-Scenes from the Rytm's own pages, 2026-12-24: 778 passed at the same commits, and `live`: BD's FRQ locked from its page moves with the fader through the real service.
-No emulator or unit yet.
+The LFO and MORPH pages, the QUICK PERF knob and scenes from the Rytm's own pages, 2026-12-24: 778 passed at the same commits, and
+`live`: BD's FRQ locked from its page moves with the fader through the real service. The emulator passed cd4f674 the same day, with a
+scripted runtime: flashed, and a shorter pass of the full client from +Drive. On that build it checked locking turns, NOT LOCKABLE, the QUICK PERF
+knob's position and mute, and scenes and PERF macros set by Modulation; on the builds just before it PAGE alone, T1 to T12, pushes, the header's line
+and the pages opening and closing. The Rytm took 55 % at rest (54 % before) and 81 % at most, with the whole screen redrawn 20 times a second.
+For some 5 seconds after the link opens PAGE + T15 or T16 is not taken yet, so a turn changes the kit. No Pi or unit has run it.
