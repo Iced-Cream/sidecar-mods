@@ -20,6 +20,7 @@ namespace recorder {
 enum State : uint8_t { kIdle = 0, kArmed, kRecording, kFinishing };      // upstream's, as the page has them
 enum PlayState : uint8_t { kNone = 0, kStopped, kPlaying, kStopping };
 constexpr int kChannels = 25, kSpeed = 4096, kWarn = 70;                 // KB/s a card is taken for (upstream's guess), per cent
+const char* card_words(int code);        // what a stream's end says, EXB_DONE_*
 constexpr int kStreamChannels = 41;      // a take of everything (38) and, for a moment, a stereo file that still plays
 
 struct Shown {                             // what the REC page shows (rec_page.h)
@@ -36,6 +37,7 @@ struct Recorder {
 
   // Files of a take that came or went, for the card's index
   void (*came)(void* ctx, const char* path, bool there);
+  void (*more)(void* ctx, txt::Out* o);   // what else the page's status has, ",\"samp\":{..}"
   void* ctx;
 
   void init();
@@ -46,6 +48,8 @@ struct Recorder {
   void step(uint64_t now, web::Page* web);
   uint32_t due(uint64_t now) const;
   void opened() { told = false; }         // a page came: it is told all
+  void refresh() { changed = true; }      // `more` is another
+  bool on_pair(int voice) const { return voices >> voice & 1; }   // its OUT is PRE or POST
 
   int command(const char* line, txt::Out* o);   // "rec=..", "play=..": 0 not one of them, 1 done, -1 refused; o: the words
   static bool mine(const web::Msg& m);    // POST /time
@@ -140,7 +144,7 @@ struct Recorder {
   uint64_t told_at;
   struct exb_file entries[64];
   uint8_t head[512];
-  char text[2048];
+  char text[2560];
 };
 
 }  // namespace recorder
