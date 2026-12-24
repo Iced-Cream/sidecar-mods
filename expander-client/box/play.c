@@ -42,7 +42,9 @@
 #define PL_VEL ((volatile uint16_t *)0x800067c4u)                 /* + 2 t: the velocity the amp's VCA takes */
 #define PL_DEC_40 (((const uint32_t *)0x401ee61cu)[40])           /* the amp envelope's rates: DEC 40, ATK 0 */
 #define PL_ATK_0 (*(const uint32_t *)0x401eea1cu)
-#define PL_WORDS(t) ((volatile uint16_t *)core_track_words(t))    /* rebuilt by stock every block */
+/* what the voices read this block, 42 a track (0026 design.md, "pm"): stock rebuilds them from its smoother every block,
+   the LFO adds to them. Not core_track_words: those are the smoother's targets, where a value stays until the next trig */
+#define PL_WORDS(t) ((volatile uint16_t *)(0x8000f7a8u + 84u * (uint32_t)(t)))
 #define PL_DATA(item) ((const volatile uint8_t *)(item))
 #define PL_ARP(snd) core_store_get(STORE(sc_arp), (snd), 0)
 #define PL_ARP_SET(snd, v) core_store_set(STORE(sc_arp), (snd), 0, (v))

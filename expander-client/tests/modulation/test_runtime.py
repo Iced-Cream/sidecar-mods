@@ -33,7 +33,7 @@ class World:
             return {c: ((1, g.handles(0)[0], c), (0, c, 0), UNITY) for c in range(2)} if g else {}
         mod = Mod(3, items=[item("t_heed"), (CODEC.kind.BLOB, "MODULATION", BLOB.read_bytes(), 1)],
                   requests=[ModReq(at, [[NAME["t_heed"], 1, 1]]), ModReq(13, [], control="MODULATION")], routes=routes)
-        self.w = running(mod, services=(1, 2), **kw)
+        self.w = running(mod, services=(1, 2, 10), **kw)
         self.mod = self.w.box.mods[0]
         self.v = self.mod.grants[at].handles(0)[0]
         self.m = self.mod.grants[13].control
@@ -143,3 +143,35 @@ def test_a_kit_s_lfos_come_back_with_it(tmp_path):
     trig(s.w, s.v)
     assert s.heard()[0][-1] == 6400 + 4096
     assert crt.lib().rt_test_unresolved() == 0
+
+
+def test_a_learned_controller_moves_a_parameter():
+    s = World()
+    s.w.box.send("NOTE_ROUTE", seq=s.w.box.seq(), owner=3, route=1, src=0x7D, chan=0x7F, inst=s.m)   # the client mod's two
+    s.w.box.send("NOTE_ROUTE", seq=s.w.box.seq(), owner=3, route=2, src=0x7E, chan=0x7F, inst=s.m)
+    param(s.w, s.v, 0, 6400)
+    s.say(0x60, 1, *b"learn=V3:P1:-20")
+    s.w.pi.midi(0x7D, 0xB3, 7, 0, box=0)                                   # the Rytm's own
+    s.w.run(50)
+    trig(s.w, s.v)
+    assert s.heard()[0][-1] == 6400 + 20 * 128                             # from the note's first frame
+    s.say(0x60, 1, *b"learn=V3:P1:10")
+    s.w.pi.midi_plug(2, "FADERS")
+    s.w.pi.midi(2, 0xB0, 1, 127, box=0)                                    # a USB-A device's, on top of it
+    s.w.run(50)
+    trig(s.w, s.v)
+    assert s.heard()[0][-1] == 6400 + 30 * 128
+    s.say(0x60, 1, *b"learn")
+    said = [bytes(m[2:]).decode() for _, m in s.mod.msgs if m[0] == 0x60]
+    assert said[-1] == "learn: 2 routes: 1: port 0 ch 4 CC 7 -> V3:P1 -20, 2: port 3 ch 1 CC 1 -> V3:P1 +10"
+
+
+def test_the_xy_pad_moves_a_parameter_and_lets_it_go():
+    s = World()
+    param(s.w, s.v, 0, 6400)
+    s.say(0x60, 1, *b"xy=set:x:1:V3:P1:50")
+    s.say(0x60, 1, *b"xy=pos:8192:0")
+    trig(s.w, s.v)
+    assert abs(s.heard()[0][-1] - (6400 + 4096)) <= 1
+    s.say(0x60, 1, *b"xy=up")
+    assert s.heard()[2] == [6400]
