@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
 FREE, TRIG, PLAY = range(3)
 V, FX, SND, INS, OUT = 1, 2, 3, 4, 7
+RYTM, RS, RA, RFX = 11, 12, 13, 14
 SEQ, ARP = 8, 9
 KIT_EMPTY = 7
 
@@ -236,6 +237,49 @@ def scenarios():
     s.at(1500).kit(KIT_EMPTY).line("xy").at(1600).line("xy=set:x:1:V1:P3:-50").line("xy=pos:16383:0").at(1700).line("xy=up")
     s.at(1710).line("xy=pos:16383:0").at(1800).line("xy=up").at(3300).kit(2).line("xy").at(3400).line("xy=pos:8000:100")
     s.line("xy=up").at(3500).line("xy").at(4900).kit(KIT_EMPTY).line("xy").at(5000)
+
+    # the Rytm's own sound: MORPH over words both scenes have, one has, and lists; the pad and controllers on others and on
+    # the same; its scene and macros; tracks on Sidecar machines, and their places empty; a new link; kits; at rest
+    stock = (0, 2, 4, 27, 6, 8, 127, 9, 10, 11, 12, 14)
+    s = out["rytm"] = S(18)
+    s.at(1).kit(2).rytm(1, *stock)
+    both = [tid(RA, 0, 5), tid(RA, 0, 6), tid(RS, 1, 9), tid(RS, 6, 9), tid(RS, 6, 5), tid(RFX, 0, 0), tid(RA, 2, 25), tid(RS, 3, 9)]
+    lists = [tid(RA, 0, 7), tid(RS, 1, 1), tid(RFX, 0, 24)]
+    for t in both + lists:
+        s.lock(0, t, s.r.randrange(16384)).lock(1, t, s.r.randrange(16384))
+    s.lock(0, tid(RA, 4, 12), 9000).lock(1, tid(RA, 5, 13), 3000).lock(0, tid(RA, 4, 7), 256).lock(1, tid(RS, 5, 3), 700)
+    s.at(20).ab(0, 1)
+    for t in range(50, 1500, 13):
+        s.at(t).fader(s.r.choice([0, 16383, s.r.randrange(16384)]), s.r.choice([1, 1, 2]))
+    s.at(1500).line("xy=set:x:1:RT1:FRQ:50").line("xy=set:x:2:RT8:VM1:-100").line("xy=set:y:1:RYTM:PERF3:80").line("xy=set:y:2:RYTM:SCN:100")
+    s.line("xy=set:y:3:RT1:FTYP:100").line("learn=RT1:RES:-30").midi(0, 0xB0, 7, 20).line("learn=RYTM:PERF12:63").midi(0, 0xB0, 8, 20)
+    s.line("xy=set:y:4:RT7:P1:100").want(0)
+    for t in range(1510, 2500, 17):
+        s.at(t).line(f"xy=pos:{s.r.randrange(16384)}:{s.r.randrange(16384)}")
+        if t % 3 == 0:
+            s.midi(0, 0xB0, s.r.choice([7, 8]), s.r.randrange(128)).fader(s.r.randrange(16384), 1)
+    s.at(2600).line("xy=clear:y:4").at(2700).view(0).at(2710).line("xy=up").at(2800).ab(0, 2).at(3000).unlock(0, tid(RA, 0, 5)).lock(0, tid(RA, 0, 6), 5)
+    s.at(3200).rytm(0, *stock[:6], 3, 127, *stock[8:]).at(3400).rytm(1, *stock).at(3700).line("xy=pos:16383:16383")
+    s.at(3900).kit(KIT_EMPTY).at(4000).line("xy=up").at(4200).kit(2).fader(100, 1).at(4600).ab(-1, -1).at(5000)
+
+    # more of it than the link takes: two full scenes of other words, and 32 controllers on the go
+    s = out["rytm_full"] = S(19)
+    s.at(1).kit(2).rytm(1, *[0] * 12)
+    words = [tid(RA, t, p) for t in range(12) for p in (0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 13)]
+    s.r.shuffle(words)
+    for n in range(32):
+        name = f"RT{n % 12 + 1}:" + ("VOL", "PAN", "ACC")[n // 12]
+        s.at(5 + n).line(f"learn={name}:{s.r.choice([-60, 63, 5])}").midi(1, 0xB0, n, 64)
+    for n in range(0, 80, 16):
+        s.at(50 + n)
+        for k in range(n, n + 16):
+            s.lock(k // 40, words[k], s.r.randrange(16384))
+    s.at(200).ab(0, 1)
+    for t in range(210, 3000, 3):
+        s.at(t).midi(1, 0xB0, s.r.randrange(32), s.r.randrange(128)).midi(1, 0xB0, s.r.randrange(32), s.r.randrange(128))
+        if t % 10 == 0:
+            s.fader(s.r.randrange(16384), 1)
+    s.at(3000).ab(-1, -1).at(3300).line("learn=clear:1").line("learn=clear:1").at(3600)
     return out
 
 
@@ -306,13 +350,19 @@ def compare_out(scenario, ref, got):
 
 
 def compare_words(ref, got):
-    """What the console answered and the XY page showed, word for word. The service lists many routes in more than one
-    message, "learn, 6: ..." the ones after the first."""
+    """What the console answered, the XY page showed and the Rytm was sent, word for word and in the same millisecond. The service lists many routes in more than one
+    message, "learn, 6: ..." the ones after the first. The records of one message to the Rytm may stand in another order."""
+    def in_order(x):
+        size, first = {"04": (4, 6), "05": (5, 6), "09": (7, 5)}.get(x.split()[2][4:6], (0, 0))
+        ms, d = x.split()[1], bytes.fromhex(x.split()[2])
+        return f"rytm {ms} " + (d[:first] + b"".join(sorted(d[k:k + size] for k in range(first, len(d), size))) if size else d).hex()
     a, b = [], []
     for lines, out in ((ref, a), (got, b)):
         for x in lines:
             if x.startswith("line ") and x.split(" ", 2)[2].startswith("learn, "):
                 out[-1] += x.split(" ", 2)[2][5:]
+            elif x.startswith("rytm "):
+                out.append(in_order(x))
             elif x.startswith(("line ", "view ")):
                 out.append(x)
     n = max(len(a), len(b))
@@ -359,7 +409,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "rytm "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -485,6 +535,21 @@ def own_ways(play):
     check("no looper on the pad", "cannot" in said(r)[0])
     check("the XY page's view, at rest", " 0:V1:P1=V1:ENG+1" in feed[0] and int(feed[1].split()[1]) <= 3 and
           int(feed[1].split()[5]) <= 1000, feed)
+
+    # the Rytm's own sound. Its new kit's number may come before the runtime's word of that kit: nothing of the old one goes
+    # out under it. A box that takes nothing: the same again when it does. What no longer moves is let go, then it rests
+    sent = lambda r: [(int(w.split()[1]), bytes.fromhex(w.split()[2])) for w in r.stdout.splitlines() if w.startswith("rytm ")]
+    s = S().at(1).kit(2).rytm(1, *[0] * 12).lock(0, tid(RA, 0, 5), 1280).ab(0, -1).at(500)
+    s = s.say(bytes([0x5A, 1, 0x20, 0, 3, *[0] * 12]).hex()).at(530).kit(3).at(700)
+    m = sent(play("rytm_kit", s.text()))
+    check("nothing of the old kit under the new one's number", [x[1][:4] for x in m if x[1][3] == 3] == [b"\x5a\x01\x06\x03"] and
+          any(x[1][:4] == b"\x5a\x01\x09\x02" for x in m), m[-3:])
+    s = S().at(1).kit(2).rytm(1, *[0] * 12).deaf(1).line("learn=RT1:FRQ:63").midi(0, 0xB0, 7, 127).line("learn=RYTM:SCN:63")
+    s = s.midi(0, 0xB0, 8, 6).at(300).deaf(0).at(400).line("learn=clear:1").line("learn=clear:1").at(3000)
+    r = play("rytm_deaf", s.text())
+    m = sent(r)
+    check("a box that took nothing gets it later", m[0][0] == 300 and {x[1][2] for x in m if x[0] <= 301} == {2, 4}, m[:3])
+    check("let go, then at rest", m[-1][1][-2:] == b"\0\0" and m[-1][0] < 410 and int(r.stderr.split("steps ")[1].split()[0]) < 450, m[-1:])
 
     # another project: its own settings, and the first one's when it comes back
     s = held(S()).at(50).project().at(100).back().at(150)

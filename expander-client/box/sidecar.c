@@ -122,6 +122,8 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "samples.c"
 #include "recorder.c"
 #include "midi.c"
+#include "params.c"
+static int sc_mine(int m);
 #include "modulation.c"
 #include "status.c"
 
@@ -183,7 +185,7 @@ static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *pack
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  return pl_msg_now(inst, packed, len);
+  return pl_msg_now(inst, packed, len) || md_msg_now(inst, packed, len);
 }
 static const struct xl_cbs sc_cbs = { .session = sc_session, .grant = sc_grant, .live = sc_live, .msg = sc_msg,
                                       .msg_now = sc_msg_now };

@@ -413,3 +413,37 @@ def test_a_controller_is_learned_from_the_rytm_and_from_a_usb_device(w):
     assert line(b"learn") == "learn: 1 route: 1: port 2 ch 1 CC 7 -> fader"
     pi.plat_host_midi_plug(1, 0xFF, None)
     pi.plat_host_midi_plug(0x7F, 0xFF, None)
+
+
+def test_the_rytms_own_sound_is_moved_from_a_learned_controller(w):
+    """the real Modulation and box/params.c: a controller sets BD's filter offset, which holds and goes with its route"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.sim.run(500)
+    pi, u32, n = rtloop.lib(), ctypes.c_uint32, 13 * 42
+    pi.plat_host_midi_plug.argtypes, pi.plat_host_midi_plug.restype = [u32, u32, ctypes.c_char_p], None
+    pi.plat_host_midi_put.argtypes, pi.plat_host_midi_put.restype = [u32] * 4, None
+    pi.plat_host_midi_plug(1, 0xFF, b"Faders")
+    base = (ctypes.c_uint16 * n)(*[40 << 8] * n)
+
+    def moved(ms):
+        out = (ctypes.c_uint16 * n)()
+        for _ in range(ms // 10):
+            w.sim.run(10)
+            w.lib.sc_param_blocks(1, base, 0, out)
+        return {divmod(k, 42): (v - base[k]) / 256 for k, v in enumerate(out) if v != base[k]}
+    assert moved(200) == {}
+    w.lib.sc_md_line(b"learn=RT1:FRQ:20")
+    moved(100)
+    pi.plat_host_midi_put(1, 0xB0, 7, 127)
+    got = moved(200)
+    assert len(got) == 1 and 19.9 < list(got.values())[0] <= 20.1 and list(got)[0][0] == 0
+    assert moved(2000) == got                                     # said again before the 250 ms are over
+    w.lib.sc_md_line(b"learn=clear:1")
+    assert moved(300) == {} and w.lib.sc_prm(1) == 0              # and the Rytm's side is asleep again
+    w.lib.sc_md_line(b"learn=RYTM:SCN:12")
+    moved(100)
+    pi.plat_host_midi_put(1, 0xB0, 8, 127)
+    moved(100)
+    assert w.lib.sc_prm(3) == 11, w.said(0x60)[-1]                 # scene 12
+    w.lib.sc_md_line(b"learn=clear:1")
+    pi.plat_host_midi_plug(1, 0xFF, None)

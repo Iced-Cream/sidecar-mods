@@ -87,8 +87,15 @@ static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
 static int asked;
 static int my_trigs(int on) { return asked = on, 0; }
 static uint64_t my_now(void) { return now_us; }
+static int deaf;                                           // the box takes nothing
 static int at_ms;                                          // the scenario's time, for what is printed
 static int my_tell(const void* d, int n) {
+  if (n > 2 && !memcmp(d, "\x5A\x01", 2)) {
+    if (deaf) return -1;
+    printf("rytm %d ", at_ms);
+    for (int k = 0; k < n; ++k) printf("%02x", ((const uint8_t*)d)[k]);
+    return printf("\n"), 0;
+  }
   if (n > 2 && !memcmp(d, "\x60\x01", 2)) return printf("line %d %.*s\n", at_ms, n - 2, (const char*)d + 2), 0;
   printf("tell");
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
@@ -223,6 +230,8 @@ static void msg(const uint8_t* d, int n) {
 #define MSG(...) msg((const uint8_t[]){__VA_ARGS__}, (int)sizeof((const uint8_t[]){__VA_ARGS__}))
 #define LE(x) (uint8_t)(x), (uint8_t)((x) >> 8)
 
+static uint8_t machines[17];                               // 5A 01 20 new kit m0..m11 (rytm.h)
+
 int main(int argc, char** argv) {
   if (argc != 3) DIE("usage: run_modulation SERVICE.exb SCENARIO");
   FILE* f = fopen(argv[1], "rb");
@@ -302,7 +311,16 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "qperf") && sscanf(q, "%d %d", &a, &b) == 2) MSG('M', 'Q', (uint8_t)a, (uint8_t)b);
     else if (!strcmp(w, "qmode") && sscanf(q, "%d", &a) == 1) MSG('M', 'K', (uint8_t)a);
     else if (!strcmp(w, "hold") && sscanf(q, "%d %d", &a, &b) == 2) MSG('M', 'H', LE(a), LE(b));
-    else if (!strcmp(w, "kit") && sscanf(q, "%d", &a) == 1) kit = a, event(EXB_EV_LIVE);
+    else if (!strcmp(w, "kit") && sscanf(q, "%d", &a) == 1) {
+      kit = a, event(EXB_EV_LIVE);
+      if (machines[0]) machines[3] = 0, machines[4] = (uint8_t)a, msg(machines, sizeof machines);   // the client mod's
+    }
+    else if (!strcmp(w, "rytm") && sscanf(q, "%d%n", &a, &at) == 1) {
+      machines[0] = 0x5A, machines[1] = 1, machines[2] = 0x20, machines[3] = (uint8_t)a, machines[4] = (uint8_t)(kit < 0 ? 0 : kit);
+      q += at;
+      for (int i = 0; i < 12 && sscanf(q, "%d%n", &b, &at) == 1; ++i) machines[5 + i] = (uint8_t)b, q += at;
+      msg(machines, sizeof machines);
+    } else if (!strcmp(w, "deaf") && sscanf(q, "%d", &a) == 1) deaf = a;
     else if (!strcmp(w, "project")) ++project, kit = -1, event(EXB_EV_PROJECT);
     else if (!strcmp(w, "back")) --project, kit = -1, event(EXB_EV_PROJECT);
     else if (!strcmp(w, "bpm") && sscanf(q, "%d", &a) == 1) bpm = a, clk.tempo = (uint32_t)a * 10, event(EXB_EV_CLOCK);
