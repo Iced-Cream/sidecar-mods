@@ -17,7 +17,7 @@ from test_midi import OFF, block, set_all
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
-FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library", "recorder"]
+FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "sendfx", "trackout", "play", "library", "recorder"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -117,7 +117,7 @@ def w(request, tmp_path, monkeypatch, installed):
     for n in range(4):
         w.lib.fc_set_handle(200 + n, 1 + n)                       # a pattern's handle is 1 to 255
     w.lib.fc_port(1)
-    assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 60_000), chr(10).join(map(str, why(w)))
+    assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 90_000), chr(10).join(map(str, why(w)))
     w.sim.run(4500)                                               # the core's splash
     yield w
     w.pi.close()

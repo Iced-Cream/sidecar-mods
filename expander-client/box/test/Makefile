@@ -2,11 +2,11 @@
 # The Sidecar client mod on a PC: sidecar.c over expander-core's Rytm box layer and its stand-in core
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
-#   make live       test_play_live.py and test_users_live.py: the mod with the real Play, Library, plugins and machines on expander-runtime's C runtime. Builds the
-#                   services' host blobs with g++ 13. Needs expander-core 0.13.1 (a clock mark at PLAY) and an
-#                   expander-runtime that sends EXB_EV_GRANT (its PR 119); PYTEST_ARGS: e.g. -k sequenced
+#   make live       test_play_live.py, test_users_live.py and test_samples_live.py: the mod with the real Play, Library, plugins and machines on expander-runtime's C runtime. Builds the
+#                   services' host blobs with g++ 13. Needs expander-core 0.14.0 and an
+#                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout with xr_mod's hit and xr_old_kit (0.11.0), RUNTIME expander-runtime at the commit its
+# EXPANDER_CORE is an expander-core checkout with P9 to P16 of a machine (0.14.0), RUNTIME expander-runtime at the commit its
 # link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word and core_sample_list_close).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
@@ -26,7 +26,7 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test live cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../recorder.c ../midi.c host/items.h $(EC)/box/ar2/sends.c
+build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 
@@ -35,11 +35,11 @@ test: all
 
 live: all
 	$(MAKE) -C $(RUNTIME) all
-	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb
+	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb build/host/boxpool.exb
 	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
-	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable sendfx trackout play library recorder)
+	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler sendfx trackout play library recorder)
 	$(MAKE) -C ../../plugins EXPANDER_RUNTIME=$(abspath $(RUNTIME)) sc_acid ufx_bbd
-	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py $(PYTEST_ARGS)
+	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py test_samples_live.py $(PYTEST_ARGS)
 
 # items.h as pack.py writes it, from stand-in blobs with the services' names (the cross check needs only the names)
 cross:

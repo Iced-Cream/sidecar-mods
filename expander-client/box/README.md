@@ -14,9 +14,10 @@ is host-tested the same way, with the test in the service's place; neither an em
 
 | Part | Where | What |
 | --- | --- | --- |
-| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD and WAVETABLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
+| Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE and SAMPLER as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46, DSP SAMPLE 45, SAMPLER 43) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
+| Sample machines (WP5.1) | `samples.c` | DSP SAMPLE's and SAMPLER's pages, P9..P16 in the sound's sample words, the box sample pool: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -25,7 +26,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Items | `items.toml` | The six machines' render services, SEND FX, TRACK OUT, Play, Library and RECORDER (`services/`), and nine empty places for the user slots' plugins, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library and RECORDER (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -255,7 +256,7 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 - **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
-- **Machines**: the sample machines (parked until the box pool).
+- **Machines**: GRANULAR, CHOP, MULTISAMPLE and LIVE IN.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
@@ -265,10 +266,11 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 ## Build (PC)
 
     make -C expander-client/services                     # build/aarch64/*.exb
+    make -C expander-client/web                          # build/sidecar-web.zip (Node 20)
     python3 expander-client/tools/build_client.py --core <expander-core> --elek <elekloader with core-ar2 0.38> \
         --stock <stock 1.74 .syx> --services expander-client/services/build/aarch64 --out <folder> [--hash-only]
 
-The full payload is about 1.9 MB, which the elemod holds as hex (4 MB). It needs the Drive Loader that writes an upload straight
+The full payload is about 2.6 MB with the web page's 0.5 MB, which the elemod holds as hex. It needs the Drive Loader that writes an upload straight
 to the store (elekloader fork, 2026-12-23); an older one takes 3,878,912 bytes at most. The
 hash-only elemod carries none of it.
 
@@ -309,6 +311,37 @@ flag (elekloader fork PR 104), `core_knob_no_lists`, `core_sound_no_samples` (fo
 `core_sample_list_close`; with an older one the mod does not compile or link.
 
 A sound lock to a MIDI sound on a track that is not on the machine sends nothing: Play knows the machine by track.
+
+## The sample machines (`samples.c`)
+
+DSP SAMPLE and SAMPLER play the samples of the project's list, as 0.5.3's do. The samples are on the Pi's card: Library puts them
+in the list (its web page, or `pool=smp:set:...`) and loads them into expander-core's box sample pool, and the voices play them from there.
+It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the voice's own sample silent).
+
+| | SRC, A..H | SMPL |
+| --- | --- | --- |
+| DSP SAMPLE (45) | SMP STR BRI DMP MIX SEED TUN LEV | SD SAMPLE: TUN FIN MOD ENG, STA END LOP LEV |
+| SAMPLER (43) | SMP STRT END PLAY TUNE FINE LOOP LEV | empty |
+
+- **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
+  the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
+  to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
+  WAVETABLE's TBL does the same.
+- **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
+  the flag is set only while the selected track plays one of these two (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
+- **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.
+- **The words.** P9..P16 are the sound's sample words 17..24 on stock's own records 39 to 46, with names of this mod's, so p-locks,
+  LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
+- **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
+  these two's, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
+- **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes these two
+  machines' entries at the first tick, after the core has placed its own.
+
+**Not there yet**
+- The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (the card browser, WP5.3 and 6.1). A bank
+  other than A comes from the web page's list or a 0.5.3 sound.
+- DEC, OUT's decay for these two on PRE and POST.
+- Emulator, listening check and unit run.
 
 ## The user slots (`users.c`)
 
@@ -353,7 +386,7 @@ it first came with until a replay no longer names those.
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.13.1> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.14.0> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
     make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...
@@ -362,7 +395,9 @@ it first came with until a replay no longer names those.
 MIDI and PLAITS track from the first step after PLAY, a pattern change, the SEQ page and its LEDs, FILL over it, a SONG take
 and a lost link. With the real Library, SEND FX and two of upstream's plugins it plays the user slots too: ACID assigned to
 U1 is heard on its track's own way into the Rytm and BBD in UFX1 on the FX return; a cleared slot, a sound made with another
-plugin and a file the card lacks are silent (`test_users_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.13.1
+plugin and a file the card lacks are silent (`test_users_live.py`). With the real BOX POOL a
+WAV on the card, set in the SAMPLES list, plays through DSP SAMPLE and SAMPLER from the first trig, an eight second one to its
+end with no gap (`test_samples_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
 and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38

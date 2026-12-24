@@ -18,6 +18,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +53,7 @@ def main():
     ap.add_argument("--stock", type=Path, required=True)
     ap.add_argument("--services", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--web", type=Path, default=BOX.parent / "web" / "build" / "sidecar-web.zip", help="the web page's bundle (make -C ../web)")
     ap.add_argument("--hash-only", action="store_true")
     ap.add_argument("--link-core", type=Path)
     ap.add_argument("--link-expander", type=Path)
@@ -69,8 +71,9 @@ def main():
     mdir = out / "sidecar-mod"
     shutil.rmtree(mdir, ignore_errors=True)
     mdir.mkdir(parents=True)
-    for f in ("plaits", "juno", "daisy", "fm", "md", "wavetable", "sendfx", "trackout", "play", "library", "recorder"):
-        shutil.copy(a.services / f"{f}.exb", mdir / f"{f}.exb")
+    for item in tomllib.loads((BOX / "items.toml").read_text())["item"]:
+        if "file" in item:
+            shutil.copy((a.web if item.get("kind") == "web" else a.services / item["file"]), mdir / item["file"])
     (mdir / "items.toml").write_text(items_toml(BOX / "items.toml", a.hash_only))
     subprocess.run([sys.executable, core / "box" / "tools" / "pack.py", mdir / "items.toml", "--out", mdir], check=True)
     mod = json.loads((BOX / "ar2" / "mod.src.json").read_text())

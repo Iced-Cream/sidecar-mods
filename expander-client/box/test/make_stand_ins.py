@@ -8,6 +8,7 @@ from pathlib import Path
 
 NAMES = [("plaits.exb", "PLAITS"), ("juno.exb", "JUNO"), ("daisy.exb", "DAISYSP"), ("fm.exb", "6-OP FM"),
          ("md.exb", "MD"), ("wavetable.exb", "WAVETABLE"),
+         ("dsps.exb", "DSP SAMPLE"), ("sampler.exb", "SAMPLER"),
          ("sendfx.exb", "SEND FX"), ("trackout.exb", "TRACK OUT"), ("play.exb", "PLAY"),
          ("library.exb", "LIBRARY"), ("recorder.exb", "RECORDER")]
 
@@ -20,4 +21,6 @@ for f, name in NAMES:
     toml += ["[[item]]", f'file = "{f}"']
 for n in ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]:
     toml += ["[[item]]", f'hash = "{"0" * 64}"', f'label = "{n}"', "version = 1"]
+(out / "sidecar-web.zip").write_bytes(b"PK" + bytes(64))
+toml += ["[[item]]", 'file = "sidecar-web.zip"', 'kind = "web"', 'label = "SIDECAR PAGE"', "version = 1"]
 (out / "items.toml").write_text("\n".join(toml) + "\n")

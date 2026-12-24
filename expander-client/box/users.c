@@ -38,7 +38,9 @@ static uint8_t *usr_audio_sound(int t);                 /* trackout.c */
 
 #define LIB_REQ 14
 #define LIB_RANK 5                                      /* Q33: shed after the send FX, before Play */
-#define LIB_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = LIB_RANK, .control = SC_ITEMS_LIBRARY, .g_group = XW_NONE14 }
+static const uint8_t lib_inv[1] = { XW_INV_BYTES };     /* the box sample pool's answers come as bytes (Q37) */
+#define LIB_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = LIB_RANK, .control = SC_ITEMS_LIBRARY, .g_group = XW_NONE14, \
+                       .inv = lib_inv }
 
 /* sidecar.c's */
 static struct xl_req sc_reqs[SC_NREQS];

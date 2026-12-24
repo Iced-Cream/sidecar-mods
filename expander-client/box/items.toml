@@ -2,6 +2,7 @@
 # The Sidecar client mod's items: one render service a machine, in sidecar.c's machine order (SC_PLAITS ...),
 # then SEND FX (sendfx.c), TRACK OUT (trackout.c), the control services Play (play.c) and Library (users.c), RECORDER (recorder.c), and the user
 # slots U1..U5 and UFX1..UFX4: places for hashes that Library names once the project is open. A hash of zeros is never offered.
+# Last the web page (../web), which the runtime serves and which puts files on the card and rows in the lists.
 # Packed by expander-core's box/tools/pack.py; tools/build_client.py copies the services' AArch64 builds
 # (services/build/aarch64/*.exb) beside this file first. --hash-only builds D7's second elemod, which offers each
 # service by hash alone (the runtime takes it from its card library).
@@ -18,6 +19,10 @@ file = "fm.exb"
 file = "md.exb"
 [[item]]
 file = "wavetable.exb"
+[[item]]
+file = "dsps.exb"
+[[item]]
+file = "sampler.exb"
 [[item]]
 file = "sendfx.exb"
 [[item]]
@@ -63,4 +68,9 @@ version = 1
 [[item]]
 hash = "0000000000000000000000000000000000000000000000000000000000000000"
 label = "UFX4"
+version = 1
+[[item]]
+file = "sidecar-web.zip"
+kind = "web"
+label = "SIDECAR PAGE"
 version = 1
