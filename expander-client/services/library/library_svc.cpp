@@ -53,7 +53,7 @@
 //     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. This and the font, the
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
-//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU and LEFT and RIGHT reach them): pages.h
+//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU reaches them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.

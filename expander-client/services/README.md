@@ -445,11 +445,14 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
 | PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
-| WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
+| WEB UI (`pair_page.h`) | MENU | the port's |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B and MIDI LEARN. MODULATION has the controllers (`common/learn_msg.h`) |
 
-SONG and FILL are Play's pages, on an instance of their own. LEFT, RIGHT and MENU reach them through the mod (`'P' 'O'`), and
-SIDECAR is under them when they close.
+SONG and FILL are Play's pages, on an instance of their own. MENU reaches them through the mod (`'P' 'O'`), and SIDECAR is under them
+when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
+
+As in 0.5.3, a page takes TRIG to LFO, FX, SONG and CHAIN and does nothing with them. GLOBAL, QPER, SAMPLER and PLAYMODE differ: they stay the
+Rytm's, whose screen covers the page until it closes.
 
 - **Pairing a browser**: YES on WEB UI asks the runtime for a code (`exb_web_pair`). It shows there and on SIDECAR for its two
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
