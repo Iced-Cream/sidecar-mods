@@ -27,7 +27,8 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose |
+| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays and each track's own machine |
+| The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | Items | `items.toml` | The eight machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
@@ -431,3 +432,6 @@ expander-runtime b1f6fb7 with its PR 115. The emulator passed takes and playback
 The runtime Play itself needs is newer (its README).
 Modulation, 2026-12-24: 619 passed with expander-core c80c912, expander-runtime 2f3c39d and elekloader branch
 upstream-main-1220; `live` with the real Modulation too, a controller learned from a USB-A device. No emulator or unit yet.
+The Rytm's own parameters, 2026-12-24: 659 passed at the same commits. `live`: a learned controller moves BD's filter and the
+Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the same words over 1.5 million blocks of
+random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.

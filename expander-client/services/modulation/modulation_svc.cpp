@@ -25,8 +25,9 @@
 //
 // Where a target is (target.h's ids, upstream's): a voice's V1..V8 are the members of its Rytm tracks' requests, every
 // machine of them; O1..O8 (LEV, PAN, WID) are its tracks' TRACK OUT instances; T and R (the sequencer's
-// and the arpeggiator's settings) are parameters of the Play service's control instance, track x 16 + 0..7 and + 8..12. The others (send FX, sends, inserts, buses, master, the Rytm's own
-// parameters) are kept in a kit and move nothing until their services exist.
+// and the arpeggiator's settings) are parameters of the Play service's control instance, track x 16 + 0..7 and + 8..12.
+// The Rytm's own (RT1..RT12, RFX, RYTM) go to the client mod (rytm.h). The others (send FX, sends, inserts, buses,
+// master) are kept in a kit and move nothing until their services exist.
 //
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
 // without its own starts from the project's (scope 0, the same keys), as upstream's files do. A record of a newer
@@ -51,12 +52,14 @@
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
 //                   -> 60 01 text, upstream's words; more than one where the routes do not fit; none to pos and up
+//   5A 01 20 new kit m0..m11   the box's kit and machines (rytm.h) -> 5A 01 .., what moves the Rytm's own sound
 //   74 01 struct    Display's Wants (common/display_feed.h) -> the XY page's view, in pieces, while it is wanted
 #include "exb_desc.h"
 #include "../common/display_feed.h"
 #include "../common/requests.h"
 #include "learn.h"
 #include "lfo.h"
+#include "rytm.h"
 #include "scene.h"
 #include "targets.h"
 #include "xy.h"
@@ -104,6 +107,7 @@ struct Mod {
   Scenes sc;
   Learn learn;
   Pad pad;
+  Rytm rytm;
   Ent e[kEnts];
   int hi;                                       // one past the highest entry in use
   uint8_t at[kKinds << 11];                     // a target's entry + 1
@@ -135,7 +139,7 @@ struct Mod {
   alignas(4) uint8_t rec[kSceneBytes];
 
   void init(uint32_t r) {
-    lfo.clear(), sc.init(), learn.init(), pad.init();
+    lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
     for (int& x : plays) x = -1;
     rate = r, play = -1, kit = -1, tempo = 1200, idle = true;
@@ -152,6 +156,7 @@ struct Mod {
       if (!e[i].t) {
         e[i] = Ent{};
         e[i].t = t, e[i].s = e[i].ss = EXB_MOD_ONE, e[i].dirty = true, e[i].a = e[i].b = -1;
+        if (kind_of(t) == kRytm) e[i].o = -1;   // (its first value always goes out)
         at[t] = (uint8_t)(i + 1);
         if (i >= hi) hi = i + 1;
         return &e[i];
@@ -240,6 +245,22 @@ struct Mod {
     const int ns = round(s * EXB_MOD_ONE), no = round(o + off), nss = round(ss * EXB_MOD_ONE), nso = round(so + off);
     if (ns != x.s || no != x.o || nss != x.ss || nso != x.so) x.s = ns, x.o = no, x.ss = nss, x.so = nso, x.dirty = true;
   }
+  // The Rytm's own: its parameters, its scene and its macros (rytm.h), in this step and not with the calls below
+  static bool tell(const uint8_t* d, int n) { return exb_tell(d, n) == 0; }
+  static bool rytms(Tid t) { return is_remote(kind_of(t)) || kind_of(t) == kRytm; }
+  void to_rytm(Ent& x, uint32_t now) {
+    if (kind_of(x.t) == kRytm) {
+      const Span r = modsvc::range(x.t);
+      const int v = (int)((x.off < r.lo ? r.lo : x.off > r.hi ? r.hi : x.off) + 0.5f);
+      if (!x.live) rytm.forget(param_of(x.t));
+      else if (v != x.o && rytm.on) rytm.set(param_of(x.t), v, now, tell), x.o = v;
+      return;
+    }
+    if (x.live) rytm.offset(x.t, x.off);
+    if (x.live && x.morph) rytm.morph(x.t, x.a, x.b, sc.upper);
+    else rytm.let_go(x.t, !x.live);
+    if (x.morph && !modsvc::override_only(x.t)) rytm.fader = (uint16_t)sc.played;
+  }
   void tick(const exb_step* st) {
     const uint64_t since = ticked ? st->now_us - last_us : 0;
     const float dt = (float)(since > 100000 ? 100000 : since) * 1e-6f;   // a stall skips no more than 100 ms
@@ -247,6 +268,7 @@ struct Mod {
     position(st, dt);
     for (int n = idle ? kTracks + 1 : 1; n > 0; --n) look_up();
     idle = false;
+    rytm.tick((uint32_t)st->now_us, ms(st), tell);
     for (int i = 0; i < hi; ++i) e[i].live = e[i].morph = e[i].zero = false, e[i].off = 0;
     lfo.tick(tp, dt);
     for (int i = 0; i < kLfos; ++i) {
@@ -266,8 +288,12 @@ struct Mod {
     for (int i = 0; i < hi; ++i) {
       if (!e[i].t) continue;
       if (!e[i].live) e[i].held = false;        // back to its base, then gone
-      work_out(e[i], f);
+      if (!rytms(e[i].t)) { work_out(e[i], f); continue; }
+      to_rytm(e[i], ms(st)), e[i].dirty = false;
+      if (!e[i].live) drop(e[i]);
     }
+    rytm.layer_done(), rytm.out_tick(ms(st), tell);
+    rytm.tick((uint32_t)st->now_us, ms(st), tell);
     int calls = 0;
     for (int n = hi; n > 0 && calls < kCalls; --n) {
       if (cursor >= hi) cursor = 0;
@@ -286,7 +312,7 @@ struct Mod {
     last_us = st->now_us - 1000;
   }
   bool busy() const {
-    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy()) return true;
+    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy()) return true;
     for (const LfoSet& s : lfo.set)
       if (s.t) return true;
     return false;
@@ -418,6 +444,9 @@ struct Mod {
     pad.leave(sc, ms(st));                      // (first: it puts the old kit's fader back)
     kit = k;
     load(st);
+    rytm.went_over(ms(st)), rytm.forget_out();  // (the new kit has macros of its own: a controller's go there again)
+    for (int i = 0; i < hi; ++i)
+      if (kind_of(e[i].t) == kRytm) e[i].o = -1;
   }
 
   // ---- messages
@@ -592,7 +621,7 @@ struct Mod {
       o.c('P').d(p + 1);
     }
   }
-  void names() {                                // the picker's; the effects and the Rytm's machines go by number
+  void names() {                                // the picker's; the effects go by number
     for (int v = 0; v < 8; ++v)
       for (int p = 0; p < 16; ++p) voice_name(v, p, view.vl[v][p], sizeof view.vl[v][p]);
     for (int f = 0; f < 2; ++f)
@@ -600,7 +629,7 @@ struct Mod {
     for (int c = 0; c < 13; ++c)
       for (int p = 0; p < 12; ++p) { Text o(view.il[c][p], sizeof view.il[c][p]); param_name(tid(kIns, c, p), o); }
     for (int t = 0; t < kTracks; ++t)
-      for (int p = 0; p < 8; ++p) { Text o(view.rl[t][p], sizeof view.rl[t][p]); param_name(tid(kRs, t, 9 + p), o); }
+      for (int p = 0; p < 8; ++p) { Text o(view.rl[t][p], sizeof view.rl[t][p]); rytm.param_label(tid(kRs, t, 9 + p), o); }
   }
   void compose() {                              // the view as it is now
     view.valid = 1, view.hold = pad.hold, view.touching = pad.touch, view.active = pad.on(), view.locked = xy_locked;
@@ -619,6 +648,7 @@ struct Mod {
         if (!x.t) continue;
         Text n(y.name, sizeof y.name), l(y.label, sizeof y.label);
         Pad::target_name(x.t, n);
+        if (is_remote(kind_of(x.t))) { prefix_name(x.t, l), rytm.param_label(x.t, l.c(':')); continue; }
         if (kind_of(x.t) != kV) { l.s(y.name); continue; }
         char p[EXB_NAME_MAX + 1];
         voice_name(index_of(x.t), param_of(x.t), p, 5);
@@ -670,13 +700,15 @@ struct Mod {
       const exb_event& v = st->events[i];
       const uint8_t* d = (const uint8_t*)v.data;
       if (v.type == EXB_EV_TRIGGED) trigged(v.a);
-      else if (v.type == EXB_EV_PROJECT) live(st, true);
+      else if (v.type == EXB_EV_PROJECT) rytm.project(ms(st)), live(st, true);
       else if (v.type == EXB_EV_LIVE) save(), live(st, false);
       else if (v.type == EXB_EV_MIDI) midi((uint32_t)v.b, st);
       else if (v.type == EXB_EV_MSG && v.n >= 3 && d[0] == dpy::kLine && d[1] == 1) line(v.a, (const char*)d + 2, (int)v.n - 2, st);
       else if (v.type == EXB_EV_MSG && v.n >= 3 && d[0] == dpy::kWants && d[1] == 1) want(v.a, d, (int)v.n);
       else if (v.type != EXB_EV_MSG || v.n < 3) {
         if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'M') scene_msg(v.a, d, 2, st);
+      } else if (d[0] == kRytmMsg) {
+        if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) rytm.box(d + 3, (int)v.n - 3, ms(st));
       } else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
       else if (d[0] == 'M') scene_msg(v.a, d, (int)v.n, st);
       else if (d[0] == 'N' && d[2]) lfo.trigged(-1);

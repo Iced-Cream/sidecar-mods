@@ -638,7 +638,7 @@ sound seldom reaches the knee.
 `modulation/` is upstream's modulation layer as one control blob: the 26 LFOs (`lfo.h`, two a Rytm track and two for FX),
 the kit's twelve scenes with the MORPH fader between two of them (`scene.h`), MIDI learn (`learn.h`) and the XY pad
 (`xy.h`). It replaces sidecar-firmware ace19d7 `core/lfo.cpp`, `core/mod/mod.cpp`, `core/mod/scene.cpp`,
-`core/mod/learn.cpp`, `core/mod/xypad.cpp`, `core/mod/kinds.cpp` (the targets' names are in `targets.h`) and
+`core/mod/learn.cpp`, `core/mod/xypad.cpp`, `core/mod/rytm_param.cpp` and `rytm_out.cpp` (`rytm.h`), `core/mod/kinds.cpp` (the targets' names are in `targets.h`) and
 `pi/engine/xypad_pi.cpp`; the arithmetic is carried over, the way it reaches a voice is not.
 
 Upstream passes every report through the layer, which keeps each target's base and writes base + offset into the voice.
@@ -653,8 +653,14 @@ offsets, the messages, the record keys and where each target is are at the top o
   kept in a kit and move nothing, as in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
   2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
   (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
-  sends, inserts, buses, master and the Rytm's own parameters are kept in a kit and move nothing until their
+  sends, inserts, buses and master are kept in a kit and move nothing until their
   services exist. A send that is a route's gain is not a parameter, so it needs another way.
+- **The Rytm's own sound** (RT1..RT12, RFX), its scene and its PERF macros go to the client mod as 0.5.3's messages
+  (`5A 01 ..`, at the top of `rytm.h`), which `box/params.c` plays: MIDI learn and the pad as offsets, MORPH as the two scenes'
+  values with the fader alone moving between them. The LFOs move none of it, as in 0.5.3, which took that out because it made the Rytm
+  slow. The mod says which kit it plays and each track's own machine (`5A 01 20`): under a Sidecar machine words 9..24 are P1..P16 and
+  are left alone, and the names of P1..P8 are that machine's (`machine_labels.h`). At another kit nothing goes out until the new
+  kit's settings have played for a millisecond, at most 100 ms. Not carried over: the ways to do without the mod's part (CCs).
 - **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes, 0x22 the XY pad), or the project's for a kit with none
   of its own. The learned controllers are the box's (scope 1, key 0x21), as in 0.5.3.
 - **Idle**, with no LFO aimed, no scene on the fader, no learned controller moved and the pad let go, it asks for no wake.
@@ -671,13 +677,12 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
   LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
-- **Not here yet**: the Rytm's own parameters, its scene and its PERF macros (a learned controller or a slot of the pad may
-  name them, and moves nothing); reading 0.5.3's LFO, scene, learn and XY files (the library's); the pages; the lines
+- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the pages; the lines
   `scene=...` and the MORPH page's view for Display.
 
-`make test-modulation` runs 19 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
-AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, each answer of the console
-and what the XY page shows, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
+`make test-modulation` runs 21 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, each answer of the console,
+what the XY page shows and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes.
 
 ## Open points

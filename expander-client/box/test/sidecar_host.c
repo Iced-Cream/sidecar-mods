@@ -114,6 +114,30 @@ static int32_t sc_src_ids[53][8] = { [45] = { 416, 417, 418, 419, 439, 440, 420,
 #define SM_SRC_IDS(m) sc_src_ids[m]
 static int32_t sc_fine_flag[469];
 #define SM_FINE(id) sc_fine_flag[id]
+/* params.c's: every word from the first (track 0's word 0 is number 26), the smoother's state, the scene in use, and what
+ * the Rytm was told */
+static uint16_t sc_eff[572], sc_scene_g[48];
+static uint32_t sc_base[572], sc_scene_on, sc_flags[12], sc_mods[12][8];
+static int16_t sc_touch[12];
+static int sc_scene_set = -2, sc_perf_set[2], sc_perf_sets;
+#define PRM_WORDS sc_eff
+#define PRM_BASE sc_base
+#define PRM_SCENE_G sc_scene_g
+#define PRM_SCENE_ON sc_scene_on
+#define PRM_AT sc_touch
+#define PRM_FLAGS sc_flags
+#define PRM_MODS(t) sc_mods[t]
+static void sc_add_mods(int32_t src, const uint32_t *m) {   /* stock's: the word and twice the product's upper half */
+  int k;
+  for (k = 0; k < 4; k++) {
+    uint32_t g = m[k] & 0xffff;
+    int v = sc_eff[g] + (int)(((int64_t)src * (int16_t)(m[k] >> 16) * 2) >> 16);
+    sc_eff[g] = (uint16_t)(v < 0 ? 0 : v > 0x7fff ? 0x7fff : v);
+  }
+}
+#define PRM_ADD_MODS sc_add_mods
+#define PRM_SET_SCENE(n) ((void)(sc_scene_set = (n)))
+#define PRM_SET_PERF(n, v) ((void)(sc_perf_set[0] = (n), sc_perf_set[1] = (v), sc_perf_sets++))
 /* midi.c's */
 #define MI_DISABLE fc_disable
 #include <analog-rytm-mk2/machines.h>
@@ -306,6 +330,39 @@ void sc_block(uint16_t *words, int lfo) {               /* a block: stock's word
   pl_words(0);
   memcpy(words, sc_words, sizeof sc_words);
 }
+/* the same with params.c's part: n blocks of the stand-in's clock, each rebuilt from `base` (8.8) as stock does, its LFO
+ * adding lfo; eff what the voices then read */
+static int sc_low[13 * 42];                             /* the words as the LFO pass saw them */
+void sc_param_blocks(int n, const uint16_t *base, int lfo, uint16_t *eff) {
+  void fc_blocks(int n);
+  int k, v;
+  while (n-- > 0) {
+    for (k = 0; k < 13 * 42; k++) {
+      sc_words[k / 42][k % 42] = base[k];
+      sc_base[26 + k] = (uint32_t)base[k] << 16;
+    }
+    pl_words(1);
+    memcpy(sc_eff + 26, sc_words, sizeof sc_words);
+    prm_block(1);
+    memcpy(sc_words, sc_eff + 26, sizeof sc_words);
+    for (k = 0; k < 13 * 42; k++) {
+      v = sc_low[k] = sc_words[k / 42][k % 42];
+      sc_words[k / 42][k % 42] = (uint16_t)(k % 42 > 8 ? v + lfo : v);
+    }
+    pl_words(0);
+    memcpy(sc_eff + 26, sc_words, sizeof sc_words);
+    prm_block(0);
+    fc_blocks(1);
+  }
+  memcpy(eff, sc_eff + 26, sizeof sc_words);
+}
+int sc_lfo_saw(int t, int w) { return sc_low[42 * t + w]; }
+int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? prm.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
+int sc_kit_event(int kit, int how) { md_kit(kit, how); return md.anew; }
+void sc_scene(int on, const uint16_t *g) { sc_scene_on = (uint32_t)on; memcpy(sc_scene_g, g, sizeof sc_scene_g); }
+void sc_mod_route(int t, int k, int amount, int g) { sc_mods[t][k] = (uint32_t)(amount & 0xffff) << 16 | (uint32_t)g; }
+void sc_source(int t, int vel, int touch, int accent) { sc_vel[t] = (uint16_t)vel; sc_touch[t] = (int16_t)touch; sc_flags[t] = accent ? 8 : 0; }
+int sc_trig_vel(int t, int vel) { return prm_trig_vel(t, vel); }
 void sc_frame(uint32_t *frame) { pl_frame(frame); }
 void sc_voice(int v, int t, int vel) { sc_owner[v] = (uint8_t)t; if (t < 12) sc_vel[t] = (uint16_t)vel; }
 int sc_velocity(int t) { return sc_vel[t]; }
@@ -468,3 +525,4 @@ int sc_to_library(const uint8_t *d, int n) {
   struct xw_box_msg m = { lib.inst, XW_NONE14, d, (uint16_t)n };
   return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }
+int sc_track_machine(int t) { return sm_machine(USR_AUDIO_SOUND(t)); }
