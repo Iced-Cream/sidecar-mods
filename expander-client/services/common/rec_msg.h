@@ -13,11 +13,13 @@
 //     'R' 'L' level            0..127
 //     'R' '?'                  say how it is
 //     'R' 'M'                  say the box's peaks for two seconds from now: the REC page shows
+//     'R' 'T' seq, what, ..    the sampler's take: 0 drop it, 1 it ends now, 2 Arm below (said again: nothing new)
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something
 //     'R' 'S' State             below
 //     'R' 'K' first, n, n times u16     the sources' peaks since the last, per mille of full scale
 //     'R' 'I' 12 times u16     while asked for by 'R' 'M', every 66 ms: the peaks since the last of the box's channels, IN 0..11,
 //                              32767 full scale
+//     'R' 'U' Sampled          the sampler's take, when it changes and every 100 ms while it waits or runs
 #pragma once
 #include <stdint.h>
 
@@ -41,5 +43,31 @@ struct State {                                 // 28 bytes
   uint32_t reserved;
 };
 static_assert(sizeof(State) == 28, "exb_send from process() takes 32 bytes");
+
+// ---- the sampler's take
+constexpr float kVoiceGain = 0.35f;            // what a Sidecar voice comes at (sidecar-firmware ace19d7 core/voices.h)
+constexpr uint8_t kNoPort = 0xFF;
+enum Sample : uint8_t { kSampleDrop = 0, kSampleEnd, kSampleArm };
+enum SampleFlags : uint8_t { kFromVoice = 1, kWithFx = 2 };   // its gain undone and full scale kept; the send FX returns added
+
+struct Arm {                                   // 28 bytes
+  uint8_t r, t, seq, what;
+  uint8_t left, right;                         // the inputs; right kNoPort: mono. Both the same: that one on both sides
+  uint8_t flags, start;                        // SampleFlags; upstream's samp::Start
+  uint16_t stream, bars;                       // 32-bit float, as many channels; 0 bars: until it is ended
+  uint32_t before, most;                       // frames kept from before the start; of the take at most
+  float threshold;
+  uint32_t tempo;                              // tenths, when the box says none
+};
+static_assert(sizeof(Arm) == 28, "no padding");
+
+struct Sampled {                               // 32 bytes. phase: kIdle, kWaits, kTakes, kEnding, kEnded
+  uint8_t r, u, seq, phase;
+  uint32_t frames, before;                     // in the file so far, those before the start with them; how many those are
+  uint32_t lost;                               // frames the card was too slow for: silence in the file
+  float level, peak;                           // of the source since the last message; of the take
+  uint32_t reserved[2];
+};
+static_assert(sizeof(Sampled) == 32, "exb_send from process() takes 32 bytes");
 
 }  // namespace recmsg

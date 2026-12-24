@@ -149,7 +149,7 @@ try {
   });
   await check("the recorder: a take of two channels, named by this browser's clock, played, downloaded and deleted", async () => {
     await go("/rec/recorder");
-    assert.deepEqual(await tabs("Rec sections"), ["Recorder", "Takes"]);
+    assert.deepEqual(await tabs("Rec sections"), ["Recorder", "Takes", "Sample"]);
     await see("idle · Ready");
     await page.getByRole("button", { name: "BD" }).first().click();
     await see("2 files");
@@ -181,6 +181,23 @@ try {
     await page.getByRole("button", { name: "Delete" }).click();
     await yes("Delete");
     await see("No takes yet");
+  });
+  await check("the sampler: MAIN from a threshold on, sliced, and in the pool", async () => {
+    await go("/rec/sample");
+    await page.getByLabel("Source").selectOption({ label: "MAIN (resample)" });
+    await page.getByLabel("Start").selectOption({ label: "at a threshold" });
+    await page.getByRole("button", { name: "Arm / record" }).click();
+    await see("recording");
+    await page.getByRole("button", { name: "Arm / record" }).click();
+    await see("busy: a take is recording");
+    await page.waitForTimeout(1000);
+    await shot("4i-sample");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await see("SMP_001.wav (");
+    assert.equal(await page.getByText("Auto-sampler").count(), 0);
+    await go("/library/pool");
+    await page.getByRole("radio", { name: "A", exact: true }).click();
+    await page.getByRole("row", { name: /SMP_001/ }).waitFor();
   });
   await check("bundles: the project exported, downloaded, sent back under another name and imported, then deleted", async () => {
     await go("/library/projects");

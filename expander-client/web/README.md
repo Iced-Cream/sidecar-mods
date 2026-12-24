@@ -52,7 +52,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
 | Library's Files | The card's shared folder, so "/" is `/Expander/shared`. A file goes in one request once its pieces are there, at most 64 MB. Files Sidecar did not write are shown, but not renamed or deleted. No "free" figure. Of `Go to`, the folders the card does not have say so |
 | Library's Projects | Bundles, `src/BundlesCard.vue`: the project loaded on the Rytm to the card, and import, download and delete of the card's bundles. No list of projects, Delete or trash (decided 2026-12-23). A bundle from this computer goes to the card first, at most 64 MB |
-| Rec's Recorder and Takes | The Library's recorder (`../services/README.md`, "The recorder"), on the SD card only. `src/host.ts` tells it this browser's clock, for the takes' names. No free space, and the card's speed is a guess. The sampler's section shows once something serves it |
+| Rec's Recorder and Takes | The Library's recorder (`../services/README.md`, "The recorder"), on the SD card only. `src/host.ts` tells it this browser's clock, for the takes' names. No free space, and the card's speed is a guess. The Sample section has the sampler; the auto-sampler's card shows once a service has one |
 | Voices' User machines | The same slots. A plugin is installed from files of this computer, its `.exb` together with the `index.json` that `make catalog` in `../plugins` wrote; the page checks the hash, puts the file in the card's library (the `library` grant) and tells the Library service. No online catalogue: upstream's has no plugins for the Expander |
 | Classic page | Left out |
 

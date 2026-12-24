@@ -14,12 +14,18 @@
 // streams open is held here (85 ms), and the streams take it over from there. The runtime's rings do the rest: a card that
 // falls behind leaves silence in the file, and the files keep their time.
 //
+// The sampler's take (../library/sampler.h; sidecar-firmware ace19d7 core/samp/sampler.cpp's producer) runs beside all that:
+// one source into one stream, by way of a ring that keeps what came before its start. The file has its frames from the first
+// kept one on; LIBRARY trims it and writes the sample.
+//
 // A stream has no way to start in the middle, so playback from a frame on (after a pause or another channel) lets the
 // stream pass over what is before it, as fast as the card reads.
 #include <new>
 #include <string.h>
 
 #include "../../upstream/core/rec/rec_names.h"
+#include "../../upstream/core/samp/dsp.h"
+#include "../../upstream/core/samp/sampler.h"
 #include "exb_desc.h"
 #include "rec_msg.h"
 #include "requests.h"
@@ -36,6 +42,9 @@ constexpr uint32_t kFade = 480;           // rec_play.h: 10 ms
 constexpr uint32_t kAhead = 2048, kKeep = 960;   // frames of the playback read ahead: enough to fade out on
 constexpr uint32_t kCueFrames = 4800;     // the stream's ring fills this long before the sound starts
 constexpr int kCatchUp = 4;               // blocks written at most in one, while what was held goes out
+constexpr uint32_t kRing = 65536;         // the sampler's: more than the second it keeps at most
+constexpr int kRingUp = 2;                // as kCatchUp: gently, a second of it is as much as the stream's own ring takes
+constexpr uint32_t kBar = 16;             // steps
 
 struct Lane { uint8_t source, width, port[2]; };   // a file, its channels and their inputs
 
@@ -62,11 +71,22 @@ struct Inst {
   // the REC page's meters
   uint32_t meters, metered;               // frames they still run; since the last message
   float box_peak[kBoxPorts];
+  // the sampler
+  Arm arm;
+  uint8_t sphase;
+  bool send, ssay, srun, clocked;         // send: it is to end now; srun: the box plays, as the sampler last saw
+  uint32_t sstarts, bar;                  // CLOCK's starts and bar, as last seen
+  uint64_t old_mark;                      // the mark that was there at that start: of the run before it
+  uint32_t shead, sheld;                  // the ring: sheld frames up to shead that are not written
+  uint32_t sframes, sbefore, swant, slost, ssince;
+  uint32_t bars_left;
+  float slevel, speak;
   // what it says
   uint32_t since;
   bool say, say_peaks, worst;
   float fifo[2][kAhead];
   float hold[kPorts][kHold];
+  float ring[2][kRing];
   uint8_t sink[6 * 64];                   // stress(): what a stream would have been given
 };
 
@@ -99,6 +119,22 @@ void begin(Inst& x) {                     // the take's first block is this one
   x.frames = x.drops = x.silence = 0, x.head = x.held = 0, x.since = 0;
   x.say = true;
   stop_playing(x, false);                 // (never both, as upstream)
+}
+
+void sample_arm(Inst& x, const uint8_t* d, uint32_t n) {
+  if (d[3] == kSampleArm && n >= sizeof(Arm)) {
+    if (x.sphase != kIdle && d[2] == x.arm.seq) return void(x.ssay = true);   // (said twice)
+    memcpy(&x.arm, d, sizeof x.arm);
+    Arm& a = x.arm;
+    if (a.left >= kPorts || (a.right >= kPorts && a.right != kNoPort)) return void(x.sphase = kIdle);
+    if (a.before > kRing - 2 * kHold) a.before = kRing - 2 * kHold;
+    x.sphase = kWaits, x.send = x.clocked = false, x.ssay = true;
+    x.sheld = x.sframes = x.sbefore = x.slost = x.ssince = 0;
+    x.slevel = x.speak = 0.0f;
+  } else if (d[2] == x.arm.seq && x.sphase != kIdle) {
+    if (d[3] == kSampleEnd) x.send = true;
+    else if (d[3] == kSampleDrop) x.sphase = kIdle;
+  }
 }
 
 uint32_t u32(const uint8_t* p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -147,6 +183,8 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
   } else if (d[1] == 'M') {
     if (!x.meters) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
     x.meters = kMeters;
+  } else if (d[1] == 'T' && n >= 4) {
+    sample_arm(x, d, n);
   } else if (d[1] == '?') {
     x.say = true;
   }
@@ -236,6 +274,106 @@ void record(Inst& x, const exb_block* b) {
     x.held -= k, left -= k;
   }
   if (x.phase == kEnding && !x.held) x.phase = kEnded, x.say = true;
+}
+
+// ---- the sampler
+
+// What the transport does in this block: the frame it happens at, b->frames when it does not
+struct Moves { uint32_t play, stop, bar; };
+Moves moves(Inst& x, const exb_block* b) {
+  const uint32_t n = b->frames;
+  Moves m = {n, n, n};
+  if (x.worst) return m;
+  struct exb_clock c;
+  exb_clock(&c);
+  const bool on = c.state == EXB_PLAY;
+  if (on && c.starts != x.sstarts) m.play = m.bar = 0, x.bar = 0, x.old_mark = c.step_frame;   // PLAY starts bar 1
+  if (!on && x.srun) m.stop = 0;
+  x.srun = on, x.sstarts = c.starts;
+  if (!on || m.play < n || c.step_frame == x.old_mark || c.step_frame >= b->frame + n) return m;   // (still to come: in its block)
+  const uint32_t bar = c.step / kBar;
+  if (bar != x.bar) x.bar = bar, m.bar = c.step_frame > b->frame ? (uint32_t)(c.step_frame - b->frame) : 0;
+  return m;
+}
+
+uint32_t bars_frames(const Arm& a) {
+  struct exb_clock c;
+  exb_clock(&c);
+  const uint32_t tempo = c.tempo >= 300 && c.tempo <= 3000 ? c.tempo : a.tempo;
+  return (uint32_t)((float)a.bars * 4.0f * 600.0f / (float)tempo * (float)core::samp::kRate + 0.5f);
+}
+void sample_begins(Inst& x) {             // the frame that is in the ring now is the take's first
+  const Arm& a = x.arm;
+  uint32_t len = a.bars ? bars_frames(a) : a.most;
+  x.clocked = a.bars && x.srun;
+  if (x.clocked) len += len / 4 + core::samp::kRate / 10;   // the clock ends it (upstream's room for a tempo not measured yet)
+  if (len > a.most) len = a.most;
+  x.sbefore = x.sheld - 1, x.sframes = x.sheld, x.swant = x.sbefore + len, x.bars_left = a.bars;
+  x.sphase = kTakes, x.ssay = true;
+}
+
+void sample(Inst& x, const exb_block* b, const Moves& m) {
+  using namespace core::samp;
+  const Arm& a = x.arm;
+  const uint32_t n = b->frames;
+  const bool two = a.right != kNoPort;
+  const float *l = b->in[a.left], *r = b->in[two ? a.right : a.left];
+  const float *f1 = b->in[kSidePort + 8], *f2 = b->in[kSidePort + 9], *f3 = b->in[kSidePort + 10], *f4 = b->in[kSidePort + 11];
+  const float g = a.flags & kFromVoice ? 1.0f / kVoiceGain : 1.0f;
+  const auto clip = [](float v) { return v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v; };
+  for (uint32_t i = 0; i < n && (x.sphase == kWaits || x.sphase == kTakes); ++i) {
+    float u = l[i] * g, v = r[i] * g;
+    if (a.flags & kWithFx) u += (f1[i] + f3[i]) * g, v += (f2[i] + f4[i]) * g;
+    u = clip(u), v = clip(v);
+    if (x.sphase == kTakes && x.clocked && i == m.bar && !--x.bars_left) {   // the bar line is the next bar's
+      x.sphase = kEnding, x.ssay = true;
+      return;
+    }
+    const float au = u < 0.0f ? -u : u, av = v < 0.0f ? -v : v, top = two && av > au ? av : au;
+    if (top > x.slevel) x.slevel = top;
+    x.ring[0][x.shead] = u, x.ring[1][x.shead] = v;
+    x.shead = (x.shead + 1) % kRing, ++x.sheld;
+    if (x.sphase == kWaits) {
+      const bool go = a.start == kManual || (a.start == kThreshold && top > a.threshold) || (a.start == kOnPlay && i == m.play) ||
+                      (a.start == kOnBar && i == m.bar);
+      if (go) x.speak = top, sample_begins(x);
+      else if (x.sheld > a.before) x.sheld = a.before;
+      if (!go || x.sframes < x.swant) continue;
+    } else {
+      ++x.sframes;
+      if (top > x.speak) x.speak = top;
+      if (x.sframes < x.swant && !x.send && !(a.start == kOnPlay && !a.bars && i == m.stop)) continue;
+    }
+    x.sphase = kEnding, x.ssay = true;
+  }
+}
+
+void sample_out(Inst& x, uint32_t n) {    // the ring's frames to the stream
+  const uint32_t w = x.arm.right != kNoPort ? 2 : 1;
+  for (uint32_t left = kRingUp * n; x.sheld && left;) {
+    const uint32_t from = (x.shead + kRing - x.sheld) % kRing;
+    uint32_t k = x.sheld < left ? x.sheld : left;
+    if (k > kRing - from) k = kRing - from;
+    const float* p[2] = {x.ring[0] + from, x.ring[1] + from};
+    if (x.worst) {
+      for (uint32_t i = 0; i < k; ++i)
+        for (uint32_t c = 0; c < w; ++c) memcpy(x.sink + (i % 32) * 8 + c * 4, p[c] + i, 4);
+    } else if (exb_stream_write(x.arm.stream, p, (int)k) < (int)k) {
+      x.slost += k;
+    }
+    x.sheld -= k, left -= k;
+  }
+  if (x.worst) x.sheld = kRing / 2;
+  if (x.sphase == kEnding && !x.sheld) x.sphase = kEnded, x.ssay = true;
+}
+
+void sample_say(Inst& x, uint32_t n) {
+  if (x.worst) return;
+  if (x.sphase != kIdle && x.sphase != kEnded && (x.ssince += n) >= kSay) x.ssay = true;
+  if (!x.ssay) return;
+  const Sampled s = {'R', 'U', x.arm.seq, x.sphase, x.sframes, x.sbefore, x.slost, x.slevel, x.speak, {}};
+  if (exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, &s, sizeof s, 0)) return;   // (no room: with the next block)
+  x.ssay = false, x.ssince = 0, x.slevel = 0.0f;
 }
 
 // ---- playback
@@ -349,18 +487,24 @@ int process(void* inst, const exb_block* b) {
   if (x.play == kCue) cue(x, b->frames);
   else if (x.play == kPlays || x.play == kFades) mix(x, b);
   if (x.meters) meters(x, b);
+  const Moves m = moves(x, b);
+  if (x.sphase == kWaits || x.sphase == kTakes) sample(x, b, m);
+  if (x.sphase == kTakes || x.sphase == kEnding) sample_out(x, b->frames);
   say(x, b->frames);
-  return working(x) || x.say || x.meters;
+  sample_say(x, b->frames);
+  return working(x) || x.say || x.meters || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
 }
 
-// The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, and a
-// stereo file playing
+// The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, a stereo file
+// playing, and the sampler at a voice with the send FX's returns
 void stress(void* inst) {
   Inst& x = *(Inst*)inst;
   x.worst = x.go = x.armed = x.streams = true;
   x.phase = kTakes, x.mask = (1u << kSources) - 1, x.stereo = 0xFF;
   lanes_of(x);
   x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f, x.meters = 1;
+  x.arm = {'R', 'T', 0, kSampleArm, kSidePort, kSidePort + rec::kSideR, kFromVoice | kWithFx, 0, 0, 0, 0, ~0u, 0.0f, 1200};
+  x.sphase = kTakes, x.sheld = kRing / 2, x.swant = ~0u;
 }
 
 const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};

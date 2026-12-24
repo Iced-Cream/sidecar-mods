@@ -42,10 +42,12 @@ async function run(lines: string[]) {
         <template v-if="s.wav"> · last {{ s.wav }} ({{ s.nSlices }} slices)</template><template v-if="s.error"> · <span class="warm">{{ s.error }}</span></template>
       </span>
     </div>
+    <!-- Port: the auto-sampler's card, which has this line, shows once a service has one -->
+    <p v-if="msg && !a" class="small warm" role="status">{{ msg }}</p>
     <p class="small">One take into /Samples/&lt;project&gt;/ (24-bit), trimmed and normalised, sliced; MULTISAMPLE lists it at once.</p>
   </Card>
 
-  <Card label="Auto-sampler">
+  <Card v-if="a" label="Auto-sampler">
     <div class="grid">
       <label>Source <input v-model="as.src" autocomplete="off" spellcheck="false" aria-describedby="as-help" /></label>
       <label>Notes <input v-model="as.notes" autocomplete="off" spellcheck="false" /></label>

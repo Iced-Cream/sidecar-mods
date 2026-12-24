@@ -58,7 +58,7 @@ _running = tp.t.running
 class World(tp.Pages):
     def __init__(self, folder):
         self.dir, self.bundle = folder, BUNDLE.read_bytes()
-        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 5, 8))
+        self.w = _running(mod(self.bundle), card_dir=folder, pages_key=tp.KEY, services=(1, 2, 3, 4, 5, 6, 8))
         self.pi, self.mod, self.slot = self.w.pi, self.w.box.mods[0], 0
         self.h = self.mod.grants[15 if DISPLAY else 0].control
         self.settle()
