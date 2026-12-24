@@ -64,6 +64,8 @@ struct Recorder {
   bool meters() const;                    // RECORDER is asked for the box's peaks, for two seconds
   Shown shown() const;
 
+  uint32_t local() const;
+
  private:
   struct Channel {
     char file[takes::kName];
@@ -81,7 +83,6 @@ struct Recorder {
   void closed_all();
   bool stream_done(const struct exb_event& e);
   void heard(const recmsg::State& s, uint64_t now);
-  uint32_t local() const;
   bool stereo_file(int id) const;
   void file_of(char* out, unsigned cap, int id) const;
   bool tell(const void* d, int n) const { const int r = recorder(); return r >= 0 && exb_send(r, EXB_EV_MSG, 0, 0, d, n, 0) == 0; }

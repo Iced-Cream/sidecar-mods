@@ -35,9 +35,6 @@ const char* const kNewer = "made by a newer Sidecar. Not loaded, not changed.";
 const char* const kDamaged = "a record this Sidecar cannot read. Not loaded, not changed.";
 
 int builtins(int l) { return l == kSamples ? 2 : l == kTables ? 6 : 0; }
-const char* special_name(int l, int type, int id) {
-  return type == kInput ? kInputNames[id] : l == kSamples ? kSmpBuiltins[id] : kWtBuiltins[id];
-}
 bool takes(int l, int type, int id) {
   switch (type) {
     case kSample: return l != kInstr;
@@ -48,9 +45,12 @@ bool takes(int l, int type, int id) {
   }
 }
 }  // namespace
+const char* special_name(int l, int type, int id) {
+  return type == kInput ? kInputNames[id] : l == kSamples ? kSmpBuiltins[id] : kWtBuiltins[id];
+}
+int specials(int l, int type) { return type == kInput ? (l == kSamples ? kInputs : 0) : builtins(l); }
 int special_of(int l, int type, const char* name) {
-  const int n = type == kInput ? (l == kSamples ? kInputs : 0) : builtins(l);
-  for (int i = 0; i < n; ++i)
+  for (int i = 0; i < specials(l, type); ++i)
     if (same(name, special_name(l, type, i))) return i;
   return -1;
 }

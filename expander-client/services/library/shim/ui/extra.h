@@ -36,7 +36,7 @@ void midi_page_open();
 void sedit_page_open(int list, int code);
 
 // The trig keys' LEDs a page sets: the Rytm's palette
-enum : uint8_t { kLedOff = 0, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };
+enum : uint8_t { kLedOff = 0, kLedBlueDim = 43, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };
 
 // The peaks of the box's channels since the last call, 0..32767: MAIN L R, the voices in track order, AUDIO IN L R
 constexpr int kTapCh = 12;

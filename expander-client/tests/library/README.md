@@ -29,6 +29,8 @@ box pool, is checked by sound in `../pool`.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
+- `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
+  bundle exported and imported from the box.
 - `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, and the QPERF FADER setting, read off the screen.
 - `test_scene_lock.py` has a scene locked from the Rytm's own pages: 0.5.3's own cases (its `core/tests/test_scene.cpp`), and every word of a track's sound.
 - `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those

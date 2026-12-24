@@ -71,6 +71,7 @@ struct Tables {
   void step(uint64_t now);
   uint32_t due(uint64_t now) const;        // as pools::Pools::due
   int users(int code) const;               // the voices that have the row as their A (upstream's count)
+  int resident(int code) const;            // the slot that has the row's table, -1 none
   void moved(int code);                    // the row has another entry now, or its file is there again
   void files_came();                       // a file that made no table may be another now
   void lists_in();                         // the project's lists are read
@@ -79,7 +80,6 @@ struct Tables {
   int voice(uint16_t who);
   void voices_check();
   const pools::Entry* file(int code) const;   // the row's entry if it is a file that can be there
-  int resident(int code) const;            // the slot that has the row's table, -1 none
   bool busy(int s, bool plays) const;      // a voice has its row, or (plays) only plays it still
   bool is_bad(int code) const { return bad[code / 32] >> (code % 32) & 1; }
   void tell(int k, int code);
