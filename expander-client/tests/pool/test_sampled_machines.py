@@ -52,7 +52,7 @@ class One:
         folder.mkdir(parents=True)
         for name in sampled_cases.SAMPLES:
             shutil.copy(INPUTS / f"{name}.wav", folder)
-        self.w = t.running(core, voice, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 8))
+        self.w = t.running(core, voice, card_dir=tmp_path, services=(1, 2, 3, 4, 5, 6, 8))
         self.mod = self.w.box.mods[1]
         g = self.mod.grants[0]
         self.voice, self.control = g.handles(0)[0], self.mod.grants[LIBRARY].control
