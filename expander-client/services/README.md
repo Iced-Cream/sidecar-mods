@@ -446,7 +446,8 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **A slice map** of up to 92 regions is whole. 0.5.3 cuts it at 8 KB, which long names reach.
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
-- **Another project** does not end a take, nor a run of the auto sampler: it goes into the folder and the lists of the project that is there when it is worked on.
+- **Another project** does not end a take, nor a run of the auto sampler: its file goes into the folder of the project it ended in,
+  and its rows into the lists that are there once it is saved.
 - **A file written over**, by a take, the auto sampler or the web page, is heard with the next note: BOX POOL is told that the
   file is another (CHANGED), and instruments, wavetables and slice maps made from it are read again. An edited slice map stays,
   cut to the new length. The row in the list says CHANGED, as in 0.5.3.
