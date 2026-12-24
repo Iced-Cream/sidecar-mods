@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/library/shim/ui/extra.h - upstream core/ui/extra.h (sidecar-firmware ace19d7): what the REC page
-// (../../../../upstream/core/ui/page_rec.cpp) takes from it. ../../rec_page.cpp has the functions that are not the page's.
+// services/library/shim/ui/extra.h - upstream core/ui/extra.h (sidecar-firmware ace19d7): what the pages of
+// LIBRARY (../../pages.h) take from it. ../../rec_page.cpp has the REC page's functions that are not upstream's page's.
 #pragma once
 #include "ui/page.h"
 #include "ui/ui.h"
@@ -18,6 +18,10 @@ struct ExtraPage {   // (each page fills it by position)
   uint8_t (*encs_now)();
   uint16_t (*trigs_now)();
   bool (*leds_now)(uint8_t c[16]);
+  bool off_ring;                         // no neighbour of the others: LEFT and RIGHT do not come to it
+  bool (*key_up)(int code);
+  uint16_t (*enc_tid)(int e);            // (scenes: not in the port)
+  bool updown;                           // UP and DOWN are its own (off the ring they are the box's otherwise)
 };
 // The trig keys' LEDs a page sets: the Rytm's palette
 enum : uint8_t { kLedOff = 0, kLedBlue = 47, kLedOrange = 52, kLedA = kLedBlue, kLedB = kLedOrange };

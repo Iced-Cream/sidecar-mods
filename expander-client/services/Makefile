@@ -72,11 +72,11 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
-  library/rec_page.cpp $(addprefix ../upstream/core/ui/,page_rec.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
+  library/pages.cpp library/rec_page.cpp $(addprefix ../upstream/core/ui/,page_rec.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -Ilibrary/shim -I../upstream/core -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
-library_AFLAGS := -mno-outline-atomics   # (the REC page's)
+library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \

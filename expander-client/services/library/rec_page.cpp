@@ -1,36 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/library/rec_page.cpp - see rec_page.h. In place of upstream's pi/engine/rec_pi.cpp RuiPoll (what the page asks for,
-// and what it is told) and of the parts of core/ui/remote.cpp and page_scope.cpp (its meters) the page needs
-// (sidecar-firmware ace19d7).
+// and what it is told) and of page_scope.cpp's meters (sidecar-firmware ace19d7).
 #include "rec_page.h"
 
 #include <string.h>
 
-#include "../common/box_keys.h"
-#include "../common/list_turn.h"
-#include "../common/rytm_font.h"
 #include "ui/extra.h"
 #include "ui/widgets.h"
 
 using namespace core;
 
 namespace {
-constexpr int kFromMod = 0x3FFF;
-constexpr int kCodeRec = 7;                  // UP + T7
-constexpr uint8_t kTrigLeds = 0x34;
 constexpr uint32_t kFrame = 70000;           // between two pictures, us: the meters move at each (upstream: 66 ms at least)
 constexpr uint32_t kErrorShows = 3000000;
 constexpr uint32_t kMeters = 1000000;        // RECORDER goes on for two seconds
 
-box_keys::Table keys;
-bool open_, func, masked, lit_on;
-uint8_t lit[16];
-uint64_t step_us, drawn_at, meters_at;
+recorder::Recorder* rec_;
+uint64_t step_us, meters_at;
 bool metered;
 uint64_t rec_error_at, play_error_at;        // when a refusal came, 0 none
 char rec_error[32], play_error[32];
-uint32_t picture_ms;                         // step to draw()
-uint32_t peak[ui::kTapCh];
+uint16_t peak[ui::kTapCh];
 bool fx_in;                                  // AUDIO IN has the FX return
 
 void put(char* to, unsigned cap, const char* from) { sniprintf(to, cap, "%s", from); }
@@ -39,29 +29,6 @@ void put(char* to, unsigned cap, const char* from) { sniprintf(to, cap, "%s", fr
 const char* tail(const char* take) {
   const size_t n = strlen(take);
   return n > 11 ? take + n - 11 : take;
-}
-
-void mask() {                                // the keys it takes: all it knows, but the pushes of E to H and LEVEL
-  uint8_t m[box_keys::kKeys / 8] = {};
-  for (int k = 0; k < box_keys::kKeys; ++k) {
-    const int c = keys.code[k];
-    if (c != box_keys::kNone && (c < box_keys::kPush + 4 || c > box_keys::kPush + 8)) m[k >> 3] |= (uint8_t)(1u << (k & 7));
-  }
-  masked = exb_keys(m, sizeof m, 1) == 0;
-}
-void leds(bool on) {
-  uint8_t b[3 + 16] = {kTrigLeds, 1, on};
-  if (!on) {
-    if (lit_on) exb_tell(b, 3);
-    lit_on = false;
-  } else if (ui::kRecPage.leds_now(b + 3) && (!lit_on || memcmp(lit, b + 3, 16)) && exb_tell(b, sizeof b) == 0) {
-    memcpy(lit, b + 3, 16), lit_on = true;
-  }
-}
-void key(int code, bool down) {
-  if (code == box_keys::kFunc) func = down;
-  if (!down || code == box_keys::kFunc || ui::kRecPage.key(code)) return;
-  if (code == box_keys::kNo) exb_page(0);
 }
 
 // What the page asked for, in the console's words
@@ -117,15 +84,21 @@ void state(const recorder::Recorder& r) {
   put(i.take, sizeof i.take, tail(s.take));
   put(i.error, sizeof i.error, rec_error[0] ? rec_error : s.ready ? s.error : "THE RECORDER IS OFF");
   ui::remote_rec(i);
-  __atomic_store_n(&fx_in, s.fx, __ATOMIC_RELAXED);
+  fx_in = s.fx;
+}
+void opened() { metered = false; }
+void step(uint64_t now) {
+  step_us = now;
+  requests(*rec_);
+  if (!metered || now - meters_at >= kMeters) metered = rec_->meters(), meters_at = now;
+  state(*rec_);
 }
 }  // namespace
 
 namespace core {
-uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
 namespace ui {
 void tap_take_peaks(uint16_t out[kTapCh]) {
-  for (int c = 0; c < kTapCh; ++c) out[c] = (uint16_t)__atomic_exchange_n(&peak[c], 0u, __ATOMIC_RELAXED);
+  for (int c = 0; c < kTapCh; ++c) out[c] = peak[c], peak[c] = 0;
 }
 
 // ---- upstream core/ui/page_scope.cpp, the meters: MAIN L R, the 8 voices in track order, IN L R
@@ -175,76 +148,28 @@ void Meters::draw(Canvas& c, int y, int h, int slot0) const {
   }
   c.put_text(slot0, kRSmall, pos(0) + 7, y + h + 2, "MAIN", kAlignCentre);
   for (int v = 0; v < 8; ++v) c.put_text(slot0 + 1 + v, kRSmall, pos(2 + v) + 2, y + h + 2, kChName[v], kAlignCentre);
-  c.put_text(slot0 + 9, kRSmall, 118, y + h + 2, __atomic_load_n(&fx_in, __ATOMIC_RELAXED) ? "FX" : "IN", kAlignCentre);
+  c.put_text(slot0 + 9, kRSmall, 118, y + h + 2, fx_in ? "FX" : "IN", kAlignCentre);
 }
 }  // namespace ui
 }  // namespace core
 
 namespace rec_page {
-void begin() {
-  open_ = func = masked = lit_on = metered = false;
-  drawn_at = meters_at = 0;
+const pages::Page kPage = {&ui::kRecPage, 7, kFrame, opened, nullptr, ::step};
+
+void begin(recorder::Recorder* r) {
+  rec_ = r, step_us = exb_now(), metered = false, meters_at = 0;
   rec_error[0] = play_error[0] = 0;
-  keys.reset();
   ui::PlayInput in;                           // (what an instance before this one left)
   ui::remote_rec_take(), ui::remote_rec_toggles(), ui::remote_play_take(&in);
+  state(*r);                                  // (without one the page is not there)
 }
 
-bool event(const struct exb_event& e) {
-  switch (e.type) {
-    case EXB_EV_PAGE:
-      if (e.b && !open_) open_ = true, drawn_at = 0, metered = false;
-      if (!e.b && open_) open_ = func = false, leds(false);
-      return true;
-    case EXB_EV_KEY:
-      if (open_ && e.a < (uint32_t)box_keys::kKeys && keys.code[e.a] != box_keys::kNone) key(keys.code[e.a], e.b != 0);
-      return true;
-    case EXB_EV_ENCODER:
-      if (open_ && e.a < 8 && ui::kRecPage.encs_now() >> e.a & 1) ui::kRecPage.enc((int)e.a, (int)(int32_t)e.b, func);
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool msg(uint16_t who, const uint8_t* d, uint32_t n, const recorder::Recorder& r) {
-  if (who == kFromMod && n >= 3 && d[0] == 'P' && d[1] == 'O') {
-    if (d[2] == kCodeRec && !open_) exb_page(1);
-    return true;
-  }
-  if (who == kFromMod && n >= 2 && d[0] == rytm_font::kOp && d[1] == 1) return rytm_font::take(d + 2, (int)n - 2), true;
-  if (n < 2 + 2 * ui::kTapCh || d[0] != 'R' || d[1] != 'I' || who != r.recorder()) return false;
+bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
+  if (n < 2 + 2 * ui::kTapCh || d[0] != 'R' || d[1] != 'I' || who != rec_->recorder()) return false;
   for (int c = 0; c < ui::kTapCh; ++c) {
-    const uint32_t v = d[2 + 2 * c] | (uint32_t)d[3 + 2 * c] << 8, now = __atomic_load_n(&peak[c], __ATOMIC_RELAXED);
-    if (v > now) __atomic_store_n(&peak[c], v > 32767 ? 32767 : v, __ATOMIC_RELAXED);
+    const uint16_t v = (uint16_t)(d[2 + 2 * c] | d[3 + 2 * c] << 8);
+    if (v > peak[c]) peak[c] = v > 32767 ? 32767 : v;
   }
   return true;
-}
-
-void step(uint64_t now, recorder::Recorder& r) {
-  step_us = now;
-  if (keys.reading()) keys.read();
-  else if (!masked) mask();
-  if (!open_) return;
-  requests(r);
-  if (!metered || now - meters_at >= kMeters) metered = r.meters(), meters_at = now;
-  if (drawn_at && now - drawn_at < kFrame) return;
-  state(r);
-  leds(true);
-  drawn_at = now;
-  __atomic_store_n(&picture_ms, (uint32_t)(now / 1000), __ATOMIC_RELEASE);
-  exb_page_dirty();
-}
-uint32_t due(uint64_t now) {
-  if (keys.reading() || !masked) return 10000;
-  if (!open_) return ~0u;
-  return now - drawn_at >= kFrame ? 0 : (uint32_t)(kFrame - (now - drawn_at));
-}
-
-void draw(const struct exb_canvas* c) {      // beside the steps
-  static ui::Canvas page;
-  if (!rytm_font::fits(*c)) return;
-  ui::kRecPage.draw(page, 0, 1, __atomic_load_n(&picture_ms, __ATOMIC_ACQUIRE));
-  rytm_font::show(page, *c);
 }
 }  // namespace rec_page
