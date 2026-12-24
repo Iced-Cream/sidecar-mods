@@ -191,9 +191,9 @@ reads stock's own position of it and says it when it changes, at most once in 8 
 | T1 to T12 meanwhile | that scene is A, or B |
 
 The header says it for a second: `A FRQ 67 >64`, the lock and how it stands to the kit's value. PAGE alone, and PAGE with any other key, are stock's: its press waits
-until PAGE is let go, another key comes or 300 ms are over. SEQ mode and Sidecar's own pages keep PAGE.
+until PAGE is let go, another key comes or 300 ms are over. SEQ mode, Sidecar's own pages and the Rytm's menus and lists (SMP's, while it is open) keep PAGE.
 
-NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
+NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample of DSP SAMPLE or SAMPLER), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
 Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
 0.5.3 locks from its INSERT and MASTER pages as well; the port has those from the expander's page of INSERT OUT, which does not lock yet.
 
@@ -466,5 +466,5 @@ Rytm's scene through the real service. `params.c` and 0.5.3's own code gave the 
 random messages. Its cost on the Rytm is not measured: 0.5.3's took 0.2 us of a 667 us block idle and 51 us with all 128 in the emulator.
 The LFO and MORPH pages and the QUICK PERF knob, 2026-12-24: 699 passed at the same commits, `live` too. No emulator or unit yet: the knob's position, time and mute
 are read at 0026's addresses for 1.74, and what a page that moves costs the Rytm is not measured.
-Scenes from the Rytm's own pages, 2026-12-24: 773 passed at the same commits, and `live`: BD's FRQ locked from its page moves with the fader through the real service.
+Scenes from the Rytm's own pages, 2026-12-24: 778 passed at the same commits, and `live`: BD's FRQ locked from its page moves with the fader through the real service.
 No emulator or unit yet.

@@ -19,7 +19,7 @@
  * ids, and a turn taken there would mark the project as changed).
  *
  * Not lockable, as upstream: the TRIG page, a mod's own pages (SEND FX, AMPLITUDE 2) and what picks a thing from a list (a table, a
- * patch, a sample), which a fader would sweep through. Not here: INSERT OUT, a page of the expander's.
+ * patch, a sample of a Sidecar's machine), which a fader would sweep through. The Rytm's own SMP is lockable, as upstream's. Not here: INSERT OUT, a page of the expander's.
  */
 #include <analog-rytm-mk2/params.h>
 
@@ -40,11 +40,14 @@ static int32_t sl_value(void *view, int32_t id) {       /* what the view's kit h
   void *set = (void *)((sl_set_fn)SL_CALL(view, 160))(view, -1);
   return ((sl_get_fn)SL_CALL(set, 0x28))(set, id);
 }
-/* the parameter knob k has on the page on top, as stock's own knob set looks it up (0026's design.md, "ms"); 0 none. Only a
-   parameter page has stock's key handler for one at vtable +12 */
+/* the parameter knob k has on the page that shows, as stock's own knob set looks it up (0026's design.md, "ms"); 0 none. Only the
+   two classes of page that a mod's pages come on are asked: the tracks' AMP, FLTR and LFO, the FX track's DELAY and REVERB.
+   core_top_view is of no use here, the main screen has views over its page */
+extern void *core_view_of(uint32_t vtable);             /* core-ar2's screen.c; no header has it. The core's pointers are in a0 */
 static int32_t sl_knob(int k) {
-  void *view = core_top_view();
-  return view && SL_CALL(view, 12) == 0x4003a544u ? ((sl_get_fn)SL_CALL(view, 156))(view, k) : 0;
+  void *view = core_view_of(0x401e3574u);
+  if (!view) view = core_view_of(0x401e1590u);
+  return view ? ((sl_get_fn)SL_CALL(view, 156))(view, k) : 0;
 }
 #endif
 
@@ -182,7 +185,7 @@ static int sl_param(int t, int32_t id) {
     if (sc_xr.machines[k].slot == m) {
       const struct xr_machine *x = &sc_xr.machines[k];
       unsigned p;
-      if (w - 9 >= (x->nparam ? x->nparam : 8)) return 0;
+      if (w - 9 >= (x->nparam ? x->nparam : 8)) return w;   /* the SMPL page's: the Rytm's own sample plays there still */
       p = x->param[w - 9];
       /* a list: `jumps`, and P1 where it is one of patches */
       if (p == XR_PNONE || x->jumps >> (w - 9) & 1 || (p == 0 && (k == SC_JUNO || k == SC_FM))) return 0;

@@ -156,7 +156,7 @@ def test_the_let_go_comes_after_the_last_turn(a):
 @pytest.mark.parametrize("machine,word,p", [
     (0, 10, 10), (0, 1, 1), (PLAITS, 9, 0x80 + 7), (PLAITS, 10, 0x80), (PLAITS, 16, 0x86), (PLAITS, 30, 30), (DSPS, 20, 0x80 + 11),
     (JUNO, 11, 0x81), (WAVETABLE, 11, 0x81),
-    (PLAITS, 17, 0), (JUNO, 10, 0), (WAVETABLE, 10, 0), (DSPS, 19, 0), (SAMPLER, 19, 0), (SAMPLER, 9, 0), (MIDI, 12, 0), (0, 4, 0), (0, 42, 0)])
+    (PLAITS, 17, 17), (PLAITS, 24, 24), (0, 19, 19), (JUNO, 10, 0), (WAVETABLE, 10, 0), (DSPS, 19, 0), (SAMPLER, 19, 0), (SAMPLER, 9, 0), (MIDI, 12, 0), (0, 4, 0), (0, 42, 0)])
 def test_what_a_knob_is_there(a, machine, word, p):  # noqa: F811
     a.lib.sc_set_machine(0, machine)
     assert turn(a, word) == 1
