@@ -406,10 +406,9 @@ what to do (`common/rec_msg.h`).
 - **SD card only**: no USB drives (`rec=vol:`), no free space and no measured speed on the page. The load it shows is of upstream's guess of 4 MB/s.
 - **The Rytm's side** is the client's `box/recorder.c` (`../box/README.md`, "The recorder"): request 30 with its routes, which voices are on
   PRE or POST (`'R' 'V'`), UP + T7. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
-- **The REC page** on the Rytm's screen (`library/rec_page.h`) is upstream's own (`core/ui/page_rec.cpp`, unchanged): the step gives it the
-  state and takes its requests, and `draw()` runs beside it. While it shows, RECORDER says the peaks of the box's channels 15 times a second
-  (`'R' 'M'`, `'R' 'I'`), for the page's meters. Differences: `../box/README.md`. The page's state is in the blob's globals, so Library is
-  loaded once a box.
+- **The REC page** on the Rytm's screen (`library/rec_page.h`) is upstream's own (`core/ui/page_rec.cpp`, unchanged), one of
+  Library's pages (below). While it shows, RECORDER says the peaks of the box's channels 15 times a second
+  (`'R' 'M'`, `'R' 'I'`), for the page's meters. Differences: `../box/README.md`.
 - **RECORDER's inputs are taps** (`EXB_PORT_TAP`, expander-runtime): the box's MAIN goes in although a take plays out on it.
 - **Times**, on a PC: RECORDER's worst state 2.2 us a block of 14 frames, 25 sources with 38 channels and a playback, with a stand-in for the runtime's
   packing into its streams, measured before the REC page's meters came. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
@@ -439,6 +438,30 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
 - **Step times**: 1024 frames a step, 13 us at most on a PC, about 40 us on a Pi 4 by the host x 3 rule; a take of two minutes is 11,000 steps and the
   card's time. Not measured on a Pi.
 - **Not here yet**: the auto sampler, and the SAMPLE and AUTO pages on the Rytm's screen.
+
+**The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
+remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO
+back, a held arrow that repeats, and the title bar's dots. The pages are upstream's `ExtraPage`s, drawn by upstream's code in the step, and only
+when something was pressed or the page's own time is up. `draw()` gets a whole canvas and sets its words in the Rytm's font. A new page is a
+file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages' state is in the blob's globals, so Library is loaded once a box.
+
+| Page | Opens with | Whose drawing |
+| --- | --- | --- |
+| SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
+| REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
+| USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
+| MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
+| WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
+
+SONG and FILL are Play's pages, on an instance of their own. LEFT, RIGHT and MENU reach them through the mod (`'P' 'O'`), and
+SIDECAR is under them when they close.
+
+- **Pairing a browser**: YES on WEB UI asks the runtime for a code (`exb_web_pair`). It shows there and on SIDECAR for its two
+  minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
+- **WEB UI differs from 0.5.3**: turning the web page on and off, the number of paired browsers and forgetting them are not on the
+  page. They belong to the runtime, and `xrt.py` has them.
+- **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
+  tells a service none of them.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

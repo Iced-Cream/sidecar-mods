@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* box/status.c - the pages Library draws on the Rytm (port plan WP6.1), included by sidecar.c after midi.c: their shortcuts and
+ * what the SIDECAR and SYSTEM pages show of the Rytm's side.
+ *
+ * Replaces, for the expander, of upstream 0.5.3's remote UI (sidecar-mods a24720d mods/0026-remote-ui): UP + YES, UP + T10,
+ * T12 and T13 (49 01), and what its host knew of the tracks' machines (33). recorder.c opens and closes the page; which of
+ * them shows is Library's (services/library/pages.h), so a shortcut says its page's number each time, and the number of the page
+ * that shows closes it.
+ *
+ *   to Library:  'P' 'O' code                    a page, by upstream's number
+ *                'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address      services/library/status_page.h
+ *
+ * All of this runs in the UI task.
+ */
+#define ST_P_YES 31                     /* the profile's codes (expander-core box/ar2/profile.toml); T1 is 0 */
+#define ST_CODE_REC 7
+#define ST_CODE_SIDECAR 10
+#define ST_CODE_PROJECT 12
+#define ST_CODE_POOL 13
+#define ST_VOICES (TRK_VOICES)
+#define ST_N (2 + ST_VOICES + 2 * SFX_SLOTS + 5)
+#define ST_MIDI 0x01                    /* the machines without a flag of their own */
+#define ST_SAMPLER 0x21
+
+static void st_page(uint8_t code) {     /* the core eats both keys */
+  uint8_t m[3] = { 'P', 'O', code };
+  usr_send(m, 3);
+}
+#define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
+#define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_page }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
+                     ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
+/* The Expander menu's row of the mod: SIDECAR, or the page of Library's that shows */
+#define ST_PAGE { "SIDECAR", XN_MENU, XN_BOX, 0, 0, &rec_page }
+
+static int sc_voice_byte(int track);
+static uint8_t st_machine(int t) {
+  const struct xr_machine *m = xr_track(t, 0, 0);
+  int b = sc_voice_byte(t);
+  if (b == PL_NONE) return PL_NONE;
+  if (mi_on(t)) return ST_MIDI;
+  return m && m->slot == SC_SLOT(SC_SAMPLER) ? ST_SAMPLER : (uint8_t)(b & 0x78);
+}
+static void st_say(int again) {
+  static uint8_t was[ST_N], due;
+  uint8_t m[ST_N];
+  void *kit = core_current_kit_item();
+  uint32_t ip = 0;
+  int t, k, n = 2 + ST_VOICES;
+  m[0] = 'P'; m[1] = 'T';
+  for (k = 0; k < ST_VOICES; k++) m[2 + k] = PL_NONE;
+  for (t = XR_TRACKS - 1; t >= 0; t--)  /* of two tracks on a voice the first with a machine of Sidecar's */
+    if ((k = st_machine(t)) != PL_NONE) m[2 + trk_voice[t]] = (uint8_t)k;
+  for (k = 0; k < SFX_SLOTS; k++) {
+    m[n++] = (uint8_t)(kit ? sfx_kit_type(kit, k) & 0x7f : 0);
+    m[n++] = kit && SFX_GET(sfx_field[k][F_ROUT], kit) ? 1 : 0;
+  }
+  xl_net(&xb_link, &ip, 0, 0, 0);
+  for (k = 0; k < 5; k++) m[n++] = (uint8_t)(ip >> (7 * k) & 0x7f);
+  for (k = 0; k < ST_N && was[k] == m[k]; k++) {}
+  due |= (uint8_t)again;
+  if ((k == ST_N && !due) || !usr_send(m, ST_N)) return;
+  due = 0;
+  for (k = 0; k < ST_N; k++) was[k] = m[k];
+}

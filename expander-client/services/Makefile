@@ -73,11 +73,12 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp \
-  library/rec_page.cpp $(addprefix ../upstream/core/ui/,page_rec.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
+  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp \
+  $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -Ilibrary/shim -I../upstream/core -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
-library_AFLAGS := -mno-outline-atomics   # (the REC page's)
+library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
@@ -138,7 +139,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
+build/aarch64/library.elf build/host/library.elf: ../upstream/core/ui/page_menu.cpp $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
 define plain

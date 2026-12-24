@@ -11,7 +11,7 @@ namespace box_keys {
 constexpr int kEntry = 0x07;                 // the profile's KEY entries, a key each: u8 code, then its name (docs/WIRE.md)
 constexpr int kKeys = 128;
 constexpr uint8_t kNone = 0xFF;              // not a page's
-enum : int { kRight = 0x41, kUp = 0x42, kNo = 0x45, kPush = 0x70, kFunc = 0x80 };   // upstream's codes (the OS's); kPush: A's
+enum : int { kRight = 0x41, kUp = 0x42, kNo = 0x45, kPush = 0x70, kPage = 0x84, kFunc = 0x80 };   // upstream's codes (the OS's); kPush: A's
 
 struct Name {
   const char* name;

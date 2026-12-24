@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// services/library/shim/ui/remote.h - of upstream core/ui/remote.h (sidecar-firmware ace19d7), what the pages of LIBRARY ask of
+// the rest: which page shows (../../pages.cpp), the user slots (../../slots_page.cpp), the MENU's rows (../../menu_page.cpp).
+#pragma once
+#include <stdint.h>
+
+namespace core {
+namespace ui {
+inline constexpr const char kStatusTitle[] = "SIDECAR";
+void remote_show_page(const char* title);    // shown if a page is, else asked of the box
+void remote_request(bool on);
+bool remote_open();
+const char* remote_page_title();             // null: none
+
+const char* remote_pair_code_now();          // "1234 5678" while a code is shown, else ""
+struct RemoteWebUi {                         // upstream's WEB UI page's; here only: there is such a page (../../pair_page.cpp)
+  bool (*on)();
+  void (*set_on)(bool on);
+  int (*gate)();
+  int (*devices)();
+  bool (*new_code)();
+  void (*forget)();
+};
+const RemoteWebUi* remote_webui();
+struct RemoteUsb {                           // USB-C's mode is the runtime's setting: no such page
+  int (*mode)();
+  unsigned (*modes)();
+  int (*shown)();
+  void (*set_mode)(int mode);
+  const char* (*no_ob)();
+};
+inline const RemoteUsb* remote_usb() { return nullptr; }
+inline bool remote_display_present() { return false; }   // (the touchscreen's pages have no keys on the Rytm yet)
+inline bool remote_display_owned(int) { return false; }
+
+struct RemoteSlots {
+  int (*machines)();                         // the installed ones, the newest of each
+  bool (*machine)(int i, char* name, int cap, const char** id);
+  const char* (*slot)(int s, char* name, int cap);          // what slot 0..4 plays, as a row says it; its id, "" none
+  bool (*command)(const char* c, char* out, int cap);       // a console line; false: not one
+  int (*effects)();                          // the same for UFX1..UFX4
+  bool (*effect)(int i, char* name, int cap, const char** id);
+  const char* (*ufx)(int u, char* name, int cap);
+};
+void remote_slots(const RemoteSlots* h);
+const RemoteSlots* remote_slots();
+}  // namespace ui
+}  // namespace core

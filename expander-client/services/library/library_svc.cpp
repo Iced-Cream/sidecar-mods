@@ -14,7 +14,8 @@
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
-// Its REC page on the box's screen: rec_page.h.
+// Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
+// slots_page.h, WEB UI: pair_page.h, MENU and KEYS: menu_page.h).
 // Not here yet: a bundle's patterns, kits and songs; the auto sampler.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -49,7 +50,10 @@
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
-//     'P' 'O' code                 open a page of this service on the box's screen: 7 REC. This and the font, the LEDs: rec_page.h
+//     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR. This and the font, the
+//                                  LEDs: pages.h
+//     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
+//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU and LEFT and RIGHT reach them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -118,7 +122,10 @@
 #include "fill.h"
 #include "index.h"
 #include "instruments.h"
+#include "menu_page.h"
 #include "old_lists.h"
+#include "pages.h"
+#include "pair_page.h"
 #include "pool_page.h"
 #include "pools.h"
 #include "presets.h"
@@ -126,6 +133,8 @@
 #include "recorder.h"
 #include "sampler.h"
 #include "slices.h"
+#include "slots_page.h"
+#include "status_page.h"
 #include "tables.h"
 #include "text.h"
 #include "user_slots.h"
@@ -178,7 +187,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (rec_page::msg(who, d, n, rec)) return;
+    if (pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
@@ -304,12 +313,16 @@ struct Library {
   }
   void step(const struct exb_step* s) {
     const bool first = !stepped;
-    if (first) stepped = true, rec_page::begin();   // (make() may not write globals)
+    if (first) {                   // (make() may not write globals)
+      stepped = true;
+      pages::begin(), rec_page::begin(&rec), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin();
+    }
     vs.start();
     bool wake = false;
     for (uint32_t i = 0; i < s->n_events; ++i) {
       const struct exb_event& e = s->events[i];
       if (e.type == EXB_EV_MSG) msg(e.a, (const uint8_t*)e.data, e.n);
+      else if (pair_page::event(e)) continue;
       else if (e.type == EXB_EV_WEB) {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats(), rec.opened();
@@ -317,7 +330,7 @@ struct Library {
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
-      else if (rec_page::event(e)) continue;
+      else if (pages::event(e)) continue;
       else if (e.type == EXB_EV_WAKE) wake = true;
       else if (e.type == EXB_EV_FILE) file(e);
       else if (e.type == EXB_EV_PROJECT) {
@@ -348,7 +361,8 @@ struct Library {
     cut.step(now, playing());
     pre.step(now, &web);
     um.step(now, &web);
-    rec_page::step(now, rec);
+    pages::step(now);
+    pair_page::step(now);
     samp.step(now, playing());
     if (samp.take_changed()) rec.refresh();
     rec.step(now, &web);
@@ -376,7 +390,7 @@ struct Library {
     if (q < at) at = q;
     const uint32_t w = samp.due(now);
     if (w < at) at = w;
-    const uint32_t v = rec_page::due(now);
+    const uint32_t v = pages::due(now);
     if (v < at) at = v;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
@@ -448,7 +462,7 @@ void* make(const struct exb_make*) {
 }
 void step(void* inst, const struct exb_step* s) { static_cast<Library*>(inst)->step(s); }
 
-void draw(void*, const struct exb_canvas* c) { rec_page::draw(c); }   // beside the steps
+void draw(void*, const struct exb_canvas* c) { pages::draw(c); }   // beside the steps
 
 const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr};
 
