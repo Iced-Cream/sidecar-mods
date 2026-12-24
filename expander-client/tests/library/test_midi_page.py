@@ -12,7 +12,7 @@ from test_library_pages import Pages
 pytestmark = needs_c
 FADER, A, B, QP, ALL = range(5)
 NAMES = ["LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN"]
-TO_MIDI = 10                                                      # its row in the MENU
+TO_MIDI = 11                                                      # its row in the MENU
 RYTM, USB = 0x7D, 2
 
 
@@ -37,7 +37,7 @@ class Midi(Pages):
         self.into()
 
     def into(self):
-        self.press("YES", *["UP"] * 11, *["DOWN"] * TO_MIDI, "YES")
+        self.press("YES", *["UP"] * 13, *["DOWN"] * TO_MIDI, "YES")
 
     def cc(self, src, ch, cc, v):
         self.w.pi.midi(src, 0xB0 | ch - 1, cc, v, box=0)

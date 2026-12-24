@@ -1073,43 +1073,60 @@ void Bundles::closed(int page) {
     if (asks_[i].m.page != page) asks_[kept++] = asks_[i];
   n_asks_ = kept;
 }
-void Bundles::act(const Ask& a, bool playing, txt::Out* o) {
+const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool playing) {
   const bool runs = st_ != kIdle && st_ != kReady;
   const char* no = nullptr;
-  if (a.what == kShow) return st_ == kReady ? plan_json(o) : status_json(o, "no import is planned");
-  if (a.what == kCancel && runs && st_ != kTidy) {
+  if (w == kCancel && runs && st_ != kTidy) {
     if (st_ == kMove || st_ == kPresetsIn || (st_ == kRowsIn && !dry_)) no = "too late: the files are being put in their places";
     else halt(), txt::copy(msg_, sizeof msg_, "cancelled"), finish(pCancelled);
-  } else if (a.what == kCancel && st_ == kReady) {
+  } else if (w == kCancel && st_ == kReady) {
     txt::copy(msg_, sizeof msg_, "cancelled"), finish(pCancelled);
-  } else if (a.what == kExport || a.what == kVerify) {
+  } else if (w == kExport || w == kVerify) {
     struct exb_project p;
-    const size_t n = strlen(a.path);
+    const size_t n = strlen(path);
     if (runs) no = "busy: wait for the end, or cancel";
     else if (exb_project(&p) || !lists_->ready() || !pre_->ready()) no = "no project is loaded yet";
-    else if (a.what == kVerify && (!txt::starts(a.path, kShared) || n <= sizeof kShared + sizeof kEnding - 2 ||
-                                   !txt::same_nocase(a.path + n - (sizeof kEnding - 1), kEnding) || txt::find(a.path + sizeof kShared - 1, '/')))
+    else if (w == kVerify && (!txt::starts(path, kShared) || n <= sizeof kShared + sizeof kEnding - 2 ||
+                                   !txt::same_nocase(path + n - (sizeof kEnding - 1), kEnding) || txt::find(path + sizeof kShared - 1, '/')))
       no = "path=/Bundles/<name>.sidecar.zip expected";
     if (!no) {
       id_ = p.id, txt::copy(name_, sizeof name_, p.name);
       for (size_t k = strlen(name_); k && name_[k - 1] == ' ';) name_[--k] = 0;
       old::key_of_name(name_, key_);
-      if (a.what == kExport) begin_export(a.epoch);
-      else begin_import(a.path);
+      if (w == kExport) begin_export(epoch);
+      else begin_import(path);
     }
-  } else if (a.what == kImport) {
+  } else if (w == kImport) {
     if (st_ != kReady) no = "look through a bundle first";
     else if (playing) no = "stop the Rytm first: the lists are changed";
     else if (!lists_->ready() || !pre_->ready()) no = "the project is being read: try again";
-    for (int w = 0; !no && w < kLists; ++w)
-      if (has_[w] && lists_->l[w].locked) no = "a list of this project is locked: see Pool";
+    for (int l = 0; !no && l < kLists; ++l)
+      if (has_[l] && lists_->l[l].locked) no = "a list of this project is locked: see Pool";
     for (int k = 0; !no && k < presets::kKinds; ++k)
       if (has_[kPresetText + k] && pre_->l[k].locked) no = "a preset list of this project is locked";
     if (!no && !um_->ready()) no = "the project is being read: try again";
     if (!no && ((has_[kSlotText] && um_->locked[0]) || (has_[kFxText] && um_->locked[1]))) no = "the user slots of this project are locked";
     if (!no) phase(pStage, new_bytes_), to(kClear);
   }
-  status_json(o, no);
+  return no;
+}
+void Bundles::act(const Ask& a, bool playing, txt::Out* o) {
+  if (a.what == kShow) return st_ == kReady ? plan_json(o) : status_json(o, "no import is planned");
+  status_json(o, a.what == kStatus ? nullptr : ask_now(a.what, a.path, a.epoch, playing));
+}
+Bundles::Shown Bundles::shown() const {
+  Shown s = {(Phase)phase_, importing_, done_, total_, new_bytes_, old_bytes_, name_, msg_, waits_, man_.rytm_name[0] ? man_.rytm_name : man_.key, 0, 0};
+  if (st_ != kReady) return s;
+  rmp_slot_map map;
+  rmp_slot_entry fx[user::kFx];
+  slots_in(&map, fx);
+  for (int k = 0; k < user::kAll; ++k) {
+    const rmp_slot_entry& e = k < user::kU ? map.slot[k] : fx[k - user::kU];
+    if (!e.id[0]) continue;
+    s.slots |= 1u << k;
+    if (um_->known.find(e.id, e.version, k >= user::kU) < 0) s.absent |= 1u << k;
+  }
+  return s;
 }
 void Bundles::status_json(txt::Out* o, const char* error) {
   static const char* const kPhases[] = {"IDLE", "COLLECT", "HASH", "WRITE", "VERIFY", "PLAN", "READY", "STAGE", "COMMIT", "LINK",

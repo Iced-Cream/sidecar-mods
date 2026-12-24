@@ -25,7 +25,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
-| Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS and the pairing code on the Rytm: see "Library's pages" |
+| Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
@@ -164,7 +164,8 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
 | UP + T11 | SAMPLE; again: AUTO, the auto sampler |
-| UP + T12, UP + T13 | PROJECT and POOL, once Library has them; until then nothing opens |
+| UP + T12 | PROJECT: T1 exports the project to a bundle on the card, T2 imports one into it |
+| UP + T13 | POOL: the project's samples, tables and instruments |
 
 The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
 

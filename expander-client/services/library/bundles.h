@@ -53,14 +53,26 @@ struct Bundles {
   uint32_t due(uint64_t now) const;                   // as pools::Pools::due
   bool waiting() const { return n_asks_ > 0; }
 
+
+  // The PROJECT page's (project_page.h): the job as it is, and what it is asked, null or why not
+  enum What : uint8_t { kStatus, kShow, kExport, kVerify, kImport, kCancel };
+  enum Phase : uint8_t { pIdle = 0, pCollect, pHash, pWrite, pVerify, pPlan, pReady, pStage, pCommit, pLink, pDone, pFailed, pCancelled };
+  struct Shown {
+    Phase phase;
+    bool import;
+    uint64_t done, total, new_bytes, old_bytes;       // the last two at READY, and what follows
+    const char *name, *msg, *waits, *from;            // from: the project the bundle is of
+    uint32_t slots, absent;                           // the user slots it sets, a bit each; those whose plugin is not here
+  };
+  Shown shown() const;
+  const char* ask_now(What w, const char* path, uint32_t epoch, bool playing);
+
  private:
   enum St : uint8_t { kIdle = 0, kTidy,
     kRows, kMembers, kUsed, kPresets, kSum, kHead, kSweep, kWrite, kPlace,                              // export
     kFind, kTail, kDir, kFirst, kManText, kRead, kMatch, kTable, kCheck, kTry, kGroups, kLook, kSort, kPlan, kChange, kReady,   // import
     kClear, kStage, kMove, kRowsIn, kPresetsIn };
-  enum Phase : uint8_t { pIdle = 0, pCollect, pHash, pWrite, pVerify, pPlan, pReady, pStage, pCommit, pLink, pDone, pFailed, pCancelled };
   enum Act : uint8_t { kReuse = 0, kPut, kLeft };
-  enum What : uint8_t { kStatus, kShow, kExport, kVerify, kImport, kCancel };
   static constexpr int kKept = 9;                     // the texts an import reads: three lists, the used rows, JUNO, FM, the user slots' three
   struct Ask { web::Msg m; What what; uint32_t epoch; char path[card::kPath]; };
   struct Place {

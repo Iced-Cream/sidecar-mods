@@ -15,7 +15,7 @@
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
-// slots_page.h, SAMPLE and AUTO: samp_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
+// slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
 // Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -50,11 +50,11 @@
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
-//     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR. This and the font, the
+//     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. This and the font, the
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
-//   to the mod: 'P' 'O' code       a page of Play's is to open over these, 6 SONG or 16 FILL (MENU and LEFT and RIGHT reach them): pages.h
+//   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -127,6 +127,7 @@
 #include "fill.h"
 #include "index.h"
 #include "instruments.h"
+#include "lists_page.h"
 #include "menu_page.h"
 #include "midi_page.h"
 #include "old_lists.h"
@@ -135,6 +136,7 @@
 #include "pool_page.h"
 #include "pools.h"
 #include "presets.h"
+#include "project_page.h"
 #include "rec_page.h"
 #include "recorder.h"
 #include "samp_page.h"
@@ -325,6 +327,7 @@ struct Library {
     if (first) {                   // (make() may not write globals)
       stepped = true;
       pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), pair_page::begin(), midi_page::begin();
+      lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
     }
     vs.start();
     bool wake = false;
@@ -349,7 +352,7 @@ struct Library {
         um.reload();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -372,6 +375,7 @@ struct Library {
     um.step(now, &web);
     pages::step(now);
     pair_page::step(now);
+    lists_page::step(), project_page::step(now, playing());
     samp.step(now, playing());
     asamp.step(now, s->frame, playing());
     if (samp.take_changed() | asamp.take_changed()) rec.refresh();
@@ -406,7 +410,7 @@ struct Library {
     if (v < at) at = v;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
-    if (pool.writing() || fill.busy() || files.working()) at = 0;
+    if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }

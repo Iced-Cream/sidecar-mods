@@ -485,12 +485,17 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
 | SAMPLE, AUTO (`samp_page.h`) | UP + T11, again for AUTO; LEFT and RIGHT, MENU | upstream's `page_samp.cpp` and `page_auto.cpp`, unchanged |
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
+| POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
+| PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
-| WEB UI (`pair_page.h`) | LEFT and RIGHT, MENU | the port's |
+| WEB UI (`pair_page.h`) | MENU | the port's |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
-the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close.
+the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
+
+As in 0.5.3, a page takes TRIG to LFO, FX, SONG and CHAIN and does nothing with them. GLOBAL, QPER, SAMPLER and PLAYMODE differ: they stay the
+Rytm's, whose screen covers the page until it closes.
 
 - **Pairing a browser**: YES on WEB UI asks the runtime for a code (`exb_web_pair`). It shows there and on SIDECAR for its two
   minutes, and ends when Sidecar's pages leave the screen. It is not logged and goes to nobody but the screen.
@@ -501,6 +506,11 @@ the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they 
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
 - **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
   tells a service none of them.
+- **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
+  browser of REPLACE shows what the card's index has, so a folder's files come once the card has been read.
+- **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
+  goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
+  nothing asks about a renamed project, whose records go with it.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.

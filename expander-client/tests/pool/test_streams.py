@@ -20,6 +20,7 @@ from test_shared_service import crowd
 pytestmark = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_RUNTIME=c")
 MOD, STA, END, LOP = 11, 12, 13, 14
 AT_ONCE = 14 * 4 + 12 + 96
+COUNT, LEAD = 48, 4800                                            # MULTISAMPLE's box stamps: frames a count, and what they wait
 
 
 def noise(frames, ch, seed=1):
@@ -197,6 +198,13 @@ def test_a_mode_that_needs_the_whole_sample_waits_for_it(tmp_path):
     x.sound()
 
 
+@pytest.fixture(autouse=True)
+def stamps(monkeypatch):
+    """The box's profile says how it stamps, as expander-runtime's test_stamps.py has it; what has no stamp goes at once."""
+    plain = world.profile
+    monkeypatch.setattr(world, "profile", lambda label="MODEL BOX": plain(label) + struct.pack("<BHHH", 0x0A, 4, COUNT, LEAD))
+
+
 class Set(Band):
     """MULTISAMPLE with one instrument in two rows: A006 held whole, A007 only its samples' starts."""
 
@@ -220,14 +228,18 @@ class Set(Band):
 
     def play(self, ms, gate=None, note=60):
         start = self.mark()
-        t.trig(self.w, self.voice["msamp"], note=note, velocity=100)
+        at = (start // COUNT // 8 + 1) * 8                       # stamped, and at the same place in a render block each time
+        self.stamped(at, note, 100)
         if gate:
             self.w.run(gate)
-            self.off(note)
-        self.w.run(ms - (gate or 0))
+            self.stamped(at + gate * 48 // COUNT, note, 0)
+        self.w.run(ms - (gate or 0) + (LEAD + 8 * COUNT) // 48)
         late, got = self.heard(start)
-        assert late < AT_ONCE and any(got[0][-2000:]) == any(got[1][-2000:])
+        assert late < LEAD + 8 * COUNT + AT_ONCE and any(got[0][-2000:]) == any(got[1][-2000:])
         return got
+
+    def stamped(self, count, note, velocity):
+        self.w.box.send("TRIG", inst=self.voice["msamp"], stamp=count & 0x3FFF, note=note, velocity=velocity, n=0, param=[], value=[])
 
     def quiet(self):
         self.off(60)
@@ -235,7 +247,7 @@ class Set(Band):
 
 
 def both(x, ms, **k):
-    """The row held whole, then the one from the card; frames compared: all that were heard of both"""
+    """The row held whole, then the one from the card; frames compared: all that were heard of both."""
     note = k.pop("note", 60)
     gate = k.pop("gate", None)
     out = []
