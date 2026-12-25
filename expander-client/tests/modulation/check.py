@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
 FREE, TRIG, PLAY = range(3)
-V, FX, SND, INS, OUT = 1, 2, 3, 4, 7
+V, FX, SND, INS, MFX, OUT = 1, 2, 3, 4, 6, 7
 RYTM, RS, RA, RFX = 11, 12, 13, 14
 SEQ, ARP = 8, 9
 KIT_EMPTY = 7
@@ -182,6 +182,79 @@ def scenarios():
     s.ab(0, 1).at(800).fader(16383, 1).at(1100).fader(5000, 1).at(1300).knob(5, 1, 100).at(1400).knob(6, 2, 0)
     s.at(1500).knob(4, 0, 33).hold(tid(OUT, 4, 0), 33 << 7).knob(0, 0, 70).hold(tid(OUT, 0, 0), 70 << 7)   # edits by hand
     s.at(1700).fader(9000, 1).at(1900).ab(-1, -1).at(2100).tgt(0, 0).tgt(1, 0).at(2400)
+
+    def effects(s, knob):                         # every knob of the effects: the scenario starts with them
+        for i in range(2):
+            for k in range(4):
+                s.effect(i, k, knob())
+            s.bw(i, knob() // 2, knob())
+        for c in range(13):
+            for p in range(18):
+                if not (c in (8, 9) and p in (8, 9)) and not (c == 11 and 8 <= p < 12):
+                    s.chain(c, p, knob())
+        for p in range(11):
+            s.mfx(p, knob())
+        return s
+    each = [tid(FX, i, k) for i in range(2) for k in range(4)] + [tid(MFX, 0, p) for p in range(11)]
+    each += [tid(INS, c, p) for c in range(13) for p in range(18) if not (c == 11 and 8 <= p < 12)]
+
+    # every target of the effects in turn: a slow LFO on it, wide enough to meet both ends, and turned off
+    s = out["fx_each"] = S(20)
+    effects(s.at(1), lambda: s.r.randrange(30, 98))
+    for n, t in enumerate(each):
+        s.at(30 + 12 * n).lfo(n % 26, t, (SINE, TRI, SAWUP, SQR)[n % 4], 100 + n % 20, s.r.choice([-64, -40, 35, 63]))
+    s.at(30 + 12 * len(each))
+    for i in range(26):
+        s.tgt(i, 0)
+    s.at(s.t + 60)
+
+    # all kinds at once: LFOs (two on one), knobs turned under them, MORPH with both sides, one, and held edits
+    s = out["fx_mix"] = S(21)
+    effects(s.at(1), lambda: s.r.randrange(128))
+    some = s.r.sample(each, 30) + [tid(INS, 8, 8), tid(INS, 8, 9), tid(INS, 9, 8), tid(INS, 9, 9), tid(FX, 0, 0), tid(FX, 1, 3)]
+    for i, t in enumerate(some[-20:] + [some[-1], some[-3]]):
+        s.at(30 + i).lfo(i, t, s.r.randrange(7), s.r.randrange(60, 120), s.r.randrange(-64, 64))
+    for n, t in enumerate(some):
+        s.at(60 + n)
+        if n % 4 != 3:
+            s.lock(0, t, s.r.randrange(16384))
+        if n % 4 != 2:
+            s.lock(1, t, s.r.randrange(16384))
+    s.at(200).ab(0, 1)
+
+    def turn():
+        what = s.r.randrange(4)
+        if what == 0:
+            s.effect(s.r.randrange(2), s.r.randrange(4), s.r.randrange(128))
+        elif what == 1:
+            s.bw(s.r.randrange(2), s.r.randrange(128), s.r.randrange(128))
+        elif what == 2:
+            s.mfx(s.r.randrange(11), s.r.randrange(128))
+        else:
+            c, p = s.r.randrange(13), s.r.randrange(18)
+            s.chain(c, 0 if c in (8, 9, 11) and 8 <= p < 12 else p, s.r.randrange(128))
+    for t in range(210, 2600, 17):
+        s.at(t)
+        turn()
+        if t % 3 == 0:
+            s.fader(s.r.choice([0, 16383, s.r.randrange(16384)]), s.r.choice([1, 1, 2]))
+        if t % 5 == 0:                            # an edit by hand: the knob, and the word that it was
+            v = s.r.randrange(128)
+            s.effect(1, 3, v).hold(tid(FX, 1, 3), v << 7).mfx(0, v).hold(tid(MFX, 0, 0), v << 7).bw(0, v // 2, 40).hold(tid(INS, 8, 8), v // 2 << 7)
+    s.at(2600).ab(-1, -1).at(2900)
+
+    # an LFO on TRIG aimed at a send FX starts again with a note of any track of the Rytm, or of Sidecar's; an insert's never
+    s = out["fx_trig"] = S(22)
+    effects(s.at(1), lambda: 64)
+    for v in range(8):
+        s.rep(v)
+    s.at(30).lfo(0, tid(FX, 0, 0), SAWUP, 70, 60, 0, TRIG).lfo(1, tid(FX, 1, 2), SH, 60, 63, 0, TRIG)
+    s.lfo(2, tid(INS, 8, 0), SAWUP, 70, 60, 0, TRIG).lfo(3, tid(INS, 0, 0), SAWDN, 75, 60, 0, TRIG).lfo(4, tid(MFX, 0, 0), TRI, 70, 60, 0, TRIG)
+    s.lfo(5, tid(FX, 0, 1), SAWUP, 70, 60, 0, FREE)
+    for k in range(20):
+        s.at(211 + 131 * k)
+        s.note(s.r.randrange(12)) if k % 3 else s.rep(s.r.randrange(8), trig=1)
+    s.at(3000)
 
     # controllers: a target's offset (alone, two on one, over an LFO), 14 bits, scenes A and B, the fader and who has it
     s = out["learn"] = S(15)
@@ -349,6 +422,42 @@ def compare_out(scenario, ref, got):
                if abs(a[ms][v][k] - b[ms][v][k]) > 64 + 2]
 
 
+def compare_effects(scenario, ref, got):
+    """The effects' knobs after each millisecond's tick, in whole steps: the comparisons, those a step apart, those further. A
+    step apart is what the two round differently: MORPH with one side locked (0.5.3 rounds its sum, the runtime the base's
+    share and the service the rest), and a wave that is at half a step in floating point. A
+    wave's own jump may be a millisecond apart, a few times."""
+    def by_ms(lines):
+        now, at, out = {}, {}, []
+        for w in (x.split() for x in lines if x.startswith(("fx ", "ins ", "mfx "))):
+            at.setdefault(int(w[1]), {})[w[0], int(w[2])] = [int(v) for v in w[3:]]
+        for ms in range(scenario.t):
+            now.update(at.get(ms, {}))
+            out.append(dict(now))
+        return out
+    a, b = by_ms(ref), by_ms(got)
+    n, near, far, edges = 0, 0, [], 0
+    for ms in range(3, scenario.t):
+        if a[ms].keys() != b[ms].keys():
+            far.append((ms, "rows", sorted(a[ms].keys() ^ b[ms].keys())))
+            continue
+        for key, x in a[ms].items():
+            y = b[ms][key]
+            n += len(x)
+            if x == y:
+                continue
+            for k, (u, v) in enumerate(zip(x, y)):
+                near += abs(u - v) == 1
+                if abs(u - v) > 1:
+                    beside = [a[m][key][k] for m in (ms - 1, ms + 1) if m < scenario.t]
+                    edges += min(abs(v - w) for w in beside) <= 1
+                    if min(abs(v - w) for w in beside) > 1:
+                        far.append((ms, key, k, u, v))
+    if edges > 5:
+        far.append((edges, "edges a millisecond apart"))
+    return n, near, far
+
+
 def compare_words(ref, got):
     """What the console answered, the XY page showed and the Rytm was sent, word for word and in the same millisecond. The service lists many routes in more than one
     message, "learn, 6: ..." the ones after the first. The records of one message to the Rytm may stand in another order."""
@@ -409,7 +518,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "rytm "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "rytm ", "fx ", "ins ", "mfx "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -435,18 +544,23 @@ def main():
         r = play(name, s.text(lists))
         _, got, got_out = read(r.stdout)
         return name, (compare(name, s, ref, got), report_moments(s, ref, got), compare_out(s, ref_out, got_out), r.stderr.strip().splitlines()[-1],
-                      compare_words(ref_out, got_out))
+                      compare_words(ref_out, got_out), compare_effects(s, ref_out, got_out))
     with ThreadPoolExecutor(4) as ex:
         for name, x in ex.map(one, all_):
             if x is None:
                 failed += 1
                 print(f"FAIL {name}: the reference is of another scenario, record it again")
                 continue
-            (n, worst, bad), (moments, sooner, late), (outs, far), stats, words = x
+            (n, worst, bad), (moments, sooner, late), (outs, far), stats, words, (fx_n, fx_near, fx_far) = x
             ok = not bad and not late and not far and (name != "out" or outs > 500)
+            ok = ok and not fx_far and bool(fx_n) == name.startswith("fx_")
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} values, worst {worst / 128:.4f} steps off, "
                   f"{moments} reports ({sooner} on the new base sooner); {stats}")
+            if fx_n:
+                print(f"     the effects: {fx_n} values, {fx_near} a step apart")
+            for b in fx_far[:8]:
+                print("    ", *b)
             for b in bad[:6]:
                 print("     ms %d V%d:P%d 0.5.3 %.1f service %.1f" % b)
             for b in far[:12]:

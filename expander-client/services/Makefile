@@ -226,7 +226,8 @@ build/host/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/ru
 	@mkdir -p build/host
 	$(HOST_CC) -O2 $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 MODREFS ?= /mnt/project-files/wp3.2b/refs
-test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb
+test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb build/host/run_modulation \
+  $(foreach s,sendfx sendfxins insert insertamp insertbus master masteramp masterfx,build/host/$(s).exb)
 	python3 ../tests/modulation/check.py --refs $(MODREFS) --qemu $(QEMU) --build build
 	MODULATION_EXB=$(abspath build/host/modulation.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
 	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
