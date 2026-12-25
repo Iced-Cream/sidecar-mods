@@ -251,6 +251,16 @@ void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
   mi_swap(track, was, is);
 }
 
+/* ev_sound_init (core-ar2 0.38): stock gave a sound its defaults for a machine it keeps (CLEAR TRACK SOUND), the sample words
+   the sample's. Those of a machine with words of its own there are its own again; DSP SAMPLE's and SAMPLER's are the sample's */
+void mi_fresh(void *sound, int32_t machine);
+void mi_fresh(void *sound, int32_t machine) {
+  const struct sm_knob *second = sm_second(machine);
+  int k;
+  if (!sound || (!second && machine != MI_SLOT)) return;
+  for (k = 0; k < 8; k++) *(uint16_t *)((uint8_t *)sound + SC_LIVE_WORD(17 + k)) = second ? (uint16_t)(second[k].def << 8) : 0;
+}
+
 /* --- the SMPL page: stock's records under this machine's names and range ------------------------------------------------ */
 
 static const char *const mi_label[8] = { "VAL1", "VAL2", "VAL3", "VAL4", "SEL1", "SEL2", "SEL3", "SEL4" };

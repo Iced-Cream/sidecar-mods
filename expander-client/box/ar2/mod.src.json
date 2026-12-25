@@ -189,6 +189,10 @@
    "fn": "usr_machine"
   },
   {
+   "event": "ev_sound_init",
+   "fn": "mi_fresh"
+  },
+  {
    "event": "std_clip",
    "fn": "pl_clip"
   }

@@ -108,10 +108,30 @@ def test_the_row_stays_in_its_bank_at_both_ends(lib, m, index):
     assert lib.sc_mach_face(m, 2, 0) == -1
 
 
+@pytest.mark.parametrize("m,first", [(GRANULAR, 10 << 8), (CHOP, 10 << 8), (MSAMP, 0)])
+def test_a_machine_starts_in_bank_a_whatever_the_one_before_left(lib, m, first):
+    lib.sc_set_machine(TRACK, 44)
+    lib.core_param_set(TRACK, 10, 0x3880, 0)                         # PLAITS' knob, with a fraction
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    assert lib.core_param_word(TRACK, 10) == first
+    lib.core_param_set(TRACK, 10, 5 << 8 | 2 << 5, 0)                # and then a turn stays in its bank again
+    assert lib.sc_mach_face(m, 1, 0) == 2 << 5
+
+
 # --- the words ------------------------------------------------------------------------------------------------------------
 
 def second(m):
     return [row[4] << 8 for row in table(TABLES[m][1])]
+
+
+@pytest.mark.parametrize("m", [*TABLES, None])
+def test_a_cleared_sound_has_the_machines_own_sample_words(lib, m):
+    snd = (ctypes.c_uint16 * 76)(*[77 << 8] * 76)
+    lib.mi_fresh(snd, 45)
+    assert set(snd) == {77 << 8}                                     # DSP SAMPLE's are stock's defaults
+    lib.mi_fresh(snd, MIDI if m is None else SLOTS[m])
+    assert list(snd[27:35]) == ([0] * 8 if m is None else second(m))
+    assert set(snd[:27]) | set(snd[35:]) == {77 << 8}
 
 
 @pytest.mark.parametrize("m", TABLES)
