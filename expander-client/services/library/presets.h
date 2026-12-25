@@ -62,6 +62,11 @@ struct Presets {
   static const uint8_t* factory(int patch, const char** name);   // JUNO's
   // For the touchscreen's page: rows `first` on of a folder of the index, or of the project's list, -1. Upstream's view()
   void view(sidecar_preset_view_t* v, int kind, int folder, int first) const;
+  // LOAD TO PROJ in the Rytm's browser (box_browser.h): a row of the index into the project's list, upstream's pool_add. A full
+  // JUNO list gives its highest row that is still the factory's. 1: the result's words are in o; 0: it is being read, load_end() then;
+  // -1: not now
+  int load(int folder, int row, txt::Out* o);
+  int load_end(txt::Out* o);
   int names(int k, int* row, uint8_t* m, int n, int cap) const;   // rows from *row on for 'P' 'N', after m's n bytes: its
                                                                   // length then, *row the next or -1
 

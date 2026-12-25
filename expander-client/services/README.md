@@ -341,26 +341,37 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 | `POST import`, `POST cancel` | the import as planned, or not |
 
 - **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
-  instruments' own samples. **Not yet**: patterns, the LFO, INSERT and scene settings, songs and the sampler's unused takes. The page says so, and
-  an import counts what the bundle has of them.
+  instruments' own samples. Then the patterns, each kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes, and the
+  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which the port does not
+  keep yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
+- **Which record is whose** only the client mod knows: Library asks it for the items of eight patterns or kits at a time
+  (`'I' 'G'`, `'I' 'N'`, `../box/names.c`), and an import has it name those that have none yet. Without its answer the job
+  waits, says so, and can be cancelled.
+- **Play and Modulation**: before an export Play saves what is still being edited (`'B' 'S'`). While it records a song take, the
+  export is refused. After an import both read their records again (`'B' 'R'`).
 - **The same format as 0.5.3's**, to the byte for the same contents: each reads what the other wrote. The service writes the ZIP
   itself, because `EXB_JOB_PACK` puts the sizes behind the data and 0.5.3 refuses that.
 - **Only the loaded project** (decided 2026-12-23), so there is no list of projects, no Delete and no trash. An import fills in
   the loaded project's records: saved on the Rytm it stays, and loading the project again without saving takes it back. The
   files it wrote stay on the card.
 - **A list the bundle has replaces the project's**, one it does not have leaves it as it is. Refused while the Rytm plays, or while
-  a list is locked. Another project ends the job; the same one loaded again starts the lists' part over.
+  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes and pad. Another project ends the job; the same one loaded again starts the lists' part over.
 - **Where a file goes**, as in 0.5.3: its own place when that is free or has the same contents, else the file with the same contents that the
   card's index knows, else `/Samples/Projects/<project>/...`. An instrument moves together with the samples it names from
   where it is, and one that names a file from the root on is changed to name its new place. Nothing on the card is written over.
 - **Checked before anything changes**: every entry's CRC, the texts' sha256 and a dry run of the lists. Then each file is written into the service's own
   folder, `library/bundle`, its sha256 compared, and only then moved. What a power cut left there goes at the next start.
+- **Songs** go into the mod's folder `songs/<project>`, where Play keeps its takes, through a folder `.import` there, and only then to their names. A
+  take that is there with the same contents is skipped. One with the same name and other contents stays, and the new one gets
+  the next free number, or a number behind a name of its own.
 - **Differs from 0.5.3**: contents the card has under another name are found when the index is whole, where 0.5.3 knows only
   what it has hashed so far. Samples that an instrument names with `../` move with it, and an instrument the card has already is
   copied when a sample it names goes elsewhere; in 0.5.3 both lose the sample. The same contents at two places are in a
   bundle twice. A path over 120 characters with `/shared` gets a short name, or for an instrument is left out with its samples. The
   plugins themselves are not in it: 0.5.3's packages (`.rmp`) cannot run here, and a service cannot read the card's library.
   The plan says which are not installed, and a slot fills when its plugin is. There is no backup of the project before an import.
+  The saved and previous copies 0.5.3 keeps of a pattern or a kit (`.sqs`, `.prv`) are neither written nor read: the runtime
+  keeps a project's saved state itself.
 - **As in 0.5.3**: a sample that two instruments name from where they are moves with the first, and the second may not find it.
 - **Limits**, upstream's: 4096 entries, 8192 paths, 4 GB. The page sends at most 64 MB; a longer one goes into
   `Expander/shared/Bundles` with a computer.
@@ -538,6 +549,18 @@ Rytm's, whose screen covers the page until it closes.
 - **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
   goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
   nothing asks about a renamed project, whose records go with it.
+
+**The card in the Rytm's own browser** (`box_browser.h`; upstream's `list_folder`, `send_listing` and `pool_add` in `core/pool/pool.cpp`): the
+client mod asks what is in a folder and passes on LOAD TO PROJ (`../box/README.md`, "The card browser").
+
+- **As in 0.5.3**: `Samples` with JUNO and DX7 before its own folders, folders before files, by name, 512 entries a folder, names of 23
+  characters without `.wav`. A load goes to SAMPLES bank A, a preset into the project's list; a full JUNO list gives its highest row
+  that is still the factory's.
+- **From the card's index**, a bite a step, so no folder is read from the card. A question waits while the card is being read.
+- **A listing has a sum**: the mod says which it has, and gets it again only when it is another.
+- **A load names the file it means** (its place in the index and a check of its path), so a listing from before a change on the card
+  loads nothing rather than another file.
+- **Differs from 0.5.3**: .aif and .aiff files show too, since the pool plays them. FACTORY and ROM do not show, as there.
 
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
@@ -737,9 +760,14 @@ offsets, the messages, the record keys and where each target is are at the top o
   steps between two whole values play there too, where 0.5.3 rounds them. The sequencer's and arpeggiator's settings are
   kept in a kit and move nothing, as in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
   2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
-  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The send FX,
-  sends, inserts, buses and master are kept in a kit and move nothing until their
-  services exist. A send that is a route's gain is not a parameter, so it needs another way.
+  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The sends
+  (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of expander-core's BOX RETURN and gains, no parameters of this mod's.
+- **The effects** (`effects.h`): FX1 and FX2's P2..P5, a user plugin's in their place too; the send FX's return chains (B1, B2); the
+  voices' inserts (I1..I8, each on its tracks' chains), bus 3's (B3), the master's (M1, M2) and MFX. Those of the send FX
+  are heard now. The inserts, bus 3's chain and the master are moved as soon as the client asks for them (requests 34..45, 46 and 47, set aside in
+  `common/requests.h`), which it does not yet; until then TGT leaves them out. Their services count in whole steps, so what moves
+  them is rounded as 0.5.3 rounds it. The box has BASE and WIDTH for a return's two filters where B1:E1 and B1:E2 are the filters themselves, so SEND FX
+  takes those two movements as parameters of their own (31 and 32, 127 nothing).
 - **The Rytm's own sound** (RT1..RT12, RFX), its scene and its PERF macros go to the client mod as 0.5.3's messages
   (`5A 01 ..`, at the top of `rytm.h`), which `box/params.c` plays: MIDI learn and the pad as offsets, MORPH as the two scenes'
   values with the fader alone moving between them. The LFOs move none of it, as in 0.5.3, which took that out because it made the Rytm
@@ -760,10 +788,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   commands of its `scene.cpp`. An answer longer than a message goes on in the next.
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
-  its first frame.
+  its first frame. An effect's knob under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
 - **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
-  LFOs also start again with the Rytm's own notes, which the client mod sends (message `N`).
+  LFOs start again with a note of any track: for the Rytm's own machines the client mod sends it (message `N`), while this service says
+  that some LFO waits for it.
 - **The LFO and MORPH pages** are drawn here and shown by Library's page code (`mod_pages.h`, `page_list.h`): upstream's
   `page_lfo.cpp` and `page_morph.cpp` unedited, over the service's own state (`page_state.h`, `shim/`). UP + LFO, UP + T14 or the
   MENU's rows open them; the other one's keys go over to it, its own keys and NO close it. The LFO page shows the selected track's two (`'L' 'K'`). They are pages of
@@ -771,14 +800,14 @@ offsets, the messages, the record keys and where each target is are at the top o
   draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
 - **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
   MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
-- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, and grows with `Mod::moves`; and an effect's parameters
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`); and an effect's parameters
   go by number.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 22 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
-AArch64 service and compares every voice's P1..P16 after every millisecond and at every report, each answer of the console,
+`make test-modulation` runs 25 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
 what the XY and MORPH pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes.
 

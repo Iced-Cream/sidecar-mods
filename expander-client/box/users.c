@@ -86,6 +86,8 @@ static int usr_send(const uint8_t *d, int n) {
   return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }
 
+#include "names.c"
+
 /* --- what Library says -------------------------------------------------------------------------------------------------- */
 
 /* 'U' 'S' slot, state, u16 version, u16 tag, 32 bytes, label, name. 1: it was Library's message */
@@ -94,6 +96,7 @@ static int usr_msg(uint16_t inst, const uint8_t *packed, int len) {
   int n, k, i, ln, nn;
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
+  if (n >= 2 && b[0] == 'I' && b[1] == 'G') { nm_msg(b, n); return 1; }
   if (n < 42 || b[0] != 'U' || b[1] != 'S' || (k = b[2]) >= USR_SLOTS || b[3] > USR_MISSING) return 1;
   ln = b[40];
   if (ln > (int)sizeof usr[k].label.s || 42 + ln > n) return 1;
@@ -413,7 +416,7 @@ static void usr_grant(void) {
   lib.inst = inst;
   usr_again();
 }
-static void usr_closed(int fresh) { if (fresh) lib.inst = XW_NONE14; }
+static void usr_closed(int fresh) { nm.due = 0; if (fresh) lib.inst = XW_NONE14; }
 
 /* ev_tick */
 void usr_tick(void *ctrl);
@@ -437,6 +440,7 @@ void usr_tick(void *ctrl) {
     }
     if (lib.get && usr_send(get, 2)) lib.get = 0;
     usp_tick();
+    nm_tick();
   }
   usr_names();
 }
