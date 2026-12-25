@@ -25,10 +25,24 @@ constexpr uint32_t kSeqMs = 5, kSongMs = 100, kHeadMs = 15;   // the SEQ view lo
 constexpr uint32_t kRecMs = 250, kAgainMs = 2000;             // SONG's lanes again: while it records, else
 constexpr int kEvents = 64;                  // of a take a step
 constexpr uint32_t kViewUs = 25, kLanesUs = 20;               // no view, no piece of lanes begun after this of the step
+constexpr uint32_t kLateMs = 20;             // but a view that has waited this long for a step with time left is made all the same
 constexpr int kSeqPage = 4;                  // Display's number of the page with the play head
 
 int display = -1;                            // its instance, -1 not known
 dpy::Wants wants;                            // serial 0: it has not said yet
+
+// Whether a view's turn is now: when this step has time left, or has not had any for too long
+struct Turn {
+  bool waits;
+  uint32_t since;
+  bool now(uint32_t ms, bool (*time_left)(uint32_t)) {
+    if (!time_left(kViewUs) && !(waits && ms - since >= kLateMs)) {
+      if (!waits) waits = true, since = ms;
+      return false;
+    }
+    return waits = false, true;
+  }
+} seq_turn, song_turn;
 
 // ---- SEQ
 sidecar_seq_view_t sv;
@@ -215,7 +229,7 @@ void song_tick(uint32_t ms, bool (*time_left)(uint32_t)) {
   const uint32_t asked = song::show_requests();
   const bool shown = wants.wants(dpy::kSong);
   if (shown) lanes_tick(ms, time_left);
-  if (gout || (!shown && asked == gv.show_req) || ms - song_ms < kSongMs || !time_left(kViewUs)) return;
+  if (gout || (!shown && asked == gv.show_req) || ms - song_ms < kSongMs || !song_turn.now(ms, time_left)) return;
   song_ms = ms, gout = true;
   song_fill();
 }
@@ -227,7 +241,7 @@ void reset() {
   display = -1, memset(&wants, 0, sizeof wants);
   memset(&sv, 0, sizeof sv), memset(&gv, 0, sizeof gv), memset(&sig, 0, sizeof sig);
   show = selected = -1, req = 0, L.stop(), lanes_new = false, gen_built = 0;
-  sout = gout = false;
+  sout = gout = false, seq_turn = song_turn = {};
 }
 bool from(int inst) {
   int first, count;
@@ -270,7 +284,7 @@ bool command(const char* p, char* out, int cap) {
 void tick(uint32_t ms, bool (*time_left)(uint32_t us)) {
   if (!wants.serial) return;
   looked = false;
-  if (force || time_left(kViewUs)) seq_tick(ms);
+  if (force || seq_turn.now(ms, time_left)) seq_tick(ms);
   song_tick(ms, time_left);
   int budget = kBytes;
   if (sout && sfeed.send(display, sv, budget)) sout = false;
