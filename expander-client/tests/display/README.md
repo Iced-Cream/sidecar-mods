@@ -43,4 +43,12 @@ The real Play, Modulation and Display on the same runtime: a finger sets a note 
 SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again;
 scenes, their locks and the fader on the MORPH page, the pad on XY.
 
-Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Library.
+## With the Library (`test_library_touch.py`)
+
+The real Library, BOX POOL, RECORDER, CHOP, GRANULAR, WAVETABLE and MULTISAMPLE beside Display, with a card: each machine's
+page shows what its track plays, a row picked with a finger is told to the mod, a file goes into the pool from the card's
+browser, a take starts and stops, a preset is added, CHOP's slices are made, deleted and taken back, a project is exported,
+and a Display made again gets every page again. What the pages say was compared with upstream's by reading its code, not by
+running it beside; the pages' drawing is upstream's own (above).
+
+Not checked here: a real display, a real touch panel, and times on a Pi.

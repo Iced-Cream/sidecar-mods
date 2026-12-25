@@ -31,8 +31,12 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 | Library (14) | the machine lists, POOL, PRESETS, CHOP, SAMPLE EDIT, REC, LOOP, PROJECT |
 | the mod | VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS, the machines' names on HOME |
 
-**Library's views are not sent yet**, nor does the client mod start request 15. Until then those pages draw as upstream's do
-with no data. A line for a service that is not there goes to the mod.
+**Not sent yet:** SAMPLE EDIT's view (the port has no sample editor) and the looper's, which says OFF (it is not in the port).
+On the machine lists, GRANULAR has no outline and no grains, WAVETABLE's frame is the POS knob's and not the moving one, and
+MULTISAMPLE's keyboard does not show the keys that sound: the voices do not tell the Library these. REC and PROJECT show no
+free space, which the runtime does not say. The client mod does not start request 15 yet.
+
+A line for a service that is not there goes to the mod.
 
 The runtime steps a new control instance only when something happens to it, so the mod's first word (`72 01 00`: show
 HOME) brings the display up.

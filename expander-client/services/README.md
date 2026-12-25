@@ -514,6 +514,13 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
+**The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
+as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what changed. A line pressed there is run as one of the
+web page's, and its answer goes to the log. A row picked for a machine goes to the mod (`'P' 'W'`, row low bits first), which
+sets the knob. `'L' 'K' <track>` from the mod is the track selected on the Rytm. The touchscreen browses the card's folders and
+asks CHOP for its outline for itself, apart from the Rytm's pages. WAVETABLE's built-in tables are drawn from pictures made at
+the build (`table_looks_gen.cpp`). The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
 

@@ -215,6 +215,7 @@ bool Recorder::msg(uint16_t who, const uint8_t* d, uint32_t n) {
     for (int i = 0; i < d[3]; ++i) {
       const uint16_t v = (uint16_t)(d[4 + 2 * i] | d[5 + 2 * i] << 8);
       if (v > peak[d[2] + i]) peak[d[2] + i] = v;
+      if (v > touch_peak[d[2] + i]) touch_peak[d[2] + i] = v;
     }
     changed = true;
   }
@@ -508,10 +509,12 @@ bool Recorder::meters() const {
   const uint8_t m[2] = {'R', 'M'};
   return tell(m, sizeof m);
 }
+void Recorder::touch_peaks(uint16_t out[recmsg::kSources]) { memcpy(out, touch_peak, sizeof touch_peak), memset(touch_peak, 0, sizeof touch_peak); }
 Shown Recorder::shown() const {
   const int at = sel[0] ? list.find(sel) : 0;
   Shown s = {state, (uint8_t)play_state(), ready, fx_now, frames, take, error, sel, chs ? ch[ch_i].name : "", play_error,
-             ch_i, chs, at < 0 ? 0 : at, list.n, level, pos, len};
+             ch_i, chs, at < 0 ? 0 : at, list.n, level, pos, len,
+             arm, paused, bits, rec::bytes_per_second(mask, bits, state == kIdle ? voices : stereo) >> 10, drops};
   return s;
 }
 void Recorder::say(txt::Out* o) const {   // rec_pi.cpp Say

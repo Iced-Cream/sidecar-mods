@@ -15,4 +15,5 @@ void meters(uint64_t now);                                           // each ste
 void opened();                                                       // ... as it opens
 void begin(recorder::Recorder* r);                                   // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);                // true: it was the page's
+void touch_peaks(uint16_t out[12]);                                  // since the last time, for the touchscreen's page: IN 0..11, 32767 full scale
 }  // namespace rec_page

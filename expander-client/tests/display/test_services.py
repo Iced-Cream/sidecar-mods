@@ -20,6 +20,12 @@ SEQ, SONG, MORPH, XY = 4, 10, 20, 22
 
 
 class Bench(test_runtime.Bench):
+    names = NAMES
+
+    def others(self):
+        """More of the mod's: (items, requests, invites), and the mods before it."""
+        return [], [], None, []
+
     def __init__(self, card, voices=(0x48,)):
         self.size = (800, 480)
         lib().rt_test_loop_display(*self.size, 60), lib().rt_test_loop_full(64 << 20)   # with every service
@@ -27,14 +33,16 @@ class Bench(test_runtime.Bench):
         self.pi = test_loop.LoopPi(self.sim, 1, split=True, card=card)
         link = test_loop.Link(self.sim, CODEC)
         self.pi.attach(link)
-        blobs = [(K.BLOB, n, (BUILD / f"{n.lower()}.exb").read_bytes(), 1) for n in NAMES.values()]
-        self.mods = [Mod(4, items=blobs, requests=[ModReq(r, [], control=n) for r, n in NAMES.items()])]
+        blobs = [(K.BLOB, n, (BUILD / f"{n.lower()}.exb").read_bytes(), 1) for n in self.names.values()]
+        items, requests, invites, before = self.others()
+        self.mods = [Mod(4, items=blobs + items, requests=[ModReq(r, [], control=n) for r, n in self.names.items()] + requests, invites=invites)]
         self.box = test_loop.Box(self.sim, CODEC, link, box_id=0x2000, profile=self.profile(None),
-                                 mods=[test_loop.thru_mod()] + self.mods, seed=20)
+                                 mods=[test_loop.thru_mod()] + before + self.mods, seed=20)
         self.box.boot()
-        assert self.sim.until(lambda: all(r in self.mods[0].grants for r in NAMES), 200_000), [i.code for i in self.mods[0].items]
+        assert self.sim.until(lambda: all(r in self.mods[0].grants for r in self.names), 200_000), [i.code for i in self.mods[0].items]
         self.sim.run(300)
-        self.tell(PLAY, 0x33, 1, *voices, *[0x7F] * (12 - len(voices)))
+        if PLAY in self.names:
+            self.tell(PLAY, 0x33, 1, *voices, *[0x7F] * (12 - len(voices)))
         self.send(SHOW, 1, 0)
         self.sim.run(300)
 

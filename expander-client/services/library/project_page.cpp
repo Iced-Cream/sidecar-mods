@@ -8,6 +8,7 @@
 #define CORE_POLY 1
 #include "../../upstream/core/ui/page_project.cpp"
 #include "lib/pools.h"
+#include "sidecar_project.h"
 
 namespace {
 using core::bundle::feed::Feed;
@@ -22,6 +23,10 @@ Feed now_, next_;                            // what the page may have; made ane
 uint32_t published_;
 bool put_away;                               // the end of a job was seen: not shown again
 char refused[40];                            // why the last thing asked for was not done, for the footer
+bool touched;                                // the touchscreen shows it
+char no_[64];                                // the same for the touchscreen, all of it
+uint32_t refusals;
+bool showing();
 
 // ---- the bundles on the card
 struct exb_file piece[kPiece];
@@ -113,6 +118,7 @@ void look() {
 void ask(::bundle::Bundles::What w, const char* path = "") {
   const char* no = job->ask_now(w, path, named->local(), playing_);
   refused[0] = 0;
+  if (no) sniprintf(no_, sizeof no_, "%s", no), ++refusals, ++published_;
   if (no) {
     const char* end = txt::find(no, ':');            // (what comes after it is longer than the screen)
     txt::copy(refused, sizeof refused, no, end ? (size_t)(end - no) : strlen(no));
@@ -197,7 +203,7 @@ namespace project_page {
 void begin(::bundle::Bundles* b, recorder::Recorder* r) {
   job = b, named = r;
   memset(&now_, 0, sizeof now_), memset(&next_, 0, sizeof next_);
-  published_ = 0, looked = 0, put_away = counting = wanted = more = playing_ = false, listing = row = 0, files = 0, bytes = 0, refused[0] = 0;
+  published_ = 0, looked = 0, put_away = counting = wanted = more = playing_ = false, listing = row = 0, files = 0, bytes = 0, refused[0] = no_[0] = 0, touched = false;
   core::ui::project_page_reset();
 }
 bool done(const struct exb_event& e) {
@@ -214,10 +220,57 @@ void step(uint64_t now, bool playing) {
   if (!job) return;
   playing_ = playing;
   read_on();
-  if (pages::shown() != &kPage) return;
+  if (!showing()) return;
   if (counting) count();
   if (!looked || now - looked >= kEvery) looked = now, look();
 }
-bool busy() { return counting && pages::shown() == &kPage; }
+bool busy() { return counting && showing(); }
 const pages::Page kPage = {&core::ui::kPort, 12, 200000, [] { counting = true, row = 0; }, nullptr, nullptr};
+
+// ---- the touchscreen's page (touch.h): upstream's pi/engine/bundle_pi.cpp ui_fill
+void touch_shows(bool on) {
+  if (on && !touched) counting = true, row = 0;
+  touched = on;
+}
+uint32_t gen() { return published_; }
+void view(sidecar_project_view_t* v) {
+  const Feed& f = now_;
+  memset(v, 0, sizeof *v);
+  if (!job) return;
+  v->valid = 1, v->gen = published_, v->reading = f.reading;
+  v->nproj = f.nproj;
+  for (int i = 0; i < v->nproj; ++i) {
+    const core::bundle::ProjectRow& r = f.proj[i];
+    spj_project_t& p = v->proj[i];
+    sniprintf(p.key, sizeof p.key, "%s", r.key), sniprintf(p.rytm, sizeof p.rytm, "%s", r.rytm);
+    p.files = r.files, p.used = r.used, p.bytes = r.bytes, p.current = r.current;
+  }
+  static_assert(core::bundle::feed::kBundles <= SPJ_BUNDLES && core::bundle::feed::kProjects <= SPJ_PROJECTS, "it has room");
+  v->nbund = f.nbund;
+  for (int i = 0; i < v->nbund; ++i) {
+    const core::bundle::BundleRow& r = f.bund[i];
+    spj_bundle_t& b = v->bund[i];
+    sniprintf(b.name, sizeof b.name, "%s", r.name), sniprintf(b.path, sizeof b.path, "%s", r.path);
+    b.size = r.size, b.incomplete = r.incomplete;
+  }
+  v->eject_n = refusals;                     // (the line it has for an answer: there is no drive to eject here)
+  sniprintf(v->eject_msg, sizeof v->eject_msg, "%s", no_);
+  const core::bundle::Status& s = f.st;
+  static_assert((int)core::bundle::kCancelled == SPJ_CANCELLED && (int)core::bundle::kImport == SPJ_JOB_IMPORT, "upstream's numbers");
+  v->job = s.job, v->phase = s.phase, v->done = s.done, v->total = s.total, v->seq = published_;
+  sniprintf(v->key, sizeof v->key, "%s", s.key), sniprintf(v->msg, sizeof v->msg, "%s", s.msg), sniprintf(v->waiting, sizeof v->waiting, "%s", s.waiting);
+  v->have_plan = f.have_plan;
+  const core::bundle::PlanInfo& p = f.plan;
+  sniprintf(v->plan_name, sizeof v->plan_name, "%s", p.name), sniprintf(v->plan_from, sizeof v->plan_from, "%s", p.from);
+  sniprintf(v->plan_step, sizeof v->plan_step, "save this project to keep what the bundle filled in");
+  v->plan_new = p.new_bytes, v->plan_reused = p.reused_bytes;
+  v->nmach = p.nmach < SPJ_MACH ? p.nmach : SPJ_MACH;
+  for (int i = 0; i < v->nmach; ++i) {
+    v->mach[i].slot = p.mach[i].slot, v->mach[i].action = p.mach[i].action == core::bundle::kPkgReuse ? SPJ_PKG_REUSE : SPJ_PKG_LEFTOUT;
+    sniprintf(v->mach[i].name, sizeof v->mach[i].name, p.mach[i].slot <= 5 ? "U%d" : "UFX%d", p.mach[i].slot <= 5 ? p.mach[i].slot : p.mach[i].slot - 5);
+  }
+}
 }  // namespace project_page
+namespace {
+bool showing() { return touched || pages::shown() == &project_page::kPage; }
+}  // namespace
