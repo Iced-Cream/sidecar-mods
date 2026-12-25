@@ -29,6 +29,7 @@
 #include "exb_load.h"
 #include "plat.h"
 #include "plat_math.h"
+#include "views.h"
 
 #define SYM(f) {#f, (void (*)(void))f},
 static const struct plat_sym syms[] = {SYM(memcpy) SYM(memmove) SYM(memset) SYM(memcmp) SYM(strlen) PLAT_MATH_INSN(SYM) PLAT_MATH_LIBM(SYM)};
@@ -99,7 +100,29 @@ static void ask_library(const uint8_t* d, int n) {
   if (c == 1024) c = 0x3FFF;
   m[5] = c & 127, m[6] = (uint8_t)(c >> 7), said[nsaid++].n = k;
 }
+// Display (../../services/display) as far as Play sees it: its request's handle, the pieces of the views it is sent put together
+// (../../services/common/display_feed.h), what its pages want and the lines their keys make
+#define DISPLAY 15
+enum { FEED_SEQ = 2, FEED_SONG = 14 };
+static int display;                          // the case has one
+static sidecar_seq_view_t seq_view[2];       // as it comes in, and as shown
+static sidecar_song_view_t song_view[2];
+static int play_head = -1, step_sent, step_most;   // ...; the bytes of this step, the most of one
+static int to_display(const uint8_t* m, int n) {
+  step_sent += n;
+  if (step_sent > step_most) step_most = step_sent;
+  if (n == 6 && m[0] == 0x71) return memcpy(&play_head, m + 2, 4), 0;
+  const int at = m[4] | m[5] << 8, song = m[2] == FEED_SONG, size = song ? (int)sizeof *song_view : (int)sizeof *seq_view;
+  uint8_t* to = song ? (uint8_t*)&song_view[0] : (uint8_t*)&seq_view[0];
+  if (n < 6 || m[0] != 0x70 || m[1] != 1 || (!song && m[2] != FEED_SEQ) || at + n - 6 > size)
+    return printf("%lld bad message to Display\n", (long long)frame), 0;
+  if (m[3] & 2) memset(to + at, 0, (size_t)(m[6] | m[7] << 8));
+  else memcpy(to + at, m + 6, (size_t)n - 6);
+  if (m[3] & 1) memcpy(to + size, to, (size_t)size);
+  return 0;
+}
 static int my_part(int req, int part, int* first, int* count) {
+  if (req == DISPLAY && part == -1 && display) return *first = 100 * DISPLAY, *count = 1, 0;
   if (req == LIBRARY && part == -1 && library) return *first = 100 * LIBRARY, *count = 1, 0;
   if (part || req < 0 || req >= TRACKS || !granted[req]) return -1;
   return *first = 100 * req, *count = granted[req], 0;
@@ -107,6 +130,7 @@ static int my_part(int req, int part, int* first, int* count) {
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
   int t = inst / 100, k = inst % 100;
   if (library && inst == 100 * LIBRARY && type == EXB_EV_MSG) return ask_library(data, n), 0;
+  if (display && inst == 100 * DISPLAY && type == EXB_EV_MSG) return to_display(data, n);
   if (inst < 0 || t >= TRACKS || k >= granted[t] || delay < 0 || delay > 4096) return printf("%lld bad send %d %d %d\n", (long long)frame, inst, type, delay), -1;
   int64_t at = next_frame() + delay;
   if (at < last_at[t][k]) at = last_at[t][k];   // an instance's queue is in order
@@ -386,6 +410,7 @@ int main(int argc, char** argv) {
     char lt[8], rt[8], nm[40];
     if (sscanf(l, "row %7s %7s %39s", lt, rt, nm) == 3) library = 1, set_row(list_of(lt), row_code(rt), 2, nm);
     else if (sscanf(l, "frames %lld", &at) == 1) frames = at;
+    else if (!strcmp(l, "display")) display = 1;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
     else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8, sampler[t - 1] = strstr(l, "sampler") != 0;
     else if (sscanf(l, "midi %d %d", &t, &v) == 2) vb[t - 1] = v, on_midi |= 1 << (t - 1);
@@ -413,6 +438,10 @@ int main(int argc, char** argv) {
   msg(b, on_midi ? 16 : 14);
   live.pattern = (uint16_t)item_of(0);
   event(EXB_EV_PROJECT, 0, 0);
+  if (display) {                             // struct dpy::Wants: serial, the feeds, the page
+    uint8_t w[2 + 44] = {0x74, 1, 1, 0, 0, 0, 1 << FEED_SEQ, 1 << (FEED_SONG - 8), 0, 0, 4};
+    msg(w, sizeof w), ev[nev - 1].a = 100 * DISPLAY;
+  }
   int at = 0, steps = 0, playing_was = 0;
   (void)playing_was;
   int64_t k16 = 0, t0 = 0, base = 0;   // the sixteenth since the start, the start's frame, the pattern's first sixteenth
@@ -450,10 +479,17 @@ int main(int argc, char** argv) {
         s = cmds[at++].s;
       }
       int p = 0, q = 0, v = 0, w = 0;
-      if (!strncmp(s, "edit ", 5)) {
+      if (!strncmp(s, "edit ", 5) || !strncmp(s, "touch ", 6)) {   // a line from the mod, from the touchscreen
+        const char* line = strchr(s, ' ') + 1;
         b[0] = 0x60, b[1] = 1;
-        int z = (int)strlen(s + 5);
-        memcpy(b + 2, s + 5, (size_t)z), msg(b, 2 + z);
+        int z = (int)strlen(line);
+        memcpy(b + 2, line, (size_t)z), msg(b, 2 + z);
+        if (s[0] == 't') ev[nev - 1].a = 100 * DISPLAY;
+      } else if (!strncmp(s, "view ", 5)) {
+        const int song = !strncmp(s + 5, "song", 4);
+        printf("%lld view %s ", (long long)frame, s + 5);
+        song ? print_song(&song_view[1]) : print_seq(&seq_view[1], play_head);
+        printf("\n");
       } else if (!strncmp(s, "play", 4)) {
         if (!playing && s[4] != ' ') k16 = base = 0, ++clk.starts;   // ("play 1": continue)
         t0 = cmds[at - 1].at - (int64_t)(k16 * period), playing = 1, clk.state = EXB_PLAY;
@@ -600,6 +636,7 @@ int main(int argc, char** argv) {
     if (woken) wake_at = -1, event(EXB_EV_WAKE, 0, 0);
     if (!nev) continue;
     struct exb_step s = {.n_events = nev, .events = ev, .now_us = us, .frame = (uint64_t)frame};
+    step_sent = 0;
     started = ns();
     c.control->step(inst, &s);
     took[steps++] = (uint32_t)((double)(ns() - started) * (pi > 0 ? pi : 1));
@@ -607,6 +644,7 @@ int main(int argc, char** argv) {
     nev = 0;
   }
   (void)base;
+  if (step_most > 1100) printf("%lld bad: %d bytes to Display in a step\n", (long long)frame, step_most);
   if (pi > 0) {
     uint64_t sum = 0;
     for (int i = 0; i < steps; ++i) sum += took[i];

@@ -7,7 +7,8 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
-#   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and remote
+#   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and
+#                      remote; and its pattern editor (seq_touch: Play's), then the port's edit to that
 #   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
 #                      those include with services/display/lv_conf.h (asked of gcc -MM)
 #   upstream/teensy/libraries/RytmPlugins/src/   the user slots' map and resolver, the files listed in RMP below, unchanged
@@ -102,8 +103,8 @@ for f in "${CORE[@]}"; do
 done
 rm -rf "$DEST/pi" "$DEST/lvgl"
 mkdir -p "$DEST/pi/ui/fonts" "$DEST/lvgl"
-cp "$SF"/pi/ui/*.[ch] "$DEST/pi/ui/"
-(cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h seq_touch.h)
+cp "$SF"/pi/ui/*.[ch] "$SF/pi/ui/seq_touch.cpp" "$DEST/pi/ui/"
+(cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h)
 cp "$SF"/pi/ui/fonts/*.c "$SF/licenses/OFL-Arimo.txt" "$DEST/pi/ui/fonts/"
 "$SF/pi/ui/fetch-lvgl.sh" "$tmp"
 (cd "$tmp/lvgl-src"

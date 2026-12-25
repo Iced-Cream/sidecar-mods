@@ -87,6 +87,14 @@ void clock_now() {
   clk_state = c.state, clk_starts = c.starts, clk_step = c.step, clk_frame = c.step_frame, clk_seen = true;
 }
 
+// A line of upstream's console, the mod's or one the touchscreen's keys make
+bool line(const uint8_t* b, int n, char* out, int cap) {
+  char l[160];
+  const int k = n < (int)sizeof l - 1 ? n : (int)sizeof l - 1;
+  memcpy(l, b, (size_t)k), l[k] = 0;
+  return touch::command(l, out, cap) || seq::edit(l, out, cap) || midi::command(l, out, cap) || song::command(l, out, cap);
+}
+
 void from_mod(const uint8_t* d, int n) {
   if (n < 2 || d[1] != 1) return;
   const uint8_t* b = d + 2;
@@ -133,13 +141,8 @@ void from_mod(const uint8_t* d, int n) {
       if (nb >= 3) live::note(b[0], b[2] != 0, b[1], b[2]);
       return;
     case kEditLine: {
-      char line[160];
       uint8_t out[2 + 200] = {kEditLine, 1};
-      int k = nb < (int)sizeof line - 1 ? nb : (int)sizeof line - 1;
-      memcpy(line, b, (size_t)k), line[k] = 0;
-      if (!seq::edit(line, (char*)out + 2, sizeof out - 2) && !midi::command(line, (char*)out + 2, sizeof out - 2) &&
-          !song::command(line, (char*)out + 2, sizeof out - 2))
-        return;
+      if (!line(b, nb, (char*)out + 2, sizeof out - 2)) return;
       tell(out, 2 + (int)strlen((char*)out + 2));
       return;
     }
@@ -153,11 +156,19 @@ void from_mod(const uint8_t* d, int n) {
   }
 }
 
+void from_display(const uint8_t* d, int n) {
+  if (n < 2 || d[1] != 1) return;
+  if (d[0] != kEditLine) return touch::message(d, n);
+  char out[200] = "";
+  if (line(d + 2, n - 2, out, sizeof out) && out[0]) core::log("%.120s", out);
+}
+
 void event(const struct exb_event& e) {
   if (page::event(e)) return;
   switch (e.type) {
     case EXB_EV_MSG:
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
+      else if (touch::from(e.a)) from_display((const uint8_t*)e.data, (int)e.n);
       else pools::message((const uint8_t*)e.data, (int)e.n);
       return;
     case EXB_EV_CLOCK:
@@ -194,7 +205,7 @@ void begin(void* song_mem) {
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = mk.on = false;
   midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
-  pools::reset(), pools::grants();
+  pools::reset(), pools::grants(), touch::reset();
   hungry = 0;
   voice::grants(), seq::project(), clock_now();
 }
@@ -236,11 +247,12 @@ void step(void* inst, const struct exb_step* s) {
   if (++hungry > kHungry || time_left(kJobUs))
     do hungry = 0;
     while (song::idle() && time_left(kJobUs));
+  touch::tick(ms, time_left);
   i->idle = !seq::work() && !live::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
   else {
-    uint32_t us = soonest(fill::wake_us(), song::wake_us());
+    uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), touch::wake_us());
     if ((seq::watch() || page::busy() || pools::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
     if (us) exb_wake(us);
   }

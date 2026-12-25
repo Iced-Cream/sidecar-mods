@@ -66,6 +66,7 @@ struct Engine {
   State state = kOff;
   Take take;                               // the take recorded or loaded
   bool take_valid = false;
+  uint32_t take_gen = 1;                   // counts what changes `take`, the events of a recording apart
   Recorder rec;
   Replayer rep;
   Restore rst[2];                          // rst[cur]: what the undo puts back; rst[ri]: the last confirm's
@@ -742,7 +743,7 @@ void read_end(bool ok, const char* why) {
   Engine& e = *E;
   e.rs = Engine::kRsNone;
   if (e.read_recover) return;
-  e.take_valid = ok;
+  e.take_valid = ok, ++e.take_gen;
   if (e.state == kLoading) e.state = kOff;
   if (!ok) return set_msg("cannot read the take: %s", why);
   set_msg("loaded %s", e.take.name);
@@ -783,7 +784,7 @@ bool read_step() {
       }
       return read_end(false, "a card error"), true;
     }
-    if (e.rfirst && !e.read_recover) e.take_valid = false;
+    if (e.rfirst && !e.read_recover) e.take_valid = false, ++e.take_gen;
     e.rfirst = false, e.rat = 0, e.rn = e.rrq.n, e.roff += (uint64_t)e.rn, e.reof = e.rn < kRaw;
     return true;
   }
@@ -873,7 +874,7 @@ void arm_go() {
   if (patwrite::busy()) return set_msg("a FILL is writing the pattern: not armed");
   if (e.undo) undo_end("armed");
   e.take.clear();
-  e.take_valid = true;
+  e.take_valid = true, ++e.take_gen;
   sniprintf(e.take.project, sizeof e.take.project, "%s", project);
   sniprintf(e.take.name, sizeof e.take.name, "take-%03d", e.take_hi + 1);
   folder(e.tdir, sizeof e.tdir);
@@ -895,7 +896,7 @@ void disarm() {
   e.state = kOff;
   e.fetch_want = -1;
   e.rec.armed = false;
-  e.take_valid = false;
+  e.take_valid = false, ++e.take_gen;
   set_msg("disarmed");
 }
 void rec_start() {
@@ -903,7 +904,7 @@ void rec_start() {
   e.take.cfg = e.cfg;
   snapshot(e.take);
   e.rec.play(now_frame(), e.ms);
-  e.state = kRec;
+  e.state = kRec, ++e.take_gen;
   sniprintf(e.jpath, sizeof e.jpath, "%s/%s.jsonl", e.tdir, e.take.name);
   e.jbuf.clear(), e.jout.clear();
   e.jgen.begin(&e.take, true);
@@ -916,7 +917,7 @@ void rec_stop() {
   Engine& e = *E;
   e.rec.stop(now_frame(), e.ms);
   e.jfinal = true;
-  e.state = kSaving;
+  e.state = kSaving, ++e.take_gen;
   char p[96];
   sniprintf(p, sizeof p, "%s/%s.json", e.tdir, e.take.name);
   if (!write_begin(&e.take, p, 1)) {       // (a recovered take is being written: the journal has this one)
@@ -1336,6 +1337,8 @@ Status status() {
   sniprintf(s.msg, sizeof s.msg, "%s", e.msg);
   return s;
 }
+const Take* shown(uint32_t* gen) { return *gen = E->take_gen, E->take_valid ? &E->take : nullptr; }
+uint32_t show_requests() { return E->show_req; }
 void show() {                              // (as upstream: a page not in its list yet is put there by song=show)
   if (!page_shown()) ++E->show_req;
 }

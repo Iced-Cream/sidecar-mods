@@ -23,6 +23,11 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   millisecond, and the key mask while the page is closed.
   Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
   whose characters have different widths.
+- `check_touch.py` has what the touchscreen's SEQ and SONG pages are given: each case in `touch/` presses what a finger would
+  (`touch LINE`) and prints the views as Display puts them together (`views.h`), field by field, against upstream's own
+  (`seqed_pi.cpp`, `song_pi.cpp`), kept in `touch/*.views`. `--fuzz` makes random ones. One field is left out there,
+  `edit_page`: upstream's is stale until the next edit.
+- `lanes_check.cpp` builds SONG's lanes in pieces and in upstream's one go from 400 random takes.
 - `rytm.h` is that stand-in for the Rytm. The oracle has it too, for the pages whose content comes from the Rytm's answers.
 - `step_times.py` measures the steps (`../../services/play/README.md` has the figures).
 
@@ -37,6 +42,8 @@ Linux patch (WP0.1), its whole core linked as its tests link it, with the notes 
     python3 check_play.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random patterns
     python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --update            # the pictures again
     python3 check_page.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1  # random keys and turns
+    python3 check_touch.py --oracle <sidecar-firmware>/core/build/play_oracle --update           # the touchscreen's views again
+    python3 check_touch.py --oracle <sidecar-firmware>/core/build/play_oracle --fuzz 100 --seed 1 # random fingers
 
 A random run of the page that differs is run once more with its pictures 20 ms later: Play takes a message off the page up
 to 10 ms after upstream does, and a picture can fall between the two.
@@ -54,7 +61,7 @@ arpeggiators are in the fixed cases only. No ratchet goes over more than two oct
 Lines before the first command: `row LIST ROW NAME` (a row of the pool, LIST
 `smp`, `wt` or `inst`, ROW as `A001`, NAME without spaces; with one, Library answers), `bpm N`, `frames N` (how long), `machine TRACK BYTE` (upstream's voice byte), `midi
 TRACK VOICE` (it plays the MIDI machine), `voices
-TRACK N` (instances granted, 8 unless said), `rytm` (a page case: the oracle's Rytm answers, and there is a card), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes). Then a
+TRACK N` (instances granted, 8 unless said), `rytm` (a page case: the oracle's Rytm answers, and there is a card), `scale LEN SPEED`, `stamplead N`, `room N` (records the card takes), `display` (the touchscreen's service is there). Then a
 line a command, `FRAME COMMAND`:
 
 | command | |
@@ -78,6 +85,7 @@ line a command, `FRAME COMMAND`:
 | `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL), the track selected on the box |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
 | `shot NAME` | a picture of the page that shows, with its LEDs and keys |
+| `touch LINE`, `view seq NAME`, `view song NAME` | a line from the touchscreen, and what its page has been given |
 | `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
 | hex bytes | a 2D message's body |
 

@@ -143,6 +143,7 @@ class Sender {
       budget -= kHead + 2, at_ = from_, dirty_ = fresh_ = true;
     }
     while (at_ < to_) {
+      while (at_ + 8 <= to_ && memcmp(n + at_, s + at_, 8) == 0) at_ += 8;
       while (at_ < to_ && n[at_] == s[at_]) ++at_;
       if (at_ >= to_) break;
       uint32_t e = at_ + 1, same = 0;                // up to a gap longer than a head, or a full piece

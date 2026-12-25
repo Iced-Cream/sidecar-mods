@@ -12,7 +12,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
 | `teensy/libraries/RytmPlugins/src/` | sidecar-firmware's reader of a project's slot map and what decides which plugin a user slot plays (`rmp_slots`, `rmp_resolve`, and the loader and message files they include), the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
-| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts, without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
+| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts and the undo they share with the SEQ page (`seq_touch`), without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
 | `lvgl/` | lvgl/lvgl, the sources those pages reach and their headers (the list is in `tools/sync_upstream.sh`) | `c016f72` (9.4.0, the commit `pi/ui/fetch-lvgl.sh` pins) | MIT (`LICENCE.txt`) |
 | `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
 | `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
@@ -37,6 +37,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
   (compared with the unpatched code on 400 random takes).
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
+- `patches/seq-touch.patch` (`pi/ui/seq_touch.cpp`): the history stands in memory of the blob, not from `new`. Same edits.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
