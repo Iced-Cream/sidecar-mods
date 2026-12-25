@@ -14,6 +14,7 @@
 #include "old_presets.h"
 #include "preset_index.h"
 #include "preset_lists.h"
+#include "sidecar_preset.h"
 
 namespace presets {
 
@@ -59,6 +60,8 @@ struct Presets {
   const Voice* playing_on(int track) const { const int k = playing(track); return k < 0 ? nullptr : &v[k]; }
   const uint8_t* patch(int kind, int pat, char name[kShown]) const;
   static const uint8_t* factory(int patch, const char** name);   // JUNO's
+  // For the touchscreen's page: rows `first` on of a folder of the index, or of the project's list, -1. Upstream's view()
+  void view(sidecar_preset_view_t* v, int kind, int folder, int first) const;
   int names(int k, int* row, uint8_t* m, int n, int cap) const;   // rows from *row on for 'P' 'N', after m's n bytes: its
                                                                   // length then, *row the next or -1
 

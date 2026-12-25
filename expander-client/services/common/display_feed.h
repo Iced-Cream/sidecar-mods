@@ -130,6 +130,9 @@ class Sender {
   // Only the bytes [from, to) are this owner's (kStatus). Unset: all.
   void only(size_t from, size_t to) { from_ = (uint32_t)from, to_ = (uint32_t)to; }
 
+  // Display has another view than this one, or none
+  bool differs(const T& now) const { return !fresh_ || dirty_ || memcmp((const uint8_t*)&now + from_, (const uint8_t*)&sent_ + from_, to_ - from_) != 0; }
+
   bool send(int display, const T& now, int& budget, bool always = false) {
     const uint8_t* n = (const uint8_t*)&now;
     uint8_t* s = (uint8_t*)&sent_;

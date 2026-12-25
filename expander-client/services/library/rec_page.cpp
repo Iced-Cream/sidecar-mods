@@ -20,7 +20,7 @@ uint64_t step_us, meters_at;
 bool metered;
 uint64_t rec_error_at, play_error_at;        // when a refusal came, 0 none
 char rec_error[32], play_error[32];
-uint16_t peak[ui::kTapCh];
+uint16_t peak[ui::kTapCh], touch_peak[ui::kTapCh];
 bool fx_in;                                  // AUDIO IN has the FX return
 
 void put(char* to, unsigned cap, const char* from) { sniprintf(to, cap, "%s", from); }
@@ -173,7 +173,12 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   for (int c = 0; c < ui::kTapCh; ++c) {
     const uint16_t v = (uint16_t)(d[2 + 2 * c] | d[3 + 2 * c] << 8);
     if (v > peak[c]) peak[c] = v > 32767 ? 32767 : v;
+    if (v > touch_peak[c]) touch_peak[c] = v > 32767 ? 32767 : v;
   }
   return true;
+}
+void touch_peaks(uint16_t out[12]) {
+  static_assert(ui::kTapCh == 12, "the box's channels");
+  memcpy(out, touch_peak, sizeof touch_peak), memset(touch_peak, 0, sizeof touch_peak);
 }
 }  // namespace rec_page

@@ -8,6 +8,7 @@
 #include "bundles.h"
 #include "pages.h"
 #include "recorder.h"
+#include "sidecar_project.h"
 
 namespace project_page {
 extern const pages::Page kPage;
@@ -15,4 +16,9 @@ void begin(bundle::Bundles* b, recorder::Recorder* r);   // the first step, afte
 bool done(const struct exb_event& e);        // EXB_EV_DONE: false: not its job
 void step(uint64_t now, bool playing);       // each step, whichever page shows
 bool busy();                                 // step() has work now
+
+// The touchscreen's page (touch.h). What it asks for goes to core::bundle::feed::post (shim/bundle/feed.h)
+void touch_shows(bool on);
+uint32_t gen();                              // changes with the view
+void view(sidecar_project_view_t* v);
 }  // namespace project_page

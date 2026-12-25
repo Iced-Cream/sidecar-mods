@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The touchscreen's pages that the Library fills, as test_services.py has Play's and Modulation's: beside a CHOP, a GRANULAR,
+a WAVETABLE and a MULTISAMPLE on tracks 1 to 4 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+import math
+import os
+import struct
+from pathlib import Path
+
+import pytest
+
+import test_services
+from sim.box import Mod, ModReq
+from test_runtime import CODEC, DISPLAY, K, lib
+
+CORE = Path(os.environ["CORE_SERVICES_BUILD"])
+LIBRARY, RECORDER = 14, 30
+NONE = CODEC.const["NONE14"]
+READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
+MACH, REC, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 11, 14, 15, 17, 18, 25
+TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30))
+
+
+def wav(pcm, rate=48000):
+    data = struct.pack(f"<{len(pcm)}h", *pcm)
+    return b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, 2 * rate, 2, 16) + b"data" + struct.pack("<I", len(data)) + data
+
+
+class Bench(test_services.Bench):
+    names = {LIBRARY: "LIBRARY", DISPLAY: "DISPLAY"}
+
+    def __init__(self, card):
+        sounds = card / "Expander/shared/Samples"
+        (sounds / "Drums").mkdir(parents=True)
+        for k, name in enumerate(("hits", "kick", "snare", "Drums/one")):
+            (sounds / f"{name}.wav").write_bytes(wav([int(9000 * math.sin(n * (k + 1) / 30) * (1 - n % 12000 / 12000)) for n in range(48000)]))
+        many = card / "Expander/shared/MULTISAMPLE/two"
+        many.mkdir(parents=True)
+        (many / "two.sfz").write_text("".join(f"<region> sample=../../Samples/{n}.wav lokey={lo} hikey={hi} pitch_keycenter={root}\n"
+                                              for n, lo, hi, root in (("kick", 24, 59, 48), ("snare", 60, 96, 72), ("hits", 60, 96, 72))))
+        self.card = card
+        super().__init__(card)
+        assert self.sim.until(lambda: all(t in self.mods[0].grants for t in (*range(len(TRACKS)), RECORDER)), 20_000)
+        self.box.set_project(0x11, "ONE", count=0, why=0)
+        self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x30, *[0x7F] * 4, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        assert self.sim.until(lambda: self.said("lib").startswith("lib: READY"), 20_000), self.said("lib")
+        self.sim.run(500)
+
+    def others(self):
+        items = [(K.BLOB, n, (test_services.BUILD / f"{f}.exb").read_bytes(), 1) for n, f, _ in (*TRACKS, ("RECORDER", "recorder", 0))]
+        core = Mod(5, items=[(K.BLOB, "BOX POOL", (CORE / "boxpool_small.exb").read_bytes(), 1)], requests=[ModReq(0, [], control="BOX POOL")],
+                   invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
+        return (items, [ModReq(t, [[n, 1, 1]], plays=1) for t, (n, _, _) in enumerate(TRACKS)] + [ModReq(RECORDER, [["RECORDER", 1, 1]])],
+                lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {}, [core])
+
+    def said(self, line, ms=100):
+        """The Library's answer to a line from the mod."""
+        n = len(self.mods[0].msgs)
+        self.tell(LIBRARY, *b"PC", *line.encode(), ms=ms)
+        return [bytes(m[2:]).decode() for _, m in self.mods[0].msgs[n:] if bytes(m[:2]) == b"PA"][-1]
+
+    def voice(self, track):
+        return self.mods[0].grants[track].handles(0)[0]
+
+    def knob(self, track, k, value):
+        self.box.send("PARAM", inst=self.voice(track), stamp=NONE, first=k, n=1, value=[value])
+        self.sim.run(300)
+
+    def select(self, track):
+        self.tell(LIBRARY, *b"LK", track)
+
+    def told(self, what):
+        """What the mod was told since the last call that begins with these."""
+        n, self.seen = getattr(self, "seen", 0), len(self.mods[0].msgs)
+        return [bytes(m) for _, m in self.mods[0].msgs[n:] if bytes(m).startswith(what)]
+
+    def tap(self, x, y, ms=1000):
+        super().tap(x, y)
+        self.sim.run(ms)
+        return self.picture()
+
+    def slices(self):
+        """How many slices CHOP's map has, and where the first begins."""
+        said = self.said("chop=map:0")
+        return int(said.split(" slices")[0].split()[-1]), int(said.split(" 1:")[1].split("-")[0])
+
+
+@pytest.fixture
+def b(tmp_path):
+    os.environ["PLAT_HOST_MEMORY"] = "128"
+    made = Bench(tmp_path)
+    for line in ("smp:set:A001:/Samples/hits.wav", "smp:set:A002:/Samples/kick.wav", "wt:set:A007:/Samples/snare.wav", "inst:set:A001:/MULTISAMPLE/two/two.sfz"):
+        assert made.said("pool=" + line).split(": ")[-1] in ("SET", "READING")
+    for track, row in enumerate((1, 2, 2, 1)):
+        made.knob(track, 0, row << 7)
+    made.sim.run(1500)
+    yield made
+    assert made["long"] == made["ended"] == 0
+    made.pi.close()
+    lib().rt_test_loop_display(0, 0, 0), lib().rt_test_loop_full(0)
+
+
+def test_each_machine_shows_what_it_plays(b):
+    seen = []
+    for track, page in ((0, CHOP), (1, MACH), (2, MACH), (3, MACH)):
+        b.select(track)
+        seen.append(b.page(page, 2000))
+    assert len(set(map(tuple, seen))) == 4
+    b.select(2)
+    table = b.page(MACH, 2000)
+    b.knob(2, 1, 64 << 7), b.sim.run(500)                       # POS
+    moved = b.picture()
+    assert moved != table
+    b.knob(2, 0, 7 << 7), b.sim.run(1500)                       # a table of the card, which the Library reads itself
+    assert b.picture() != moved
+    b.knob(2, 0, 2 << 7), b.sim.run(1500)
+    assert b.picture() == moved
+
+
+def test_a_row_picked_with_a_finger_is_the_mods_to_set(b):
+    b.select(1)
+    b.page(MACH, 2000)
+    b.tap(615, 440), b.told(b"PW")                              # its list
+    b.tap(100, 171)
+    assert b.told(b"PW") == [bytes([*b"PW", 1, 0, 0, 1])]       # track 2's first knob: row A001
+
+
+def test_a_file_is_put_in_the_pool_with_a_finger(b):
+    b.page(POOL, 1500)
+    b.tap(100, 279), b.tap(100, 279)                            # A003, which is empty: the card
+    b.tap(100, 243)
+    inside = b.tap(100, 171)
+    b.tap(100, 135)  # SAMPLES/, DRUMS/, up again
+    assert b.tap(100, 171) == inside
+    b.tap(100, 171)                                             # one.wav
+    n = len(b.mods[0].msgs)
+    b.tell(LIBRARY, *b"PG", 0, 3, 0)
+    assert bytes(b.mods[0].msgs[n][1]).endswith(b"one")
+
+
+def test_a_take_with_a_finger(b):
+    b.page(REC, 2500)
+    b.tap(460, 210), b.tap(60, 125, 1500)                       # the first track's machine too; REC
+    assert "recording" in b.said("rec") and "2 files" in b.said("rec")
+    b.tap(60, 125, 2000)                                        # STOP
+    assert "idle" in b.said("rec")
+    empty = b.picture()
+    assert b.tap(180, 52, 1500) != empty                        # TAKES
+    takes = list((b.card / "Expander").rglob("*take-001*"))
+    assert takes, list((b.card / "Expander").iterdir())
+
+
+def test_a_preset_is_added_with_a_finger(b):
+    built_in = b.page(PRESET, 1500)
+    b.tap(480, 440)                                             # ADD: the card's index
+    index = b.tap(100, 171)                                     # FACTORY/
+    assert index != built_in and b.tap(660, 171) != index       # its first: the list is the project's own from here on
+    assert b.page(PRESET, 5000) not in (built_in, index)
+
+
+def test_slices_with_a_finger(b):
+    page = b.page(CHOP, 2000)
+    assert b.slices() == (16, 0)
+    b.tap(305, 455)                                             # GRID
+    assert b.slices() == (32, 0) and b.picture() != page
+    b.tap(565, 455)                                             # DEL, the first
+    assert b.slices() == (31, 1508)
+    b.tap(210, 455)                                             # UNDO
+    assert b.slices() == (32, 0)
+
+
+def test_the_rytms_page_and_the_touchscreen_share_the_outline(b):
+    """Both ask CHOP for it, which has one at a time."""
+    whole = b.page(CHOP, 2500)
+    b.tell(LIBRARY, *b"PO", 34, 0)                              # the Rytm's CHOP page
+    b.sim.run(1500)
+    assert b.picture() == whole
+
+
+def test_a_project_is_exported_with_a_finger(b):
+    b.page(PROJECT, 1500)
+    b.tap(65, 455, 3000)
+    assert (b.card / "Expander/shared/Bundles/ONE 001.sidecar.zip").exists()
+
+
+def test_a_display_made_again_gets_every_page_again(b):
+    b.select(3)
+    pages = {n: b.page(n, 3000) for n in (MACH, POOL, CHOP, PRESET, REC, PROJECT, LOOP)}
+    b.mods[0].release(DISPLAY)
+    b.sim.run(500)
+    request = next(r for r in b.mods[0].requests if r.req == DISPLAY)
+    request.on = True
+    b.box.ask(b.mods[0], request)
+    assert b.sim.until(lambda: DISPLAY in b.mods[0].grants, 20_000)
+    b.page(0, 500)
+    assert [n for n, was in pages.items() if b.page(n, 3000) != was] == []

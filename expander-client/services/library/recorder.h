@@ -30,6 +30,9 @@ struct Shown {                             // what the REC page shows (rec_page.
   const char *take, *error, *sel, *channel, *play_error;
   int ch_i, chs, take_i, takes, level;
   uint32_t pos, len;                       // frames
+  bool arm, paused;                        // PLAY starts the take and STOP ends it
+  uint8_t bits;
+  uint32_t need, drops;                    // KB/s its sources write; blocks the card was too slow for
 };
 
 struct Recorder {
@@ -63,6 +66,7 @@ struct Recorder {
   bool choose(uint32_t sources, const char** why);
   bool meters() const;                    // RECORDER is asked for the box's peaks, for two seconds
   Shown shown() const;
+  void touch_peaks(uint16_t out[recmsg::kSources]);   // of a take's sources since the last time, per mille, for the touchscreen
 
   uint32_t local() const;
 
@@ -118,7 +122,7 @@ struct Recorder {
   bool send;                              // 'C' is due
   uint64_t heard_at;
   uint32_t frames, drops, silence;
-  uint16_t peak[recmsg::kSources];
+  uint16_t peak[recmsg::kSources], touch_peak[recmsg::kSources];
   uint64_t clock_at;                      // when a page told the time, exb_now(); 0 never
   int64_t clock;                          // and that time, local
   int remove_job;
