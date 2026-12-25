@@ -4,7 +4,7 @@ pages with their shortcuts, LEDs and font, the selected track and the QUICK PERF
 and on the +Drive."""
 import pytest
 
-from test_client import CODEC, MOD_REQ, NONE14, w  # noqa: F401
+from test_client import CODEC, MOD_REQ, NONE14, on, w  # noqa: F401
 from test_pages import GRID, ON_TOP, OUT, STACK, STOCK, pi, tap
 from test_play import p as play_answers  # noqa: F401
 from test_play import told, tracks
@@ -172,3 +172,24 @@ def test_the_knob_is_told_again_after_a_replay(m):
     m.sim.run(20_000)
     m.lib.sc_qp(77, 1, 0, 30)
     assert to_modulation(m, b"MQ", n) == [[77, 2]]
+
+
+# --- the trigs of the Rytm's own machines, for the send FX's LFOs ----------------------------------------------------------------
+
+def test_the_rytms_trigs_are_told_while_they_are_wanted(m):
+    notes = lambda since=0: to_modulation(m, b"N", since)         # noqa: E731
+    m.lib.sc_md_trig(1 << 0)
+    assert not notes()                                            # nobody asked
+    says(m, ord("N"), 1, 0)
+    m.lib.sc_md_trig(1 << 0)
+    m.lib.sc_md_trig(1 << 11)
+    assert notes() == [[0, 100]] * 2
+    on(m, 3, 0)                                                   # PLAITS on LT: the runtime tells of its trigs
+    m.lib.sc_md_trig(1 << 3)
+    assert len(notes()) == 2
+    says(m, ord("N"), 0, 0)
+    m.lib.sc_md_trig(1 << 0)
+    assert len(notes()) == 2
+    says(m, ord("N"), 1, 0)
+    m.lib.sc_md_trig(0xFFF)                                       # all in one block: one note
+    assert len(notes()) == 3

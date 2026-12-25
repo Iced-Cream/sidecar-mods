@@ -92,6 +92,8 @@ static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
 #define MD_QP_POS sc_qp_pos
 #define MD_QP_STAMP sc_qp_stamp
 #define MD_QP_MUTED sc_qp_muted
+extern int32_t fc_trig_state[12];
+#define MD_TRIG(t) (fc_trig_state[t] == 1)
 /* scene_lock.c's: a parameter's word is its id here but for the SRC records the tests turn, and what the view's kit has */
 static int sc_codes[1024], sc_view_value, sc_knob_id;
 static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
@@ -405,6 +407,16 @@ void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
   sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
   while (n-- > 0) { md_block(1); md_block(0); }
 }
+/* a block in which the tracks of `mask` trig, then one in which none does */
+void sc_md_trig(unsigned mask) {
+  int t;
+  for (t = 0; t < 12; t++) fc_trig_state[t] = (int32_t)(mask >> t & 1);
+  md_block(1); md_block(0);
+  for (t = 0; t < 12; t++) fc_trig_state[t] = 0;
+  md_block(1); md_block(0);
+}
+int sc_md_notes(void) { return md_notes; }
+int sc_md_send(const uint8_t *d, int n) { return md_send(d, n); }
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];
   int n = 2;
