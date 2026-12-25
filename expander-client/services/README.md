@@ -532,6 +532,18 @@ Rytm's, whose screen covers the page until it closes.
   goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
   nothing asks about a renamed project, whose records go with it.
 
+**The card in the Rytm's own browser** (`box_browser.h`; upstream's `list_folder`, `send_listing` and `pool_add` in `core/pool/pool.cpp`): the
+client mod asks what is in a folder and passes on LOAD TO PROJ (`../box/README.md`, "The card browser").
+
+- **As in 0.5.3**: `Samples` with JUNO and DX7 before its own folders, folders before files, by name, 512 entries a folder, names of 23
+  characters without `.wav`. A load goes to SAMPLES bank A, a preset into the project's list; a full JUNO list gives its highest row
+  that is still the factory's.
+- **From the card's index**, a bite a step, so no folder is read from the card. A question waits while the card is being read.
+- **A listing has a sum**: the mod says which it has, and gets it again only when it is another.
+- **A load names the file it means** (its place in the index and a check of its path), so a listing from before a change on the card
+  loads nothing rather than another file.
+- **Differs from 0.5.3**: .aif and .aiff files show too, since the pool plays them. FACTORY and ROM do not show, as there.
+
 **The voices** (`voices.h`): it asks BOX POOL (expander-core `services/boxpool`) to load, pin and unpin, and tells the
 voices their slots.
 

@@ -16,6 +16,7 @@
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
+// The card in the Rytm's own sample browser, and LOAD TO PROJ there: box_browser.h.
 // Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -54,6 +55,7 @@
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
+//   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
 //   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
@@ -125,6 +127,7 @@
 #include "exb_desc.h"
 
 #include "autosamp.h"
+#include "box_browser.h"
 #include "bundles.h"
 #include "chop_page.h"
 #include "files_page.h"
@@ -178,6 +181,7 @@ struct Library {
   recorder::Recorder rec;         // the recorder and its takes
   sampler::Sampler samp;           // the sampler
   autosamp::Auto asamp;            // the auto sampler
+  box_browser::Browser browse;    // the card in the Rytm's browser
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -201,7 +205,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
+    if (chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
@@ -386,6 +390,7 @@ struct Library {
     if (samp.take_changed() | asamp.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
+    browse.step(now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
@@ -413,6 +418,8 @@ struct Library {
     if (y < at) at = y;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
+    const uint32_t z = browse.due(now);
+    if (z < at) at = z;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
@@ -473,6 +480,7 @@ void* make(const struct exb_make*) {
   x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
+  x->browse.init(&x->idx, &x->lists, &x->pre);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));
