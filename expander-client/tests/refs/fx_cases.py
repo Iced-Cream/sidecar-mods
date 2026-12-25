@@ -208,6 +208,9 @@ def sendfx_more(service):
 
     def case(name, lines, inputs=bus, frames=192000):
         return Case(service, f"sendfx/{name}", frames, lines, inputs, [0, 1, 2, 3], 4, more=True)
+
+    def moved(name, lines, ref, up):                       # Modulation's way to what another case's knobs give
+        return Case(service, f"sendfx/{name}", 192000, lines, bus, [0, 1, 2, 3], 4, more=True, up=up, ref=ref)
     fx = lambda t, route=0, p=(64, 64, 64, 64), frame=0: par(0, t, route, *p, frame=frame)
     clock = ["clock 0 1250 1 0"]
     tones = {0: "more:tone_l", 1: "more:tone_r", 2: "more:key"}
@@ -215,11 +218,14 @@ def sendfx_more(service):
         return [case("chorus_in_return", fx(S_COMB) + slot(10, CHORUS, mix=100)),
                 case("two_in_return", ordered(fx(S_TAPE) + slot(10, HALO, mix=60) + slot(16, RINGS, mix=80) + slot(16, CLOUD, frame=90000) +
                                               ["msg 140000 01"]))]
+    base_width = ordered(fx(S_COMB) + par(6, 40, 50, 80, 30) + par(6, 90, frame=60000) + par(7, 127, frame=120000))
     return [case("changes", ordered(fx(S_CHORUS) + fx(S_CLOUD, 0, (40, 90, 50, 70), 30000) + par(1, 100, frame=50000) +
                                     fx(S_RINGS, 100, frame=80000) + fx(S_CRUSH, 100, frame=100000) + par(0, 0, frame=130000) +
                                     fx(S_HALO, 0, frame=140000) + moves(0, 80, 1500, (2, 3, 4, 5), 11)), tones),
             case("sound_off", ordered(fx(S_CLOUD) + ["msg 60000 01"] + ["msg 120000 01"]), tones),
-            case("base_width", ordered(fx(S_COMB) + par(6, 40, 50, 80, 30) + par(6, 90, frame=60000) + par(7, 127, frame=120000))),
+            case("base_width", base_width),
+            moved("base_width_moved", ordered(fx(S_COMB) + par(6, 30, 50, 80, 30) + par(31, 127 + 10, 127 - 10) + par(6, 80, frame=60000) +
+                                              par(7, 127, frame=120000)), "sendfx/base_width", base_width),
             case("return_chain", ordered(fx(S_TAPE) + slot(10, COMP) + slot(16, DELAY) + par(22, DUCK, AINL, *SC_DEFAULTS[DUCK], 0) +
                                          slot(10, SAT, frame=90000)), {**tones}),
             case("return_pump", fx(S_CLOUD) + par(22, PUMP, 0, *SC_DEFAULTS[PUMP], 0) + trigs(*range(0, 192000, 12000)), tones),

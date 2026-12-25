@@ -21,7 +21,7 @@ needs_c = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_
 SERVICES, CORE = Path(os.environ["SERVICES_BUILD"]), Path(os.environ["CORE_SERVICES_BUILD"])
 NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-LIBRARY, RECORDER, SPARE, MODULATION = 14, 30, 33, 13             # services/common/requests.h
+PLAY, LIBRARY, RECORDER, SPARE, MODULATION = 12, 14, 30, 33, 13             # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
 BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "CHOP": "chop", "JUNO": "juno", "6-OP FM": "fm"}
 LISTS = ("smp", "wt", "inst")
@@ -42,10 +42,30 @@ def code(row):
     return "ABCDEFGH".index(row[0]) * 128 + int(row[1:])
 
 
+class Heard(list):
+    """The mod's messages, as they come in: the box's side of a project bundle (box/names.c) answers 'I' 'G' at once with
+    `lib.items`, {(0 a pattern or 1 a kit, its number): its item}; one that is to have an item gets the next one, and the
+    runtime hears of it first."""
+    def __init__(self, lib):
+        self.lib = lib
+
+    def append(self, m):
+        super().append(m)
+        d, x = m[1], self.lib
+        if d[:2] != b"IG" or not x.names_items:
+            return
+        for k in range(8):
+            at = (d[2], d[3] + k)
+            if (d[4] | d[5] << 4) >> k & 1 and at not in x.items and len(x.items) < x.most_items:
+                x.items[at] = 300 + len(x.items)
+                x.w.box.send("REC_ITEM", scope=4 - d[2], **{"from": x.items[at], "to": NONE})
+        x.w.box.send("MSG", inst=x.library, stamp=NONE, data=b"IN" + d[2:4] + b"".join(u14(x.items.get((d[2], d[3] + k), NONE)) for k in range(8)))
+
+
 class Lib(test_pages.Pages):
-    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=(), modulation=False):
+    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=(), modulation=False, play=False):
         """`screen`: the box has one (width, height, bits a pixel) and KEYS. `recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN).
-        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`: MODULATION too."""
+        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`, `play`: MODULATION, PLAY too."""
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -63,10 +83,10 @@ class Lib(test_pages.Pages):
         mod = Mod(4, items=[blob(machine, SERVICES / f"{BLOB[machine]}.exb"), blob("LIBRARY", SERVICES / "library.exb"),
                             (K.WEB, "~T WEB", bundle, 1)] + [blob("RECORDER", SERVICES / "recorder.exb")] * recorder
                   + [blob(m, SERVICES / f"{BLOB[m]}.exb") for m in spares if m != machine]
-                  + [blob("MODULATION", SERVICES / "modulation.exb")] * modulation,
+                  + [blob("MODULATION", SERVICES / "modulation.exb")] * modulation + [blob("PLAY", SERVICES / "play.exb")] * play,
                   requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")]
                   + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder + [ModReq(SPARE, [[m, 1, 1]]) for m in spares[:1]]
-                  + [ModReq(MODULATION, [], control="MODULATION")] * modulation, routes=routes,
+                  + [ModReq(MODULATION, [], control="MODULATION")] * modulation + [ModReq(PLAY, [], control="PLAY")] * play, routes=routes,
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         mod.ident = SIDECAR
         for r in mod.requests:
@@ -85,6 +105,8 @@ class Lib(test_pages.Pages):
         self.w.screen = screen
         self.dir, self.pi, self.mod, self.slot = card, self.w.pi, self.w.box.mods[1], 0
         self.library = self.mod.grants[LIBRARY].control
+        self.items, self.names_items, self.most_items = {}, True, 256
+        self.mod.msgs = Heard(self)
         self.voice = self.mod.grants[0].handles(0)[0]
         assert self.library != NONE
         self.w.run(800)

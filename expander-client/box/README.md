@@ -19,6 +19,8 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
+| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
+| The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
@@ -27,7 +29,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track and where the QUICK PERF knob is, and opens its LFO and MORPH pages: see "Modulation's pages" |
+| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO and MORPH pages: see "Modulation's pages" |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
@@ -415,10 +417,17 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   RSET, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
-- The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (the card browser, WP5.3 and 6.1). A bank
-  other than A comes from the web page's list or a 0.5.3 sound.
+- The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes
+  from the web page's list, the POOL page or a 0.5.3 sound.
 - DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.
 - Emulator, listening check and unit run.
+
+## Pattern and kit names for bundles (`names.c`)
+
+The runtime keeps a pattern's and a kit's records under core's handle for it. Library asks which handle is whose when a
+project bundle is written or read (`'I' 'G'`, eight at a time, answered with `'I' 'N'`). For an import it also has the mod make
+the handles that are missing. The runtime is told of those first, so the answer waits three ticks. The pattern and the kit on
+the screen are never made here: the box layer names them.
 
 ## The user slots (`users.c`)
 
@@ -461,6 +470,24 @@ it first came with until a replay no longer names those.
 - A pool sound that a trig locks is not checked for its fingerprint, only the track's own sound.
 - An effect with two inputs gets the send bus on the first, as in 0.5.3.
 
+## The card browser (`browse.c`)
+
+For the expander it replaces upstream's 0023-teensy-drive. GLOBAL > SETTINGS > SAMPLES has a folder SIDECAR in the +Drive's root:
+`Expander/shared/Samples` on the card, with the folders JUNO and DX7 first while the card has presets of those. LOAD TO PROJ on a
+sample puts it into the first free row of the project's SAMPLES bank A, on a preset into the project's list, as in 0.5.3.
+
+- **No patch of its own**: SIDECAR is one of core-ar2's mod folders (`core_drive_folders`, `analog-rytm-mk2/drive.h`). Only the
+  browser shows it, not the +Drive's USB transfer, and it is read-only.
+- **Library answers** (`services/library/box_browser.h` has the messages). The mod keeps the listing of one folder, the one that
+  shows, 512 entries at most. A folder is empty for the moment until its listing is in, then the browser reads it again. It stays
+  empty while the card is still being indexed after a start, or with no Expander.
+- **A folder looked at again** after two seconds is asked for again; Library sends it only if it has changed.
+- **LOADED counts what was passed on**: the Rytm says "N SAMPLES LOADED" at once. A file that is in the list already, a full bank or a
+  file that has gone shows on the POOL page and in the runtime's log, not there. 0.5.3 says no more either.
+- **18 KB of stock's heap**, taken the first time the +Drive's root is shown and kept.
+
+**Not there yet**: an emulator pass and a unit run.
+
 ## Test (cloud or PC)
 
     make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.14.0> RUNTIME=<expander-runtime at its PIN> \
@@ -474,7 +501,7 @@ and a lost link. With the real Library, SEND FX and two of upstream's plugins it
 U1 is heard on its track's own way into the Rytm and BBD in UFX1 on the FX return; a cleared slot, a sound made with another
 plugin and a file the card lacks are silent (`test_users_live.py`). With the real BOX POOL a
 WAV on the card, set in the SAMPLES list, plays through DSP SAMPLE and SAMPLER from the first trig, an eight second one to its
-end with no gap (`test_samples_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
+end with no gap, and one loaded from the folder SIDECAR plays the same way (`test_samples_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
 and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38
