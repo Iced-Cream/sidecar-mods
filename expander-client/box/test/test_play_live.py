@@ -289,6 +289,8 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     def each(k):
         if k == 6:
             s.lib.sc_patterns(0, 1, 0)
+        if k == 14:                                               # stock's queue is empty a while before the change
+            s.lib.sc_patterns(0, 0, 0)
         if k == 15:
             s.lib.sc_patterns(1, 1, 0)
     uneven(s, late, clock)
@@ -297,14 +299,17 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
           and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
     gaps = [round(b - a) for a, b in zip(on, on[1:])]
-    assert len(on) >= 28 and all(abs(g - STEP) <= 20 for g in gaps), " ".join(map(str, gaps))
+    assert len(on) >= 28 and abs(gaps[0] - STEP) <= 20, gaps      # the first at once after PLAY: a little late
+    assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
-@pytest.mark.parametrize("ahead", [0, 1, 2])
+@pytest.mark.parametrize("ahead, queue", [(0, "kept"), (1, "kept"), (2, "kept"), (0, "emptied"), (0, "chain"), (0, "copied")])
 @pytest.mark.parametrize("w", [False], indirect=True)
-def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead):
+def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead, queue):
     """the Rytm shows the new pattern a step or two after it plays, and what tells the Pi of it may wait for messages ahead
-    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks"""
+    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks. Stock
+    empties its queue a step or two before the change, and a chain's next may never be in it. And the new pattern may
+    have got an item of its own just now, which the Pi has not heard of yet"""
     scale(w)
     for n in range(2):
         w.lib.sc_patterns(n, n, n)
@@ -321,13 +326,30 @@ def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follow
     assert asked[-1] == 4
     names = {0: [0, 1], 1: [0, 2]}                                # the items: core's handles, in the order they were made
     mark, t0 = len(w.box.sent), w.sim.now
+    copies, tick = [], w.box.tick
+
+    def ticked():
+        n = w.box.n
+        if w.box.n % 5 == 4 and copies and copies[0][0] == "told":
+            w.lib.fc_ext(2, 5, *copies.pop(0)[1:])                # CORE_EXT_SPLIT, at the core's tick after
+        tick()
+        if n % 5 == 4 and copies and t0 + 1950 < w.sim.now:       # the last pass before A02's first step
+            _, a, b = copies[0]
+            w.lib.fc_set_handle(201, b)
+            copies[0] = ("told", a, b)
+    if queue == "copied":
+        copies.append(("due", 2, 60))
+        names[1] = [0, 60]
+        w.box.tick = ticked
 
     def each(k):
-        if k in (6, 22):
+        if k in (6, 22) and queue != "chain":
             w.lib.sc_patterns(k == 22, k == 6, k == 22)
+        if k in (14, 30) and queue == "emptied":
+            w.lib.sc_patterns(k == 30, k == 30, k == 30)
         if k in (15, 31):
-            w.lib.sc_patterns(k == 15, k == 15, k == 31)
-        if k in (17, 33):
+            w.lib.sc_patterns(k == 15, k == 15, k == 31 or queue == "copied")
+        if k in (17, 33) and queue != "copied":
             w.lib.fc_live(1, k == 33, 1)                          # its kit is there first
         if k in (18, 34):
             w.lib.sc_patterns(k == 18, k == 18, k == 18)
@@ -335,7 +357,7 @@ def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follow
                 w.lib.fc_ext(3, 2, 30 + i, 0)                     # CORE_EXT_GIVEN: told one a pass, before the pattern
     w.play(40, each)
     said = [(m[1], m[3:5]) for m in w.told(0x2D, mark) if m[0] == 2]
-    assert {p for p, _ in said} == {0, 1} and all(names[p] == item for p, item in said), said
+    assert {p for p, _ in said} == {0, 1} and all(item in (names[p], [0, 1 + p]) for p, item in said), said
     assert not [m for m in w.box.sent[mark:] if m.name == "REQUEST"]
     assert not [m for t, side, m, _ in w.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
                 and m.data[0] in (0x2E, 0x66)]
