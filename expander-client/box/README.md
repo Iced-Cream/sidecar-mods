@@ -494,7 +494,7 @@ sample puts it into the first free row of the project's SAMPLES bank A, on a pre
 - **About 34 KB of stock's heap** (34,352 bytes less free in the emulator, 2026-12-25; the listing itself is 17,552), taken the
   first time SAMPLES lists the +Drive's root, and kept. With core-ar2 before `core_drive_say` that was at boot already.
 
-**Not there yet**: an emulator pass and a unit run.
+**Emulator, 2026-12-25**: passed, flashed and from the +Drive, a lost link and a restart of the Pi among it. **Not there yet**: a unit run.
 
 ## Test (cloud or PC)
 
