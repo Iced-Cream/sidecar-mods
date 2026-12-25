@@ -23,6 +23,7 @@
 #include "poly.h"
 #include "seq/rng.h"
 #include "seq/rytm_dump.h"
+#include "settings_rec.h"
 #include "ui/remote.h"
 
 extern "C" long long llround(double);
@@ -1382,7 +1383,9 @@ void silence_tick(uint32_t ms) {
 }
 
 // The project's settings (upstream's tracks.txt): the tracks' default poly configs, the record quantise, the pins
-constexpr int kKeySettings = 0x200, kSettingsBytes = 5 + 8 * kRytmTracks;
+constexpr int kKeySettings = settings_rec::kKey, kSettingsBytes = settings_rec::kBytes;
+static_assert(kRytmTracks == settings_rec::kTracks && kMaxVoicesCfg == settings_rec::kMost[0] && kAllocs - 1 == settings_rec::kMost[1] &&
+              kMaxUnison == settings_rec::kMost[2] && kPolyGroups == settings_rec::kMost[5] && kMaxPadOct == settings_rec::kMost[6]);
 void load_settings() {
   uint8_t b[kSettingsBytes];
   quant = 0, pin_extra = 0, pin_seq = true, tracks_dirty = false;
@@ -1633,6 +1636,13 @@ void project() {
 }
 
 bool waiting() { return hold; }
+// A project bundle is to have what is edited: true once nothing is left to save. A pattern the mod will not name has no
+// records to save it to
+bool save_all_now() {
+  if (dirty) save_now = true;
+  if (tracks_dirty) tracks_ms = now_ms() - kSaveMs;
+  return !hold && !sav_pending && !cur_saving && !tracks_dirty && !(dirty && (mcur->item >= 0 || !named_asked));
+}
 bool jobs() {
   // A record that is not in yet, or not taken, leaves its place as it was: nothing more to do this step
   auto moved = [](const store::Pos& was, const store::Pos& now) { return was.track != now.track || was.page != now.page; };

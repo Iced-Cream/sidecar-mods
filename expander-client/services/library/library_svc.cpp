@@ -16,7 +16,6 @@
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
-// Not here yet: a bundle's patterns, kits and songs.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -57,6 +56,9 @@
 //   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
+//   to and from the mod, for a project bundle (bundles.h): 'I' 'G' and 'I' 'N', which item each pattern and kit is
+//   to Play: 'B' 'S'               save what is edited now -> 'B' 'S' bits: 1 not all saved yet, 2 a song take is being recorded
+//   to Play and Modulation: 'B' 'R'   the project's records and songs changed: read them again
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -201,6 +203,7 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
+    if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')

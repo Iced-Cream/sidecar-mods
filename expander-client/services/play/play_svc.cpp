@@ -153,12 +153,24 @@ void from_mod(const uint8_t* d, int n) {
   }
 }
 
+// Library's, for a project bundle: 'B' 'S' saves what is edited now, answered with what is still to come (1: edits, 2: a
+// song take that is being recorded); 'B' 'R' reads the project's records and songs again, which Library wrote
+bool from_library(int who, const uint8_t* d, int n) {
+  if (n != 2 || d[0] != 'B') return false;
+  if (d[1] == 'S') {
+    const uint8_t m[3] = {'B', 'S', (uint8_t)(!seq::save_all_now() | song::recording() << 1)};
+    exb_send(who, EXB_EV_MSG, 0, 0, m, sizeof m, 0);
+  } else if (d[1] == 'R') {
+    seq::project(), song::list_again();
+  }
+  return true;
+}
 void event(const struct exb_event& e) {
   if (page::event(e)) return;
   switch (e.type) {
     case EXB_EV_MSG:
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
-      else pools::message((const uint8_t*)e.data, (int)e.n);
+      else if (!from_library((int)e.a, (const uint8_t*)e.data, (int)e.n)) pools::message((const uint8_t*)e.data, (int)e.n);
       return;
     case EXB_EV_CLOCK:
       return clock_now();

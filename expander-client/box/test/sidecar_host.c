@@ -72,6 +72,8 @@ static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_DEC_40 0x12345u
 #define PL_ATK_0 0x54321u
 #define PL_WORDS(t) sc_words[t]
+/* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
+#define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
@@ -320,6 +322,7 @@ static uint8_t sc_din_b[4096];
 int core_pattern_now(void) { return sc_now; }
 int core_pattern_next(void) { return sc_next; }
 int core_current_pattern(void) { return sc_shown; }
+int core_current_kit(void) { return 0; }                /* (fc_live is only given kit 0) */
 int core_track_speed(int t) { (void)t; return 2; }
 int core_track_step(int t) { return sc_step[t]; }
 void *core_pattern_item(int p) { return (char *)core_current_pattern_item() + (p - sc_shown); }

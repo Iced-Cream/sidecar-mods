@@ -129,6 +129,8 @@ void message(const uint8_t* b, int n);          // the 64's body
 void done(int h, int code, int n);              // EXB_EV_DONE
 void link_lost();
 void tick(uint32_t ms);
+bool recording();                               // a take is being recorded, or its file not whole yet
+void list_again();                              // the takes in the folder changed
 bool idle();                                    // a piece of card work; true: more at once
 uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
 bool command(const char* line, char* out, int cap);   // upstream's console line "song"
@@ -158,6 +160,7 @@ int64_t switch_frame();                      // where the notes of a predicted p
 void rewind();                               // the clock back to the stream's next block, when nothing sounds
 bool behind();                               // frames() is short of the horizon
 bool waiting();                              // the pattern to play is still being read
+bool save_all_now();                         // what is edited, without the usual wait; true: nothing is left to save
 uint16_t pins();                             // the tracks whose notes are Play's
 bool jobs();                                 // one piece of loading or saving; true: more to do
 bool watch();                                // a pinned track's silence is not told yet
