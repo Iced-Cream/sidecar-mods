@@ -195,8 +195,8 @@ def told_src(w, mark=0):  # noqa: F811
 
 def test_chop_hears_its_src_before_the_first_trig(w):  # noqa: F811
     """0.5.3's waveform before the first trig (its test_chop.cpp, test_before_trig)"""
+    w.lib.sc_set_machine(2, SLOTS[CHOP])                             # (which gives the track the machine's first row)
     w.lib.fc_word(2, 10, 5 << 8 | 2 << 5)                            # row 5 of bank C is in the kit
-    w.lib.sc_set_machine(2, SLOTS[CHOP])
     w.sim.run(1000)
     inst = w.lib.sc_req(2, 5)
     assert told_src(w) == [(inst, [(5 << 8 | 2 << 5) >> 1])]
@@ -217,8 +217,8 @@ def test_the_others_hear_theirs_with_the_trig(w):  # noqa: F811
 
 
 def test_a_new_instance_hears_src_again(w):  # noqa: F811
-    w.lib.fc_word(2, 10, 5 << 8)
     w.lib.sc_set_machine(2, SLOTS[CHOP])
+    w.lib.fc_word(2, 10, 5 << 8)
     w.sim.run(1000)
     mark = len(w.box.sent)
     w.lib.sc_told_again()

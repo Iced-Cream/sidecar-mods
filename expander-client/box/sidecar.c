@@ -51,8 +51,9 @@
 enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_DSPS, SC_SAMPLER,
        SC_GRANULAR, SC_LIVEIN, SC_CHOP, SC_MSAMP, SC_USER1, SC_NMACH = SC_USER1 + 5 };
 _Static_assert(SC_ITEMS_SEND_FX == SC_USER1 && SC_ITEMS_TRACK_OUT == SC_USER1 + 1 && SC_ITEMS_PLAY == SC_USER1 + 2 &&
-               SC_ITEMS_LIBRARY == SC_USER1 + 3 && SC_ITEMS_RECORDER == SC_USER1 + 4 && SC_ITEMS_MODULATION == SC_USER1 + 5,
-               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play, Library, RECORDER and Modulation");
+               SC_ITEMS_LIBRARY == SC_USER1 + 3 && SC_ITEMS_RECORDER == SC_USER1 + 4 && SC_ITEMS_MODULATION == SC_USER1 + 5 &&
+               SC_ITEMS_DISPLAY == SC_USER1 + 6,
+               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation and Display");
 _Static_assert(SC_ITEMS_U5 == SC_ITEMS_U1 + 4 && SC_ITEMS_UFX1 == SC_ITEMS_U1 + 5 && SC_ITEMS_UFX4 == SC_ITEMS_U1 + 8 &&
                SC_ITEMS_SIDECAR_PAGE == SC_ITEMS_UFX4 + 1 && SC_ITEMS_COUNT == SC_ITEMS_SIDECAR_PAGE + 1,
                "items.toml ends with U1..U5, UFX1..UFX4 and the web page");
@@ -89,7 +90,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 }
 
 /* Request numbers (decided 2026-12-22): 0..11 the tracks, 12 Play (play.c), 13 Modulation (modulation.c), 14
-   Library, 15 Display (control services, 15 not asked for yet), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
+   Library, 15 Display (display.c; control services), 16 and 17 the send FX, 18..29 each track's TRACK OUT, 30 the
    recorder (recorder.c), 31 and 32 the send FX's user slots, 33 the auto sampler's machine (recorder.c).
    services/common/requests.h has the same numbers for the services. */
 #define TRK_REQ 18
@@ -117,7 +118,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
    send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 and
    their user slots 10 and 11 (sendfx.c);
    the recorder 6, Library 5, Play 4 and Modulation 3, the rest of 0..7 is left for the master, 48 and up for the inserts.
-   The auto sampler's machine takes 40: it goes before any track does. */
+   The auto sampler's machine takes 40: it goes before any track does; Display, 41, before all that sounds. */
 #define SC_RANK_TRACK 16
 
 #include "users.c"
@@ -131,14 +132,12 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #include "params.c"
 static int sc_mine(int m);
 #include "modulation.c"
+#include "display.c"
 extern struct xr_mod sc_xr;
 #include "scene_lock.c"
 #include "status.c"
 
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
-
-/* 15, not asked for yet */
-#define SC_REQ_LATER { .control = XL_NONE, .g_group = XW_NONE14 }
 
 static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */
 static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
@@ -146,7 +145,7 @@ static uint16_t sc_count[XR_TRACKS][SC_NMACH], sc_first[XR_TRACKS][SC_NMACH];
                     .g_first = sc_first[t], .g_group = XW_NONE14 }
 static struct xl_req sc_reqs[SC_NREQS] = { SC_REQ(0), SC_REQ(1), SC_REQ(2), SC_REQ(3), SC_REQ(4), SC_REQ(5),
                                             SC_REQ(6), SC_REQ(7), SC_REQ(8), SC_REQ(9), SC_REQ(10), SC_REQ(11),
-                                            PL_REQ_INIT, MD_REQ_INIT, LIB_REQ_INIT, SC_REQ_LATER,
+                                            PL_REQ_INIT, MD_REQ_INIT, LIB_REQ_INIT, DSP_REQ_INIT,
                                             SFX_REQ_INIT(0), SFX_REQ_INIT(1),
                                             TRK_REQ_INIT(0), TRK_REQ_INIT(1), TRK_REQ_INIT(2), TRK_REQ_INIT(3),
                                             TRK_REQ_INIT(4), TRK_REQ_INIT(5), TRK_REQ_INIT(6), TRK_REQ_INIT(7),
@@ -164,6 +163,7 @@ static void sc_session(struct xl *x, uint8_t mod, int state) {
     usr_closed((state & XL_S_FRESH) != 0);
     rec_closed((state & XL_S_FRESH) != 0);
     md_closed((state & XL_S_FRESH) != 0);
+    dsp_closed((state & XL_S_FRESH) != 0);
   }
 }
 static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
@@ -176,6 +176,7 @@ static void sc_grant(struct xl *x, uint8_t mod, uint8_t req) {
   else if (req == LIB_REQ) usr_grant();
   else if (req == REC_REQ) rec_grant();
   else if (req == MD_REQ) md_grant();
+  else if (req == DSP_REQ) dsp_grant();
   else if (req == SPARE_REQ) spare_grant();
 }
 static int sc_live(struct xl *x, uint8_t mod, int turn) {
@@ -191,7 +192,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;

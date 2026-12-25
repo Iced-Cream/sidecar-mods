@@ -54,7 +54,7 @@
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
-//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor
+//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h

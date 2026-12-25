@@ -39,7 +39,7 @@ SLOTS = [44, 41, 51, 40, 42, 46, 45, 43, 47, 48, 49, 52]     # 0.5.3's slots, in
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE", "DSP SAMPLE", "SAMPLER",
           "GRANULAR", "LIVE IN", "CHOP", "MULTISAMP"]
 USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
-ITEMS = LABELS[:-1] + ["MULTISAMPLE", "SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER", "MODULATION"]   # the machines' services, the mod's other six; then USERS, and the core's own
+ITEMS = LABELS[:-1] + ["MULTISAMPLE", "SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER", "MODULATION", "DISPLAY"]   # the machines' services, the mod's other seven; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i if i < 6 else 20 + i) for i in range(8)]
 BLOBS += [make_blob("render", ins=n, outs=2, cost=2, size=2400 + 50 * i, salt=40 + i) for i, n in enumerate((12, 2, 0, 0))]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
@@ -47,7 +47,8 @@ BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10),
           make_blob("render", ins=37, outs=2, cost=2, size=3100, salt=11),
-          make_blob("control", cost=2, size=3200, salt=12)]
+          make_blob("control", cost=2, size=3200, salt=12),
+          make_blob("control", cost=2, size=3300, salt=13)]
 
 
 def zip_of(index):
@@ -135,6 +136,7 @@ class Box:
             self.lib.pl_tick(None)
             self.lib.rec_tick(None)
             self.lib.md_tick(None)
+            self.lib.dsp_tick(None)
             self.lib.sl_tick(None)
             self.lib.fc_tick()
 

@@ -53,6 +53,7 @@ static struct {
   uint8_t due;                                          /* 'R' 'V' is */
   uint8_t voices, fx;                                   /* what it said */
   uint8_t font;                                         /* the next character of the font */
+  uint8_t track;                                        /* the selected one, as Library was told ('L' 'K', 12 the FX track) */
   uint8_t lit, led[16];
 } rec = { .inst = XW_NONE14, .lib = XW_NONE14, .font = PL_FONT_LAST + 1 };
 
@@ -129,6 +130,7 @@ static void spare_grant(void) {
 static void rec_again(void) {                           /* it is new, or a replay is over */
   rec.due = 1;
   rec.font = PL_FONT_FIRST;
+  rec.track = PL_NONE;
 }
 static void rec_say(void) {
   uint8_t m[5] = { 'R', 'V', 0, 0, fxin_on };
@@ -154,8 +156,13 @@ static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
 }
 static int md_asked(uint8_t code);                       /* modulation.c */
 static void st_by_menu(void);                           /* status.c */
+/* What Library may turn: all of CHOP's, and the knobs that choose a row, which the touchscreen's lists set: SRC, TBL, TBL B, INST */
+static int rec_may_set(int machine, int p) {
+  return machine == SM_CHOP || (p == 0 && (machine == SM_GRANULAR || machine == SM_MSAMP)) ||
+         ((p == 0 || p == 12) && machine == SC_SLOT(SC_WAVETABLE));
+}
 /* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's or Modulation's, from the MENU; Library's is under it, and shows
-   again as it closes. 'P' 'W' track, p, u14: that track's P(p + 1), as if its knob was turned (the RSET of CHOP's editor).
+   again as it closes. 'P' 'W' track, p, u14: that track's P(p + 1), as if its knob was turned (the RSET of CHOP's editor, a row picked on the touchscreen).
    1: it was one of these, from Library */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[80];
@@ -168,7 +175,7 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
     return 1;
   }
   if (n >= 6 && b[0] == 'P' && b[1] == 'W') {
-    if (b[2] < XR_TRACKS && b[3] < 16 && sm_machine(sm_sound(b[2])) == SM_CHOP) xr_set(b[2], b[3], b[4] | b[5] << 7);
+    if (b[2] < XR_TRACKS && b[3] < 16 && rec_may_set(sm_machine(sm_sound(b[2])), b[3])) xr_set(b[2], b[3], b[4] | b[5] << 7);
     return 1;
   }
   if (n >= 3 && b[0] == 'P' && b[1] == 'V') {
@@ -200,6 +207,13 @@ static void rec_closed(int fresh) {
 
 static void st_say(int again);                          /* status.c */
 
+/* the touchscreen's pages show this track's machine */
+static void rec_select(void) {
+  int t = core_current_track();
+  uint8_t m[3] = { 'L', 'K', (uint8_t)t };
+  if (t >= 0 && t <= 12 && t != rec.track && usr_send(m, 3)) rec.track = (uint8_t)t;
+}
+
 /* ev_tick, after trk_tick */
 void rec_tick(void *ctrl);
 void rec_tick(void *ctrl) {
@@ -217,5 +231,6 @@ void rec_tick(void *ctrl) {
   if (lib.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
   st_say(rec.due);
   rec_say();
+  rec_select();
   rec.font = (uint8_t)pp_font(rec.font, usr_send);
 }
