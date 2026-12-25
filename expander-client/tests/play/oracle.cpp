@@ -38,6 +38,10 @@
 #include "ui/ui.h"
 #include "voices.h"
 
+#include "../pi/engine/seqed_pi.h"
+#include "../pi/engine/song_pi.h"
+#include "views.h"
+
 using namespace core;
 
 static int64_t frame;                    // rytm.h's time
@@ -99,16 +103,6 @@ void out(const uint8_t* m, int n) {
   if (m[4] == 0x37) keys = b;
   if (m[4] == 0x3A && b.size() >= 2) asked = b[1];
 }
-struct Kept { int track, pattern; seq::Track t; };
-std::vector<Kept> kept;                  // the undo history, as the Pi's touch editor keeps it
-void undo_save(int r, int p, const seq::Track& t) { kept.push_back({r, p, t}); }
-bool undo_take(int r, int p, seq::Track& t) {
-  for (size_t i = kept.size(); i-- > 0;)
-    if (kept[i].track == r && kept[i].pattern == p) return t = kept[i].t, kept.erase(kept.begin() + (long)i), true;
-  return false;
-}
-void undo_clear() { kept.clear(); }
-const seq::UndoHooks kUndo = {undo_save, undo_take, undo_clear};
 void sx(uint8_t cmd, std::vector<int> body) {
   std::vector<uint8_t> m = {0xF0, 0x7D, 0x52, 0x54, cmd, 1};
   for (int b : body) m.push_back((uint8_t)b);
@@ -124,7 +118,7 @@ std::vector<int> blk4(int64_t frame) {
 void with(std::vector<int>& a, const std::vector<int>& b) { a.insert(a.end(), b.begin(), b.end()); }
 void edit(const std::string& line) {
   char b[900];
-  if (!seq::command(line.c_str(), b, sizeof b) && !arp::command(line.c_str(), b, sizeof b))
+  if (!seqed_pi::Command(line.c_str(), b, sizeof b) && !song::command(line.c_str(), b, sizeof b) && !seq::command(line.c_str(), b, sizeof b) && !arp::command(line.c_str(), b, sizeof b))
     fprintf(stderr, "oracle: not taken: %s\n", line.c_str()), exit(1);
   fprintf(stderr, "%s -> %s\n", line.c_str(), b);
 }
@@ -253,7 +247,8 @@ int main(int argc, char** argv) {
   hooks.to_rytm = out;
   host_fake_time(true, g_us);
   if (!engine_begin()) return 2;
-  seq::set_undo_hooks(&kUndo);
+  seqed_pi::Tick();                      // (the undo history is the touch editor's)
+  song_pi::Want(true);
   ui::remote_rytm_040(true);             // (the Rytm's side as 0.5.3 ships it: DSP SAMPLE's knob A is SMP)
   const uint8_t proj[] = {0xF0, 0x7D, 0x52, 0x54, 0x10, 'O', 'R', 'A', 'C', 'L', 'E', 0xF7};
   engine_sysex(proj, sizeof proj);
@@ -312,7 +307,7 @@ int main(int argc, char** argv) {
       std::string w;
       in >> w;
       int a = 0, b = 0;
-      if (w == "edit") {
+      if (w == "edit" || w == "touch") {
         std::getline(in, w);
         edit(w.substr(1));
       } else if (w == "play") {
@@ -378,6 +373,16 @@ int main(int argc, char** argv) {
       } else if (w == "turn") {
         in >> a >> b;
         sx(0x32, {a, b + 64, func});
+      } else if (w == "view") {      // <seq|song> <name>: what the touchscreen's page shows
+        static sidecar_seq_view_t sv;
+        static sidecar_song_view_t gv;
+        static unsigned sn = 0, gn = 0;
+        std::string name;
+        in >> w >> name;
+        seqed_pi::View(&sv, &sn), song_pi::View(&gv, &gn);
+        printf("%lld view %s %s ", (long long)h, w.c_str(), name.c_str());
+        w == "seq" ? print_seq(&sv, seqed_pi::Playhead()) : print_song(&gv);
+        printf("\n");
       } else if (w == "shot") {
         in >> w;
         shot(w);
@@ -429,6 +434,7 @@ int main(int argc, char** argv) {
     if (h % 48 == 0) ui::remote_tick((uint32_t)now_ms());
     if (int to = asked; to >= 0) asked = -1, trig_leds.clear(), func &= to != 0, sx(0x30, {0, to, 0});
     if (h % 48 == 0 && rytm_there) song::tick((uint32_t)now_ms());
+    if (h % 48 == 0) seqed_pi::Tick(), song_pi::Tick();
     if (h % 480 == 0) idle_save(), seq::idle();
     if (h % 48 == 0 && rytm_there) idle_save();
     seq::pre_block();

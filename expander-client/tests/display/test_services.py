@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The touchscreen app beside the services that fill its pages, as the client mod starts them (requests 12 to 15), on the
+expander runtime itself: a finger on the simulated display, the line its key makes, what the service does with it, and the
+page that shows it. What a view holds is compared with upstream's elsewhere (../play/check_touch.py, ...). Run by
+`make test-display` in ../../services."""
+import os
+from pathlib import Path
+
+import pytest
+
+import test_loop
+import test_runtime
+from sim.box import Mod, ModReq
+from test_runtime import CODEC, DISPLAY, LINE, SHOW, K, colours, lib
+
+BUILD = Path(os.environ["DISPLAY_EXB"]).parent
+PLAY = 12
+NAMES = {PLAY: "PLAY", DISPLAY: "DISPLAY"}
+SEQ, SONG = 4, 10
+
+
+class Bench(test_runtime.Bench):
+    def __init__(self, card, voices=(0x48,)):
+        self.size = (800, 480)
+        lib().rt_test_loop_display(*self.size, 60), lib().rt_test_loop_full(64 << 20)   # with every service
+        self.sim = test_loop.Sim()
+        self.pi = test_loop.LoopPi(self.sim, 1, split=True, card=card)
+        link = test_loop.Link(self.sim, CODEC)
+        self.pi.attach(link)
+        blobs = [(K.BLOB, n, (BUILD / f"{n.lower()}.exb").read_bytes(), 1) for n in NAMES.values()]
+        self.mods = [Mod(4, items=blobs, requests=[ModReq(r, [], control=n) for r, n in NAMES.items()])]
+        self.box = test_loop.Box(self.sim, CODEC, link, box_id=0x2000, profile=self.profile(None),
+                                 mods=[test_loop.thru_mod()] + self.mods, seed=20)
+        self.box.boot()
+        assert self.sim.until(lambda: all(r in self.mods[0].grants for r in NAMES), 200_000), [i.code for i in self.mods[0].items]
+        self.sim.run(300)
+        self.tell(PLAY, 0x33, 1, *voices, *[0x7F] * (12 - len(voices)))
+        self.send(SHOW, 1, 0)
+        self.sim.run(300)
+
+    def tell(self, service, *data, ms=50):
+        self.box.send("MSG", inst=self.mods[0].grants[service].control, stamp=CODEC.const["NONE14"], data=bytes(data))
+        self.sim.run(ms)
+
+    def ask(self, service, line, ms=200):
+        """The service's answer to a line from the mod."""
+        n = len(self.mods[0].msgs)
+        self.tell(service, LINE, 1, *line.encode(), ms=ms)
+        return [bytes(m[2:]).decode() for _, m in self.mods[0].msgs[n:] if m[0] == LINE][-1]
+
+
+@pytest.fixture
+def bench(tmp_path):
+    made = []
+
+    def make(**kw):
+        made.append(Bench(tmp_path, **kw))
+        return made[-1]
+
+    yield make
+    for b in made:
+        assert b["long"] == b["ended"] == 0
+        b.pi.close()
+    lib().rt_test_loop_display(0, 0, 0), lib().rt_test_loop_full(0)
+
+
+def test_a_finger_sets_a_note_and_both_sides_take_it_back(bench):
+    b = bench()
+    empty = b.page(SEQ, 1500)
+    b.ask(PLAY, "seq=track:1:on")
+    b.sim.run(1500)
+    track = b.picture()
+    assert track != empty
+    said = b.lines()
+    b.tap(200, 200)                                             # the grid, step 9
+    b.sim.run(1500)
+    note = b.picture()
+    assert note != track and b.lines() == said                  # the line went to Play, none to the mod
+    b.tap(590, 455)                                             # UNDO on the display
+    b.sim.run(4000)
+    undone = b.picture()
+    assert undone not in (note, track)                          # (REDO is lit now)
+    b.tap(665, 455)                                             # REDO
+    b.sim.run(4000)
+    assert b.picture() != undone
+    assert "undo T1 (0 left)" in b.ask(PLAY, "seqed=undo:0")
+    b.sim.run(4000)
+    assert b.picture() == undone
+
+
+def test_the_play_head_moves_and_a_take_is_armed_with_a_finger(bench):
+    b = bench()
+    b.ask(PLAY, "seq=track:1:on")
+    b.page(SEQ, 1500)
+    b.box.send("TRANSPORT", stamp=CODEC.const["NONE14"], state=1, starts=1, tempo=1200)
+    seen = set()
+    for step in range(12):
+        if step % 4 == 0:
+            b.box.send("CLOCK", stamp=CODEC.const["NONE14"], step=step)
+        b.sim.run(125)
+        seen.add(tuple(b.picture()))
+    assert len(seen) > 8
+    b.box.send("TRANSPORT", stamp=CODEC.const["NONE14"], state=0, starts=1, tempo=1200)
+    idle = b.page(SONG, 1500)
+    b.tap(40, 455)                                              # ARM
+    b.sim.run(500)
+    assert b.picture() != idle and "arming take-001" in b.ask(PLAY, "song")
+
+
+def test_the_rytm_s_track_and_trig_turns_the_display_to_seq(bench):
+    b = bench()
+    b.ask(PLAY, "seq=track:1:on")
+    home = b.page(0, 1500)
+    b.tell(PLAY, 0x30, 1, 0x10, 1, 0, ms=1500)                  # TRK + TRIG of track 1
+    assert b.picture() != home
+    b.sim.run(4000)
+    assert b.picture() == b.page(SEQ, 1500)
+
+
+def test_a_display_made_again_gets_every_view_again(bench):
+    b = bench()
+    b.ask(PLAY, "seq=track:1:on")
+    b.ask(PLAY, "seqed=add:0:4:60:0:100:96")
+    b.sim.run(4000)
+    page = b.page(SEQ, 5000)
+    b.mods[0].release(DISPLAY)
+    b.sim.run(500)
+    request = b.mods[0].requests[-1]
+    request.on = True
+    b.box.ask(b.mods[0], request)
+    assert b.sim.until(lambda: DISPLAY in b.mods[0].grants, 20_000)
+    b.page(SEQ, 5000)
+    assert b.picture() == page

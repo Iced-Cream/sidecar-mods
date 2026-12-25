@@ -1,0 +1,19 @@
+--- a/pi/ui/seq_touch.cpp
++++ b/pi/ui/seq_touch.cpp
+@@ -23,13 +23,13 @@
+   unsigned age;
+   Track t;
+ };
+-Entry* g_e = nullptr;   // 2 x kUndo, allocated at the first edit
++Entry* g_e = nullptr;   // 2 x kUndo, at the first edit
++alignas(Entry) unsigned char g_mem[2 * kUndo * sizeof(Entry)];   // (the port: a service allocates nothing once it runs)
+ unsigned g_age = 0;
+ 
+ bool pool() {
+   if (!g_e) {
+-    g_e = new Entry[2 * kUndo];
+-    if (!g_e) return false;
++    g_e = (Entry*)(void*)g_mem;
+     for (int i = 0; i < 2 * kUndo; ++i) g_e[i].kind = kFree;
+   }
+   return true;

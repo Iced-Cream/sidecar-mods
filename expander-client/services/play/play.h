@@ -116,6 +116,7 @@ void to_box(const uint8_t* m, int n);           // a stock SysEx for the box's o
 
 // ---- song.cpp: SONG (upstream's song.h has the take, the replay and the undo)
 namespace song {
+struct Take;
 constexpr size_t kBytes = 5u << 20;             // its memory, out of the instance's
 void begin(void* mem);                          // the first step: everything from the start
 void stepped(uint32_t ms);                      // a step begins
@@ -135,7 +136,18 @@ bool idle();                                    // a piece of card work; true: m
 uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
 bool command(const char* line, char* out, int cap);   // upstream's console line "song"
 void show();                                    // its page is asked for
+const Take* shown(uint32_t* gen);               // the take recorded or loaded (null: none); *gen is another when it changed
 }  // namespace song
+
+// ---- touch.cpp: the touchscreen's SEQ and SONG pages (Display, ../display/)
+namespace touch {
+void reset();
+bool command(const char* line, char* out, int cap);   // "seqed=...": the SEQ page's edits
+bool from(int inst);                            // Display is that instance
+void message(const uint8_t* d, int n);          // ... and this its message
+void tick(uint32_t ms, bool (*time_left)(uint32_t us));
+uint32_t wake_us();                             // the next step at the latest, 0 nothing is due
+}  // namespace touch
 
 // ---- live.cpp
 namespace live {

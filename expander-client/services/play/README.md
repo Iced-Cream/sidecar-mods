@@ -30,6 +30,8 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `fill_page.cpp`, `fill_draw.cpp` | the FILL page: upstream's page code in the step (keys, targets, jobs), and its picture in `draw()` |
 | `pool_rows.cpp`, `fill_names.cpp` | the names FILL shows: the pool's rows, as Library sends them, and the built-in models and presets |
 | `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
+| `touch.cpp`, `song_lanes.h` | the touchscreen's SEQ and SONG pages: upstream's `seqed_pi.cpp` and `song_pi.cpp`, what the two views hold, when they go and `seqed=`'s commands; and SONG's lanes, built in pieces |
+| `../../upstream/pi/ui/seq_touch.*` | upstream's undo and redo of a pattern's edits, which its page on the Rytm and the touchscreen share |
 | `labels.cpp` | the names of P1..P16 on the lock pages, a machine at a time |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
 | `play_svc.cpp` | the runtime's side: events, clock, how much a step does, wakes |
@@ -96,6 +98,8 @@ From the mod:
 | `64` | `02 <24 sends> <12 knobs> <route>` | the send FX as the box has them, on every change |
 | `64` | `04` | asks for SONG's state again |
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>`; SONG's commands below |
+| `60` from Display | text | what a finger did on the touchscreen: `seqed=`, `seq=` and `song=` lines. Its answers go to the runtime's log |
+| `74` from Display | `dpy::Wants` | which views it wants, and the page that shows |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
 Rytm's trig), `45` (an arpeggiator edit), each as upstream's; `66 01 <12 counts>` (how many instances
@@ -166,6 +170,9 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   - Opened before Library has sent the pool's rows, it sets its targets again once they are there.
   - The note under a job's result may go up to one picture earlier than upstream's: upstream counts its 2.5 seconds from
     the next picture, Play from the job's end.
+- **The touchscreen's views** (SEQ, SONG and the play head) go to Display in pieces, 1000 bytes a step at most. A view is read
+  and compared a track or a stretch of a take a step, so a take of 65536 events takes some 30 steps where upstream does it
+  in one go. The open page of the pattern (`edit_page`) is always the current one; upstream sends it with the next edit.
 - **LATENCY** (knob F) shows the clock's lead and does not turn: the runtime has it (decided 2026-12-21).
 - **A pattern still being read** takes no edits.
 - **Lock pages of the send FX and of the INSERT chain** show the knobs of a slot that is off: Play does not know what those
@@ -190,6 +197,8 @@ with `exb_lock` (main from 2026-12-21). FILL and SONG need one with `exb_box_mid
 | four full tracks | 10 us | 30 us | 55 us | 96 to 158 us (PLAY) |
 | four full tracks on the MIDI machine | 8 us | 35 us | 66 us | 108 us |
 | SONG: a take, its replay and undo, and a take of 65536 events read | 3 us | 18 us | 20 us | 141 us (the first step) |
+| four tracks play, the touchscreen's SEQ page open, 60 edits with a finger | 2 us | 6 us | 44 us | 125 us (PLAY) |
+| SONG's page on the touchscreen while a take of 3000 events is recorded | 2 us | 22 us | 41 us | 139 us (the first step) |
 | four full tracks, the SEQ page open: locks turned, then all 256 notes in NOTE EDIT | 8 us | 28 us | 71 us | 140 to 160 us |
 
 A full track has 64 steps at 187.5 BPM, each with 4 notes and 8 locks, sliding, and ratchets on every other. The budget
@@ -202,7 +211,6 @@ cases do.
 
 ## Not here
 
-- **SONG's lanes** on the Display: Play does not send them yet.
 - **On FILL's page**: the targets of a user slot's machine (user slots are not here yet, such a track has VELOCITY
   only), a project's own JUNO and DX7 presets (the built-in names show; Library has them, `'P' 'N'` lists 3 and 4), FROM and TO set from the Rytm's last quick load,
   and the console's `fill=`. The samples a fill names are not loaded ahead, as upstream does after one: a voice loads its

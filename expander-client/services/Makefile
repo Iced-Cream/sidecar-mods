@@ -86,9 +86,10 @@ library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
   seq/xcmd.cpp seq/lockfill.cpp seq/filltargets.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) $(ENG)/Plaits/plaits/resources.cc
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp \
+  $(ENG)/Plaits/plaits/resources.cc
 # (of Plaits' tables only the FM presets' banks are reached: what is not is left out)
-play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I../upstream/pi/ui -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
   -ffunction-sections -fdata-sections -Wl,--gc-sections
 play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
@@ -212,10 +213,10 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	  $(OV)/runtime/exb_names.c -lm
 
 # The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
-build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h $(LOADER) $(OV)/stamp
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h ../tests/play/views.h $(LOADER) $(OV)/stamp
 	@mkdir -p $(dir $@) $(OV)/runtime
 	cd $(OV) && python3 tools/exb.py write
-	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
+	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I../upstream/pi/ui \
 	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 
 # MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
@@ -243,8 +244,17 @@ test: all build/aarch64/run_service
 	python3 ../tests/refs/check_user_fx.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_trackout.py --qemu $(QEMU) --build build
 
+# SONG's lanes in pieces against upstream's in one go (../tests/play/lanes_check.cpp)
+build/host/lanes_check: ../tests/play/lanes_check.cpp play/song_lanes.h $(wildcard ../upstream/core/song/*)
+	@mkdir -p build/host
+	$(HOST_CXX) -std=c++17 -O2 $(filter -I% -D%,$(play_FLAGS)) -ffunction-sections -Wl,--gc-sections -o $@ $< \
+	  $(addprefix ../upstream/core/song/,replay.cpp model.cpp)
+
 # Play against upstream's sequencer (../tests/play/README.md)
-test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb build/host/lanes_check
+	build/host/lanes_check
+	python3 ../tests/play/check_touch.py
+	python3 ../tests/play/check_touch.py --target aarch64
 	python3 ../tests/play/check_play.py
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
@@ -260,13 +270,13 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) bui
 SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
 TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
   FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
-test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) build/host/play.exb
 	+$(TWIN) fetch
 	+$(TWIN) OUT=$(abspath build/host/twin)
 	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
-	DISPLAY_EXB=$(abspath build/host/display.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py
+	DISPLAY_EXB=$(abspath build/host/display.exb) EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=128 PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py
 
 .PHONY: all sizes test test-play test-modulation test-display
 

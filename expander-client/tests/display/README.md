@@ -37,5 +37,9 @@ The service proper on expander-runtime's C build, over its simulated wire and a 
 up, pages by the mod and by a finger, a key's line to the mod, settings kept on the card, two instances, the screen saver,
 displays of other sizes.
 
-Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Play, Modulation and
-Library, which do not send them yet.
+## With the services beside it (`test_services.py`)
+
+The real Play and Display on the same runtime: a finger sets a note on the SEQ page and takes it back, the play head moves,
+SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again.
+
+Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Modulation and Library.
