@@ -10,12 +10,17 @@
 //   loaded  a sample into the first free row of SAMPLES bank A, a preset into the project's list. One a step, once the lists are in.
 //
 // Messages, from and to the mod (little endian; text as it is):
-//   'P' 'D' u16 folder, u32 sum                 what is in this folder, 0 the first one? sum: what the asker has of it, 0 nothing.
-//                                               The last question counts
-//   -> 'P' 'D' u16 folder, u32 sum, u16 total, u16 parent, u16 first, then entries: u16 id, u16 check, u32 size, its name's
-//      length, its name. Pieces in order until `total` entries went; total 0xFFFF: the asker has it already.
-//      parent 0xFFFF: none. id: bit 15 a folder, the rest its number, 1..1022; a file's place in the index, or a preset's row
+//   'P' 'D' u16 folder, u32 sum, u32 key        what is in this folder, 0 the first one? sum: what the asker has of it, 0 nothing.
+//                                               key: the folder's, 0 not known. The last question counts
+//   -> 'P' 'D' u16 folder, u32 sum, u16 total, u16 parent, u16 first, u32 the parent's key, then entries: u16 id, u16 check,
+//      u32 size (a folder's: its key), its name's length, its name. Pieces in order until `total` entries went; total 0xFFFF:
+//      the asker has it already. parent 0xFFFF: none. id: bit 15 a folder, the rest its number, 1..1022; a file's place in the
+//      index, or a preset's row
 //   'P' 'L' u16 folder, u16 id, u16 check       LOAD TO PROJ on that entry. check: so that an old listing loads no other file
+//
+// Numbers are one instance's, keys (card::key_of the path) are every instance's: a browser that stood in a folder when the Pi
+// started again asks with the old number and the key, and gets the same folder under that number. A folder that is not on the
+// card any more is answered as the first one, with no parent.
 #pragma once
 #include "index.h"
 #include "pools.h"
@@ -48,6 +53,7 @@ struct Browser {
   State st;
   uint16_t folder, parent;             // the one asked for
   uint32_t has, sum;                   // the asker's sum, this one's
+  uint32_t key, up_key;                // the asker's for the folder, the parent's
   uint32_t gen;                        // the index's as this listing began
   int looked, n, sent;
   uint64_t send_at;
@@ -62,6 +68,7 @@ struct Browser {
   int number(const char* path);        // -1: no number left
   int preset_folder(const char* path) const;
   uint16_t up(const char* path);
+  void find();
   void make();
   void put(uint16_t x);
   const char* path_of(uint16_t x) const { return x & kFolder ? idx->folder[x & ~kFolder] : idx->f[x].path; }

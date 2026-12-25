@@ -7,7 +7,7 @@
 #                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
 # EXPANDER_CORE is an expander-core checkout with P9 to P16 of a machine (0.14.0), RUNTIME expander-runtime at the commit its
-# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close and CORE_MACHINE_SHARE).
+# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close, CORE_MACHINE_SHARE and core_drive_say).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
 ELEK ?= ../../../../elekloader/elekloader/sdk/include

@@ -32,11 +32,12 @@ def pieces(msgs):
     """The mod's half: the last whole listing of these messages, or None."""
     got, now = None, None
     for m in (m for m in msgs if m[:2] == b"PD"):
-        folder, digest, total, parent, first = struct.unpack_from("<HIHHH", m, 2)
+        folder, digest, total, parent, first, up = struct.unpack_from("<HIHHHI", m, 2)
         if first == 0:
             now = Listing(folder, total, parent, digest, [])
+            now.up = up
         assert (now.folder, now.sum, now.total, now.parent, len(now.rows)) == (folder, digest, total, parent, first)
-        k = 14
+        k = 18
         while k < len(m):
             i, check, size, z = struct.unpack_from("<HHIB", m, k)
             now.rows.append((i, check, size, m[k + 9:k + 9 + z].decode("ascii")))
@@ -46,8 +47,8 @@ def pieces(msgs):
     return got
 
 
-def ask(x, folder=0, digest=0, ms=400):
-    return pieces(x.tell(b"PD" + struct.pack("<HI", folder, digest), ms))
+def ask(x, folder=0, digest=0, ms=400, key=0):
+    return pieces(x.tell(b"PD" + struct.pack("<HII", folder, digest, key), ms))
 
 
 def load(x, at, *names, ms=60):
@@ -105,8 +106,7 @@ def test_what_the_mod_has_already_is_not_sent_again(x):
     assert new.names == ["/amb", "/Kits", "b", "kick", "late", "Snare"] and new.sum != top.sum
 
 
-def test_a_folder_that_is_gone_or_unknown_is_empty(x):
-    assert (ask(x, 1000).rows, ask(x, 1000).parent) == ([], 0)
+def test_a_folder_that_is_gone_is_empty(x):
     assert ask(x, 5000).rows == []
     top = ask(x)
     kits = ask(x, top.number("Kits"))
@@ -137,7 +137,7 @@ def test_the_last_question_counts_and_an_early_one_waits(tmp_path):
     x.indexed()
     top = ask(x)
     x.pool("lib=rescan")
-    got = x.tell(b"PD" + struct.pack("<HI", 0, 0), 0) + x.tell(b"PD" + struct.pack("<HI", top.number("Kits"), 0), 3000)
+    got = x.tell(b"PD" + struct.pack("<HII", 0, 0, 0), 0) + x.tell(b"PD" + struct.pack("<HII", top.number("Kits"), 0, 0), 3000)
     assert pieces(got).names == ["one"]
 
 
@@ -187,6 +187,43 @@ def test_loads_wait_for_the_project(x, ms):
     assert rows(x) == []
 
 
+# ---- another instance, after a restart of the Pi: the asker has the numbers and keys of the one before
+def again(x):
+    return opened(x.dir)
+
+
+def test_an_open_folder_is_the_same_one_after_a_restart(x):
+    top = ask(x)
+    kits = ask(x, top.number("Kits"), key=top.row("Kits")[2])
+    deep = ask(x, kits.number("808"), key=kits.row("808")[2])
+    y = again(x)
+    got = ask(y, deep.folder, key=kits.row("808")[2])                 # the first question of all
+    assert (got.names, got.folder) == (["deep"], deep.folder)
+    up = ask(y, got.parent, key=got.up)
+    assert up.names == ["/808", "one"] and up.parent == 0
+    load(y, got, "deep")
+    assert "deep" in [r[2] for r in rows(y)]
+
+
+def test_a_number_that_was_another_folders(x):
+    top = ask(x)
+    key = {n: top.row(n)[2] for n in ("Kits", "amb")}
+    f = top.number("amb")                                             # the asker's for Kits, this instance's for amb
+    assert ask(x, f, key=key["Kits"]).names == ["/808", "one"]
+    assert ask(x, f, key=key["amb"]).names == ["x"]
+    assert ask(x, ask(x).number("amb"), key=key["amb"]).names == ["x"]
+
+
+@pytest.mark.parametrize("key", [0, 0x12345678])
+def test_a_folder_no_longer_there_after_a_restart_is_the_first_one(x, key):
+    top = ask(x)
+    got = ask(x, 1000, key=key)
+    assert (got.names, got.parent, got.folder) == (top.names, NONE16, 1000)
+    load(x, got, "kick")
+    assert "kick" in [r[2] for r in rows(x)]
+    assert ask(x, got.number("Kits"), key=got.row("Kits")[2]).names == ["/808", "one"]
+
+
 # ---- the presets
 @pytest.fixture
 def p(tmp_path):
@@ -215,6 +252,15 @@ def test_the_cards_presets_are_folders_too(p):
     dx = ask(p, top.number("DX7"))
     mine = ask(p, dx.number(dx.names[0][1:]))
     assert len(mine.rows) == 32 and mine.names[:2] == ["V1-0", "V1-1"] and mine.rows[0][2] == 128
+
+
+def test_a_preset_folder_after_a_restart(p):
+    juno = ask(p, ask(p).number("JUNO"))
+    y = again(p)
+    y.w.run(1500)
+    got = ask(y, juno.number("Set"), key=juno.row("Set")[2])
+    assert got.names == ["/Bass"]
+    assert ask(y, got.parent, key=got.up).names == juno.names
 
 
 def test_loading_presets(p):

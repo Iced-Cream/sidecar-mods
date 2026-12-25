@@ -10,7 +10,7 @@ import pytest
 
 import test_client as tc
 from test_client import CORE, NONE14, blk
-from test_play_live import installed, scale, w, why  # noqa: F401  (it skips the module where there is no runtime)
+from test_play_live import DESC, installed, rtloop, scale, w, why  # noqa: F401  (it skips the module where there is no runtime)
 from test_users_live import LOUD, QUIET, SD, SD_VOICE, asks
 
 POOL = CORE / "services" / "build" / "host" / "boxpool.exb"
@@ -43,6 +43,8 @@ def pool(monkeypatch, tmp_path):
     with wave.open(str(folder / "steps.wav"), "wb") as f:         # sixteen tones, one each of CHOP's slices (no map: 1/16 each)
         f.setparams((1, 2, RATE, 0, "NONE", ""))
         f.writeframes(array.array("h", (round(16000 * math.sin(2 * math.pi * tone(n // SLICE) * n / RATE)) for n in range(16 * SLICE))).tobytes())
+    (folder / "Kits" / "808").mkdir(parents=True)
+    (folder / "Kits" / "808" / "deep.wav").write_bytes((folder / "steps.wav").read_bytes())
     (folder / "keys.sfz").write_text("<region> sample=tone.wav lokey=0 hikey=127 pitch_keycenter=60\n")
     for name, (seconds, hz) in FILES.items():
         with wave.open(str(folder / f"{name}.wav"), "wb") as f:
@@ -272,9 +274,35 @@ def browser(w, folder):
 
 def test_load_to_proj_in_the_rytms_browser_fills_a_row_that_plays(w):
     top = browser(w, 0)
-    assert list(top) == ["high", "long", "steps", "tone"] and top["tone"][1:] == (44 + 2 * RATE, -1)
+    assert list(top) == ["Kits", "high", "long", "steps", "tone"] and top["tone"][1:] == (44 + 2 * RATE, -1)
     assert w.lib.sc_drive_load(0, top["tone"][0]) == 1
     w.sim.run(1500)
     machine(w, DSPS, 1)
     out = hit(w, 1, 1600)
     assert loud(out)[SD_VOICE] > LOUD and pitch(out[SD_VOICE]) == pytest.approx(HZ, rel=0.01), why(w)
+
+
+def pi_again(w):
+    """the Pi with its card, started again"""
+    w.link.cut()
+    w.sim.run(20)                                                 # what was under way
+    w.sim._ends.remove(w.pi)
+    w.pi.close()
+    w.sim.run(15_000)                                             # the box notices
+    w.link.mend()
+    w.pi = rtloop.LoopPi(w.sim, 1, ins=len(DESC["in"]), outs=len(DESC["out"]), card=w.card)
+    w.pi.attach(w.link)
+
+
+def test_a_subfolder_open_while_the_pi_starts_again_comes_back_by_itself(w):
+    kits = browser(w, 0)["Kits"][2]
+    deep = browser(w, kits)["808"][2]
+    was = browser(w, deep)
+    assert list(was) == ["deep"] and w.lib.sc_drive_parent(deep) == kits
+    pi_again(w)
+    assert browser(w, deep) == was and w.lib.sc_drive_load(deep, 0) == 0
+    assert w.sim.until(lambda: w.lib.sc_library() == NONE14, 90_000), why(w)
+    assert w.sim.until(lambda: w.lib.sc_drive_load(deep, 0) == 1, 90_000), why(w)
+    assert browser(w, deep) == was
+    up = w.lib.sc_drive_parent(deep)
+    assert list(browser(w, up)) == ["808"] and w.lib.sc_drive_parent(up) == 0
