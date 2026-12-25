@@ -25,6 +25,19 @@ def wav(pcm, rate=48000):
     return b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, 2 * rate, 2, 16) + b"data" + struct.pack("<I", len(data)) + data
 
 
+class Heard(list):
+    """The mod's messages; which item a project bundle's patterns and kits are ('I' 'G', box/names.c) is answered: none has one."""
+    def __init__(self, bench):
+        super().__init__(bench.mods[0].msgs)
+        self.bench = bench
+
+    def append(self, m):
+        super().append(m)
+        if m[1][:2] == b"IG":
+            self.bench.box.send("MSG", inst=self.bench.mods[0].grants[LIBRARY].control, stamp=NONE,
+                                data=b"IN" + bytes(m[1][2:4]) + struct.pack("<H", 0x7F7F) * 8)
+
+
 class Bench(test_services.Bench):
     names = {LIBRARY: "LIBRARY", DISPLAY: "DISPLAY"}
 
@@ -39,6 +52,7 @@ class Bench(test_services.Bench):
                                               for n, lo, hi, root in (("kick", 24, 59, 48), ("snare", 60, 96, 72), ("hits", 60, 96, 72))))
         self.card = card
         super().__init__(card)
+        self.mods[0].msgs = Heard(self)
         assert self.sim.until(lambda: all(t in self.mods[0].grants for t in (*range(len(TRACKS)), RECORDER)), 20_000)
         self.box.set_project(0x11, "ONE", count=0, why=0)
         self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x30, *[0x7F] * 4, 0, 0, 0, 0, 0, 0, 0, 0, 0)
