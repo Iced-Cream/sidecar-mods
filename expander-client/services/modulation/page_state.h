@@ -3,7 +3,7 @@
 // own state: upstream core/lfo.cpp's names and the order of its lists, and of core/mod's what the pages call. Included at the
 // end of modulation_svc.cpp, which has the state.
 //
-// Different from upstream: TGT lists only what the port's LFOs move (Mod::moves), so the lists grow with the services. A
+// Different from upstream: TGT lists only what the port's LFOs move (Mod::offers), so the sends are not in it, nor an insert the box has not. A
 // target another way set, by a console line or in a kit, still shows. A voice's P is unused ("-") where its service calls it
 // "P<n>", which is how the services name those the machine has no label for, and on a voice that plays no machine.
 #pragma once
@@ -160,7 +160,7 @@ bool target_step(Settings* s, int d) {
   const int was = at, dir = d < 0 ? -1 : 1;
   for (int n = d < 0 ? -d : d; n > 0; --n) {
     int to = at + dir;
-    while (to > 0 && to < kTRt && !Mod::moves(mod::kind_of(lfo_tid(to, 0)))) to += dir;
+    while (to > 0 && to < kTRt && !it->offers(lfo_tid(to, 0))) to += dir;
     if (to < 0 || to >= kTRt) break;
     at = to;
   }

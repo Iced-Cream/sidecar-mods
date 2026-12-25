@@ -17,8 +17,11 @@
  *                      nothing), 4 its macros are muted (FUNC + QPER). 0026's report: from the audio interrupt, on a
  *                      change, at most one each 8 ms. The knob goes on moving its macros as stock has it.
  *
- * Its answers to console lines (60) come here when the mod sent the line, which it does not yet. Not here either: the
- * notes of the Rytm's own tracks ('N', for the send FX's LFOs).
+ *   'N' 0 100          a track with a machine of the Rytm's own trigs, for the LFOs of the send FX on TRIG, which any track of the
+ *                      Rytm starts again: from the audio interrupt, once a block however many trig. Only while the service
+ *                      wants it ('N' 1 0, 'N' 0 0 from it). It hears of the trigs of Sidecar's machines from the runtime.
+ *
+ * Its answers to console lines (60) come here when the mod sent the line, which it does not yet.
  */
 #define MD_REQ 13
 #define MD_RANK 3                                       /* Q33: shed after Play */
@@ -33,6 +36,7 @@
 #define MD_QP_POS (*(const volatile uint32_t *)0x42f9210cu)     /* 0..255, never cleared; 0 until the panel first sends */
 #define MD_QP_STAMP (*(const volatile uint32_t *)0x42f92110u)   /* its last message's time */
 #define MD_QP_MUTED (*(const volatile uint32_t *)0x8000ed74u)   /* the kit's, copied each block */
+#define MD_TRIG(t) (((const volatile int32_t *)0x8000e508u)[t] == 1)   /* track t trigs this block (expander-core's XR_TRIG) */
 #endif
 extern struct xb_decl sc_decl;
 static struct xl_req sc_reqs[];
@@ -52,6 +56,8 @@ static struct {                                         /* the audio interrupt's
   uint8_t init, moved;
   volatile uint8_t again;                               /* to be said, changed or not */
 } md_qp;
+static volatile uint8_t md_notes;                       /* the service wants 'N' */
+static uint8_t md_hit;                                  /* the audio interrupt's: one to be sent */
 
 static int md_send(const uint8_t *d, int n) {
   uint8_t out[80];
@@ -74,6 +80,7 @@ static void md_grant(void) {
   uint16_t inst = r->st & XL_REQ_GRANTED ? r->g_control : XW_NONE14;
   if (inst == md.inst && (r->g_flags & 1)) return;
   md_gone();
+  md_notes = 0;
   md.inst = md_page.inst = inst;
   prm_lost();
   md_again();
@@ -92,6 +99,7 @@ static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
   if (!md_mine(inst)) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (sl_msg(b, n)) return 1;
+  if (n >= 2 && b[0] == 'N') { md_notes = b[1] == 1; return 1; }
   if (n < 3 || b[0] != 0x34) return 1;
   md.lit = b[2] == 1 && n >= 19;
   for (k = 0; md.lit && k < 16; k++) md.led[k] = b[3 + k];
@@ -156,6 +164,16 @@ void md_leds(void) {                                    /* after pl_leds: SEQ mo
   for (k = 0; k < 16; k++) core_led(CORE_LED_TRIG(k), md.led[k]);
 }
 
+/* --- the trigs of the Rytm's own machines ------------------------------------------------------------------------------------- */
+
+static void md_trigs(void) {                            /* the audio interrupt, each block */
+  static const uint8_t m[3] = { 'N', 0, 100 };
+  int t;
+  if (!md_notes) { md_hit = 0; return; }
+  for (t = 0; t < 12; t++) md_hit |= MD_TRIG(t) && md.told[1 + t] != PL_NONE;
+  if (md_hit && md_send(m, 3)) md_hit = 0;              /* refused: with the next block */
+}
+
 /* --- the QUICK PERF knob ------------------------------------------------------------------------------------------------------ */
 
 /* ev_param_block (the audio interrupt): the newest position when its time comes; the last is never left out */
@@ -164,6 +182,7 @@ void md_block(uint32_t pre) {
   uint32_t pos, now;
   uint8_t m[4];
   if (!pre) return;
+  md_trigs();
   pos = MD_QP_POS;
   if (!md_qp.init) { md_qp.init = 1; md_qp.pos0 = pos; md_qp.stamp0 = MD_QP_STAMP; md_qp.moved = pos != 0; }
   if (!md_qp.moved && (pos != md_qp.pos0 || MD_QP_STAMP != md_qp.stamp0)) md_qp.moved = 1;
