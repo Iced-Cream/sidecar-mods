@@ -6,7 +6,8 @@
 // scale, plus the offset. The runtime's own part, a note's first frame among it, is tested there and in test_runtime.py.
 //   run_modulation SERVICE.exb SCENARIO    the lines trace_053 writes; to stderr the most calls and the longest step
 // More lines than trace_053's: list VOICE MASK (the stepped parameters), say HEX (a message, its answer printed),
-// want PICKING (Display, as instance 400, wants the XY page from here on; "view" prints what it has of it),
+// want PICKING (Display, as instance 400, wants the XY page from here on; "view" prints what it has of it), mwant TOP
+// (the MORPH page, -1 no longer; "mview" prints it),
 // regrant TRACK (its instances made anew on the same handles), play TRACK PARAM BASE (Play's parameter; "play MS ..."
 // lines say what it plays), project (another one).
 #define _GNU_SOURCE
@@ -20,6 +21,7 @@
 
 #include "exb_load.h"
 #include "plat.h"
+#include "sidecar_morph.h"
 #include "sidecar_xy.h"
 #include "plat_math.h"
 
@@ -113,21 +115,34 @@ static void show(int ms, const sidecar_xy_view_t* v) {          // the same word
 }
 // Display's end of the view (services/display/display_svc.cpp piece())
 #define DISPLAY 400
-static uint8_t view[sizeof(sidecar_xy_view_t)];
+static void show_morph(int ms, const sidecar_morph_view_t* v) {
+  printf("mview %d fader %d a %d b %d sel %d edit %d locked %d top %d n", ms, v->fader, v->a, v->b, v->sel, v->edit, v->locked, v->top);
+  for (int k = 0; k < SMO_SCENES; ++k) printf(" %d", v->nlocks[k]);
+  for (int k = 0; k < v->nrows; ++k)
+    printf(" | %s=%s %s %d %d..%d%s", v->row[k].name, v->row[k].label, v->row[k].value, v->row[k].v, v->row[k].lo, v->row[k].hi, v->row[k].stale ? " gone" : "");
+  printf("\n");
+}
+static uint8_t view[sizeof(sidecar_xy_view_t)], morph[sizeof(sidecar_morph_view_t)];
 static sidecar_xy_view_t shown;
+static sidecar_morph_view_t shown_morph;
 static int view_bytes, most_view_bytes, views;
+static int piece(const uint8_t* m, int n, uint8_t* v, size_t size, void* whole) {
+  const int at = m[4] | m[5] << 8, len = m[3] & 2 ? m[6] | m[7] << 8 : n - 6;
+  if (at + len > (int)size) DIE("a piece past the view's end");
+  if (m[3] & 2) memset(v + at, 0, (size_t)len);
+  else memcpy(v + at, m + 6, (size_t)len);
+  if (m[3] & 1) memcpy(whole, v, size), ++views;
+  return view_bytes += n, 0;
+}
 static int my_send(int inst, int type, int a, int b, const void* d, int n, int delay) {
   const uint8_t* m = d;
-  if (inst == DISPLAY && n >= 6 && m[0] == 0x70 && m[1] == 1 && m[2] == 9) {
-    const int at = m[4] | m[5] << 8, len = m[3] & 2 ? m[6] | m[7] << 8 : n - 6;
-    if (at + len > (int)sizeof view) DIE("a piece past the view's end");
-    if (m[3] & 2) memset(view + at, 0, (size_t)len);
-    else memcpy(view + at, m + 6, (size_t)len);
-    if (m[3] & 1) memcpy(&shown, view, sizeof shown), ++views;
-    return view_bytes += n, 0;
+  if (inst == DISPLAY && n >= 6 && m[0] == 0x70 && m[1] == 1) {
+    if (m[2] == 9) return piece(m, n, view, sizeof view, &shown);
+    if (m[2] == 7) return piece(m, n, morph, sizeof morph, &shown_morph);
   }
   return (void)type, (void)a, (void)b, (void)delay, printf("to %d ", inst), my_tell(d, n);
 }
+static uint8_t wanted[2 + 44] = {0x74, 1, 7};              // struct Wants (display_feed.h)
 static struct { int project, scope, item, key, n; uint8_t* d; } rec[64];
 static int recs;
 static int rec_at(int scope, int item, int key) {
@@ -348,10 +363,14 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "midi") && sscanf(q, "%d %d %d %d", &a, &b, &k, &d) == 4) {
       if (nev == 64) DIE("more events in a step than the header's queue");
       event(EXB_EV_MIDI), evs[nev - 1].b = (uint32_t)b | (uint32_t)k << 8 | (uint32_t)d << 16 | (uint32_t)(a ? a - 1 : 0x7D) << 24;
-    } else if (!strcmp(w, "want") && sscanf(q, "%d", &a) == 1) {   // struct Wants (display_feed.h), 44 bytes
-      uint8_t m[2 + 44] = {0x74, 1, 7};
-      m[2 + 17] = 1, m[2 + 18] = (uint8_t)a;
-      msg(m, sizeof m), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "want") && sscanf(q, "%d", &a) == 1) {
+      wanted[2 + 17] = 1, wanted[2 + 18] = (uint8_t)a;
+      msg(wanted, sizeof wanted), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "mwant") && sscanf(q, "%d", &a) == 1) {
+      wanted[2 + 4] = a < 0 ? 0 : 1 << 7, wanted[2 + 20] = (uint8_t)a, wanted[2 + 21] = (uint8_t)(a >> 8);
+      msg(wanted, sizeof wanted), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "mview")) {
+      show_morph(now, &shown_morph);
     } else if (!strcmp(w, "view")) {
       show(now, &shown);
     } else if (!strcmp(w, "line")) {

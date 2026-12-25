@@ -31,8 +31,8 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 | Library (14) | the machine lists, POOL, PRESETS, CHOP, SAMPLE EDIT, REC, LOOP, PROJECT |
 | the mod | VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS, the machines' names on HOME |
 
-**Play sends its views, and Modulation XY's. MORPH's and Library's are not sent yet**, nor does the client mod start request
-15. Until then those pages draw as upstream's do with no data. A line for a service that is not there goes to the mod.
+**Library's views are not sent yet**, nor does the client mod start request 15. Until then those pages draw as upstream's do
+with no data. A line for a service that is not there goes to the mod.
 
 The runtime steps a new control instance only when something happens to it, so the mod's first word (`72 01 00`: show
 HOME) brings the display up.

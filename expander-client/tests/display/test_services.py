@@ -14,9 +14,9 @@ from sim.box import Mod, ModReq
 from test_runtime import CODEC, DISPLAY, LINE, SHOW, K, colours, lib
 
 BUILD = Path(os.environ["DISPLAY_EXB"]).parent
-PLAY = 12
-NAMES = {PLAY: "PLAY", DISPLAY: "DISPLAY"}
-SEQ, SONG = 4, 10
+PLAY, MODULATION = 12, 13
+NAMES = {PLAY: "PLAY", MODULATION: "MODULATION", DISPLAY: "DISPLAY"}
+SEQ, SONG, MORPH, XY = 4, 10, 20, 22
 
 
 class Bench(test_runtime.Bench):
@@ -131,3 +131,32 @@ def test_a_display_made_again_gets_every_view_again(bench):
     assert b.sim.until(lambda: DISPLAY in b.mods[0].grants, 20_000)
     b.page(SEQ, 5000)
     assert b.picture() == page
+
+
+def test_scenes_and_the_fader_with_a_finger(bench):
+    b = bench()
+    for lock in ("V1:P2:64", "RT2:FRQ:50.5", "S1:F1:100"):
+        b.ask(MODULATION, "scene=lock:1:" + lock)
+    page = b.page(MORPH, 1500)
+    b.tap(75, 100), b.sim.run(300), b.tap(180, 200), b.sim.run(1500)          # A, then scene 4: that end of the fader
+    assert "A 4 B 0" in b.ask(MODULATION, "scene")
+    given = b.picture()
+    assert given != page
+    b.tap(400, 431), b.sim.run(1500)                                          # the fader, somewhere past its middle
+    said = b.ask(MODULATION, "scene")
+    assert 8192 < int(said.split("fader ")[1].split()[0]) < 13000, said
+    b.tap(676, 157), b.sim.run(1500)                                          # DEL of the second lock
+    assert "S1 2 locks" in b.ask(MODULATION, "scene")
+    two = b.picture()
+    b.ask(MODULATION, "scene=lock:1:S1:F1:20")
+    b.sim.run(1500)
+    assert b.picture() != two                                                 # what another changes shows too
+
+
+def test_the_pad_follows_a_finger(bench):
+    b = bench()
+    b.ask(MODULATION, "xy=set:x:1:V1:P2:100")
+    b.page(XY, 1500)
+    b.tap(200, 250), b.sim.run(500)
+    said = b.ask(MODULATION, "xy")
+    assert "idle 0 0" not in said and "X1 V1:P2 +100" in said
