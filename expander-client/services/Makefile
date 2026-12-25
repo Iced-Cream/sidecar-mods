@@ -75,7 +75,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
-  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp \
+  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
   library/samp_page.cpp library/chop_page.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
