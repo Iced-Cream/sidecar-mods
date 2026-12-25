@@ -5,6 +5,7 @@ edits a finger makes there. README.md has the cases.
 
   check_touch.py [--build ../../services/build] [--target host|aarch64] [CASE ...]
       each touch/*.case through the service, against upstream's views kept in touch/*.views
+      (SONG's again with a service that never has time to spare; SEQ's cannot, its pattern is not read then)
   check_touch.py --oracle <sidecar-firmware>/core/build/play_oracle --update
       those again, from upstream's code
   check_touch.py --oracle ... --fuzz N [--seed S]
@@ -123,6 +124,7 @@ def main():
     a.add_argument("--fuzz", type=int, default=0)
     a.add_argument("--seed", type=int, default=1)
     o = a.parse_args()
+    slow = [] if o.fuzz or o.update else ["--slow", "8"]        # us each look at the clock takes: past touch.cpp's kViewUs in every step
     play = ([] if o.target == "host" else ["qemu-aarch64-static"]) + [f"{o.build}/{o.target}/run_play", f"{o.build}/{o.target}/play.exb"]
     cases = o.cases or sorted(glob.glob(HERE + "/touch/*.case"))
     if o.fuzz:
@@ -135,15 +137,16 @@ def main():
     def both(case):
         gold = os.path.splitext(case)[0] + ".views"
         if o.fuzz:
-            return case, views([o.oracle, case]), views(play + [case])
+            return case, views([o.oracle, case]), views(play + [case]), []
         if o.update:
             with open(gold, "w") as f:
                 f.write("\n".join(views([o.oracle, case])) + "\n")
-        return case, open(gold).read().splitlines(), views(play + [case])
+        want = open(gold).read().splitlines()
+        return case, want, views(play + [case]), views(play[:-1] + slow + [play[-1], case]) if slow and "song" in os.path.basename(case) else want
     failed = total = 0
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        for case, want, got in pool.map(both, cases):
-            wrong = differ(want, got, o.fuzz)
+        for case, want, got, late in pool.map(both, cases):
+            wrong = differ(want, got, o.fuzz) + (["with no time to spare: " + w for w in differ(want, late)] if slow else [])
             total += len(want)
             if wrong or not o.fuzz:
                 print(f"{'FAIL' if wrong else 'ok  '} {os.path.basename(case)[:-5]}: {len(want)} views{', ' + case if o.fuzz else ''}")
