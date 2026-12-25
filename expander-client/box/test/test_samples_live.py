@@ -2,6 +2,7 @@
 """A sample from the card to a track's way into the Rytm, with everything real but the Rytm: the client mod, Library, BOX POOL,
 the sample machines on expander-runtime's C runtime. Skipped without the host builds (test/Makefile, `live`)."""
 import array
+import ctypes
 import math
 import wave
 
@@ -254,3 +255,26 @@ def test_chops_editor_has_the_sample_before_the_first_trig(w):
     assert peak(w.pi.heard(0)[SD_VOICE]) < QUIET                  # it has not played
     plays(w, CHOP, ms=3000)
     assert w.pic() == before and any(before), why(w)
+
+
+# ---- the card in the Rytm's sample browser (box/browse.c and Library's box_browser)
+def browser(w, folder):
+    """The folder as the Rytm's browser gets it: {name: (its place, its size, the folder it is, or -1)}."""
+    w.lib.sc_drive_entry.restype = ctypes.c_char_p
+    assert w.sim.until(lambda: w.lib.sc_drive_list(folder) >= 0, 5000), why(w)
+    out = {}
+    for i in range(w.lib.sc_drive_list(folder)):
+        size, to = ctypes.c_uint32(), ctypes.c_int()
+        name = w.lib.sc_drive_entry(folder, i, ctypes.byref(size), ctypes.byref(to))
+        out[name.decode()] = (i, size.value, to.value)
+    return out
+
+
+def test_load_to_proj_in_the_rytms_browser_fills_a_row_that_plays(w):
+    top = browser(w, 0)
+    assert list(top) == ["high", "long", "steps", "tone"] and top["tone"][1:] == (44 + 2 * RATE, -1)
+    assert w.lib.sc_drive_load(0, top["tone"][0]) == 1
+    w.sim.run(1500)
+    machine(w, DSPS, 1)
+    out = hit(w, 1, 1600)
+    assert loud(out)[SD_VOICE] > LOUD and pitch(out[SD_VOICE]) == pytest.approx(HZ, rel=0.01), why(w)

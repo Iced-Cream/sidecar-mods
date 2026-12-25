@@ -122,6 +122,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define SC_RANK_TRACK 16
 
 #include "users.c"
+#include "browse.c"
 #include "sendfx.c"
 #include "trackout.c"
 #include "play.c"
@@ -192,7 +193,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;

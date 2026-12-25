@@ -495,6 +495,20 @@ def test_the_rytms_own_sound_is_moved_from_a_learned_controller(w):
     pi.plat_host_midi_plug(1, 0xFF, None)
 
 
+def test_an_lfo_on_a_send_fx_set_to_trig_asks_for_the_rytms_notes(w):
+    """the real Modulation: box/modulation.c sends 'N' while such an LFO is on, and not before or after"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.sim.run(500)
+
+    def say(*b):
+        assert w.lib.sc_md_send(bytes(b), len(b))
+        w.sim.run(100)
+        return w.lib.sc_md_notes()
+    assert say(ord("L"), ord("S"), 0, 3, 1) == 0                  # LFO 1 on TRIG, no target yet
+    assert say(ord("L"), ord("T"), 0, 0, 2 << 3) == 1             # FX1:P2
+    assert say(ord("L"), ord("S"), 0, 3, 0) == 0
+
+
 def test_a_scene_locked_from_the_rytms_page_is_heard(w):
     """the real Modulation, box/scene_lock.c and box/params.c: PAGE + T15, T1, a turn of BD's filter knob, and the fader at A plays it"""
     assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)

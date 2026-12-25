@@ -14,6 +14,7 @@ import { NOT_YET, SUFFIX, planLines, progress, running, type Job, type Plan } fr
 const { api, paired } = useSidecar();
 const fs = createFs(api);
 const job = ref<Job | null>(null), plan = ref<Plan | null>(null), list = ref<FsEntry[]>([]);
+const takes = ref(true);                              // the sampler's takes that nothing names too
 const busy = ref("");                                  // what the page itself does: an upload, a download
 const msg = ref(""), bad = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined, gone = false, was = "";
@@ -94,11 +95,12 @@ watch(paired, (p) => { if (p) { void load(); void poll(); } });
   <Card label="Bundles">
     <p v-if="!paired">Bundles need the pairing.</p>
     <template v-else>
-      <p>A bundle is one file with a project's samples, wavetables, instruments, presets and user slots, to keep or to give to another Sidecar.</p>
+      <p>A bundle is one file with a project's patterns, LFOs, scenes, songs, samples, wavetables, instruments, presets and user slots, to keep or to give to another Sidecar.</p>
       <p class="small">{{ NOT_YET }}</p>
       <div class="acts">
-        <button type="button" :disabled="!!at || !!busy" @click="start('export', { epoch: Math.floor(Date.now() / 1000) })">Export the loaded project</button>
+        <button type="button" :disabled="!!at || !!busy" @click="start('export', { epoch: Math.floor(Date.now() / 1000), takes: takes ? 1 : 0 })">Export the loaded project</button>
         <label class="btn" :class="{ off: !!at || !!busy }">Import from this computer<input type="file" accept=".zip" class="visually-hidden" :disabled="!!at || !!busy" @change="upload" /></label>
+        <label class="check"><input v-model="takes" type="checkbox" /> With the sampler's takes that the project does not use</label>
       </div>
       <div v-if="at" class="job" role="status">
         <span>{{ progress(at) }}</span>
@@ -134,6 +136,7 @@ watch(paired, (p) => { if (p) { void load(); void poll(); } });
 <style scoped>
 .acts, .job { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .btn { display: inline-flex; align-items: center; min-height: var(--target); padding: 0.5rem 0.875rem; border: var(--control-border-width) solid var(--control-border); border-radius: var(--radius-control); cursor: pointer; }
+.check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: var(--target); }
 .btn:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .btn.off { opacity: 0.5; cursor: default; }
 .plan { border: 1px solid var(--accent); border-radius: var(--radius-control); padding: 0.75rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }

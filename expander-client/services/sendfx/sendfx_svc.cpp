@@ -14,7 +14,8 @@
 // Nothing is delayed (latency 0), and a return keeps its send's polarity and time: in phase on PRE as in 0.5.3.
 // Parameters: 0 TYPE (upstream's ids: 1 CHORUS 2 COMB 5 SPACE 6 RINGS 8 CLOUD 15 STUTTER 16 CRUSH 17 RINGMOD 18 HALO, 64..67
 // the user slots; another one is silent), 1 ROUTE (0..63 PRE, 64..127 POST), 2..5 P2..P5, 6 BASE 7 WIDTH 8 LOW 9 HIGH (the return's EQ), then
-// the return's insert slots and sidechain, numbered as chain.h's without the EQ. One STUTTER at a time is the box's to keep.
+// the return's insert slots and sidechain, numbered as chain.h's without the EQ, then 31 and 32: what Modulation moves the
+// return's HPF and LPF by, 127 nothing (BASE and WIDTH are both of them at once, upstream's B1:E1 and B1:E2 one). One STUTTER at a time is the box's to keep.
 // All Sound Off is the one-byte message 01. SPACE and STUTTER take their clock from the runtime's.
 #include "chain.h"
 #include "clock.h"
@@ -23,7 +24,7 @@
 namespace {
 
 namespace fx = core::fx;
-enum { kType = 0, kRoute = 1, kBase = 6, kWidth, kLow, kHigh, kSlots = 10, kSc = kSlots + fxs::kEqAt };
+enum { kType = 0, kRoute = 1, kBase = 6, kWidth, kLow, kHigh, kSlots = 10, kSc = kSlots + fxs::kEqAt, kMoved = kSc + 9, kStill = 127 };
 
 struct Inst {
   fxs::Chains<1> c;
@@ -32,6 +33,7 @@ struct Inst {
   fx::SendFx* f;
   fx::Control k;               // slot 0's knobs, kill and clock; its sends stay 0: the bus comes in mixed
   uint8_t base, width;
+  int moved[2];                // of the return's HPF and LPF, in steps
 };
 
 // the return through the chain, where upstream's bus_hook has it: before the TYPE fade, the ROUTE and the limits
@@ -40,9 +42,12 @@ void bus(fxs::Host* h, float (*y)[2], int n) {
   if (x.c.e.Active(0, x.c.k)) x.c.e.ProcessStereo(0, y, n, x.c.k);
 }
 
-void base_width(Inst& x) {     // insert.cpp set_eq_bw
-  x.c.eq(0, 0, x.base);
-  x.c.eq(0, 1, x.base + x.width >= 127 ? 0 : 127 - x.base - x.width);
+void base_width(Inst& x) {     // insert.cpp set_eq_bw, and eq_mod_offset on what it gives
+  const int k[2] = {x.base, x.base + x.width >= 127 ? 0 : 127 - x.base - x.width};
+  for (int j = 0; j < 2; ++j) {
+    const int v = k[j] + x.moved[j];
+    x.c.eq(0, j, (uint32_t)(v < 0 ? 0 : v));
+  }
 }
 
 void* make(const exb_make* m) {
@@ -73,7 +78,8 @@ void param(Inst& x, int j, uint32_t v) {
   else if (j == kWidth) x.width = fxs::knob(v), base_width(x);
   else if (j < kSlots) x.c.eq(0, j - kBase, v);
   else if (j < kSc) x.c.set(0, j - kSlots, v);
-  else if (j < kSc + 9) x.c.sc(0, j - kSc, v);
+  else if (j < kMoved) x.c.sc(0, j - kSc, v);
+  else if (j < kMoved + 2) x.moved[j - kMoved] = (int)(v > 254 ? 254 : v) - kStill, base_width(x);
 }
 
 int process(void* inst, const exb_block* b) {
@@ -145,5 +151,7 @@ EXB_DESC = {.name = SVC_NAME, .version = 1, .kind = EXB_KIND_RENDER, .in_count =
 EXB_PORTS = {{"IN", 0}, {"STEMS", 0}, {"KEY", 0}, {"USER L", 0}, {"USER R", EXB_PORT_PAIR}, {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"POST L", 0}, {"POST R", EXB_PORT_PAIR}};
 EXB_PARAMS = {FX_STEP("TYPE", 0, 67), FX_P("ROUTE", 0, EXB_MOD_CONT), FX_P("P2", 64, EXB_MOD_CONT), FX_P("P3", 64, EXB_MOD_CONT),
               FX_P("P4", 64, EXB_MOD_CONT), FX_P("P5", 64, EXB_MOD_CONT), FX_P("BASE", 0, EXB_MOD_CONT), FX_P("WIDTH", 127, EXB_MOD_CONT),
-              FX_P("LOW", 64, EXB_MOD_CONT), FX_P("HIGH", 64, EXB_MOD_CONT), FX_SLOT("A"), FX_SLOT("B"), FX_SC("SC")};
+              FX_P("LOW", 64, EXB_MOD_CONT), FX_P("HIGH", 64, EXB_MOD_CONT), FX_SLOT("A"), FX_SLOT("B"), FX_SC("SC"),
+              {.name = "HPF BY", .def = kStill, .mod = EXB_MOD_CONT, .lo = 0, .hi = 254},
+              {.name = "LPF BY", .def = kStill, .mod = EXB_MOD_CONT, .lo = 0, .hi = 254}};
 EXB_ENTRY { return &kRender; }

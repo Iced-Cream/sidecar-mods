@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lib/sha256.h"
 #include "platform.h"
 #include "poly.h"
 #include "seq/rng.h"
@@ -348,18 +349,8 @@ CORE_COLD int dir_parse(const char* s) {
   return -1;
 }
 
-// (the port: four bits at a time; one bit at a time takes most of a record's time in a control step)
-CORE_COLD uint32_t crc32(const uint8_t* d, int n) {
-  static const uint32_t kT[16] = {0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
-                                  0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C};
-  uint32_t c = 0xFFFFFFFFu;
-  for (int i = 0; i < n; ++i) {
-    c ^= d[i];
-    c = c >> 4 ^ kT[c & 15];
-    c = c >> 4 ^ kT[c & 15];
-  }
-  return ~c;
-}
+// (the port: eight bytes at a time, core/lib's; one bit at a time takes most of a record's time in a control step)
+CORE_COLD uint32_t crc32(const uint8_t* d, int n) { return lib::crc32(0, d, (size_t)n); }
 
 namespace {
 // v2 (seq-ux, 1036): a lock is 3 bytes {param, value lo, value hi} (14 bits); v1 wrote {param, value} (never any:

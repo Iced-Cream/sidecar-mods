@@ -4,7 +4,9 @@
 //   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
 //                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs; "line MS TEXT"
 //                         what the console answers, "view MS ..." what the XY page shows, "mview MS ..." the MORPH page, "rytm MS HEX" what goes to the
-//                         Rytm for its own parameters, scene and macros (5A 01 02 .. 0A)
+//                         Rytm for its own parameters, scene and macros (5A 01 02 .. 0A); once the scenario has set one
+//                         of the effects, "fx MS I P2..P5", "ins MS CHAIN A1..A4 B1..B4 E1..E4 S1..S6" and
+//                         "mfx MS 0 LEV MIX1..B3B", what they play
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -15,6 +17,8 @@
 #include "check.h"
 #include "core.h"
 #include "hooks.h"
+#include "fx/insert.h"
+#include "fx/master.h"
 #include "fx/out.h"
 #include "fx/send_fx.h"
 #include "machines.h"
@@ -33,6 +37,45 @@ static uint64_t g_us = 1000000;
 static float g_said[kVoices][16];
 static bool g_any = false, g_outs = false;   // g_outs: the scenario sets a voice's LEV, PAN, WID: "out MS VOICE LEV PAN WID"
 static int g_out[kVoices][3];
+static bool g_effects = false;
+static void row(int ms, const char* what, int i, int* was, const int* now, int n) {
+  if (!memcmp(was, now, (size_t)n * sizeof *now)) return;
+  memcpy(was, now, (size_t)n * sizeof *now);
+  printf("%s %d %d", what, ms, i);
+  for (int k = 0; k < n; ++k) printf(" %d", now[k]);
+  printf("\n");
+}
+static void say_effects(int ms) {
+  static int fx_was[2][4], ins_was[ins::kChains][18], mfx_was[11];
+  int now[18];
+  for (int i = 0; i < 2; ++i) {
+    for (int k = 0; k < 4; ++k) now[k] = fx::control.knob[i][2 + k];
+    row(ms, "fx", i, fx_was[i], now, 4);
+  }
+  for (int c = 0; c < ins::kChains; ++c) {
+    for (int k = 0; k < 8; ++k) now[k] = ins::control.play[c][k >> 2][k & 3];
+    for (int k = 0; k < 4; ++k) now[8 + k] = ins::eq_playing(c, k);
+    for (int k = 0; k < 6; ++k) now[12 + k] = ins::sc_playing(c, k);
+    row(ms, "ins", c, ins_was[c], now, 18);
+  }
+  now[0] = master::played_lev();
+  for (int k = 0; k < master::kAllSlots; ++k) now[1 + k] = master::played_mix(k);
+  row(ms, "mfx", 0, mfx_was, now, 11);
+}
+static void effects() {                              // the scenario's from here on, every knob at 0
+  if (g_effects) return;
+  g_effects = true;
+  for (int i = 0; i < 2; ++i)
+    for (int k = 0; k < 4; ++k) fx::set_knob_base(i, 2 + k, 0);
+  for (int c = 0; c < ins::kChains; ++c) {
+    ins::set_sc_mode(c, sc::kDuck, true);
+    for (int k = 0; k < 8; ++k) ins::set_param(c, k >> 2, k & 3, 0);
+    for (int k = 0; k < 4; ++k) ins::set_eq(c, k, 0);
+    for (int k = 0; k < 6; ++k) ins::set_sc_param(c, k, 0);
+  }
+  master::set_lev(0);
+  for (int k = 0; k < master::kAllSlots; ++k) master::set_mix(k, 0);
+}
 static void say(int ms) {
   for (int vi = 0; vi < kVoices; ++vi) {
     if (g_any && !memcmp(g_said[vi], (const float*)v[vi].p, sizeof g_said[vi])) continue;
@@ -42,6 +85,7 @@ static void say(int ms) {
     printf("\n");
   }
   g_any = true;
+  if (g_effects) say_effects(ms);
   for (int vi = 0; vi < kVoices && g_outs; ++vi) {
     const int o[3] = {out::control.lev[vi], out::control.pan[vi], out::control.wid[vi]};
     if (!memcmp(o, g_out[vi], sizeof o)) continue;
@@ -206,6 +250,24 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "knob")) {                 // a voice's LEV, PAN or WID
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       out::set_param(a, b, c), g_outs = true;
+    } else if (!strcmp(w, "effect")) {               // a send FX's P2 + K
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      effects(), fx::set_knob_base(a, 2 + b, (uint8_t)c);
+    } else if (!strcmp(w, "chain")) {                // a chain's knob, as kIns counts them
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      effects();
+      if (b < 8) ins::set_param(a, b >> 2, b & 3, c);
+      else if (b < 12) ins::set_eq(a, b - 8, c);
+      else ins::set_sc_param(a, b - 12, c);
+    } else if (!strcmp(w, "bw")) {                   // BASE and WIDTH of a send FX
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      effects(), ins::set_eq_bw(ins::kBus0 + a, b, c);
+    } else if (!strcmp(w, "mfx")) {
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      effects(), a ? master::set_mix(a - 1, b) : master::set_lev(b);
+    } else if (!strcmp(w, "note")) {                 // a track of the Rytm's, as its MIDI has it
+      CHECK(sscanf(q, "%d", &a) == 1);
+      lfo::midi_in((uint8_t)(0x90 | a), 60, 100);
     } else if (!strcmp(w, "kit")) {
       CHECK(sscanf(q, "%d", &a) == 1);
       const uint8_t k[] = {0xF0, 0x7D, 0x52, 0x54, 0x3B, 1, (uint8_t)a, 0xF7};
