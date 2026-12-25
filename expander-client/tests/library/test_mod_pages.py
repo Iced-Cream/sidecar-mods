@@ -150,7 +150,7 @@ def test_an_lfos_targets_are_those_that_move_something(x):
         if now == seen[-1]:
             break
         seen.append(now)
-    assert len(seen) == 17
+    assert len(seen) == 21                                                 # OFF, the voices, their OUT, FX1, FX2, B1, B2: no insert here
 
 
 def test_it_follows_the_selected_track_and_shows_what_moves(x):

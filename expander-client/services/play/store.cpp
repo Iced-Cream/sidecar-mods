@@ -58,7 +58,7 @@ int get(Meta& m, int scope, int item, int key) {
   return n;
 }
 void tmp_empty() {
-  if (!tmp_ready) clear(tmp, 0), tmp_ready = true;
+  if (!tmp_ready) clear(tmp, 0), track_init(tmp.t[0], -1), tmp_ready = true;   // (a zeroed track's settings are not its defaults: a key saved with them read as a newer Sidecar's)
 }
 // what: the record's bytes in buf, n long (0: it goes)
 bool put(int scope, int item, int key, int n, uint32_t* sum) {

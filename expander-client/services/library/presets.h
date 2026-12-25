@@ -59,6 +59,11 @@ struct Presets {
   const Voice* playing_on(int track) const { const int k = playing(track); return k < 0 ? nullptr : &v[k]; }
   const uint8_t* patch(int kind, int pat, char name[kShown]) const;
   static const uint8_t* factory(int patch, const char** name);   // JUNO's
+  // LOAD TO PROJ in the Rytm's browser (box_browser.h): a row of the index into the project's list, upstream's pool_add. A full
+  // JUNO list gives its highest row that is still the factory's. 1: the result's words are in o; 0: it is being read, load_end() then;
+  // -1: not now
+  int load(int folder, int row, txt::Out* o);
+  int load_end(txt::Out* o);
   int names(int k, int* row, uint8_t* m, int n, int cap) const;   // rows from *row on for 'P' 'N', after m's n bytes: its
                                                                   // length then, *row the next or -1
 

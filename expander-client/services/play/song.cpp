@@ -1184,6 +1184,8 @@ void project_changed() {                   // a name, or a load: its takes, its 
   e.take_hi = 0, e.bseq = 0;
   undo_end("another project");
 }
+bool recording() { return E->state == kRec || E->state == kSaving; }
+void list_again() { E->list_due = true; }  // (another service put takes into the folder)
 void message(const uint8_t* b, int n) {    // the 64's body
   Engine& e = *E;
   if (n >= 1 && b[0] == kSongProject) {

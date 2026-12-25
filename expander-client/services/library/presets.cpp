@@ -278,6 +278,21 @@ int Presets::add(int kind, int folder, int row, int to, bool force, bool* there)
     default: return kNo;
   }
 }
+int Presets::load(int folder, int row, txt::Out* o) {
+  const int kind = card.f[folder].kind;
+  const Lists::List& x = lists.l[kind];
+  if (x.locked) return o->raw("the project's list is not changed: ").raw(x.locked), 1;
+  bool there = false, spare = false;
+  int s = add(kind, folder, row, -1, false, &there);
+  if (s == kReading || s == kBusy) return s == kReading ? 0 : -1;
+  if (s == kFull && kind == kJuno) {
+    for (int k = x.n - 1; k >= 0 && !spare; --k)
+      if (k < kFactory && x.row[k].used && !memcmp(x.row[k].b, juno::kPatches[k].b, kJunoBytes)) s = add(kind, folder, row, k, true, &there), spare = true;
+  }
+  record(kind, s, there, spare);
+  return result_text(o), 1;
+}
+int Presets::load_end(txt::Out* o) { return fetch.on && fetch.add ? 0 : (result_text(o), 1); }
 void Presets::record(int kind, int slot, bool there, bool forced) { res = {res.seq + 1, kind, slot, there, forced}; }
 void Presets::result_text(txt::Out* o) const {
   if (!res.seq) return;
