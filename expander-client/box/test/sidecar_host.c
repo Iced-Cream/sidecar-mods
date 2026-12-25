@@ -513,6 +513,7 @@ const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_RE
 
 /* --- samples.c --- */
 int sc_fine(int id) { return sc_fine_flag[id]; }
+void sc_told_again(void) { smp_src_again(); }
 int sc_src_id(int m, int k) { return sc_src_ids[m][k]; }
 int sc_smpl_id(int page, int k) {                       /* knob k of SMPL page 4 or 5, -1 where stock's page stays */
   const struct core_page *p = (page == sm_page.page ? sm_page : sm_page2).info(page);
