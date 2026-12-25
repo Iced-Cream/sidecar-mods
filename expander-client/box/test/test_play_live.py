@@ -289,6 +289,8 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     def each(k):
         if k == 6:
             s.lib.sc_patterns(0, 1, 0)
+        if k == 14:                                               # stock's queue is empty a while before the change
+            s.lib.sc_patterns(0, 0, 0)
         if k == 15:
             s.lib.sc_patterns(1, 1, 0)
     uneven(s, late, clock)
@@ -297,14 +299,16 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
           and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
     gaps = [round(b - a) for a, b in zip(on, on[1:])]
-    assert len(on) >= 28 and all(abs(g - STEP) <= 20 for g in gaps), " ".join(map(str, gaps))
+    assert len(on) >= 28 and abs(gaps[0] - STEP) <= 20, gaps      # the first at once after PLAY: a little late
+    assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
-@pytest.mark.parametrize("ahead", [0, 1, 2])
+@pytest.mark.parametrize("ahead, queue", [(0, "kept"), (1, "kept"), (2, "kept"), (0, "emptied"), (0, "chain")])
 @pytest.mark.parametrize("w", [False], indirect=True)
-def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead):
+def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead, queue):
     """the Rytm shows the new pattern a step or two after it plays, and what tells the Pi of it may wait for messages ahead
-    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks"""
+    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks. Stock
+    empties its queue a step or two before the change, and a chain's next may never be in it"""
     scale(w)
     for n in range(2):
         w.lib.sc_patterns(n, n, n)
@@ -323,8 +327,10 @@ def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follow
     mark, t0 = len(w.box.sent), w.sim.now
 
     def each(k):
-        if k in (6, 22):
+        if k in (6, 22) and queue != "chain":
             w.lib.sc_patterns(k == 22, k == 6, k == 22)
+        if k in (14, 30) and queue == "emptied":
+            w.lib.sc_patterns(k == 30, k == 30, k == 30)
         if k in (15, 31):
             w.lib.sc_patterns(k == 15, k == 15, k == 31)
         if k in (17, 33):
