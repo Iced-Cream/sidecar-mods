@@ -39,7 +39,8 @@ displays of other sizes.
 
 ## With the services beside it (`test_services.py`)
 
-The real Play and Display on the same runtime: a finger sets a note on the SEQ page and takes it back, the play head moves,
-SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again.
+The real Play, Modulation and Display on the same runtime: a finger sets a note on the SEQ page and takes it back, the play head moves,
+SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again;
+scenes, their locks and the fader on the MORPH page, the pad on XY.
 
-Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Modulation and Library.
+Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Library.

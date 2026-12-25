@@ -302,6 +302,32 @@ def scenarios():
         s.line("xy=" + bad)
     s.at(2900).line("xy=set:x:1:RYTM:PERF3:-40").line("xy=set:y:3:MFX:LEV:9").line("xy").at(3000).view(0).at(3100)
 
+    stock = (0, 2, 4, 27, 6, 8, 127, 9, 10, 11, 12, 14)
+    # the touchscreen's MORPH page: what it shows and every line its keys say, right and wrong
+    s = out["scene_lines"] = S(20)
+    s.at(1).kit(2).rep(0).rep(1).rep(2).rytm(1, *stock).mwant(0).line("scene").at(60).mview()
+    names = [f"V{v}:P{p}" for v in (1, 2, 3, 8) for p in (3, 2, 5, 16)] + ["S3:F1", "X4:B2", "MFX:LEV",
+             "MFX:B3B", "O2:PAN", "T3:SPD", "T3:SWG", "T12:RLOW", "R1:MODE", "R4:GATE", "LOOP:BAL", "RT1:FRQ", "RT8:VM1", "RT2:MUL", "RT4:P8", "RT12:WAV", "RFX:TIM", "RFX:SEQ"]
+    for k, name in enumerate(names):
+        s.at(70 + 10 * k).line(f"scene=lock:1:{name}:{s.r.choice([0, 127, 64, '50.5', '127.99', '0.004', s.r.randrange(128)])}")
+    for name in ("FX1:P2", "FX2:P5", "I2:A3", "B3:S1", "M1:E4", "RT7:P1"):     # (not shown: here they go by number)
+        s.line(f"scene=lock:2:{name}:5")
+    s.line("scene").at(600).mview().mwant(9).at(700).mview().mwant(30).at(800).mview().mwant(200).at(900).mview().mwant(0)
+    s.line("scene=lock:1:v1:p3:3").line("scene=unlock:1:V1:P2").line("scene=unlock:1:V1:P2").line("scene=copy:1:12").line("scene=ab:1:12")
+    s.at(1000).line("scene=fader:9000").at(1010).line("scene").at(1100).mview().line("scene=sel:12").fader(100, 1).at(1160).mview()
+    s.line("scene=qperf:off").line("scene=qperf:always").line("scene=clear:12").line("scene=sel:3").line("scene=ab:0:3").at(1300).mview()
+    for n in range(64):
+        s.at(1310 + n).line(f"scene=lock:3:V{1 + n % 8}:P{2 + n // 8}:{n * 2}")
+    s.at(1400).line("scene=lock:3:FX1:P2:1").line("scene=lock:3:V1:P1:1").mwant(50).at(1500).mview()
+    for bad in ("ab:13:1", "ab:1", "ab:1:2:3", "lock:1:ZZ1:Q:3", "fader:20000", "fader:-1", "fader:", "lock:1:V1:P1:200", "lock:1:V1:P1:128",
+                "lock:0:V1:P1:2", "lock:1:V1:P1", "lock:1:V1:P1:5.", "lock:1:V1:P1:x", "lock:2:RYTM:SCN:5", "lock:2:RYTM:PERF1:300", "sel:0", "sel:3:",
+                "sel:13", "nope", "", "qperf:on", "unlock:3:V1", "copy:1:13", "clear:", ":", "lock:1:V1:P1:3:4"):
+        s.line("scene=" + bad)
+    for n in range(1, 13):
+        s.at(1500 + 10 * n).line(f"scene=copy:3:{n}")
+    s.at(1700).rytm(0, *stock[:6], 3, 127, *stock[8:]).line("scene=sel:1").line("scene=clear:1").line("scene=lock:1:RT8:VM1:4").line("scene=lock:1:RT2:MUL:4")
+    s.line("scene=lock:1:RT1:VM4:4").line("scene=lock:1:RT7:SYN8:4").mwant(0).at(1800).mview().line("scene=ab:0:0").at(1900)
+
     # the pad's slots go with the kit; a finger on it when the kit changes is let go, and ignored until it lifts
     s = out["xy_kits"] = S(17)
     s.at(1).rep(0).rep(1).kit(2).at(5).lock(0, tid(V, 1, 4), 500).lock(1, tid(V, 1, 4), 16000).ab(0, 1).fader(1000, 1)
@@ -468,11 +494,11 @@ def compare_words(ref, got):
     a, b = [], []
     for lines, out in ((ref, a), (got, b)):
         for x in lines:
-            if x.startswith("line ") and x.split(" ", 2)[2].startswith("learn, "):
+            if x.startswith("line ") and x.split(" ", 2)[2].startswith(("learn, ", "scene, ")):
                 out[-1] += x.split(" ", 2)[2][5:]
             elif x.startswith("rytm "):
                 out.append(in_order(x))
-            elif x.startswith(("line ", "view ")):
+            elif x.startswith(("line ", "view ", "mview ")):
                 out.append(x)
     n = max(len(a), len(b))
     return [(x, y) for x, y in zip(a + ["nothing"] * (n - len(a)), b + ["nothing"] * (n - len(b))) if x != y]
@@ -518,7 +544,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "rytm ", "fx ", "ins ", "mfx "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "rytm ", "fx ", "ins ", "mfx "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")

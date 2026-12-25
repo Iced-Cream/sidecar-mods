@@ -270,7 +270,7 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) bui
 SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
 TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
   FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
-test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) build/host/play.exb
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) build/host/play.exb build/host/modulation.exb
 	+$(TWIN) fetch
 	+$(TWIN) OUT=$(abspath build/host/twin)
 	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)

@@ -59,9 +59,10 @@
 //                   last 'N' on it got from here has on 1: some LFO waits for them
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
+//                   scene, scene=sel:N, scene=ab:A:B, scene=fader:V, scene=lock:N:NAME:V, unlock, clear, copy, qperf
 //                   -> 60 01 text, upstream's words; more than one where the routes do not fit; none to pos and up
 //   5A 01 20 new kit m0..m11   the box's kit and machines (rytm.h) -> 5A 01 .., what moves the Rytm's own sound
-//   74 01 struct    Display's Wants (common/display_feed.h) -> the XY page's view, in pieces, while it is wanted
+//   74 01 struct    Display's Wants (common/display_feed.h) -> the XY and MORPH pages' views, in pieces, while wanted
 #include "exb_desc.h"
 #include "../common/detent_turn.h"
 #include "../common/display_feed.h"
@@ -92,7 +93,7 @@ constexpr int kCalls = 160;                     // exb_mod_scale calls in one st
 constexpr int BOX_QPERF = 0x20, BOX_LEARN = 0x21;   // (the kit's: kit_records.h)
 constexpr uint8_t kLearnVersion = 1;
 constexpr int kLineMax = 200;                   // of a line's answer
-constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY page, HOME's tile, the picker's names
+constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY and MORPH pages, HOME's tile, the picker's names
 constexpr int kViewBytes = 1000;                // of the view in one step (display_feed.h)
 constexpr uint8_t kNone8 = 255;
 const uint8_t kTrackVoice[kTracks] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};   // upstream ui/remote.cpp kTrackVoice
@@ -139,6 +140,10 @@ struct Mod {
   dpy::Sender<sidecar_xy_view_t> feed;
   sidecar_xy_view_t view;                       // on its way to Display while `sending`
   bool sending, named;
+  dpy::Sender<sidecar_morph_view_t> morph_feed;  // MORPH's, the same way
+  sidecar_morph_view_t morph_view;
+  bool morph_sending;
+  uint32_t morph_ms;
   uint32_t view_ms, names_ms;
   int plays[8];                                 // the instance of each voice that was trigged last, -1 none
 
@@ -153,6 +158,7 @@ struct Mod {
   void init(uint32_t r) {
     lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
+    morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
     for (int& x : plays) x = -1;
     rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
@@ -470,6 +476,9 @@ struct Mod {
   void moved(bool m) {                          // the fader moved: every held edit lets go
     for (int i = 0; m && i < hi; ++i) e[i].held = false;
   }
+  void qp_mode(uint8_t mode) {
+    if (mode != sc.qp_mode) sc.qp_mode = mode, exb_rec_put(1, BOX_QPERF, &mode, 1);
+  }
   bool any_held() const {
     for (int i = 0; i < hi; ++i)
       if (e[i].t && e[i].held) return true;
@@ -533,10 +542,7 @@ struct Mod {
         if (n >= 4) moved(sc.qperf(d[2], d[3], any_held(), ms(st)));
         break;
       case 'K':
-        if (n >= 3 && d[2] <= kQpAlways && d[2] != sc.qp_mode) {
-          const uint8_t mode = d[2];
-          sc.qp_mode = mode, exb_rec_put(1, BOX_QPERF, &mode, 1);
-        }
+        if (n >= 3 && d[2] <= kQpAlways) qp_mode(d[2]);
         break;
       case 'H':
         if (n >= 6 && u16(d + 2) < (kKinds << 11) && at[u16(d + 2)]) {
@@ -623,6 +629,8 @@ struct Mod {
       if (r == Pad::kState) pad.state(o, xy_locked);
       else cannot(o, "xy", l, n, "xy=pos:X:Y | up | set:x|y:SLOT:TARGET:DEPTH | clear:x|y:SLOT | hold:0|1");
       say(from, o);
+    } else if (begins(l, n, "scene")) {
+      scene_line(from, l, n, ms(st), o, m);
     } else if (begins(l, n, "learn")) {
       if (n > 5 && !learn.command(l + 6, n - 6)) {
         cannot(o, "learn", l, n, "learn=fader|a|b|NAME[:DEPTH] | clear:N | off");
@@ -642,7 +650,14 @@ struct Mod {
     }
   }
 
+  void scene_line(int from, const char* l, int n, uint32_t now, Text& o, char* m);   // (scene_line.h; m: what o is in)
+
   // ---- the XY page
+  static uint32_t hash(const void* p, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ ((const uint8_t*)p)[i]) * 16777619u;
+    return h;
+  }
   static void copy(char* to, int cap, const char* from) { Text(to, cap).s(from); }
   int voice_inst(int v) const {                 // the machine it plays, -1 none
     int inst = plays[v];
@@ -722,27 +737,34 @@ struct Mod {
         voice_name(index_of(x.t), param_of(x.t), p, 5);
         prefix_name(x.t, l), l.c(':').s(p);
       }
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < offsetof(sidecar_xy_view_t, gen); ++i) h = (h ^ ((const uint8_t*)&view)[i]) * 16777619u;
-    view.gen = h;
+    view.gen = hash(&view, offsetof(sidecar_xy_view_t, gen));
   }
+  void compose_morph();                         // MORPH's (scene_line.h)
   void show(const exb_step* st) {
-    if (display < 0 || !wants.xy) return;
+    if (display < 0) return;
     const uint32_t now = ms(st);
-    if (!sending && now - view_ms >= (wants.xy == 1 ? kViewMs : kTileMs)) {
+    int budget = kViewBytes;
+    if (wants.xy && !sending && now - view_ms >= (wants.xy == 1 ? kViewMs : kTileMs)) {
       if (wants.xy_picking < 0) named = false;
       else if (!named || now - names_ms >= kNamesMs) named = true, names_ms = now, names();
       compose(), sending = true, view_ms = now;
     }
-    int budget = kViewBytes;
-    if (sending && feed.send(display, view, budget)) sending = false;
+    if (wants.xy && sending && feed.send(display, view, budget)) sending = false;
+    if (!wants.wants(dpy::kMorph)) return;
+    if (!morph_sending && now - morph_ms >= kViewMs) compose_morph(), morph_sending = true, morph_ms = now;
+    if (morph_sending && morph_feed.send(display, morph_view, budget)) morph_sending = false;
+  }
+  uint32_t view_wake() const {                  // microseconds to the next look at what the pages show, ~0 none is up
+    if (display < 0) return ~0u;
+    return wants.xy == 1 || wants.wants(dpy::kMorph) ? kViewMs * 1000 : wants.xy ? kTileMs * 1000 : ~0u;
   }
   void want(int from, const uint8_t* d, int n) {
     dpy::Wants w;
     if (n != 2 + (int)sizeof w) return;
     memcpy(&w, d + 2, sizeof w);
-    if (from != display || w.serial != wants.serial) feed.reset();
+    if (from != display || w.serial != wants.serial) feed.reset(), morph_feed.reset();
     if (w.xy != wants.xy || w.xy_picking != wants.xy_picking) view_ms = 0u - kTileMs, named = false;
+    if (w.wants(dpy::kMorph) != wants.wants(dpy::kMorph) || w.morph_top != wants.morph_top) morph_ms = 0u - kViewMs;
     display = from, wants = w;
   }
 
@@ -766,6 +788,7 @@ struct Mod {
 
 #include "page_state.h"
 #include "scene_edit.h"
+#include "scene_line.h"
 
 namespace {
 void Mod::step(const exb_step* st) {
@@ -808,8 +831,8 @@ void Mod::step(const exb_step* st) {
   ask_notes();
   idle = !busy();
   uint32_t wait = pages::due(st->now_us);
-  if (!idle || sending) wait = wait < 500 ? wait : 500;             // the next pass, a millisecond from this one
-  else if (display >= 0 && wants.xy && wait > (wants.xy == 1 ? kViewMs : kTileMs) * 1000) wait = (wants.xy == 1 ? kViewMs : kTileMs) * 1000;
+  if (!idle || sending || morph_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
+  else if (view_wake() < wait) wait = view_wake();
   if (wait != ~0u) exb_wake(wait);
 }
 

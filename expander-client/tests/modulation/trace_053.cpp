@@ -3,7 +3,7 @@
 // service to be held against. It is built inside a sidecar-firmware checkout, as one of its core tests (check.py --help).
 //   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
 //                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs; "line MS TEXT"
-//                         what the console answers, "view MS ..." what the XY page shows, "rytm MS HEX" what goes to the
+//                         what the console answers, "view MS ..." what the XY page shows, "mview MS ..." the MORPH page, "rytm MS HEX" what goes to the
 //                         Rytm for its own parameters, scene and macros (5A 01 02 .. 0A); once the scenario has set one
 //                         of the effects, "fx MS I P2..P5", "ins MS CHAIN A1..A4 B1..B4 E1..E4 S1..S6" and
 //                         "mfx MS 0 LEV MIX1..B3B", what they play
@@ -28,7 +28,8 @@
 #include "mod/xypad.h"
 #include "ui/remote.h"
 
-#include "../../pi/engine/xypad_pi.cpp"           // (what the XY page shows)
+#include "../../pi/engine/morph_pi.cpp"           // (what the touchscreen's MORPH and XY pages show)
+#include "../../pi/engine/xypad_pi.cpp"
 
 using namespace core;
 
@@ -108,7 +109,14 @@ static void show(int ms, const sidecar_xy_view_t* v) {          // the same word
   for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
   printf("\n");
 }
-static int g_now = 0;
+static void show_morph(int ms, const sidecar_morph_view_t* v) {
+  printf("mview %d fader %d a %d b %d sel %d edit %d locked %d top %d n", ms, v->fader, v->a, v->b, v->sel, v->edit, v->locked, v->top);
+  for (int k = 0; k < SMO_SCENES; ++k) printf(" %d", v->nlocks[k]);
+  for (int k = 0; k < v->nrows; ++k)
+    printf(" | %s=%s %s %d %d..%d%s", v->row[k].name, v->row[k].label, v->row[k].value, v->row[k].v, v->row[k].lo, v->row[k].hi, v->row[k].stale ? " gone" : "");
+  printf("\n");
+}
+static int g_now = 0, g_top = 0;
 static void out(const uint8_t* m, int n) {
   if (n < 8 || m[4] != 0x5A || m[6] < 2 || m[6] == 7 || m[6] == 8 || m[6] > 10) return;
   printf("rytm %d ", g_now);
@@ -227,11 +235,17 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "view")) {
       sidecar_xy_view_t x;
       xypad_pi::FillView(&x, true), show(ms, &x);
+    } else if (!strcmp(w, "mwant")) {                // the MORPH page is on, its first row
+      CHECK(sscanf(q, "%d", &g_top) == 1);
+    } else if (!strcmp(w, "mview")) {
+      sidecar_morph_view_t x;
+      morph_pi::FillView(&x, g_top), show_morph(ms, &x);
     } else if (!strcmp(w, "line")) {                 // the console's: "line MS ANSWER"
       std::string l(q);
       while (!l.empty() && l.back() == '\n') l.pop_back();
       char o[4000];
-      CHECK(learn::command(l.c_str(), o, sizeof o) || xypad::command(l.c_str(), o, sizeof o));
+      CHECK(learn::command(l.c_str(), o, sizeof o) || xypad::command(l.c_str(), o, sizeof o) ||
+            scene::command(l.c_str(), o, sizeof o));
       if (o[0]) printf("line %d %s\n", ms, o);
     } else if (!strcmp(w, "knob")) {                 // a voice's LEV, PAN or WID
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);

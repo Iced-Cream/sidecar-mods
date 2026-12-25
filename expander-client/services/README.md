@@ -777,6 +777,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+- **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
+  commands of its `scene.cpp`. An answer longer than a message goes on in the next.
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
   its first frame. An effect's knob under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
@@ -795,12 +797,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   go by number.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's); the lines
-  `scene=...` and the MORPH page's view for Display.
+- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 24 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 25 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
-what the XY page shows and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
+what the XY and MORPH pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes.
 
 ## Open points
