@@ -79,12 +79,14 @@ static struct {
   uint16_t from_ticks;
   int coming, coming_from;              /* the queued pattern as last seen, -1 none, the one playing then, and the tick */
   uint32_t coming_at;
+  volatile int seen_pat;                /* the pattern on the screen and the last item of its the Pi has: pl_seen */
+  volatile uint16_t seen;
   volatile uint8_t busy;                /* the UI task is saying which pattern plays */
   uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
   uint8_t sw[11], sw_due;               /* a 2D 03 that did not go yet */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
   uint8_t held[12], owed[12];
-} pl = { .inst = XW_NONE14, .pat = -1, .coming = -1 };
+} pl = { .inst = XW_NONE14, .pat = -1, .coming = -1, .seen_pat = -1 };
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
@@ -277,6 +279,21 @@ void pl_frame(uint32_t *frame) {
  * new one sounds: the first call of the clock after that in which a track starts step 0, or (DIRECT JUMP and TEMP JUMP
  * keep the position) once a master step has gone by. Until then the 2D 02 says the old one plays and the new one waits. */
 static const uint8_t pl_ticks[7] = { 12, 16, 24, 32, 48, 96, 192 };     /* a step at core_track_speed 0..6 */
+/* The box layer's pass gives the pattern on the screen an item of its own, and the Pi hears of the copy a tick or two
+   later: until then what is in it is only under the one before. This runs just ahead of that pass, so it has that one. */
+static uint16_t pl_handle(int p) {
+  unsigned h = core_ext_handle(STORE_PATTERN, core_pattern_item(p), 0);
+  return h && h < XW_NONE14 ? (uint16_t)h : XW_NONE14;
+}
+static int pl_told(uint16_t h) { return xb_link.lv_set && !xb_link.lv_due && xb_link.lv_pattern == h; }
+static void pl_seen(void) {
+  int p = core_current_pattern();
+  uint16_t h = pl_handle(p < 0 ? 0 : p);
+  if (p == pl.seen_pat && !pl_told(h)) return;
+  pl.seen_pat = -1;                     /* pl_step may come in between */
+  pl.seen = h;
+  pl.seen_pat = p;
+}
 static int pl_pos(int t) {              /* the sixteenth a track's step starts at */
   int s = core_track_speed(t), at = core_track_step(t);
   return s < 0 || s > 6 || at < 0 ? 0 : at * pl_ticks[s] / 24;
@@ -296,8 +313,8 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   if (first < 0 || (!zero && pl.from_ticks < 24)) return;
   pos = zero ? 0 : pl_pos(first);
   pl.sw[0] = 0x2d; pl.sw[1] = 1; pl.sw[2] = 3; pl.sw[3] = (uint8_t)to;
-  t = (int)core_ext_handle(STORE_PATTERN, core_pattern_item(to), 0);    /* here: a chain's next was never queued */
-  if (t <= 0 || t >= XW_NONE14) t = XW_NONE14;
+  t = pl_handle(to);                    /* here: a chain's next was never queued */
+  if (pl.seen_pat == to && !pl_told((uint16_t)t)) t = pl.seen;
   pl.sw[4] = pl_hi((unsigned)t); pl.sw[5] = pl_lo((unsigned)t);
   pl.sw[6] = pl_hi((unsigned)pos); pl.sw[7] = pl_lo((unsigned)pos);
   s = (pl.tick + 12) / 24;              /* the sixteenth since PLAY, as the CLOCK marks count them */
@@ -365,8 +382,7 @@ int32_t pl_clip(uint32_t pre, const struct core_clip *c) {
 static int pl_item(int p) {
   unsigned h;
   if (p < 0 || p > 127) return XW_NONE14;
-  h = core_ext_handle(STORE_PATTERN, core_pattern_item(p), 0);
-  if (!h || h >= XW_NONE14) h = XW_NONE14;
+  h = pl_handle(p);
   if (p == core_current_pattern() && xb_link.lv_set) {
     unsigned told = xb_link.lv_pattern < XW_NONE14 ? xb_link.lv_pattern : XW_NONE14;
     if (xb_link.lv_due || told != h) return -1;
@@ -526,6 +542,7 @@ void pl_tick(void *ctrl) {
     pl.again = 0;
     for (k = 0; k < sizeof pl_was; k++) w[k] = 0;
   }
+  pl_seen();
   pp_tick(again);
   if (pl.name_due) {                    /* its GIVEN goes out before the 2D 02 names it, as the box layer's LIVE */
     if (!pl.name_wait) {
