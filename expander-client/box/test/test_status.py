@@ -211,6 +211,13 @@ def test_without_a_library_the_push_is_stocks(w):  # noqa: F811
     assert w.lib.sc_library() == NONE14 and push(w, 3) == [0, 0, 0]
 
 
+def test_a_row_picked_on_the_touchscreen_is_the_knobs(r):  # noqa: F811
+    src(r, 3, GRANULAR)
+    n = r.lib.fc_sets()
+    lib(r, *b"PW", 3, 0, 1 << 4, 5)                               # row B005 of SAMPLES
+    assert r.lib.fc_sets() == n + 1 and r.lib.fc_last_set(0) == 3 and r.lib.fc_last_set(2) == (5 << 7 | 1 << 4) << 1
+
+
 def test_rset_turns_the_knob_of_a_chop_track_only(r):  # noqa: F811
     src(r, 2, CHOP), src(r, 3, GRANULAR)
     n = r.lib.fc_sets()

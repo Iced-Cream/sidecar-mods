@@ -408,6 +408,7 @@ int sc_play(int what) {
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
+int sc_display(void) { return dsp.inst; }
 int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0; }
 /* the QUICK PERF knob as stock has it, then n blocks */
 void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
