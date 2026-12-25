@@ -83,6 +83,10 @@ static uint8_t sc_pool[128][152];
 /* the sound the audio side has for track t: the UI's kit, or, while the UI is still at another, one made for the test */
 static uint8_t sc_heard[12][152];
 #define USR_AUDIO_SOUND(t) (sc_ui == fc_audio_kit ? USR_KIT_SOUND(core_current_kit_item(), t) : sc_heard[t])
+/* browse.c's: stock's heap */
+static int sc_heap_out;
+static uint64_t sc_heap[4096];
+#define BW_NEW(n) (sc_heap_out || (n) > sizeof sc_heap ? 0 : (uintptr_t)sc_heap)
 /* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
@@ -558,6 +562,22 @@ int sc_lib_inv(void) { return sc_reqs[LIB_REQ].inv ? sc_reqs[LIB_REQ].inv[0] : 0
 
 /* --- users.c ---------------------------------------------------------------------------------------------------------- */
 int sc_library(void) { return lib.inst; }
+/* browse.c: the folder as core-ar2 asks for it, and what the browser was told to read again */
+static int sc_refills, sc_refilled;
+void core_drive_refill(const struct core_drive_folder *f, int32_t folder) { if (f == &bw_folder) { sc_refills++; sc_refilled = folder; } }
+int sc_drive_refills(int last) { return last ? sc_refilled : sc_refills; }
+const char *sc_drive_name(void) { return bw_folder.name; }
+int sc_drive_list(int folder) { return bw_folder.list((uint32_t)folder); }
+int sc_drive_parent(int folder) { return bw_folder.parent((uint32_t)folder); }
+int sc_drive_load(int folder, int i) { return bw_folder.load((uint32_t)folder, (uint32_t)i); }
+const char *sc_drive_entry(int folder, int i, uint32_t *size, int *to) {   /* 0: none */
+  struct core_drive_entry e = { 0, 0, -1 };
+  if (bw_folder.entry((uint32_t)folder, (uint32_t)i, &e)) return 0;
+  *size = e.size;
+  *to = e.folder;
+  return e.name;
+}
+void sc_no_heap(int on) { sc_heap_out = on; }
 int sc_tag(int t) { return (int)USR_TAG(USR_KIT_SOUND(core_current_kit_item(), t)); }
 void sc_tag_set(int t, int v) { USR_TAG_SET(USR_KIT_SOUND(core_current_kit_item(), t), v); }
 void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)machine; USR_TAG_SET(sc_heard[t], tag); }

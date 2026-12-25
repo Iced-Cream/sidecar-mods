@@ -26,7 +26,7 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test live cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../params.c ../modulation.c ../scene_lock.c ../status.c host/items.h $(EC)/box/ar2/sends.c
+build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../browse.c ../sendfx.c ../trackout.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../params.c ../modulation.c ../scene_lock.c ../status.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 
