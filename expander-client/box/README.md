@@ -477,17 +477,24 @@ For the expander it replaces upstream's 0023-teensy-drive. GLOBAL > SETTINGS > S
 `Expander/shared/Samples` on the card, with the folders JUNO and DX7 first while the card has presets of those. LOAD TO PROJ on a
 sample puts it into the first free row of the project's SAMPLES bank A, on a preset into the project's list, as in 0.5.3.
 
-- **No patch of its own**: SIDECAR is one of core-ar2's mod folders (`core_drive_folders`, `analog-rytm-mk2/drive.h`). Only the
-  browser shows it, not the +Drive's USB transfer, and it is read-only.
+- **No patch of its own**: SIDECAR is one of core-ar2's mod folders (`core_drive_folders`, `analog-rytm-mk2/drive.h`). Only
+  SAMPLES shows it, not the sample slot picker, whose slots a file on the Pi's card can't fill, and not the +Drive's USB transfer. It
+  is read-only.
 - **Library answers** (`services/library/box_browser.h` has the messages). The mod keeps the listing of one folder, the one that
   shows, 512 entries at most. A folder is empty for the moment until its listing is in, then the browser reads it again. It stays
-  empty while the card is still being indexed after a start, or with no Expander.
+  empty while the card is still being indexed after a start, or with no Expander from the start.
+- **When the link is lost** the list stays, and loads nothing: LOAD TO PROJ says EXPANDER NOT CONNECTED, or SIDECAR NOT READY while
+  the link is back and Library is not (`core_drive_say`; stock's own text for a load of nothing is SAMPLE MEMORY FULL). After a restart of the Pi the open folder is asked for again by
+  itself and the new list takes the old one's place. Folders have a number, which is one Library's, and a key made from their path,
+  which is the same in every one: that is how a new Library finds the folder that is open. If it is not on the card any more, the
+  first folder shows in its place.
 - **A folder looked at again** after two seconds is asked for again; Library sends it only if it has changed.
 - **LOADED counts what was passed on**: the Rytm says "N SAMPLES LOADED" at once. A file that is in the list already, a full bank or a
   file that has gone shows on the POOL page and in the runtime's log, not there. 0.5.3 says no more either.
-- **18 KB of stock's heap**, taken the first time the +Drive's root is shown and kept.
+- **About 34 KB of stock's heap** (34,352 bytes less free in the emulator, 2026-12-25; the listing itself is 17,552), taken the
+  first time SAMPLES lists the +Drive's root, and kept. With core-ar2 before `core_drive_say` that was at boot already.
 
-**Not there yet**: an emulator pass and a unit run.
+**Emulator, 2026-12-25**: passed, flashed and from the +Drive, a lost link and a restart of the Pi among it. **Not there yet**: a unit run.
 
 ## Test (cloud or PC)
 

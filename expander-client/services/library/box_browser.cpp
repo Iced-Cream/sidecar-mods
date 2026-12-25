@@ -9,7 +9,7 @@ namespace {
 constexpr char kRoot[] = "/shared/Samples";
 constexpr int kBite = 256, kPuts = 24;          // a step: names looked at, and put in their place
 constexpr uint32_t kPieceUs = 20000;            // between two pieces: the box's inbox holds 2 KB and is read 20 times a second at worst
-constexpr int kHead = 14, kFixed = 9;           // a piece's, an entry's bytes before its name
+constexpr int kHead = 18, kFixed = 9;           // a piece's, an entry's bytes before its name
 constexpr uint32_t kJunoSize = 24, kVoiceSize = 128;   // what upstream gives a patch and a voice
 
 void put16(uint8_t* o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
@@ -65,14 +65,31 @@ uint16_t Browser::up(const char* p) {
   const char* const cut = txt::last(p, '/');
   txt::copy(x, sizeof x, p, (size_t)(cut - p));
   const int k = txt::same_nocase(p, kRoot) ? -1 : txt::same_nocase(x, "/shared") ? 0 : number(x);
+  up_key = k < 0 ? 0 : card::key_of(path[k]);
   return k < 0 ? kNo : (uint16_t)k;
+}
+// The folder asked for gets its path under the asker's number: another instance may have given that number (box_browser.h).
+// The path that had it can lose it: who stands there asks with its key too, and a load has its file's check
+void Browser::find() {
+  char* const here = path[folder];
+  if (!folder || (here[0] && (!key || card::key_of(here) == key))) return;
+  for (int i = 0; key && i < idx->folders; ++i) {
+    const char* const p = idx->folder[i];
+    if (card::key_of(p) == key && txt::starts_nocase(p, kRoot) && p[sizeof kRoot - 1] == '/' && strlen(p) < sizeof path[0])
+      return (void)memcpy(here, p, strlen(p) + 1);
+  }
+  char x[card::kPath];
+  for (int f = 0; key && f < pre->card.nf; ++f)
+    if (pre->card.path(f, x) && card::key_of(x) == key && strlen(x) < sizeof path[0]) return (void)memcpy(here, x, strlen(x) + 1);
+  memcpy(here, kRoot, sizeof kRoot);
 }
 
 bool Browser::msg(uint16_t who, const uint8_t* d, uint32_t len) {
   if (who != rows::kFromMod || len < 2 || d[0] != 'P' || (d[1] != 'D' && d[1] != 'L')) return false;
-  if (d[1] == 'D' && len >= 8) {
+  if (d[1] == 'D' && len >= 12) {
     const uint16_t f = (uint16_t)get16(d + 2);
     has = get32(d + 4);
+    key = get32(d + 8);
     if (st == kIdle || f != folder) folder = f, st = kWait;   // (asked again meanwhile: it is on its way)
   } else if (d[1] == 'L' && len >= 8) {
     if (n_loads == kLoads) return exb_log("pool: LOAD TO PROJ: too many at once"), true;
@@ -93,7 +110,7 @@ void Browser::add(uint16_t id, uint16_t check, uint32_t size, const char* name, 
 }
 void Browser::add_folder(const char* p, const char* name) {
   const int k = number(p);
-  if (k > 0) add((uint16_t)(kFolder | k), 0, 0, name, false);
+  if (k > 0) add((uint16_t)(kFolder | k), 0, card::key_of(p), name, false);
 }
 void Browser::put(uint16_t x) {                 // folders first, then by name
   int lo = 0, hi = n;
@@ -118,8 +135,10 @@ void Browser::preset_list(int f) {              // (the index has them in order,
   }
 }
 void Browser::make() {
-  const char* const here = folder < kNumbers ? path[folder] : "";
-  if (!here[0]) return n = 0, parent = 0, made();   // another instance's number: an empty folder, whose way out is the first one
+  if (folder >= kNumbers) return n = 0, parent = 0, up_key = 0, made();   // no number of ours
+  if (looked < 0) find();
+  const char* const here = path[folder];
+  const bool first = txt::same_nocase(here, kRoot);
   if (looked < 0) {
     gen = idx->gen, looked = 0, n = 0, parent = up(here);
     if (const int f = preset_folder(here); f >= 0) return preset_list(f), made();
@@ -137,7 +156,7 @@ void Browser::make() {
     }
     const int all = n;
     n = 0;
-    for (int f = 0; folder == 0 && f < pre->card.nf; ++f) {
+    for (int f = 0; first && f < pre->card.nf; ++f) {
       bool any = false;
       for (int r = 0; pre->card.f[f].up < 0 && r < pre->card.count(f) && !any; ++r)
         any = cards(pre->card, *pre->card.item(f, r));
@@ -156,7 +175,7 @@ void Browser::make() {
 void Browser::made() {
   sum = 2166136261u;
   const auto more = [this](uint32_t v) { sum = (sum ^ v) * 16777619u; };
-  more(parent);
+  more(parent), more(up_key);
   for (int i = 0; i < n; ++i) {
     more(e[i].id), more(e[i].check), more(e[i].size);
     for (const char* s = e[i].name; *s; ++s) more((uint8_t)*s);
@@ -168,7 +187,7 @@ void Browser::made() {
 void Browser::send(uint64_t now) {
   uint8_t m[kPiece];
   const bool same = has == sum && !sent;
-  m[0] = 'P', m[1] = 'D', put16(m + 2, folder), put32(m + 4, sum), put16(m + 8, same ? kNo : (uint32_t)n), put16(m + 10, parent), put16(m + 12, (uint32_t)sent);
+  m[0] = 'P', m[1] = 'D', put16(m + 2, folder), put32(m + 4, sum), put16(m + 8, same ? kNo : (uint32_t)n), put16(m + 10, parent), put16(m + 12, (uint32_t)sent), put32(m + 14, up_key);
   int k = kHead, i = sent;
   for (; !same && i < n; ++i) {
     const int z = (int)strlen(e[i].name);

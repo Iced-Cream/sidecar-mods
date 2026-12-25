@@ -581,6 +581,9 @@ int sc_library(void) { return lib.inst; }
 /* browse.c: the folder as core-ar2 asks for it, and what the browser was told to read again */
 static int sc_refills, sc_refilled;
 void core_drive_refill(const struct core_drive_folder *f, int32_t folder) { if (f == &bw_folder) { sc_refills++; sc_refilled = folder; } }
+static const char *sc_say;
+void core_drive_say(const char *text) { sc_say = text; }
+const char *sc_drive_said(void) { const char *s = sc_say; sc_say = 0; return s; }   /* since the last call */
 int sc_drive_refills(int last) { return last ? sc_refilled : sc_refills; }
 const char *sc_drive_name(void) { return bw_folder.name; }
 int sc_drive_list(int folder) { return bw_folder.list((uint32_t)folder); }
