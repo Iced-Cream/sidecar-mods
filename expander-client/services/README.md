@@ -341,26 +341,37 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 | `POST import`, `POST cancel` | the import as planned, or not |
 
 - **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
-  instruments' own samples. **Not yet**: patterns, the LFO, INSERT and scene settings, songs and the sampler's unused takes. The page says so, and
-  an import counts what the bundle has of them.
+  instruments' own samples. Then the patterns, each kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes, and the
+  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which the port does not
+  keep yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
+- **Which record is whose** only the client mod knows: Library asks it for the items of eight patterns or kits at a time
+  (`'I' 'G'`, `'I' 'N'`, `../box/names.c`), and an import has it name those that have none yet. Without its answer the job
+  waits, says so, and can be cancelled.
+- **Play and Modulation**: before an export Play saves what is still being edited (`'B' 'S'`). While it records a song take, the
+  export is refused. After an import both read their records again (`'B' 'R'`).
 - **The same format as 0.5.3's**, to the byte for the same contents: each reads what the other wrote. The service writes the ZIP
   itself, because `EXB_JOB_PACK` puts the sizes behind the data and 0.5.3 refuses that.
 - **Only the loaded project** (decided 2026-12-23), so there is no list of projects, no Delete and no trash. An import fills in
   the loaded project's records: saved on the Rytm it stays, and loading the project again without saving takes it back. The
   files it wrote stay on the card.
 - **A list the bundle has replaces the project's**, one it does not have leaves it as it is. Refused while the Rytm plays, or while
-  a list is locked. Another project ends the job; the same one loaded again starts the lists' part over.
+  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes and pad. Another project ends the job; the same one loaded again starts the lists' part over.
 - **Where a file goes**, as in 0.5.3: its own place when that is free or has the same contents, else the file with the same contents that the
   card's index knows, else `/Samples/Projects/<project>/...`. An instrument moves together with the samples it names from
   where it is, and one that names a file from the root on is changed to name its new place. Nothing on the card is written over.
 - **Checked before anything changes**: every entry's CRC, the texts' sha256 and a dry run of the lists. Then each file is written into the service's own
   folder, `library/bundle`, its sha256 compared, and only then moved. What a power cut left there goes at the next start.
+- **Songs** go into the mod's folder `songs/<project>`, where Play keeps its takes, through a folder `.import` there, and only then to their names. A
+  take that is there with the same contents is skipped. One with the same name and other contents stays, and the new one gets
+  the next free number, or a number behind a name of its own.
 - **Differs from 0.5.3**: contents the card has under another name are found when the index is whole, where 0.5.3 knows only
   what it has hashed so far. Samples that an instrument names with `../` move with it, and an instrument the card has already is
   copied when a sample it names goes elsewhere; in 0.5.3 both lose the sample. The same contents at two places are in a
   bundle twice. A path over 120 characters with `/shared` gets a short name, or for an instrument is left out with its samples. The
   plugins themselves are not in it: 0.5.3's packages (`.rmp`) cannot run here, and a service cannot read the card's library.
   The plan says which are not installed, and a slot fills when its plugin is. There is no backup of the project before an import.
+  The saved and previous copies 0.5.3 keeps of a pattern or a kit (`.sqs`, `.prv`) are neither written nor read: the runtime
+  keeps a project's saved state itself.
 - **As in 0.5.3**: a sample that two instruments name from where they are moves with the first, and the second may not find it.
 - **Limits**, upstream's: 4096 entries, 8192 paths, 4 GB. The page sends at most 64 MB; a longer one goes into
   `Expander/shared/Bundles` with a computer.

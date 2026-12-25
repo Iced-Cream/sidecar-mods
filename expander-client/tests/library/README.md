@@ -59,6 +59,11 @@ box pool, is checked by sound in `../pool`.
   files, cancels and other projects. With `SIDECAR_FIRMWARE=<sidecar-firmware>` every export is also checked by upstream's
   `tools/bundle.py`, and with `BUNDLE_ORACLE=<...>/core/build/bundle_oracle` too 0.5.3's own bundle job reads what is written
   here, its fixture is read here, user slots go there and back, and both import the same bundle into 40 random cards, which come out with the same files.
+- `test_bundle_parts.py` has the bundles' patterns, kits, songs and unused takes, with Play and Modulation running and the test as
+  the client mod. With `SIDECAR_FIRMWARE` and `BUNDLE_ORACLE` as above, 0.5.3's bundle job also imports a bundle from here and
+  exports the same patterns, settings and songs again.
+- `check_texts` (built below) reads and writes random LFO, scene, XY pad and sequencer settings files, damaged ones too, with
+  0.5.3's code and with the Library's (`kit_texts.h`), and compares what comes out: `check_texts 9000`.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.
 
@@ -89,5 +94,9 @@ The pages' pictures:
 0.5.3's bundle job:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/bundle_oracle CXX=g++ CC=gcc
+
+The check of a bundle's texts:
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/check_texts CXX=g++ CC=gcc SERVICES=$PWD/../../services
 
 `<sidecar-firmware>` is `ace19d7` with the project's Linux patch (WP0.1) and its engines set up.

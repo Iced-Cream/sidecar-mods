@@ -19,6 +19,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
+| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -420,6 +421,13 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   from the web page's list, the POOL page or a 0.5.3 sound.
 - DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.
 - Emulator, listening check and unit run.
+
+## Pattern and kit names for bundles (`names.c`)
+
+The runtime keeps a pattern's and a kit's records under core's handle for it. Library asks which handle is whose when a
+project bundle is written or read (`'I' 'G'`, eight at a time, answered with `'I' 'N'`). For an import it also has the mod make
+the handles that are missing. The runtime is told of those first, so the answer waits three ticks. The pattern and the kit on
+the screen are never made here: the box layer names them.
 
 ## The user slots (`users.c`)
 

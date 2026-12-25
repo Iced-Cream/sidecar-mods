@@ -54,6 +54,7 @@
 //   'L' 'K' track   the box's selected track, 12 its FX track: the LFO page shows that one's two
 //   'P' 'O' code    a page on the box's screen (mod_pages.h); 63 01 ..  the Rytm's font (common/rytm_font.h)
 //   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
+//   'B' 'R'         from Library: an import wrote the kits' records, read them again
 //   'N' channel velocity   a note of the Rytm's own tracks (0 up): the send FX's LFOs on TRIG. The mod sends them while the
 //                   last 'N' on it got from here has on 1: some LFO waits for them
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
@@ -67,6 +68,7 @@
 #include "../common/learn_msg.h"
 #include "../common/requests.h"
 #include "effects.h"
+#include "kit_records.h"
 #include "learn.h"
 #include "lfo.h"
 #include "mod_pages.h"
@@ -87,8 +89,8 @@ constexpr int kTracks = req::kTracks, kParts = 12, kVoiceParams = 16;
 constexpr int kPlayReq = req::kPlay;            // the Play service: its control instance
 constexpr int kEnts = 255;                      // 26 LFOs, two scenes of 64, 32 learned, the pad's 16; the rest is on its way out
 constexpr int kCalls = 160;                     // exb_mod_scale calls in one step; the rest goes on in the next
-constexpr int KEY_LFO = 0x20, KEY_SCENE = 0x21, KEY_XY = 0x22, BOX_QPERF = 0x20, BOX_LEARN = 0x21;
-constexpr uint8_t kLfoVersion = 1, kSceneVersion = 1, kXyVersion = 1, kLearnVersion = 1;
+constexpr int BOX_QPERF = 0x20, BOX_LEARN = 0x21;   // (the kit's: kit_records.h)
+constexpr uint8_t kLearnVersion = 1;
 constexpr int kLineMax = 200;                   // of a line's answer
 constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY page, HOME's tile, the picker's names
 constexpr int kViewBytes = 1000;                // of the view in one step (display_feed.h)
@@ -105,16 +107,7 @@ struct Ent {
 };
 struct Group { int first, count; uint32_t steps; };
 
-struct SceneRec {                               // KEY_SCENE: this, then the scenes' locks one after another
-  uint8_t version;
-  int8_t a, b, sel;
-  uint16_t fader;
-  uint8_t n[kScenes];
-};
-static_assert(sizeof(SceneRec) == 18, "the record's layout");
-constexpr int kLfoBytes = 4 + (int)sizeof(LfoSet) * kLfos;
-constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes, kXyBytes = 4 + (int)sizeof(Pad::s);
-constexpr int kSceneBytes = (int)sizeof(SceneRec) + kScenes * kLocks * (int)sizeof(Lock);
+constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
 
 struct Mod {
   Lfos lfo;
@@ -419,21 +412,14 @@ struct Mod {
     if (n == -2) return void(loaded = false);   // EXB_EV_PROJECT comes when they are in
     loaded = true;
     if (n > 0 && rec[0] > kLfoVersion) lfo_locked = own;
-    else if (n == kLfoBytes)
-      for (int i = 0; i < kLfos; ++i) memcpy(&lfo.set[i], rec + 4 + i * sizeof(LfoSet), sizeof(LfoSet)), Lfos::sanitize(&lfo.set[i]);
+    else take_lfos(rec, n, lfo.set);
     n = get(KEY_SCENE, sizeof rec, &own);
     if (n > 0 && rec[0] > kSceneVersion) scene_locked = own;
-    else if (n >= (int)sizeof(SceneRec)) read_scenes(n, st);
+    else if (int fader; take_scenes(rec, n, &sc, &fader) && fader <= kFaderMax && fader != sc.fader) sc.glide(fader, kSmoothMs, ms(st));
     pad.clear_all(), pad.dirty = xy_locked = false;
     n = get(KEY_XY, sizeof rec, &own);
     if (n > 0 && rec[0] > kXyVersion) xy_locked = own;
-    else if (n == kXyBytes) {
-      pad.hold = rec[1] == 1;
-      memcpy(pad.s, rec + 4, sizeof pad.s);
-      for (auto& a : pad.s)
-        for (Slot& x : a)
-          if (!Pad::target_ok(x.t) || x.depth < -100 || x.depth > 100) x = Slot{};
-    }
+    else take_pad(rec, n, pad.s, &pad.hold);
     if (!learn_read) read_learn();
     sc.swapped = false, sc.upper = sc.played >= kFaderMax / 2 + 1;
     uint8_t mode;
@@ -451,39 +437,11 @@ struct Mod {
     }
     learn.dirty = false, learn.last = -1;
   }
-  void read_scenes(int n, const exb_step* st) {
-    SceneRec h;
-    memcpy(&h, rec, sizeof h);
-    int p = sizeof h;
-    for (int i = 0; i < kScenes; ++i)
-      for (int k = 0; k < h.n[i] && p + (int)sizeof(Lock) <= n; ++k, p += sizeof(Lock)) {
-        Lock l;
-        memcpy(&l, rec + p, sizeof l);
-        sc.lock(i, l.t, l.v);
-      }
-    sc.set_ab(h.a, h.b), sc.select(h.sel);
-    if (h.fader <= kFaderMax && h.fader != sc.fader) sc.glide(h.fader, kSmoothMs, ms(st));
-  }
   void save() {
     if (!loaded) return;
-    if (lfo_dirty && !lfo_locked) {
-      rec[0] = kLfoVersion, rec[1] = rec[2] = rec[3] = 0;
-      memcpy(rec + 4, lfo.set, sizeof lfo.set);
-      lfo_dirty = !put(KEY_LFO, kLfoBytes);
-    }
-    if (scene_dirty && !scene_locked) {
-      SceneRec h = {kSceneVersion, (int8_t)sc.a, (int8_t)sc.b, (int8_t)sc.sel, (uint16_t)sc.fader, {}};
-      int p = sizeof h;
-      for (int i = 0; i < kScenes; ++i)
-        h.n[i] = sc.s[i].n, memcpy(rec + p, sc.s[i].l, sc.s[i].n * sizeof(Lock)), p += sc.s[i].n * (int)sizeof(Lock);
-      memcpy(rec, &h, sizeof h);
-      scene_dirty = !put(KEY_SCENE, p);
-    }
-    if (pad.dirty && !xy_locked) {
-      rec[0] = kXyVersion, rec[1] = pad.hold, rec[2] = rec[3] = 0;
-      memcpy(rec + 4, pad.s, sizeof pad.s);
-      pad.dirty = !put(KEY_XY, kXyBytes);
-    }
+    if (lfo_dirty && !lfo_locked) lfo_dirty = !put(KEY_LFO, put_lfos(lfo.set, rec));
+    if (scene_dirty && !scene_locked) scene_dirty = !put(KEY_SCENE, put_scenes(sc, rec));
+    if (pad.dirty && !xy_locked) pad.dirty = !put(KEY_XY, put_pad(pad.s, pad.hold, rec));
     if (learn.dirty && learn_read && !learn_locked) {
       rec[0] = kLearnVersion, rec[1] = (uint8_t)learn.n, rec[2] = rec[3] = 0;
       memcpy(rec + 4, learn.r, (size_t)learn.n * sizeof(Route));
@@ -827,6 +785,7 @@ void Mod::step(const exb_step* st) {
     else if (v.type == EXB_EV_MSG && v.n >= 3 && d[0] == dpy::kWants && d[1] == 1) want(v.a, d, (int)v.n);
     else if (v.type != EXB_EV_MSG || v.n < 3) {
       if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'M') scene_msg(v.a, d, 2, st);
+      else if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'B' && d[1] == 'R' && v.a != 0x3FFF) live(st, true);   // Library: an import wrote the records
     } else if (d[0] == kRytmMsg) {
       if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) {
         if (v.n > 3 && d[3]) notes = false;     // a new link: the mod has forgotten that it was asked

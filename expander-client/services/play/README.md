@@ -123,6 +123,9 @@ With Library, which Play finds as request 14 of its own mod:
 | to it | `'P' 'N' <list> <row, u14>` | the names of a pool list from that row on. No answer in a second: asked again, five times, then when the page opens |
 | from it | `'P' 'N' <list> <row, u14> <next, u14> <row, u14, type, length, name>...` | a piece of them, 240 bytes at most; next is `3FFF` in the last one. These two and the length are low byte first, as all of Library's |
 | from it | `'P' 'S' <lists>` | those lists changed, a bit each: Play reads them again |
+| from it | `'B' 'S'` | a project bundle is to be written: what is edited is saved now, without the usual wait |
+| to it | `'B' 'S' <bits>` | the answer: 1 not all is saved yet, 2 a song take is being recorded |
+| from it | `'B' 'R'` | an import is over: Play reads the project's records and song takes again |
 
 ## The pages: SEQ with NOTE EDIT, SONG, and FILL
 

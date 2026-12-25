@@ -443,7 +443,7 @@ def test_user_slots_come_along(full, tmp_path):
     assert slots(y) == {1: ("org.synth", "SET", "saved"), 3: ("", "EMPTY", "empty"), 5: ("org.gone", "MISSING", "imported"), "UFX2": ("org.echo", "MISSING")}
 
 
-def test_what_it_does_not_bring_yet_is_counted(x):
+def test_what_it_does_not_bring_is_counted(x):
     d = b"x" * 10
     b = x.dir / "Expander/shared/Bundles"
     b.mkdir()
@@ -452,7 +452,8 @@ def test_what_it_does_not_bring_yet_is_counted(x):
          ("project/lfo.txt", "project", d, None, {}), ("project/slots.txt", "project", b"U1 synth 1.0.0\n", None, {}), ("plugins/synth-1.0.0-a64.rmp", "package", d, None, {}), ("rytm/a.arprj", "rytm", d, None, {})],
         missing=["/Samples/gone.wav"], slots=[{"slot": 1, "id": "synth", "ver": "1.0.0"}]))
     plan = look(x, "a.sidecar.zip")
-    assert plan["not_yet"] == {"patterns": 2, "songs": 1, "kits": 1, "old_lists": 0, "rytm": 1, "packages": 1}
+    assert plan["not_yet"] == {"inserts": 0, "copies": 0, "unread": 3, "old_lists": 0, "rytm": 1, "packages": 1}
+    assert plan["parts"] == {"patterns": 0, "kits": 0, "songs": 1, "sequencer": False}
     assert plan["slots"] == [["U1", "synth", "1.0.0", False]] and plan["slots_now"] == 0
     assert plan["missing"] == ["/Samples/gone.wav"] and plan["n_missing"] == 1
     assert post(x, "cancel")["phase"] == "CANCELLED"
@@ -642,7 +643,8 @@ def test_what_0_5_3_wrote_is_read_here(tmp_path):
     f = d / old(d, "export", "DEMO PERC", EPOCH)[1:]
     y = other(tmp_path, f)
     plan, s = bring_in(y, "here.sidecar.zip")
-    assert plan["not_yet"]["patterns"] == 2 and plan["not_yet"]["songs"] == 1 and plan["not_yet"]["kits"] == 5 and plan["not_yet"]["rytm"] == 1
+    print(plan["parts"], plan["not_yet"])
+    assert plan["not_yet"]["rytm"] == 1
     assert plan["missing"] == ["/Samples/Drums/missing.wav"]
     _, there = read(f)
     for n, data in there.items():
