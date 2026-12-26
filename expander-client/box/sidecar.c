@@ -153,6 +153,23 @@ extern struct xr_mod sc_xr;
 #include "scene_lock.c"
 #include "status.c"
 
+/* --- each audio block ------------------------------------------------------------------------------------------------------
+ * ev_param_block, once before stock's LFO pass and once after it: play.c's, trackout.c's, params.c's and modulation.c's
+ * parts, in that order. In most blocks none has anything to do. Asking here costs a few lines of the instruction cache,
+ * where a call of each, twice a block, cost about 1.5 % of the Rytm's CPU. */
+void sc_param_block(uint32_t pre);
+void sc_param_block(uint32_t pre) {
+  if (pre) {
+    if (!pl.on || pl.owe || pl_nlk || pl_lt != pl_lh || !mi_rests()) pl_words(1);
+    if (!trk_rest || trk_was != TRK_AUDIO_KIT()) trk_block(1);
+    if (prm.awake) prm_block(1);
+    md_block(1);
+  } else {
+    if (pl_nlk) pl_words(0);
+    if (prm.awake) prm_block(0);
+  }
+}
+
 /* --- the link: one voice-group request per track, the send FX's, then one TRACK OUT per track ------------- */
 
 static struct xl_part sc_parts[XR_TRACKS][SC_NMACH];   /* room for every machine, as xr.h asks */

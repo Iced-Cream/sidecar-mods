@@ -125,11 +125,15 @@ class Box:
         assert self.lib.fc_sysex(data, len(data)) == 1
 
     voice = None
+    words = True
 
     def tick(self):
         for _ in range(15):
-            self.lib.trk_block(1)                     # ev_param_block, ahead of the core's
-            self.lib.sc_blocks_midi(1)                # ... and pl_words' part of it for the MIDI machine
+            if self.words:
+                self.lib.sc_param_block(1)            # ev_param_block, ahead of the core's
+            else:
+                self.lib.trk_block(1)                 # the same without params.c's part, whose blocks the test counts
+                self.lib.sc_blocks_midi(1)
             if self.voice:
                 self.voice()                          # a voice's code, as stock runs it after its first trig
             self.lib.fc_blocks(1)

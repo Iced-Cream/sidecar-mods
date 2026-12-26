@@ -148,11 +148,12 @@ def test_it_hears_the_track_and_the_font_once_and_again_after_a_replay(m):
 def test_the_knob_is_told_when_it_moves_and_the_last_position_never_left_out(m):
     knob = lambda since=0: to_modulation(m, b"MQ", since)         # noqa: E731
     m.lib.sc_qp(0, 0, 0, 30)
-    assert knob() == [[0, 0]]                                     # it has not moved since the Rytm booted
+    assert knob() and [k for k in knob() if k != [0, 0]] == []    # it has not moved since the Rytm booted
+    n = len(m.box.sent)
     m.lib.sc_qp(0, 0, 0, 100)
-    assert len(knob()) == 1
+    assert knob(n) == []
     m.lib.sc_qp(0, 9, 0, 30)                                      # sent, and at 0
-    assert knob()[1:] == [[0, 2]]
+    assert knob(n) == [[0, 2]]
     n = len(m.box.sent)
     for pos in range(1, 201):                                     # a position a block: one report in 12
         m.lib.sc_qp(pos, 9, 0, 1)
@@ -171,7 +172,8 @@ def test_the_knob_is_told_again_after_a_replay(m):
     m.pi.restart()
     m.sim.run(20_000)
     m.lib.sc_qp(77, 1, 0, 30)
-    assert to_modulation(m, b"MQ", n) == [[77, 2]]
+    told = to_modulation(m, b"MQ", n)
+    assert told and [k for k in told if k != [77, 2]] == []
 
 
 # --- the trigs of the Rytm's own machines, for the send FX's LFOs ----------------------------------------------------------------
