@@ -440,7 +440,7 @@ static int pl_say_written(int p) {
   return !due;
 }
 /* the send FX as the kit has them, for SONG: a track's two sends (the sound's index 0), and a slot's six knobs in 0025's
-   order: TYPE, ROUT, P2..P5. The last byte was the Sidecar's own routing, which the kit has here. */
+   order: TYPE, ROUT, P2..P5. The last byte was the Sidecar's own routing, which the kit has here: 0. */
 static int pl_say_fx(void) {
   uint8_t m[40];                        /* filled by hand: an initialiser would call memset, and there is none here */
   void *kit = core_current_kit_item();
@@ -458,6 +458,7 @@ static int pl_say_fx(void) {
     m[28 + 6 * s] = SFX_GET(sfx_field[s][F_ROUT], kit) ? 64 : 0;
     for (k = 0; k < SFX_P; k++) m[29 + 6 * s + k] = pl_lo(SFX_GET(sfx_field[s][F_P2 + k], kit));
   }
+  m[39] = 0;
   return pl_say(pl_was.fx, m, 40);
 }
 static void pl_fx_set(int kind, int i, int v) {         /* SONG's replay, and its undo */

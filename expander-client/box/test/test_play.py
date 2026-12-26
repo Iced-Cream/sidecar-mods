@@ -374,7 +374,7 @@ def test_songs_send_fx_come_from_the_kit_and_go_back(p):
     p.sim.run(400)
     fx = told(p, 0, 0x64, 2)[-1]
     assert fx[:24] == [v for t in range(12) for v in (t, t + 1)]
-    assert fx[24:30] == [1, 64, 33, 0, 0, 0] and len(fx) == 37
+    assert fx[24:30] == [1, 64, 33, 0, 0, 0] and len(fx) == 37 and fx[36] == 0
     tell(p, 0x64, 1, 3, 1, 2, 99, run=200)
     assert p.lib.sc_field(4) == 99
     tell(p, 0x64, 1, 3, 1, 1, 0, run=200)
