@@ -8,7 +8,9 @@
  * MASTER stands in front of MAIN L R and MAIN FX: what BOX RETURN and the send FX play there goes through it instead, POST
  * and PRE each on its own pair. It has a way out first, then BOX RETURN's routes, which are expander-core's (xr_return_to),
  * and the send FX's turn to it, each under its own number. It is there while a kit has something on a chain or SRC on MIX,
- * and half a minute longer, since a pattern may bring that kit back. Refused, or gone, all plays straight out as without it.
+ * and half a minute longer, since a pattern may bring that kit back. Then all goes straight out again first, and it is
+ * released once the runtime has those routes: an instance's own end with it, and nothing would play until they came.
+ * Refused, or gone, all plays straight out as without it.
  * One the runtime dropped is passed dry on its routes (the INSERT flag) for as long as what plays into it is the same.
  *
  * SRC MIX: the Rytm's eight stems, and its pans and who is off ROUTE TO MAIN, 20 times a second when they change.
@@ -17,6 +19,7 @@
  */
 #define MST_CHAIN 11                                    /* M1 among Modulation's chains, then M2 */
 #define MST_HOLD (30 * CORE_TICK_HZ)
+#define MST_LEAVE (2 * CORE_TICK_HZ)                    /* the longest it waits for the routes round it */
 #define MST_IN_POST 0                                   /* its inputs, L then R; the outputs are the same */
 #define MST_IN_PRE 2
 #define MST_IN_STEM 4
@@ -37,6 +40,7 @@ static struct {
   uint16_t from[1 + SFX_SLOTS];                         /* what plays into it: BOX RETURN and the send FX */
   uint8_t open;                                         /* its routes out have been up: all goes into it */
   uint8_t dropped, retry, plain;                        /* as an INSERT's */
+  uint8_t leaving;                                      /* nothing is to go into it any more; it goes when nothing does */
   uint8_t builds;                                       /* the needs its build was picked by */
   uint8_t due, known;                                   /* the mix again to it, and to Modulation */
   uint16_t idle;
@@ -63,7 +67,7 @@ static void mst_routes(void) {
       up &= sc_routes[MST_ROUTE_OUT + k].st;
     }
   }
-  if (x == XW_NONE14) mst.open = 0;
+  if (x == XW_NONE14 || mst.leaving) mst.open = 0;
   else if (up) mst.open = 1;
   if (mst.open != was) {
     xr_return_to(sc_decl.place, mst.open ? x : XW_NONE14, MST_IN_PRE, MST_IN_POST);
@@ -81,8 +85,20 @@ static void mst_routes(void) {
 }
 static void mst_drop(void) {
   mst.inst = XW_NONE14;
-  mst.dropped = 0;
+  mst.dropped = mst.leaving = 0;
   mst_routes();
+}
+/* 1: the runtime has answered for every route to the box's outputs, BOX RETURN's (expander-core's) and the send FX's among them */
+static int mst_left(void) {
+  int m, n;
+  for (m = 0; m < xb_link.t->nmods; m++) {
+    const struct xl_mod *mod = xb_link.t->mods[m];
+    for (n = 0; mod && n < mod->nroutes; n++) {
+      const struct xl_route *r = &mod->routes[n];
+      if (r->flags & XL_RT_ON && !r->dst.kind && r->st & (XL_RS_DIRTY | XL_RS_ASKING)) return 0;
+    }
+  }
+  return 1;
 }
 
 static void mst_grant(void) {
@@ -153,15 +169,18 @@ static void mst_tick(void) {
   int k, other = 0;
   if ((ins.need[MST_CHAIN] | ins.need[MST_CHAIN + 1]) & 1 || ins.flags & 2) {
     int on = (r->st & XL_REQ_ON) != 0, gone = on && !(r->st & (XL_REQ_DUE | XL_REQ_ASKING)) && !mst_count;
-    mst.idle = 0;
+    mst.idle = mst.leaving = 0;
     if (gone && !mst.retry && mst_part.item != sc_decl.first + SC_ITEMS_MASTER) mst.plain = 1;
     if (mst_build(on) || !on || (mst.retry && gone)) {
       r->st |= XL_REQ_ON;
       usr_ask(MST_REQ);
     }
   } else if ((r->st & XL_REQ_ON) && ++mst.idle >= MST_HOLD) {
-    mst_drop();
-    xl_release(&xb_link, sc_decl.place, MST_REQ);
+    if (mst.inst != XW_NONE14 && !mst.leaving) mst.leaving = 1;   /* mst_routes, below */
+    else if (mst.inst == XW_NONE14 || mst_left() || mst.idle >= MST_HOLD + MST_LEAVE) {
+      mst_drop();
+      xl_release(&xb_link, sc_decl.place, MST_REQ);
+    }
   }
   mst.retry = 0;
   for (k = 0; k < 1 + SFX_SLOTS; k++) { other |= from[k] != mst.from[k]; mst.from[k] = from[k]; }

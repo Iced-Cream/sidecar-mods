@@ -149,6 +149,7 @@ static void md_ask(uint8_t code) {
   uint8_t m[3] = { 'P', 'O', code };
   md_send(m, 3);
 }
+static int md_there(void) { return md.inst != XW_NONE14; }
 static void md_shortcut(uint8_t code) { st_by_key(); md_ask(code); }
 #define MD_SHORTCUTS { PL_P_UP, MD_P_LFO, XN_K_CALL, MD_CODE_LFO, md_shortcut }, \
                      { PL_P_UP, MD_P_FX, XN_K_CALL, INS_CODE, md_shortcut }, \

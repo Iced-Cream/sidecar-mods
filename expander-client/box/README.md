@@ -171,7 +171,7 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 | UP + T13 | POOL: the project's samples, tables and instruments |
 
 A page a shortcut puts up is the only one of Sidecar's: NO leaves it for the Rytm's screen at once, whatever it was opened over, as in 0.5.3. This goes for
-Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR.
+Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR. INSERT OUT goes back to INSERT where that page's YES opened it.
 
 The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
 
@@ -289,7 +289,7 @@ levels themselves (H SEND on the page reads `-`).
 0.5.3's MASTER FX: two chains, the POST EQ, LEV and the limiter, in front of the box's MAIN L/R and MAIN FX. As with the inserts, Modulation has the settings and the
 page. It needs expander-core 0.16.0 (`xr_return_to`).
 
-- **When**: request 47, rank 7, while a kit has something on a chain or SRC on MIX, and half a minute longer, since a pattern may bring that kit back. The file is
+- **When**: request 47, rank 7, while a kit has something on a chain or SRC on MIX, and half a minute longer, since a pattern may bring that kit back. It is released only once all that played into it goes straight out again, so nothing on MAIN stops. The file is
   `master`, or `masterfx` (MASTER FX, dearer) from the first kit on with a send TYPE on a slot until the service goes, or `masteramp` (MASTER AMP)
   for an AMP without one. Where there is no room for the dearer file, `master` plays the rest, until the kit in use needs another build.
 - **The way**: what BOX RETURN and the send FX play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only

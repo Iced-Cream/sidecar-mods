@@ -234,7 +234,7 @@ static int ins_msg(const uint8_t *b, int n) {
     core_project_edited();
     ins.told[b[2]][2] = b[3] & 127;                     /* it knows */
     ins.told[b[2]][3] = b[4] & 127;
-  } else if (b[1] == 'O') xb_page_open(&trk_page);
+  } else if (b[1] == 'O') trk_page_from_insert();
   return 1;
 }
 /* From md_tick, its instance there */

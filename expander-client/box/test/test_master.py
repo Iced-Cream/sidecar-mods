@@ -102,6 +102,33 @@ def test_it_stays_half_a_minute_after_the_last_kit_with_one(s):
     without(s)
 
 
+def test_it_is_released_only_once_all_plays_straight_out_again(s):
+    """The runtime ends an instance's routes with it: with the RELEASE first, nothing played on MAIN until the others came."""
+    need(s, [M1])
+    need(s)
+    mark = len(s.box.sent)
+    s.sim.run(32_000)
+    said = [(x.name, x.owner, x.req if x.name == "RELEASE" else x.route) for x in s.box.sent[mark:]
+            if x.name in ("RELEASE", "ROUTE", "UNROUTE")]
+    at = said.index(("RELEASE", 0, REQ))
+    assert {*(("ROUTE", 1, n) for n in range(4)), *(("ROUTE", 0, n) for n in range(SENDFX, SENDFX + 4))} <= set(said[:at])
+    assert not [x for x in said if x[0] == "UNROUTE" and x[1] == 1]
+    without(s)
+
+
+def test_a_kit_with_one_as_it_leaves_keeps_it(s):
+    need(s, [M1])
+    was = inst(s)
+    says(s, *b"IN", *[0] * 27)
+    assert s.sim.until(lambda: core(s) == straight(s), 40_000)    # all goes round it already
+    need(s, [M1])
+    assert inst(s) == was
+    through(s)
+    s.sim.run(5000)
+    through(s)
+    assert REQ not in [x.req for x in s.box.of("RELEASE")]
+
+
 def test_refused_all_plays_straight_out_and_the_next_word_asks_again(s):
     room, s.pi.pool = s.pi.pool, 0
     need(s, [M1])
