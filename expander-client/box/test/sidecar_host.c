@@ -624,8 +624,8 @@ void sc_ui_kit(int kit) { sc_ui = kit; }
 int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
-int sc_ins(int t, int what) { return what ? ins_t[t].dropped : ins_t[t].inst; }
-int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item == sc_decl.first + SC_ITEMS_MASTER_FX; }
+int sc_ins(int t, int what) { return what == 2 ? ins_part[t].item - sc_decl.first : what ? ins_t[t].dropped : ins_t[t].inst; }
+int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item - sc_decl.first; }
 int sc_sfx_item(int s) { return sfx_part[s].item == sc_decl.first + SC_ITEMS_SEND_FX_INS; }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {

@@ -36,7 +36,8 @@ static struct {
   uint16_t inst;                                        /* XW_NONE14 while there is none */
   uint16_t from[1 + SFX_SLOTS];                         /* what plays into it: BOX RETURN and the send FX */
   uint8_t open;                                         /* its routes out have been up: all goes into it */
-  uint8_t dropped, retry;                               /* as an INSERT's */
+  uint8_t dropped, retry, plain;                        /* as an INSERT's */
+  uint8_t builds;                                       /* the needs its build was picked by */
   uint8_t due, known;                                   /* the mix again to it, and to Modulation */
   uint16_t idle;
   uint16_t mix[10];                                     /* PAN 1..8, OFF MAIN, KNOWN as sent */
@@ -130,12 +131,17 @@ static void mst_mix(void) {
   if (mst.known && md_send(m, 3)) mst.known = 0;
 }
 
-/* MASTER, or MASTER FX, the dearer build with the send FX's TYPEs, from the first kit on that has one on a slot until the
-   service goes. 1: the request has another item now */
+/* MASTER, or a dearer build from the first kit on that needs it until the service goes: MASTER FX with the send FX's TYPEs
+   and AMP, MASTER AMP with AMP alone. Where there is no room for one, MASTER plays the rest. 1: the request has another item now */
 static int mst_build(int on) {
   uint16_t plain = (uint16_t)(sc_decl.first + SC_ITEMS_MASTER), more = (uint16_t)(sc_decl.first + SC_ITEMS_MASTER_FX);
-  int sends = (ins.need[MST_CHAIN] | ins.need[MST_CHAIN + 1]) >> 1 & 1;
-  uint16_t want = usr_dead(&xb_link.t->items[more]) ? plain : sends ? more : on ? mst_part.item : plain;
+  uint16_t amp = (uint16_t)(sc_decl.first + SC_ITEMS_MASTER_AMP), has = on ? mst_part.item : plain, want = has;
+  uint8_t needs = (ins.need[MST_CHAIN] | ins.need[MST_CHAIN + 1]) & 6;
+  if (needs != mst.builds) mst.plain = 0;
+  mst.builds = needs;
+  if (needs & 2) want = more;
+  else if (needs && has != more) want = amp;
+  if (mst.plain || usr_dead(&xb_link.t->items[want])) want = plain;
   if (mst_part.item == want) return 0;
   mst_part.item = want;
   return 1;
@@ -148,6 +154,7 @@ static void mst_tick(void) {
   if ((ins.need[MST_CHAIN] | ins.need[MST_CHAIN + 1]) & 1 || ins.flags & 2) {
     int on = (r->st & XL_REQ_ON) != 0, gone = on && !(r->st & (XL_REQ_DUE | XL_REQ_ASKING)) && !mst_count;
     mst.idle = 0;
+    if (gone && !mst.retry && mst_part.item != sc_decl.first + SC_ITEMS_MASTER) mst.plain = 1;
     if (mst_build(on) || !on || (mst.retry && gone)) {
       r->st |= XL_REQ_ON;
       usr_ask(MST_REQ);

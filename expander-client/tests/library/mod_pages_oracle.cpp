@@ -3,6 +3,8 @@
 // code with the keys and turns of a script: golden/mod_pages.script, which test_mod_pages.py plays to the MODULATION service.
 // golden/fx_pages.script has the last two's.
 // Built as the other oracles (README.md):  build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
+// With a folder as its card, for golden/amp_pages.script: build/mod_pages_oracle CARD, whose NAM/ is what card() of
+// ../modulation/nam_files.py writes.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +13,7 @@
 
 #include "core_port.h"
 #include "engine.h"
+#include "fx/amp.h"
 #include "lfo.h"
 #include "machines.h"
 #include "mod/scene.h"
@@ -70,8 +73,12 @@ void key(const char* n, bool down) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   later(1);
+  if (argc > 1) {
+    host_set_card(argv[1]);
+    if (!engine_begin()) return fprintf(stderr, "no card %s\n", argv[1]), 1;
+  }
   sysex({0x35, 1, 0, 40, 1, (uint8_t)ui::kCaps2QpMute});             // the mod says whether the macros are muted
   std::vector<uint8_t> m = {0x33, 1, 0, 12, 0, 0x08};                // BD plays JUNO, no other track a machine of Sidecar's
   for (int t = 1; t < 12; ++t) m.push_back(0), m.push_back(0x7F);
@@ -96,6 +103,7 @@ int main() {
     else if (sscanf(line, "knob %d %15s", &x, b) == 2) scene::qperf(x, 0, strcmp(b, "muted") ? 2 : 6);
     else if (sscanf(line, "show %23s", a) == 1) { show(a); continue; }
     else return fprintf(stderr, "what is: %s", line), 1;
+    for (int k = 0; argc > 1 && k < 400; ++k) amp::step(), amp::service(0), amp::service_master();   // loaded, and taken
     later(200);
     draw_once();
   }

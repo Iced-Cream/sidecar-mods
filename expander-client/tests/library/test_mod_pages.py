@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The LFO, MORPH, INSERT and MASTER pages on the box's screen (services/modulation/lfo_page.cpp, morph_page.cpp, ins_page.cpp,
-mfx_page.cpp): the keys and turns of golden/mod_pages.script and fx_pages.script, each picture compared with the one 0.5.3's own code
-drew for them (golden/mod_pages.txt, fx_pages.txt, mod_pages_oracle.cpp); and what is the port's own: opening, closing, the LEDs, the targets an LFO has here, the MENU's rows."""
+mfx_page.cpp): the keys and turns of golden/mod_pages.script, fx_pages.script and amp_pages.script, each picture compared with the one 0.5.3's own code
+drew for them (golden/mod_pages.txt, fx_pages.txt, amp_pages.txt, mod_pages_oracle.cpp); and what is the port's own: opening, closing, the LEDs, the targets an LFO has here, the MENU's rows."""
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,9 +10,12 @@ import pytest
 from lib_world import KEYS, MODULATION, NONE, Lib, needs_c
 from test_screen import RYTM, Glass
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "modulation"))
+import nam_files  # noqa: E402
+
 pytestmark = needs_c
 HERE = Path(__file__).with_name("golden")
-GOLDEN = {n: bytes.fromhex(h) for f in ("mod_pages.txt", "fx_pages.txt") for n, h in map(str.split, open(HERE / f))}
+GOLDEN = {n: bytes.fromhex(h) for f in ("mod_pages.txt", "fx_pages.txt", "amp_pages.txt") for n, h in map(str.split, open(HERE / f))}
 LFO, MORPH, INSERT, MASTER = 33, 14, 35, 36
 BLUE, ORANGE, WHITE, DIM, OFF = 47, 52, 111, 107, 0                # the Rytm's palette
 
@@ -101,9 +105,9 @@ def test_every_picture_is_0_5_3s(x):
     assert not bad
 
 
-def test_every_picture_of_the_effects_is_0_5_3s(x):
+def effects(x, script):
     bad = {}
-    for line in open(HERE / "fx_pages.script"):
+    for line in open(HERE / script):
         if line[0] == "#":
             continue
         if not line.startswith("show"):
@@ -118,6 +122,15 @@ def test_every_picture_of_the_effects_is_0_5_3s(x):
         if left:
             bad[name] = (len(left), left[:6])
     assert not bad
+
+
+def test_every_picture_of_the_effects_is_0_5_3s(x):
+    effects(x, "fx_pages.script")
+
+
+def test_every_picture_of_amp_is_0_5_3s(tmp_path):
+    nam_files.card(tmp_path / "Expander" / "shared" / "NAM")
+    effects(ModPages(tmp_path), "amp_pages.script")
 
 
 def test_opened_switched_and_closed(x):

@@ -10,7 +10,8 @@
 // bus 3's ROUTE.
 //
 // Different from upstream:
-//   AMP cannot be chosen yet: its captures come from the card by a loader the port does not have. Lists step over it.
+//   AMP's MODL is kept with its file's name (captures.h), as in upstream's files, so it stays the same capture when others come
+//   into the folder.
 //   Bus 1 and 2's HPF and LPF are the Rytm's own knobs BASE and WIDTH on its SEND FX pages, and so are the kit's there. Here
 //   they are what the box last said, and a turn here is told to it. An HPF and an LPF that cross have no BASE and WIDTH: the
 //   LPF then opens as far as it takes.
@@ -20,14 +21,16 @@
 #pragma once
 #include <stdint.h>
 
+#include "captures.h"
+
 namespace chains {
 
 constexpr int kChains = 13, kGlobal = 13;
 constexpr int kKnobs = 25, kGlobals = 9;
 constexpr int kEqAt = 12, kScAt = 16, kMonAt = 24;
 constexpr int KEY_FX = 0x23;                    // the kit's record of them, beside kit_records.h's
-constexpr uint8_t kFxVersion = 1;
-constexpr int kFxBytes = 4 + kChains * (kKnobs - 1) + kGlobals;
+constexpr uint8_t kFxVersion = 2;               // 2: after the settings, each AMP slot's chain x 2 + slot and file name, with its 0
+constexpr int kFxBytes = 4 + kChains * (kKnobs - 1) + kGlobals, kFxMost = kFxBytes + kChains * 2 * (1 + captures::kNameMax);
 
 int knob(int c, int j);
 void set(int c, int j, int v);                  // as the page would: a TYPE and a MODE bring their defaults
@@ -44,4 +47,8 @@ void off_main_is(uint8_t stems);                // the box's too: who is off the
 
 bool on(int c);                                 // something in it changes the sound
 bool has_send(int c);                           // a slot has one of the send FX's TYPEs
+bool has_amp(int c);
+
+void name_captures();                           // captures.h's list is about to be another: each AMP slot's file by its MODL
+void find_captures();                           // ... and is: each one's MODL by its file
 }  // namespace chains

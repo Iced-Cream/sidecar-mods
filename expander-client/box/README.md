@@ -35,7 +35,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages; those with the mod's own data (VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS) stay empty for now. Library is told the selected track (`'L' 'K'`, `recorder.c`), whose machine the lists show, and may set the knob that picks a row (`'P' 'W'`) |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
-| Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT, SEND FX INS, MASTER and MASTER FX (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT, SEND FX INS, MASTER, MASTER FX, INSERT AMP and MASTER AMP (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -277,7 +277,11 @@ A Sidecar track's insert chain, as 0.5.3's INSERT page sets it. The settings, th
 **Buses 1 and 2** have their chain inside SEND FX. A kit with a send TYPE on one of its slots gets the file `sendfxins` (SEND FX INS: the
 same ports and parameters, twice the memory) instead, until that slot's service goes. Their HPF and LPF are the kit's BASE and WID.
 
-**Not there yet**: bus 3 (INSERT BUS, request 46), which has no input until the voices have levels into the buses; AMP; and the
+**AMP** needs the file `insertamp` (INSERT AMP), four times the memory and more of the Pi's time, so a track asks for it only from the first
+chain on that has an AMP until its service goes. Refused, the track goes back to `insert`: the rest of the chain plays, and MODL says NO ROOM. It is
+asked for again when a kit comes with an AMP on another chain than the one before. When an INSERT finds no room, builds with AMP that the kit does not need go back to `insert`.
+
+**Not there yet**: bus 3 (INSERT BUS, request 46), which has no input until the voices have levels into the buses; and the
 levels themselves (H SEND on the page reads `-`).
 
 ## The master (`master.c`)
@@ -286,7 +290,8 @@ levels themselves (H SEND on the page reads `-`).
 page. It needs expander-core 0.16.0 (`xr_return_to`).
 
 - **When**: request 47, rank 7, while a kit has something on a chain or SRC on MIX, and half a minute longer, since a pattern may bring that kit back. The file is
-  `master`, or `masterfx` (MASTER FX, dearer) from the first kit on with a send TYPE on a slot until the service goes. `masteramp` comes with AMP.
+  `master`, or `masterfx` (MASTER FX, dearer) from the first kit on with a send TYPE on a slot until the service goes, or `masteramp` (MASTER AMP)
+  for an AMP without one. Where there is no room for the dearer file, `master` plays the rest, until the kit in use needs another build.
 - **The way**: what BOX RETURN and the send FX play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only
   get other ends, so nothing drops out as it comes and goes. Refused, everything plays straight out. Shed, the runtime passes it dry until what plays into it changes.
 - **SRC MIX** adds the Rytm's eight stems, with the pans and the ROUTE TO MAIN switches the Rytm plays them with: 0030's mix report, as MASTER's parameters 54 to 63 and

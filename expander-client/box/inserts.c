@@ -7,7 +7,7 @@
  * kit, draws the INSERT and MASTER pages and sends the effects their values (decided 2026-12-26). It tells this file
  *
  *   'I' 'N' need[13] key[13] flags   a chain each (0..7 the voices in upstream's order, ins_voice; 8..10 bus 1 to 3, 11 and 12 the master's, master.c): need bit 0 it
- *                    does something, bit 1 it has a TYPE of the send FX; key its sidechain's source + 1, 0 none; flags bit 1 the
+ *                    does something, bit 1 it has a TYPE of the send FX, bit 2 an AMP; key its sidechain's source + 1, 0 none; flags bit 1 the
  *                    master's SRC is MIX
  *   'I' 'B' bus base width   bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WID
  *   'I' 'O'          the INSERT page's YES: the INSERT OUT page
@@ -22,7 +22,8 @@
  * A track's INSERT stands between its voice group and its TRACK OUT. It is asked for while the voice's chain does something
  * and the track has a machine of Sidecar's, and once there it stays until the track has none: a chain that does nothing
  * passes the voice untouched, so a kit without one needs no other route. When a chain that is needed finds no room, those
- * kept like that go. It goes first of all when the Pi runs out (Q33); the runtime then passes the voice dry on the same
+ * kept like that go. A chain with an AMP needs INSERT AMP, which is dearer: where that finds no room, INSERT plays the rest
+ * of the chain, and Modulation hears from it that it has no AMP. An insert goes first of all when the Pi runs out (Q33); the runtime then passes the voice dry on the same
  * routes (docs/WIRE.md, the INSERT flag).
  *
  * All of this is the UI task's, but ins_stereo.
@@ -52,6 +53,7 @@ static struct {
   uint16_t group, stage;                                /* dropped: the ends of the routes it passes the voice on by */
   uint8_t dropped;
   uint8_t open;                                         /* the routes out of it have been up: the voice goes into it */
+  uint8_t plain;                                        /* there was no room for one with AMP */
   volatile uint8_t st;                                  /* OUT ST + 1 as sent, 0 not yet */
 } ins_t[XR_TRACKS] = { [0 ... XR_TRACKS - 1] = { .inst = XW_NONE14 } };
 
@@ -85,7 +87,19 @@ static int ins_open(int t) {
   if (sc_routes[INS_ROUTE_OUT(t)].st & sc_routes[INS_ROUTE_OUT(t) + 1].st & XL_RS_UP) ins_t[t].open = 1;
   return ins_t[t].open;
 }
+/* INSERT AMP from the first chain on that has an AMP until the request goes, or room is short (ins_room). 1: it has another
+   item now */
+static int ins_build(int t) {
+  uint16_t plain = (uint16_t)(sc_decl.first + SC_ITEMS_INSERT), amp = (uint16_t)(sc_decl.first + SC_ITEMS_INSERT_AMP);
+  int on = (sc_reqs[INS_REQ + t].st & XL_REQ_ON) != 0;
+  uint16_t want = ins_t[t].plain || usr_dead(&xb_link.t->items[amp]) ? plain :
+                  ins.need[ins_voice(t)] >> 2 & 1 ? amp : on ? ins_part[t].item : plain;
+  if (ins_part[t].item == want) return 0;
+  ins_part[t].item = want;
+  return 1;
+}
 static void ins_ask(int t) {
+  ins_build(t);
   sc_reqs[INS_REQ + t].st |= XL_REQ_ON;
   usr_ask(INS_REQ + t);
 }
@@ -101,7 +115,7 @@ static int ins_refused(int t) {                         /* asked, answered, and 
 static int ins_track(int t, int machine) {
   int on = (sc_reqs[INS_REQ + t].st & XL_REQ_ON) != 0;
   if (!machine) { ins_drop(t); return on; }
-  if (!on && ins.need[ins_voice(t)] & 1) ins_ask(t);
+  if (ins.need[ins_voice(t)] & 1 && (ins_build(t) || !on)) ins_ask(t);
   return 0;
 }
 static void ins_release(int t) { xl_release(&xb_link, sc_decl.place, (uint8_t)(INS_REQ + t)); }
@@ -113,6 +127,7 @@ static void ins_grant(int t) {                          /* sc_grant's, before tr
       ins_t[t].st = 0;
       ins.fresh |= 1u << t;
     }
+    if (ins_t[t].inst != ins_first[t]) ins_t[t].open = 0;   /* the new one gets its way out first, too */
     ins_t[t].inst = ins_first[t];
     ins_t[t].dropped = 0;
   } else if (r->st & XL_REQ_NOITEM) ins_drop(t);
@@ -126,6 +141,9 @@ static void ins_closed(int fresh) {                     /* another runtime: noth
 /* One that a needed chain found no room for: those no kit's chain needs now make some. From trk_tick */
 static void ins_room(int (*machine)(int t)) {
   int t, wanted = -1, spare = 0;
+  uint16_t amp = (uint16_t)(sc_decl.first + SC_ITEMS_INSERT_AMP);
+  for (t = 0; t < XR_TRACKS; t++)
+    if (ins.need[ins_voice(t)] & 1 && sc_reqs[INS_REQ + t].st & XL_REQ_ON && machine(t) && ins_build(t)) ins_ask(t);
   for (t = 0; t < XR_TRACKS; t++)
     if (ins.need[ins_voice(t)] & 1 && ins_refused(t) && machine(t)) wanted = t;
   if (wanted < 0) { ins.retry = 0; return; }
@@ -135,7 +153,13 @@ static void ins_room(int (*machine)(int t)) {
       ins_drop(t);
       trk_routes(t);
       ins_release(t);
+    } else if (ins_part[t].item == amp && !(ins.need[ins_voice(t)] >> 2 & 1)) {
+      spare = 1;
+      ins_part[t].item = (uint16_t)(sc_decl.first + SC_ITEMS_INSERT);
+      usr_ask(INS_REQ + t);
     }
+  for (t = 0; !spare && !ins.retry && t < XR_TRACKS; t++)
+    if (ins_part[t].item == amp && ins_refused(t) && machine(t)) { ins_t[t].plain = 1; ins_ask(t); }
   if (!spare && !ins.retry) return;
   ins.retry = 0;
   for (t = 0; t < XR_TRACKS; t++) if (ins.need[ins_voice(t)] & 1 && ins_refused(t)) ins_ask(t);
@@ -195,9 +219,11 @@ static void ins_again(void) { ins.ask = 1; ins.tell = 3; mst_again(); }   /* it 
 /* 1: it was one of these */
 static int ins_msg(const uint8_t *b, int n) {
   void *kit = core_current_kit_item();
-  int k;
+  int k, amps = 0;
   if (n < 2 || b[0] != 'I') return 0;
   if (b[1] == 'N' && n >= 3 + 2 * INS_CHAINS) {
+    for (k = 0; k < INS_CHAINS; k++) amps |= (ins.need[k] ^ b[2 + k]) & 4;
+    for (k = 0; amps && k < XR_TRACKS; k++) ins_t[k].plain = 0;   /* others may leave room now */
     for (k = 0; k < INS_CHAINS; k++) { ins.need[k] = b[2 + k]; ins.key[k] = b[2 + INS_CHAINS + k]; }
     ins.flags = b[2 + 2 * INS_CHAINS];
     ins.retry = 1;

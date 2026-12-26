@@ -4,7 +4,7 @@
 // mod has to know to ask for the effects and to route them. In place of what sidecar-firmware ace19d7's render cores read out
 // of ins::control and master::control, and of core/fx/sidechain.h's trig counters.
 //
-//   to the mod:   'I' 'N' need[13] key[13] flags   a chain each: bit 0 it does something, bit 1 it has a send TYPE; its
+//   to the mod:   'I' 'N' need[13] key[13] flags   a chain each: bit 0 it does something, bit 1 it has a send TYPE, bit 2 an AMP; its
 //                          SIDECHAIN's source + 1 (chains.h), 0 none; bit 0 bus 3 returns POST, bit 1 the master takes the
 //                          Rytm's stems in (SRC MIX). On a change, and again when the mod asks
 //                 'I' 'B' bus base width           bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WIDTH
@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "../common/requests.h"
+#include "captures.h"
 #include "chains.h"
 #include "effects.h"
 
@@ -27,7 +28,7 @@ constexpr int kSends = 48;                      // parameters sent in one step; 
 struct Feed {
   static constexpr int kSfx = req::kTracks, kBus3 = kSfx + 2, kMst = kBus3 + 1, kInsts = kMst + 1, kMost = 54;
   static constexpr uint8_t kNew = 255;
-  struct Has { int inst; uint8_t v[kMost]; } has[kInsts];   // the instance, and what it was sent
+  struct Has { int inst; uint8_t serial, v[kMost]; } has[kInsts];   // the instance, and what it was sent
   uint8_t told[2 * chains::kChains + 1], filters;    // the mod's; the buses it is to be told of, a bit each
   uint16_t eq;                                  // the chains whose POST EQ was moved, as last told
   bool dirty, owed, tell_all;                   // owed: the mod may have to be told; tell_all: whatever it was told
@@ -37,7 +38,7 @@ struct Feed {
     dirty = owed = tell_all = true;
   }
   void ask_again() { owed = tell_all = true; }
-  void anew(Has& h, int inst) { h.inst = inst, memset(h.v, kNew, sizeof h.v), dirty = true; }
+  void anew(Has& h, int inst) { h.inst = inst, ++h.serial, memset(h.v, kNew, sizeof h.v), dirty = true; }
   void look(const Effects& e) {
     for (int i = 0; i < kInsts; ++i) {
       const int inst = i < kSfx ? e.insert[i] : i < kBus3 ? e.fx[i - kSfx] : i == kBus3 ? e.bus3 : e.master;
@@ -94,7 +95,7 @@ struct Feed {
     if (owed) {
       uint8_t m[2 + sizeof told] = {'I', 'N'};
       for (int c = 0; c < kChains; ++c) {
-        m[2 + c] = (uint8_t)((on(c) || eq >> c & 1) | has_send(c) << 1);
+        m[2 + c] = (uint8_t)((on(c) || eq >> c & 1) | has_send(c) << 1 | has_amp(c) << 2);
         m[2 + kChains + c] = (uint8_t)(knob(c, kScAt) ? knob(c, kScAt + 1) + 1 : 0);
       }
       m[2 + 2 * kChains] = (uint8_t)((knob(kGlobal, 8) != 0) | (knob(kGlobal, 1) != 0) << 1);
@@ -108,6 +109,7 @@ struct Feed {
     }
   }
   bool busy() const { return dirty || owed || filters; }
+  captures::Target target(int k) const { const Has& h = has[k < kSfx ? k : kMst]; return {h.inst, h.serial}; }   // captures.h's
 
   // A note on Rytm track t (a bit each), or of Sidecar's voice v (-1 none): the PUMPs that listen to it
   static bool pumps() {                         // one listens to a Rytm track

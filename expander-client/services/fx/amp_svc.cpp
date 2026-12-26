@@ -15,9 +15,9 @@ namespace {
 enum { kMsgWeights = 2, kMsgPlay = 3, kMsgDry = 4 };
 enum { kPlays = 0, kBad = 1, kCap = 2 };
 inline float db_gain(float db) { return core::ins::fast_exp2(db * 0.16609640f); }   // 10^(db / 20)
-void answer(const Amp& a, int slot, int what) {
+void answer(int slot, int what) {
   const uint8_t d[3] = {kMsgPlay, (uint8_t)slot, (uint8_t)what};
-  if (a.control >= 0) exb_send(a.control, EXB_EV_MSG, 0, 0, d, 3, 0);
+  exb_send(EXB_CONTROL_OF(req::kModulation), EXB_EV_MSG, 0, 0, d, 3, 0);
 }
 void model(AmpInst& I, const float* u, float* o, int m) {
   const float* in[1] = {u};
@@ -72,7 +72,7 @@ void Amp::msg(const uint8_t* d, int len, const uint8_t* pairs) {
   } else if (d[0] == kMsgPlay) {
     bool ok = true;
     for (int i = 0; i < kWeights; ++i) ok = ok && (got[i >> 3] >> (i & 7) & 1) && w[i] - w[i] == 0.0f;
-    if (!ok) return answer(*this, s, kBad);
+    if (!ok) return answer(s, kBad);
     memset(got, 0, sizeof got);
     ntodo = 0;
     const int rows = pairs && pairs[s] ? 2 : 1;
@@ -83,7 +83,7 @@ void Amp::msg(const uint8_t* d, int len, const uint8_t* pairs) {
       if (k % kAmpSlots != s) others += row[k].cur >= 0 || row[k].next >= 0;
     for (int k = 0; k < 2 * kAmpSlots && others + rows > cap; ++k)
       if (k % kAmpSlots != s && !row[k].ran && (row[k].cur >= 0 || row[k].next >= 0)) drop(row[k]), --others;
-    if (others + rows > cap) return answer(*this, s, kCap);
+    if (others + rows > cap) return answer(s, kCap);
     for (int k = 0; k < rows; ++k) todo[ntodo++] = (int8_t)(s + k * kAmpSlots);
   }
 }
@@ -150,7 +150,7 @@ void Amp::step(int frames) {   // one engine at a time: a block of silence costs
   if (I.warm == NAM_A2LITE_PREWARM_SAMPLES) {
     model(I, z, o, 1);   // the steady output for silence: taken off in one()
     I.dc0 = o[0], I.warm = AmpInst::kReady;
-    answer(*this, k % kAmpSlots, kPlays);
+    answer(k % kAmpSlots, kPlays);
   }
 }
 

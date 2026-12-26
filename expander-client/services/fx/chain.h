@@ -113,6 +113,10 @@ struct Chains {
   void msg(const uint8_t* d, int n) {
 #ifdef SVC_AMP
     amp.msg(d, n, pair);
+#else                                  // a capture for a build without AMP: it is told so (amp_svc.h)
+    if (n < 2 || d[0] != 3) return;
+    const uint8_t no[3] = {3, d[1], 3};
+    exb_send(EXB_CONTROL_OF(req::kModulation), EXB_EV_MSG, 0, 0, no, sizeof no, 0);
 #endif
   }
   // stress(): every stage at its dearest. The slots' TYPE is the caller's (stress.py says which costs most)

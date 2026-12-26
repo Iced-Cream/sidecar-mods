@@ -12,7 +12,8 @@
 //   02 00 <first weight, u16> <float32 ...>   weights, any order, up to 1024 bytes a message
 //   03 <slot>                                 all of them are in: this capture on that slot
 //   04 <slot>                                 the slot has no capture: dry
-// Answers to the service's control instance: 03 <slot> <0 it plays | 1 weights missing or not finite | 2 the cap>
+// Answers to Modulation, which sends the captures (../modulation/captures.h): 03 <slot> <0 it plays | 1 weights missing or
+// not finite | 2 the cap | 3 this build has no AMP (chain.h)>. Until one of them has come, no other capture's weights
 #pragma once
 #include <stdint.h>
 
@@ -54,9 +55,8 @@ struct Amp {
   uint8_t got[(kWeights + 7) / 8];
   int8_t todo[2 * kAmpSlots];         // rows still to get the capture that has arrived, in order; ntodo of them
   int ntodo = 0;
-  int control = -1;                   // the control instance
 
-  void init(AmpInst* p, int count, int playing) { pool = p, n = count, cap = playing, control = svc::control_of(); }
+  void init(AmpInst* p, int count, int playing) { pool = p, n = count, cap = playing; }
   void msg(const uint8_t* d, int len, const uint8_t* pairs);   // pairs[slot]: the slot is an L/R pair
   void begin();                       // before a call, after its messages (upstream's amp::service)
   void step(int frames);              // after it: the warm-up, `frames` samples of it

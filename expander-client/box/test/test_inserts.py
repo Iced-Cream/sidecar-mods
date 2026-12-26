@@ -12,12 +12,13 @@ from test_trackout import DRY_GAIN, OUT, PRE, TRK, UNIT, params, put, routes
 INS, OUT_ST = 34, 25
 INS_OUT, SM, KEY = 171, 207, 351                                  # the routes out of the INSERTs, and the sidechains'
 RANK = 48
+PLAIN, WITH_AMP = 19, 23                                         # the builds, as items.toml has them
 BASE, WID, ROUT, TYPE = 2, 3, 1, 0
 
 
-def need(w, chains=(), sends=(), keys={}, flags=0):  # noqa: F811
+def need(w, chains=(), sends=(), keys={}, flags=0, amps=()):  # noqa: F811
     """what Modulation says of the kit's chains"""
-    n = [int(c in chains or c in sends) | (c in sends) << 1 for c in range(13)]
+    n = [int(c in chains or c in sends or c in amps) | (c in sends) << 1 | (c in amps) << 2 for c in range(13)]
     says(w, *b"IN", *n, *[keys.get(c, -1) + 1 for c in range(13)], flags)
     w.sim.run(1500)
 
@@ -141,6 +142,49 @@ def test_one_no_kit_needs_makes_room_for_one_that_is(m):  # noqa: F811
     m.sim.run(2000)
     assert inst(m, 0) == NONE14 and way(m, 0) == round_it(m, 0) and way(m, 1) == through(m, 1)
     assert [x.req for x in m.box.of("RELEASE")] == [INS]
+
+
+def test_an_amp_brings_the_build_that_has_it(m):  # noqa: F811
+    on(m, 0, 0)
+    on(m, 1, 0)
+    need(m, [0, 2])
+    assert [m.lib.sc_ins(t, 2) for t in (0, 1)] == [PLAIN, PLAIN]
+    mark = len(m.box.sent)
+    need(m, [0, 2], amps=[0])
+    assert [m.lib.sc_ins(t, 2) for t in (0, 1)] == [WITH_AMP, PLAIN] and asked(m, mark) == [0]
+    assert way(m, 0) == through(m, 0) and to_modulation(m, b"IG", mark) == [[INS]]
+    order = [x.route for x in m.box.sent[mark:] if x.name == "ROUTE" and x.route in (0, 102, INS_OUT, INS_OUT + 1)]
+    assert order.index(INS_OUT) < len(order) - 1 - order[::-1].index(0)      # its way out, then the voice into it
+    mark = len(m.box.sent)
+    need(m, [0, 2])                                               # another kit: it stays
+    assert m.lib.sc_ins(0, 2) == WITH_AMP and not asked(m, mark)
+
+
+def test_with_no_room_for_amp_the_rest_of_the_chain_plays(m):  # noqa: F811
+    on(m, 0, 0)
+    need(m, [0])
+    m.pi.pool = m.pi.used()
+    need(m, amps=[0])
+    m.sim.run(1500)
+    assert m.lib.sc_ins(0, 2) == PLAIN and way(m, 0) == through(m, 0)
+    mark = len(m.box.sent)
+    m.sim.run(3000)
+    assert not asked(m, mark)                                     # and it is not asked for over and over
+    m.pi.pool += 10
+    need(m, [0])
+    need(m, amps=[0])
+    assert m.lib.sc_ins(0, 2) == WITH_AMP and way(m, 0) == through(m, 0)
+
+
+def test_an_amp_no_kit_needs_makes_room_for_an_insert_that_is(m):  # noqa: F811
+    on(m, 0, 0)
+    on(m, 1, 0)
+    need(m, amps=[0])
+    need(m, [0])
+    m.pi.pool = m.pi.used()
+    need(m, [0, 2])
+    m.sim.run(1500)
+    assert [m.lib.sc_ins(t, 2) for t in (0, 1)] == [PLAIN, PLAIN] and way(m, 0) == through(m, 0) and way(m, 1) == through(m, 1)
 
 
 def test_a_shed_one_is_passed_dry_on_its_routes(m):  # noqa: F811

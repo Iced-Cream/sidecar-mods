@@ -632,7 +632,7 @@ Ports and parameters are listed at the head of each source. The pieces that matt
 - **Values** are upstream's knobs, 0..127, as they play. A TYPE's default knobs, an LFO's offset and a lock are the sender's.
 - **Sidechain**: the box routes the source into KEY and sends its trigs as TRIG events (on MASTER, note 0 is M1's and 1 is
   M2's). SRC only tells the stage whether trigs come: AINL, AINR and AINLR have none, so a level onset starts PUMP.
-- **AMP**: the control service sends a capture's 1,871 weights and then says which slot plays them (`fx/amp_svc.h`). The
+- **AMP**: Modulation sends a capture's 1,871 weights and then says which slot plays them (`fx/amp_svc.h`). The
   capture is warmed up a block at a time and plays 0.13 s later, over upstream's 10 ms crossfade.
 - **Send FX on PRE** stay in phase: SEND FX adds no delay and keeps the polarity, as 0.5.3.
 - **Latency**: 0, but MASTER's limiter delays POST by its 48 frames while the chain or SRC MIX is in (the header says 48).
@@ -810,8 +810,12 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **The INSERT and MASTER pages** (`ins_page.cpp`, `mfx_page.cpp`: upstream's `page_ins.cpp` and `page_mfx.cpp`, unedited, over `shim/fx/`). UP + FX
   opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
   SIDECHAIN. They differ from 0.5.3 in this: H SEND reads `-`, because the voices' levels into the buses play nothing here yet; so bus 3, which has
-  no other input, says that nothing sends to it; HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages; and AMP is
-  left out of the TYPEs until something loads its captures from the card. MASTER opens from the MENU: 0.5.3 has it only among the pages one turns through.
+  no other input, says that nothing sends to it; HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages.
+  MASTER opens from the MENU: 0.5.3 has it only among the pages one turns through.
+- **AMP's captures** (`captures.h`, `nam_file.h`) are the `.namb` and `.nam` files in the card's `Expander/shared/NAM`, in 0.5.3 `/NAM`; ones already there
+  have to be moved by hand. 48 kHz and NAM A2-Lite only, as in 0.5.3, whose texts MODL has: LOADING, NO NAM, NOTLITE, BADFILE, NOT 48K. The folder is
+  read again when a slot is set to AMP. The kit keeps the file's name, so MODL finds the same capture when others come or go. There is no MAX 6: the
+  runtime says whether a track's INSERT AMP has room (NO ROOM if not); MASTER has two, as in 0.5.3.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
@@ -819,7 +823,7 @@ offsets, the messages, the record keys and where each target is are at the top o
 `make test-modulation` runs 25 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
 what the XY and MORPH pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
-modulated values, step locks are kept, controllers arrive by note routes.
+modulated values, step locks are kept, controllers arrive by note routes, and AMP plays the captures of the card (`test_captures.py`).
 
 ## Open points
 
