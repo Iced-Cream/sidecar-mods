@@ -134,6 +134,20 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
    The auto sampler's machine takes 40: it goes before any track does; Display, 41, before all that sounds. */
 #define SC_RANK_TRACK 16
 
+/* What sc_param_block reads in every block, on one line of the data cache (16 bytes). */
+static struct {
+  volatile uint16_t lh, lt;             /* play.c: the queue of word locks, its writer's end and its reader's */
+  uint8_t nlk;                          /* play.c: the word locks that hold */
+  volatile uint8_t on;                  /* Play has answered the hello */
+  volatile uint8_t owe;                 /* play.c: some pad's end is still to be said */
+  volatile uint8_t let;                 /* the audio interrupt has let go of all of Play's since it went */
+  volatile uint8_t rest;                /* trk_block found nothing to do: until the kit changes, a look or a hit */
+  volatile uint8_t awake;               /* params.c: the audio interrupt has something to do */
+  volatile uint8_t notes;               /* the Modulation service wants 'N' */
+  uint8_t look;                         /* blocks since the QUICK PERF knob was looked at */
+  int32_t kit;                          /* the audio side's kit as trk_block last saw it */
+} __attribute__((aligned(16))) hot = { .kit = -1 };
+
 #include "users.c"
 #include "browse.c"
 #include "sendfx.c"
@@ -159,16 +173,15 @@ extern struct xr_mod sc_xr;
  * where a call of each, twice a block, cost about 1.5 % of the Rytm's CPU. */
 void sc_param_block(uint32_t pre);
 void sc_param_block(uint32_t pre) {
-  static uint8_t look;
   if (pre) {
-    if (pl_lt != pl_lh || (pl.on ? pl.owe || pl_nlk || !mi_rests() : !pl.let)) pl_words(1);
-    if (!trk_rest || trk_was != TRK_AUDIO_KIT()) trk_block(1);
-    if (prm.awake) prm_block(1);
-    if (md_notes) md_trigs();
-    if (++look >= MD_QP_LOOK) { look = 0; md_look(); }
+    if (hot.lt != hot.lh || (hot.on ? hot.owe || hot.nlk || !mi_rests() : !hot.let)) pl_words(1);
+    if (!hot.rest || hot.kit != TRK_AUDIO_KIT()) trk_block(1);
+    if (hot.awake) prm_block(1);
+    if (hot.notes) md_trigs();
+    if (++hot.look >= MD_QP_LOOK) { hot.look = 0; md_look(); }
   } else {
-    if (pl_nlk) pl_words(0);
-    if (prm.awake) prm_block(0);
+    if (hot.nlk) pl_words(0);
+    if (hot.awake) prm_block(0);
   }
 }
 

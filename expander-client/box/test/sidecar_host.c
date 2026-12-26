@@ -48,6 +48,9 @@ static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
 #define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
+static int sc_resting;                                  /* ev_ob_send handlers that rest, as core counts them */
+void core_ob_send_rest(int on) { sc_resting += on ? 1 : -1; }
+int sc_ob_resting(void) { return sc_resting; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
 #define FX_GAIN_PRE sc_gain
 #define FX_GAIN_POST (sc_gain + 2)
@@ -391,7 +394,7 @@ void sc_param_blocks(int n, const uint16_t *base, int lfo, uint16_t *eff) {
   memcpy(eff, sc_eff + 26, sizeof sc_words);
 }
 int sc_lfo_saw(int t, int w) { return sc_low[42 * t + w]; }
-int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? prm.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
+int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? hot.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
 int sc_kit_event(int kit, int how) { md_kit(kit, how); return md.anew; }
 void sc_scene(int on, const uint16_t *g) { sc_scene_on = (uint32_t)on; memcpy(sc_scene_g, g, sizeof sc_scene_g); }
 void sc_mod_route(int t, int k, int amount, int g) { sc_mods[t][k] = (uint32_t)(amount & 0xffff) << 16 | (uint32_t)g; }
@@ -412,7 +415,7 @@ int sc_clip(int pre, int kind, int op, int track, int undo) {
   return pl_clip((uint32_t)pre, &c);
 }
 int sc_play(int what) {
-  return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
+  return what == 0 ? hot.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
@@ -431,7 +434,7 @@ void sc_md_trig(unsigned mask) {
   for (t = 0; t < 12; t++) fc_trig_state[t] = 0;
   sc_param_block(1); sc_param_block(0);
 }
-int sc_md_notes(void) { return md_notes; }
+int sc_md_notes(void) { return hot.notes; }
 int sc_md_send(const uint8_t *d, int n) { return md_send(d, n); }
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];

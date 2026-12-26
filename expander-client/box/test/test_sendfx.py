@@ -329,10 +329,12 @@ def swap(w, dly=0, rev=0, gains=(0, 0, 0, 0)):
 def test_audio_in_carries_the_fx_return_only_when_a_service_asked(w):
     HALF = 1 << 30
     inst = play(w, 0, CHORUS)
+    assert w.lib.sc_ob_resting() == 1                             # core leaves the handler out until a service asks
     idle = swap(w, 1000, 100, (HALF, 0, 0, HALF))
     assert idle == [7] * 12
     assert ask(w, inst, FXIN_ASK, 2) == [(inst, bytes([FXIN_IS, 0]))]
     assert ask(w, inst, FXIN_ASK, 1) == [(inst, bytes([FXIN_IS, 1]))]
+    assert ask(w, inst, FXIN_ASK, 1) == [(inst, bytes([FXIN_IS, 1]))] and w.lib.sc_ob_resting() == 0
     on = swap(w, 1000, 100, (HALF, 0, 0, HALF))                   # half the delay, twice half the reverb
     moved = [k for k in range(12) if on[k] != 7]
     assert len(moved) == 2 and [on[k] for k in moved] == [600, -500]
@@ -340,7 +342,7 @@ def test_audio_in_carries_the_fx_return_only_when_a_service_asked(w):
     assert loud[moved[0]] == (1 << 31) - 1                        # it saturates, it does not wrap
     assert ask(w, inst, FXIN_ASK, 1, 1) == []                     # another length: not this message
     assert ask(w, inst, FXIN_ASK, 0) == [(inst, bytes([FXIN_IS, 0]))]
-    assert swap(w, 1000, 100, (HALF, 0, 0, HALF)) == [7] * 12
+    assert swap(w, 1000, 100, (HALF, 0, 0, HALF)) == [7] * 12 and w.lib.sc_ob_resting() == 1
 
 
 def test_the_fx_return_goes_off_with_the_session(w):
@@ -348,4 +350,4 @@ def test_the_fx_return_goes_off_with_the_session(w):
     ask(w, inst, FXIN_ASK, 1)
     w.pi.restart()
     w.sim.run(20_000)
-    assert swap(w, 1000, 0, (1 << 30, 0, 0, 0)) == [7] * 12
+    assert swap(w, 1000, 0, (1 << 30, 0, 0, 0)) == [7] * 12 and w.lib.sc_ob_resting() == 1
