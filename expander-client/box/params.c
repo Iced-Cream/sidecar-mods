@@ -56,7 +56,6 @@ struct prm_ent {                                            /* off and ovr 8.8 <
   struct prm_part m;
 };
 static struct {
-  volatile uint8_t awake;               /* the audio interrupt has something to do */
   volatile uint32_t head, last, lost, reload;   /* the ring's, the block of the last message, counts of what ended it all */
   uint32_t tail, last_seen, lost_seen, reload_seen;         /* the audio interrupt's from here */
   int32_t kit;
@@ -87,7 +86,7 @@ static int prm_word_ok(unsigned t, unsigned w, int op) {
 
 static void prm_wake(void) {
   __asm__ volatile("" ::: "memory");                        /* what it wakes for is written first */
-  prm.awake = 1;
+  hot.awake = 1;
 }
 static void prm_put(struct prm_rec r) {
   uint32_t h = prm.head;
@@ -328,7 +327,7 @@ static void prm_before(void) {
       if (g < PRM_NG) prm.scene[g >> 5] |= 1u << (g & 31);
     }
   }
-  for (i = 0; i < pl_nlk; i++)
+  for (i = 0; i < hot.nlk; i++)
     if ((k = prm.ix[pl_lk[i].t][pl_lk[i].w]) != 0) prm.e[k - 1].lock = 0x10000u | pl_lk[i].v;
   f = prm.fader >> 7;
   for (i = 0; i < prm.top; i++) {
@@ -377,15 +376,15 @@ static void prm_after(void) {
     prm_add_amounts(1);
   }
   if (!prm.used && !prm.fader_n) {
-    prm.awake = 0;
+    hot.awake = 0;
     __asm__ volatile("" ::: "memory");                      /* first, then what a task may have written meanwhile */
-    if (prm.tail != prm.head || prm.lost != prm.lost_seen || prm.reload != prm.reload_seen) prm.awake = 1;
+    if (prm.tail != prm.head || prm.lost != prm.lost_seen || prm.reload != prm.reload_seen) hot.awake = 1;
   }
 }
 /* ev_param_block, after play.c's: around the LFO pass */
 void prm_block(uint32_t pre);
-void prm_block(uint32_t pre) {
-  if (!prm.awake) return;
+__attribute__((noinline)) void prm_block(uint32_t pre) {
+  if (!hot.awake) return;
   if (pre) prm_before();
   else prm_after();
 }

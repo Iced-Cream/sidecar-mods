@@ -248,12 +248,10 @@ static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
   return 1;
 }
 
-static int32_t trk_was = -1;                            /* the audio side's kit as trk_block last saw it */
-static volatile uint8_t trk_rest;                       /* trk_block found nothing to do: until the kit changes, a look or a hit */
 
 /* struct xr_mod's `hit`: ahead of a note, or as the track goes to a kit without Sidecar's machines */
 static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
-  trk_rest = 0;
+  hot.rest = 0;
   if (on) return trk_adopt(t, 1, first, n) ? XR_HIT_DONE : XR_HIT_LATER;
   if (trk[t].inst == XW_NONE14) return XR_HIT_CORE;     /* the voice goes straight to its track, or nowhere */
   return trk_close(t) ? XR_HIT_DONE : XR_HIT_LATER;
@@ -262,14 +260,14 @@ static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
 /* ev_param_block, before the voices' engines: what is not a hit's. At most one track is looked at a block. */
 #define TRK_STOPPED 1500                                /* a second of blocks */
 void trk_block(uint32_t pre);
-void trk_block(uint32_t pre) {
+__attribute__((noinline)) void trk_block(uint32_t pre) {
   static uint8_t at;
   static uint32_t since;
   int32_t kit = TRK_AUDIO_KIT();
   int k, t, settled, rest = 1;
   if (!pre || !sc_decl.on || xl_state(&xb_link) != XL_OPEN) return;
-  if (kit != trk_was) { trk_was = kit; since = core_block; trk_rest = 0; }
-  if (trk_rest) return;
+  if (kit != hot.kit) { hot.kit = kit; since = core_block; hot.rest = 0; }
+  if (hot.rest) return;
   /* stopped: the next note may be a keyboard's, which the box does not see */
   settled = !core_transport() && core_block - since > TRK_STOPPED;
   for (k = 0; k < XR_TRACKS; k++) {
@@ -294,7 +292,7 @@ void trk_block(uint32_t pre) {
     if (!trk_adopt(t, 0, (uint16_t)m, (uint8_t)(m >> 16))) trk[t].look = 1;
     return;
   }
-  trk_rest = (uint8_t)rest;
+  hot.rest = (uint8_t)rest;
 }
 
 /* --- the UI task's side ---------------------------------------------------------------------------------------------- */
@@ -329,7 +327,7 @@ static void trk_track(int t) {
   if (!xr_track(t, &member, &owner) || owner != sc_decl.place || member == XW_NONE14) trk[t].member = 0;
   else trk[t].member = (uint32_t)(voice->g_first[0] == member && voice->g_count[0] ? voice->g_count[0] : 1) << 16 | member;
   trk[t].look = 1;
-  trk_rest = 0;
+  hot.rest = 0;
 }
 
 static int trk_has(int t) { return (sc_reqs[t].st & XL_REQ_ON) != 0; }   /* a machine of Sidecar's is loaded for it */

@@ -64,7 +64,7 @@ static struct {
 static void pp_flush(void) {
   for (; pp.t != pp.h; pp.t++) {
     const uint8_t *m = pp.q[pp.t % PL_QN];
-    if (pl.on && !pl_send(m + 1, m[0])) return;         /* no Play: dropped */
+    if (hot.on && !pl_send(m + 1, m[0])) return;         /* no Play: dropped */
   }
 }
 /* 1: it is sent or waits. A press leaves room for the releases, of which there are fewer than keys that can be held */
@@ -122,7 +122,7 @@ static void st_by_key(void);            /* status.c */
 static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
   int t = core_current_track();
   uint8_t m[3] = { 0x30, 1, (uint8_t)(0x10 + (t >= 0 && t < 12 ? t : 0)) };
-  if (!pl.on) return;
+  if (!hot.on) return;
   st_by_key();
   if (arg) { pp_ask(arg); return; }
   if (pp.seq_view && pl_page.in) { pp_close(); return; }
@@ -136,7 +136,7 @@ static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
 /* SEQ mode, and nothing that covers it: 0 no, 1 Play's page is closed, 2 it is on top */
 static int pp_steps(void) {
   int top = xb_page_on_top(&pl_page);
-  if (!pl.on || !pl_was.mode[0] || !pl_was.mode[4]) return 0;
+  if (!hot.on || !pl_was.mode[0] || !pl_was.mode[4]) return 0;
   if (top) return core_stock_overlay() ? 0 : 2;         /* the page has stepped aside: SCALE */
   return xb_screen_state() == 1 && !pp.opening ? 0 : 1; /* another page has the keys */
 }
@@ -178,7 +178,7 @@ static int32_t pp_press(unsigned code, int func) {
   if (code == KEYID_FUNC) pp.fn = 1;
   func |= pp.fn;
   /* FILL. A stock menu's cursor, a trig held in GRID REC and an open page (FILL's own closes it) keep UP + RIGHT */
-  if (code == PL_K_RIGHT && pp.up && pl.on && !func && !pp.down && !xb_screen_state() && !core_stock_overlay()) {
+  if (code == PL_K_RIGHT && pp.up && hot.on && !func && !pp.down && !xb_screen_state() && !core_stock_overlay()) {
     pp_ask(PL_CODE_FILL);
     return pp_eat(code);
   }
@@ -242,7 +242,7 @@ int32_t pl_enc(void *brain, void *ev) {
 
 /* --- the LEDs: Play's while its page shows or the Rytm is in SEQ mode, else stock's -------------------------------------- */
 
-static int pp_leds(void) { return pl.on && ((pl_was.mode[0] && pl_was.mode[4]) || xb_page_on_top(&pl_page)); }
+static int pp_leds(void) { return hot.on && ((pl_was.mode[0] && pl_was.mode[4]) || xb_page_on_top(&pl_page)); }
 void pl_leds(void);
 void pl_leds(void) {
   int k;

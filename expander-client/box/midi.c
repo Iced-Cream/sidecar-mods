@@ -113,7 +113,7 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
     mi.v[voice].seq = (uint8_t)(core_trig_step(t, &step) && step.known);
   } else if (core_voice_released(voice)) mi.v[voice].rel = 1;
   if (mi.v[voice].hold) mi.v[voice].hold--;
-  if (!pl.on || !(mi.on >> t & 1)) { mi.v[voice].trig = mi.v[voice].rel = 0; return; }
+  if (!hot.on || !(mi.on >> t & 1)) { mi.v[voice].trig = mi.v[voice].rel = 0; return; }
   change = mi.due[t] || mi.v[voice].track != t + 1;
   for (k = 0; k < MI_P; k++) {
     p[k] = (uint16_t)(blk[mi_word(k)] >> 1 & 0x3fff);

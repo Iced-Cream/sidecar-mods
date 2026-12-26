@@ -60,7 +60,6 @@ static struct {                                         /* the audio interrupt's
   uint8_t init, moved;
   volatile uint8_t again;                               /* to be said, changed or not */
 } md_qp;
-static volatile uint8_t md_notes;                       /* the service wants 'N' */
 static uint16_t md_hit;                                 /* the audio interrupt's: tracks to be sent, a bit each */
 
 static int md_send(const uint8_t *d, int n) {
@@ -85,7 +84,7 @@ static void md_grant(void) {
   uint16_t inst = r->st & XL_REQ_GRANTED ? r->g_control : XW_NONE14;
   if (inst == md.inst && (r->g_flags & 1)) return;
   md_gone();
-  md_notes = 0;
+  hot.notes = 0;
   md.inst = md_page.inst = inst;
   prm_lost();
   md_again();
@@ -105,7 +104,7 @@ static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
   n = xw_unpack78(packed, len, b, sizeof b);
   if (sl_msg(b, n)) return 1;
   if (ins_msg(b, n)) return 1;
-  if (n >= 2 && b[0] == 'N') { md_notes = b[1] == 1; return 1; }
+  if (n >= 2 && b[0] == 'N') { hot.notes = b[1] == 1; return 1; }
   if (n < 3 || b[0] != 0x34) return 1;
   md.lit = b[2] == 1 && n >= 19;
   for (k = 0; md.lit && k < 16; k++) md.led[k] = b[3 + k];
@@ -173,7 +172,7 @@ void md_leds(void) {                                    /* after pl_leds: SEQ mo
 
 /* --- the trigs of the Rytm's own machines ------------------------------------------------------------------------------------- */
 
-static void md_trigs(void) {                            /* the audio interrupt, each block with md_notes */
+static __attribute__((noinline)) void md_trigs(void) {   /* the audio interrupt, each block with hot.notes */
   uint8_t m[5] = { 'N', 0, 100, 0, 0 };
   int t;
   for (t = 0; t < 12; t++) if (MD_TRIG(t) && md.told[1 + t] != PL_NONE) md_hit |= (uint16_t)(1u << t);
@@ -185,10 +184,10 @@ static void md_trigs(void) {                            /* the audio interrupt, 
 /* --- the QUICK PERF knob ------------------------------------------------------------------------------------------------------ */
 
 /* The audio interrupt, every MD_QP_LOOK blocks: the newest position when its time comes; the last is never left out */
-static void md_look(void) {
+static __attribute__((noinline)) void md_look(void) {
   uint32_t pos, now;
   uint8_t m[4];
-  if (!md_notes) md_hit = 0;
+  if (!hot.notes) md_hit = 0;
   pos = MD_QP_POS;
   if (!md_qp.init) { md_qp.init = 1; md_qp.pos0 = pos; md_qp.stamp0 = MD_QP_STAMP; md_qp.moved = pos != 0; }
   if (!md_qp.moved && (pos != md_qp.pos0 || MD_QP_STAMP != md_qp.stamp0)) md_qp.moved = 1;
