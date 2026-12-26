@@ -1,0 +1,58 @@
+# AMP on the INSERT and MASTER pages, with a card that has three captures (mod_pages_oracle.cpp, test_mod_pages.py).
+# Pictures of a voice's view are named voice_: H differs there.
+page INSERT
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+show voice_amp
+turn 0 50
+show voice_amp_modl
+turn 0 60
+show voice_amp_modl_last
+turn 1 -20
+show voice_amp_gain
+turn 1 40
+show voice_amp_gain_up
+turn 2 30
+show voice_amp_tone
+turn 3 -40
+show voice_amp_lev
+turn 5 6
+show voice_past_amp
+turn 5 -6
+show voice_back_to_amp
+press YES
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+show bus_ring
+turn 5 6
+show bus_past_amp
+page MASTER
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+show master_amp
+turn 0 60
+show master_amp_modl
+turn 6 6
+show master_amp_pair
+turn 6 -6
+show master_amp_one

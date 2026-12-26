@@ -37,7 +37,7 @@ live: all
 	$(MAKE) -C $(RUNTIME) all
 	$(MAKE) -C $(EC)/services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) build/host/boxreturn.exb build/host/boxpool.exb
 	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
-	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler granular livein chop msamp sendfx trackout play library recorder modulation display insert sendfxins master masterfx)
+	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler granular livein chop msamp sendfx trackout play library recorder modulation display insert sendfxins master masterfx insertamp masteramp)
 	$(MAKE) -C ../../plugins EXPANDER_RUNTIME=$(abspath $(RUNTIME)) sc_acid ufx_bbd
 	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py test_samples_live.py $(PYTEST_ARGS)
 

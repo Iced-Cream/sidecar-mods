@@ -48,10 +48,11 @@ CONTROLS := library play modulation
 SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
 # Modulation: its pages are upstream's, shown by LIBRARY's page code with a table of its own
 modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp \
-  modulation/ins_page.cpp modulation/mfx_page.cpp modulation/chains.cpp modulation/send_labels.cpp library/pages.cpp \
+  modulation/ins_page.cpp modulation/mfx_page.cpp modulation/chains.cpp modulation/captures.cpp modulation/nam_file.cpp modulation/send_labels.cpp library/pages.cpp \
   ../upstream/core/ui/canvas.cpp ../upstream/core/ui/widgets.cpp library/libc.cpp play/libc.cpp
 modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -DPAGES_LIST='"../modulation/page_list.h"' \
   -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+modulation_CSRC := ../upstream/third_party/nam/embedded/namb/namb_reader.c
 modulation_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
@@ -237,7 +238,7 @@ test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build
   $(foreach s,sendfx sendfxins insert insertamp insertbus master masteramp masterfx,build/host/$(s).exb)
 	python3 ../tests/modulation/check.py --refs $(MODREFS) --qemu $(QEMU) --build build
 	MODULATION_EXB=$(abspath build/host/modulation.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py ../tests/modulation/test_captures.py
 
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 FX_REFS ?= /mnt/project-files/sidecar-0.5.3-refs/renders

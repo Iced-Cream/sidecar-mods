@@ -9,6 +9,7 @@ from test_inserts import KEY, TYPE, ends, have, need
 from test_modulation import m, says, to_modulation  # noqa: F401
 from test_trackout import params
 
+PLAIN, DEAREST, WITH_AMP = 21, 22, 24                                   # the builds, as items.toml has them
 REQ, OUT, STEM = 47, 195, 199                                     # its request, its ways out, the stems' into it
 SENDFX = 13                                                       # the first send FX's PRE L R, POST L R
 M1, M2, MIX = 11, 12, 2
@@ -144,12 +145,12 @@ def test_after_a_restart_of_the_pi_it_is_all_there_again(s):
 
 def test_the_dearer_build_is_for_a_send_type_on_one_of_its_slots(s):
     need(s, [M1])
-    assert not s.lib.sc_mst(3)
+    assert s.lib.sc_mst(3) == PLAIN
     need(s, [], [M2])
-    assert s.lib.sc_mst(3)
+    assert s.lib.sc_mst(3) == DEAREST
     through(s)
     need(s, [M1])                                                 # another kit: it stays, so nothing of its tail is cut
-    assert s.lib.sc_mst(3)
+    assert s.lib.sc_mst(3) == DEAREST
 
 
 def test_each_of_its_chains_has_a_sidechain(s):
@@ -187,3 +188,32 @@ def test_a_stem_has_its_own_voices_pan_and_route(s, stem, track, bit):
     s.sim.run(500)
     assert mixes(s)[-1] == [127 if k == stem else 64 for k in range(8)] + [1 << stem, 1]
     assert to_modulation(s, b"IM")[-1] == [1 << stem]
+
+
+def test_an_amp_has_a_build_of_its_own_until_a_send_type_needs_the_dearest(s):  # noqa: F811
+    need(s, [M1])
+    assert s.lib.sc_mst(3) == PLAIN
+    need(s, [M1], amps=[M1])
+    assert s.lib.sc_mst(3) == WITH_AMP
+    through(s)
+    need(s, [M1])                                                 # another kit: it stays
+    assert s.lib.sc_mst(3) == WITH_AMP
+    need(s, [M1], [M1 + 1], amps=[M1])
+    assert s.lib.sc_mst(3) == DEAREST
+    need(s, [M1], amps=[M1])                                      # that one has AMP too
+    assert s.lib.sc_mst(3) == DEAREST
+    through(s)
+
+
+def test_with_no_room_for_amp_the_rest_of_it_plays(s):  # noqa: F811
+    need(s, [M1])
+    s.pi.pool = s.pi.used()
+    need(s, [M1], amps=[M1])
+    s.sim.run(1500)
+    assert s.lib.sc_mst(3) == PLAIN
+    through(s)
+    s.pi.pool += 10
+    need(s, [M1])
+    need(s, [M1], amps=[M1])                                      # asked for again with the next kit that has one
+    assert s.lib.sc_mst(3) == WITH_AMP
+    through(s)

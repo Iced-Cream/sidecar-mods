@@ -26,6 +26,7 @@ uint8_t g_knob[kChains][kSlots][kParams];
 uint8_t g_eq[kChains][kEqParams];
 uint8_t g_mode[kChains], g_src[kChains], g_scp[kChains][sc::kParams], g_mon[kChains];
 uint8_t g_pair[master::kSlots];
+char g_file[kChains][kSlots][captures::kNameMax];   // an AMP slot's capture, "" not known: MODL says which
 struct Filter { uint8_t base, width; bool turned; } g_filter[kFiltered];
 bool g_edited, g_changed;
 
@@ -59,7 +60,8 @@ int sends_used() {
   return n;
 }
 bool takes(int c, int s, int t) {
-  if (t < 0 || t >= kAllTypes || t == kAmp) return false;
+  if (t < 0 || t >= kAllTypes) return false;
+  if (t == kAmp) return c < kBus0 || c >= kM0;   // (a bus's chain has none)
   return !master::send_type(t) || (c >= kBus0 && (master::send_type(control.type[c][s]) || sends_used() < master::kFxSlots));
 }
 void defaults(int c, int s, int t) {
@@ -140,6 +142,10 @@ void value_text(int t, int k, int v, char* b, int cap) {
     else sniprintf(b, cap, "%d.%02dHZ", c / 100, c % 100);
   } else if (t == kRing && k == 0) {
     hz_text(10.0f * exp2c(8.9658f * p), b, cap);
+  } else if (t == kAmp && k) {                  // GAIN TONE LEV
+    const int db = k == 1 ? (v * 36 + 63) / 127 - 18 : k == 2 ? ((v - 64) * 6 + (v >= 64 ? 31 : -31)) / 63 : (v * 42 + 63) / 127 - 36;
+    if (db || k == 2) db_text(db, b, cap);
+    else sniprintf(b, cap, "0DB");
   } else if (t == kSat && k == 0) {
     sniprintf(b, cap, "%s", satfx::char_name(satfx::char_of(v)));
   } else if (t == kSat && k == 2) {
@@ -172,7 +178,10 @@ const char* chain_name(int c) {
   static const char* const k[kChains] = {"V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "B1", "B2", "B3", "M1", "M2"};
   return valid(c) ? k[c] : "?";
 }
-void slot_value_text(int c, int s, int k, int v, char* b, int cap) { value_text(valid(c, s, k) ? control.type[c][s] : kOff, k, u7(v), b, cap); }
+void slot_value_text(int c, int s, int k, int v, char* b, int cap) {
+  if (valid(c, s, k) && control.type[c][s] == kAmp && k == 0) return captures::text(c, s, v, b, cap);
+  value_text(valid(c, s, k) ? control.type[c][s] : kOff, k, u7(v), b, cap);
+}
 void eq_value_text(int k, int v, char* b, int cap) {
   v = u7(v);
   const float p = (float)v / 127.0f;
@@ -215,10 +224,15 @@ void sc_value_text(int m, int k, int v, char* b, int cap) {
 // ---- the settings
 void set_type(int c, int s, int t) {
   if (!valid(c, s) || !takes(c, s, t)) return;
-  control.type[c][s] = (uint8_t)t, defaults(c, s, t), changed();
+  control.type[c][s] = (uint8_t)t, defaults(c, s, t), g_file[c][s][0] = 0, changed();
+  if (t == kAmp) captures::look();
 }
 void set_param(int c, int s, int k, int v) {
-  if (valid(c, s, k)) g_knob[c][s][k] = u7(v), changed();
+  if (!valid(c, s, k)) return;
+  g_knob[c][s][k] = u7(v), changed();
+  if (k || control.type[c][s] != kAmp) return;
+  sniprintf(g_file[c][s], captures::kNameMax, "%s", captures::file_for(v));
+  if (!g_file[c][s][0]) captures::look();       // none there yet
 }
 int param(int c, int s, int k) { return valid(c, s, k) ? g_knob[c][s][k] : 0; }
 int eq_param(int c, int k) {
@@ -360,7 +374,7 @@ void clear() {
   const uint8_t off = master::control.off_main, known = master::control.known;
   memset(&ins::control, 0, sizeof ins::control), memset(&master::control, 0, sizeof master::control);
   memset(g_knob, 0, sizeof g_knob), memset(g_mode, 0, sizeof g_mode), memset(g_src, 0, sizeof g_src);
-  memset(g_scp, 0, sizeof g_scp), memset(g_mon, 0, sizeof g_mon), memset(g_pair, 0, sizeof g_pair);
+  memset(g_file, 0, sizeof g_file), memset(g_scp, 0, sizeof g_scp), memset(g_mon, 0, sizeof g_mon), memset(g_pair, 0, sizeof g_pair);
   for (auto& e : g_eq)
     for (int k = 0; k < ins::kEqParams; ++k) e[k] = ins::kEqFlat(k);
   master::control.lev = master::kLevUnity, master::control.trim = master::kTrimDef;
@@ -371,20 +385,35 @@ void clear() {
 
 int put(uint8_t* rec) {
   uint8_t* p = rec;
-  *p++ = kFxVersion, *p++ = 0, *p++ = 0, *p++ = 0;
+  *p++ = 1, *p++ = 0, *p++ = 0, *p++ = 0;
   for (int c = 0; c < kChains; ++c)
     for (int j = 0; j < kMonAt; ++j) *p++ = filtered(c, j - kEqAt) && j >= kEqAt ? 0 : (uint8_t)knob(c, j);
   for (int j = 0; j < kGlobals; ++j) *p++ = (uint8_t)knob(kGlobal, j);
+  name_captures();
+  for (int k = 0; k < 2 * kChains; ++k)
+    if (const char* f = g_file[k >> 1][k & 1]; has_amp(k >> 1) && *f) {
+      rec[0] = kFxVersion, *p++ = (uint8_t)k;
+      do *p++ = (uint8_t)*f;
+      while (*f++);
+    }
   return (int)(p - rec);
 }
 bool take(const uint8_t* rec, int n) {
   clear();
-  if (n != kFxBytes || rec[0] > kFxVersion) return false;
+  if (n < kFxBytes || rec[0] > kFxVersion) return false;
   const uint8_t* p = rec + 4;
   for (int c = 0; c < kChains; ++c)
     for (int j = 0; j < kMonAt; ++j, ++p)
       if (!(j >= kEqAt && filtered(c, j - kEqAt))) set(c, j, *p);   // (a TYPE and a MODE come before their knobs)
   for (int j = 0; j < kGlobals; ++j) set(kGlobal, j, *p++);
+  for (const uint8_t* end = rec + n; rec[0] > 1 && p + 1 < end;) {
+    const int k = *p++;
+    int m = 0;
+    while (p + m < end && p[m]) ++m;
+    if (k < 2 * kChains && m < captures::kNameMax && p + m < end) memcpy(g_file[k >> 1][k & 1], p, (size_t)m + 1);
+    p += m + 1;
+  }
+  find_captures();
   g_edited = false;
   return true;
 }
@@ -403,6 +432,24 @@ void filter_is(int bus, int base, int width) {
 
 bool on(int c) {
   return ins::control.type[c][0] || ins::control.type[c][1] || g_mode[c] || ins::eq_on(c);
+}
+bool has_amp(int c) { return ins::control.type[c][0] == ins::kAmp || ins::control.type[c][1] == ins::kAmp; }
+void name_captures() {
+  for (int c = 0; c < kChains; ++c)
+    for (int s = 0; s < ins::kSlots; ++s)
+      if (char* f = g_file[c][s]; ins::control.type[c][s] == ins::kAmp) {
+        if (!*f) sniprintf(f, captures::kNameMax, "%s", captures::file_for(g_knob[c][s][0]));
+      } else {
+        *f = 0;
+      }
+}
+void find_captures() {                          // (one that is gone plays what MODL picks, as upstream's, and comes back with its file)
+  for (int c = 0; c < kChains; ++c)
+    for (int s = 0; s < ins::kSlots; ++s) {
+      if (ins::control.type[c][s] != ins::kAmp || !g_file[c][s][0]) continue;
+      const int v = captures::knob_for(g_file[c][s], g_knob[c][s][0]);
+      if (v >= 0 && v != g_knob[c][s][0]) g_knob[c][s][0] = (uint8_t)v, g_changed = true;
+    }
 }
 bool has_send(int c) { return master::send_type(ins::control.type[c][0]) || master::send_type(ins::control.type[c][1]); }
 }  // namespace chains

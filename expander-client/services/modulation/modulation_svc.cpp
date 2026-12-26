@@ -34,7 +34,7 @@
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
 // without its own starts from the project's (scope 0, the same keys), as upstream's files do. A record of a newer
 // version is not read and never written over. KEY_XY, the XY pad's slots, goes the same way, and so does KEY_FX, the insert
-// effects', the buses' and the master's settings (chains.h, sent on by effect_feed.h). For the box: BOX_QPERF, the
+// effects', the buses' and the master's settings (chains.h, sent on by effect_feed.h; AMP's captures by captures.h). For the box: BOX_QPERF, the
 // QUICK PERF knob's mode, and BOX_LEARN, the learned controllers.
 //
 // MIDI in (EXB_EV_MIDI) is what the client mod's note routes bring: the Rytm's own controllers (port 0 of a learned
@@ -161,6 +161,7 @@ struct Mod {
   int selected;                                 // the box's track, 12 its FX track, -1 not known
   uint32_t selections;                          // how often it was another
   alignas(4) uint8_t rec[kSceneBytes];
+  static_assert(sizeof rec >= (size_t)chains::kFxMost, "the longest record is a kit's scenes");
 
   void init(uint32_t r) {
     lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
@@ -172,7 +173,7 @@ struct Mod {
       for (Group& x : t) x.first = -1;
     for (int& x : out) x = -1;
     memset(&fx, -1, sizeof fx);
-    feed_fx.init(), chains::clear();
+    feed_fx.init(), captures::begin(), chains::clear();
     for (int b = 0; b < 2; ++b) chains::filter_is(b, 0, 127);
   }
   static uint32_t ms(const exb_step* s) { return (uint32_t)(s->now_us / 1000); }
@@ -603,6 +604,16 @@ struct Mod {
     feed_fx.send(kTrackVoice, [](int inst, int q, int v) { return exb_send(inst, EXB_EV_PARAM, q, v, nullptr, 0, 0) == 0; });
     feed_fx.tell_mod(eq_moved, tell);
   }
+  uint32_t to_amps(const exb_step* st) {        // the captures of the AMP slots (captures.h); when it wants the next step
+    captures::Target t[captures::kInsts];
+    for (int k = 0; k < captures::kInsts; ++k) t[k] = feed_fx.target(k);
+    const uint32_t wait = captures::step(ms(st), t, kTrackVoice, !feed_fx.dirty, [&](int c, int s) {
+      const int v = chains::knob(c, 6 * s + 1), k = at[tid(kIns, c, 4 * s)];
+      return k ? v * e[k - 1].s / EXB_MOD_ONE + e[k - 1].o : v;   // as LFO and MORPH move it
+    });
+    if (captures::take_changed()) pages::changed();
+    return wait;
+  }
   void pump(uint32_t tracks, int voice) {
     feed_fx.trig(tracks, voice, kTrackVoice, [](int inst, int note) { exb_send(inst, EXB_EV_TRIG, note, 100, nullptr, 0, 0); });
   }
@@ -844,6 +855,8 @@ void Mod::step(const exb_step* st) {
     const exb_event& v = st->events[i];
     const uint8_t* d = (const uint8_t*)v.data;
     if (pages::event(v) || (v.type == EXB_EV_MSG && pages::msg(v.a, d, v.n))) continue;
+    if (v.type == EXB_EV_DONE && captures::done(v.a, (int)v.b, (int)v.n)) continue;
+    if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_TRIGGED) trigged(v.a);
     else if (v.type == EXB_EV_PROJECT) rytm.project(ms(st)), live(st, true);
     else if (v.type == EXB_EV_LIVE) save(), live(st, false);
@@ -879,6 +892,7 @@ void Mod::step(const exb_step* st) {
   uint32_t wait = pages::due(st->now_us);
   if (!idle || sending || morph_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
+  if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
   if (wait != ~0u) exb_wake(wait);
 }
 

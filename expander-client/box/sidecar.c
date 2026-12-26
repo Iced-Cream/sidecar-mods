@@ -54,8 +54,9 @@ enum { SC_PLAITS, SC_JUNO, SC_DAISYSP, SC_FM, SC_MD, SC_WAVETABLE, SC_DSPS, SC_S
 _Static_assert(SC_ITEMS_SEND_FX == SC_USER1 && SC_ITEMS_TRACK_OUT == SC_USER1 + 1 && SC_ITEMS_PLAY == SC_USER1 + 2 &&
                SC_ITEMS_LIBRARY == SC_USER1 + 3 && SC_ITEMS_RECORDER == SC_USER1 + 4 && SC_ITEMS_MODULATION == SC_USER1 + 5 &&
                SC_ITEMS_DISPLAY == SC_USER1 + 6 && SC_ITEMS_INSERT == SC_USER1 + 7 && SC_ITEMS_SEND_FX_INS == SC_USER1 + 8 &&
-               SC_ITEMS_MASTER == SC_USER1 + 9 && SC_ITEMS_MASTER_FX == SC_USER1 + 10,
-               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT, SEND FX INS, MASTER and MASTER FX");
+               SC_ITEMS_MASTER == SC_USER1 + 9 && SC_ITEMS_MASTER_FX == SC_USER1 + 10 &&
+               SC_ITEMS_INSERT_AMP == SC_USER1 + 11 && SC_ITEMS_MASTER_AMP == SC_USER1 + 12,
+               "items.toml lists one render service a machine, then SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT, SEND FX INS, MASTER, MASTER FX, INSERT AMP and MASTER AMP");
 _Static_assert(SC_ITEMS_U5 == SC_ITEMS_U1 + 4 && SC_ITEMS_UFX1 == SC_ITEMS_U1 + 5 && SC_ITEMS_UFX4 == SC_ITEMS_U1 + 8 &&
                SC_ITEMS_SIDECAR_PAGE == SC_ITEMS_UFX4 + 1 && SC_ITEMS_COUNT == SC_ITEMS_SIDECAR_PAGE + 1,
                "items.toml ends with U1..U5, UFX1..UFX4 and the web page");

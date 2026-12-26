@@ -14,7 +14,8 @@ NAMES = [("plaits.exb", "PLAITS"), ("juno.exb", "JUNO"), ("daisy.exb", "DAISYSP"
          ("library.exb", "LIBRARY"), ("recorder.exb", "RECORDER"),
          ("modulation.exb", "MODULATION"), ("display.exb", "DISPLAY"),
          ("insert.exb", "INSERT"), ("sendfxins.exb", "SEND FX INS"),
-         ("master.exb", "MASTER"), ("masterfx.exb", "MASTER FX")]
+         ("master.exb", "MASTER"), ("masterfx.exb", "MASTER FX"),
+         ("insertamp.exb", "INSERT AMP"), ("masteramp.exb", "MASTER AMP")]
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)

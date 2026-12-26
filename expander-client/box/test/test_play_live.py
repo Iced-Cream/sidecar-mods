@@ -19,7 +19,8 @@ from test_trackout import OUT, POST, block as audio_block, put
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
-         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx"]
+         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx",
+         "insertamp", "masteramp"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -28,7 +29,9 @@ os.environ["EXPANDER_RUNTIME"] = "c"
 os.environ.setdefault("PLAT_HOST_MEMORY", "256")
 sys.path.insert(0, str(RUNTIME / "tests"))
 sys.path.insert(0, str(CORE / "box" / "tools"))
+sys.path.append(str(HERE.parents[1] / "tests" / "modulation"))
 
+import nam_files  # noqa: E402
 import profile as profile_tool  # noqa: E402
 import test_loop as rtloop  # noqa: E402
 from sim.link import Link, Sim  # noqa: E402
@@ -545,6 +548,52 @@ def test_an_insert_set_on_its_page_is_heard(w):
     def rough(x):                                                 # how much of it changes from frame to frame
         return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
     assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
+
+
+def test_an_amp_set_on_its_page_plays_its_capture(w):
+    """the real Modulation and INSERT AMP, box/inserts.c, captures on the card: TYPE to AMP brings the other file,
+    MODL another capture's sound, GAIN the level; with another TYPE again the track keeps the file"""
+    nam_files.card(w.card / "Expander" / "shared" / "NAM")
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)[5]
+
+    def turn(knob, by):
+        w.lib.sc_enc(knob, by)
+        w.sim.run(200)
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    w.tap("UP", "FX")
+    w.sim.run(500)
+    turn(5, 1)
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 19              # INSERT
+    for _ in range(8):
+        turn(5, 6)
+    w.sim.run(3000)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 23              # INSERT AMP
+    first = note()
+    turn(0, 60)
+    turn(0, 60)
+    w.sim.run(1000)
+    last = note()
+    assert min(max(map(abs, x)) for x in (first, last)) > 1 << 22
+    assert abs(rough(last) / rough(first) - 1) > 0.2              # another capture is another sound
+    turn(1, -40)
+    assert max(map(abs, note())) < max(map(abs, last)) / 2
+    turn(5, -6)
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 23
 
 
 def test_a_master_set_on_its_page_is_heard(w):

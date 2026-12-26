@@ -37,7 +37,8 @@ box pool, is checked by sound in `../pool`.
 - `test_scene_lock.py` has a scene locked from the Rytm's own pages: 0.5.3's own cases (its `core/tests/test_scene.cpp`), and every word of a track's sound.
 - `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those
   0.5.3's own code draws for them (`golden/mod_pages.txt`, from `mod_pages_oracle.cpp`; an LFO's dot, which runs, may stand elsewhere), the LEDs, opening and closing.
-  Its INSERT and MASTER pages the same way: `golden/fx_pages.script`, 71 pictures (`golden/fx_pages.txt`). Left out are H of a voice's view, which reads `-` here,
+  Its INSERT and MASTER pages the same way: `golden/fx_pages.script`, 71 pictures (`golden/fx_pages.txt`), and with captures on the card
+  `golden/amp_pages.script`, 15 (`golden/amp_pages.txt`). Left out are H of a voice's view, which reads `-` here,
   and the footer of `sc_duck`.
 - `test_chop_page.py` has CHOP's slice editor with a real CHOP: the keys and turns of `golden/chop_page.script`, 39 pictures compared pixel by
   pixel with those 0.5.3's own code draws for them (`golden/chop_page.txt`, from `chop_page_oracle.cpp`; LAZY's running playhead and the mark of
@@ -90,6 +91,8 @@ The pages' pictures:
     <sidecar-firmware>/core/build/pages_oracle > golden/pages.txt
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/mod_pages_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
+    mkdir -p /tmp/card/Samples && PYTHONPATH=../modulation python3 -c 'import nam_files; nam_files.card("/tmp/card/NAM")'
+    <sidecar-firmware>/core/build/mod_pages_oracle /tmp/card < golden/amp_pages.script > golden/amp_pages.txt
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/chop_page_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/chop_page_oracle < golden/chop_page.script > golden/chop_page.txt
 
