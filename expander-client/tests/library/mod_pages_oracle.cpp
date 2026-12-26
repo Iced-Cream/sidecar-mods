@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// tests/library/mod_pages_oracle.cpp - upstream 0.5.3's LFO and MORPH pages (sidecar-firmware ace19d7, core/ui), drawn by its own
+// tests/library/mod_pages_oracle.cpp - upstream 0.5.3's LFO, MORPH, INSERT and MASTER pages (sidecar-firmware ace19d7, core/ui), drawn by its own
 // code with the keys and turns of a script: golden/mod_pages.script, which test_mod_pages.py plays to the MODULATION service.
+// golden/fx_pages.script has the last two's.
 // Built as the other oracles (README.md):  build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,11 +82,11 @@ int main() {
     r.push_back(0xF7), engine_sysex(r.data(), (int)r.size());
   }
   lfo::load();
-  char line[80], a[16], b[16];
+  char line[80], a[24], b[16];
   while (fgets(line, sizeof line, stdin)) {
     int x = 0, y = 0;
     if (line[0] == '#' || line[0] == '\n') continue;
-    if (sscanf(line, "page %15s", a) == 1) page = strcmp(a, "MORPH") ? &ui::kLfoPage : &ui::kMorphPage;
+    if (sscanf(line, "page %15s", a) == 1) page = !strcmp(a, "MORPH") ? &ui::kMorphPage : !strcmp(a, "INSERT") ? &ui::kInsPage : !strcmp(a, "MASTER") ? &ui::kMasterPage : &ui::kLfoPage;
     else if (sscanf(line, "track %d", &x) == 1) select(x);
     else if (sscanf(line, "press %15s", a) == 1) key(a, true), key(a, false);
     else if (sscanf(line, "down %15s", a) == 1) key(a, true);
@@ -93,7 +94,7 @@ int main() {
     else if (sscanf(line, "turn %d %d", &x, &y) == 2) page->enc(x, y, func);
     else if (sscanf(line, "wait %d", &x) == 1) later((uint32_t)x);
     else if (sscanf(line, "knob %d %15s", &x, b) == 2) scene::qperf(x, 0, strcmp(b, "muted") ? 2 : 6);
-    else if (sscanf(line, "show %15s", a) == 1) { show(a); continue; }
+    else if (sscanf(line, "show %23s", a) == 1) { show(a); continue; }
     else return fprintf(stderr, "what is: %s", line), 1;
     later(200);
     draw_once();

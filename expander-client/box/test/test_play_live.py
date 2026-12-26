@@ -18,7 +18,7 @@ from test_midi import OFF, block, set_all
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
-         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display"]
+         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -119,6 +119,7 @@ def w(request, tmp_path, monkeypatch, installed):
         w.lib.fc_set_handle(200 + n, 1 + n)                       # a pattern's handle is 1 to 255
     w.lib.fc_port(1)
     assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 90_000), chr(10).join(map(str, why(w)))
+    assert w.sim.until(lambda: w.lib.sc_session_state() & 2, 30_000)   # XL_S_READY: the first time every file goes to the Pi before the rest
     w.sim.run(4500)                                               # the core's splash
     yield w
     w.pi.close()
@@ -507,6 +508,41 @@ def test_an_lfo_on_a_send_fx_set_to_trig_asks_for_the_rytms_notes(w):
     assert say(ord("L"), ord("S"), 0, 3, 1) == 0                  # LFO 1 on TRIG, no target yet
     assert say(ord("L"), ord("T"), 0, 0, 2 << 3) == 1             # FX1:P2
     assert say(ord("L"), ord("S"), 0, 3, 0) == 0
+
+
+def test_an_insert_set_on_its_page_is_heard(w):
+    """the real Modulation and INSERT, box/inserts.c: UP + FX, SLOT A's TYPE to FILTER, CUT down, and the same note is a duller sound"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)[5]
+    plain = note()
+    assert w.lib.sc_ins(SD, 0) == NONE14 and max(map(abs, plain)) > 1 << 22
+    before = w.pic()
+    w.tap("UP", "FX")
+    w.sim.run(500)
+    page = w.pic()
+    assert page != before
+    w.lib.sc_enc(5, 1)
+    w.sim.run(200)
+    w.lib.sc_enc(0, -40)
+    w.sim.run(200)
+    assert w.pic() != page
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14
+    dull = note()
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
 
 
 def test_a_scene_locked_from_the_rytms_page_is_heard(w):

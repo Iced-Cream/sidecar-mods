@@ -33,7 +33,8 @@
 //
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
 // without its own starts from the project's (scope 0, the same keys), as upstream's files do. A record of a newer
-// version is not read and never written over. KEY_XY, the XY pad's slots, goes the same way. For the box: BOX_QPERF, the
+// version is not read and never written over. KEY_XY, the XY pad's slots, goes the same way, and so does KEY_FX, the insert
+// effects', the buses' and the master's settings (chains.h, sent on by effect_feed.h). For the box: BOX_QPERF, the
 // QUICK PERF knob's mode, and BOX_LEARN, the learned controllers.
 //
 // MIDI in (EXB_EV_MIDI) is what the client mod's note routes bring: the Rytm's own controllers (port 0 of a learned
@@ -55,8 +56,10 @@
 //   'P' 'O' code    a page on the box's screen (mod_pages.h); 63 01 ..  the Rytm's font (common/rytm_font.h)
 //   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
 //   'B' 'R'         from Library: an import wrote the kits' records, read them again
-//   'N' channel velocity   a note of the Rytm's own tracks (0 up): the send FX's LFOs on TRIG. The mod sends them while the
-//                   last 'N' on it got from here has on 1: some LFO waits for them
+//   'N' channel velocity tracks   a note of the Rytm's own tracks (which, a bit each, 2 bytes): the send FX's LFOs on TRIG and
+//                   the SIDECHAINs on PUMP that listen to one. The mod sends them while the last 'N' on it got from here has
+//                   on 1: something waits for them
+//   'I' ..          the effects' settings and what the mod has of them (effect_feed.h)
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
 //                   scene, scene=sel:N, scene=ab:A:B, scene=fader:V, scene=lock:N:NAME:V, unlock, clear, copy, qperf
@@ -68,6 +71,8 @@
 #include "../common/display_feed.h"
 #include "../common/learn_msg.h"
 #include "../common/requests.h"
+#include "chains.h"
+#include "effect_feed.h"
 #include "effects.h"
 #include "kit_records.h"
 #include "learn.h"
@@ -122,6 +127,8 @@ struct Mod {
   Group g[kTracks][kParts];
   int out[kTracks];                             // each track's TRACK OUT instance, -1 none
   Effects fx;                                   // the effects' instances
+  Feed feed_fx;                                 // the kit's settings of them, to them and to the mod
+  uint32_t eq_moved;                            // the chains whose POST EQ is moved now, a bit each
   bool notes;                                   // the box was asked for the notes of the Rytm's own tracks
   int play;                                     // the Play service's instance, -1 none
   uint32_t play_steps[kTracks];
@@ -147,7 +154,7 @@ struct Mod {
   uint32_t view_ms, names_ms;
   int plays[8];                                 // the instance of each voice that was trigged last, -1 none
 
-  bool loaded, lfo_dirty, scene_dirty, lfo_locked, scene_locked, xy_locked, learn_read, learn_locked;
+  bool loaded, lfo_dirty, scene_dirty, fx_dirty, lfo_locked, scene_locked, xy_locked, fx_locked, learn_read, learn_locked;
   int kit;                                      // the kit these are of, -1 the project's own
   int edit_side;                                // the scene the Rytm's knobs lock in now: 0 A, 1 B, -1 none (scene_edit.h)
   uint32_t seed, kit_ms;                        // kit_ms: when the box went over to another kit, 0 never
@@ -165,6 +172,8 @@ struct Mod {
       for (Group& x : t) x.first = -1;
     for (int& x : out) x = -1;
     memset(&fx, -1, sizeof fx);
+    feed_fx.init(), chains::clear();
+    for (int b = 0; b < 2; ++b) chains::filter_is(b, 0, 127);
   }
   static uint32_t ms(const exb_step* s) { return (uint32_t)(s->now_us / 1000); }
 
@@ -222,6 +231,7 @@ struct Mod {
       }
       out[r] = first_of(req::kTrackOut + r), fx.insert[r] = first_of(req::kInsert + r);
     }
+    feed_fx.look(fx);
     for (int i = 0; i < hi; ++i) {
       const Kind k = kind_of(e[i].t);
       const bool voice = k == kV || k == kOut || (k == kIns && index_of(e[i].t) < 8);
@@ -305,10 +315,11 @@ struct Mod {
     else rytm.let_go(x.t, !x.live);
     if (x.morph && !modsvc::override_only(x.t)) rytm.fader = (uint16_t)sc.played;
   }
-  // The box is told whether an LFO waits for the notes of the Rytm's own tracks, so that it sends none for nothing
+  // The box is told whether an LFO or a PUMP waits for the notes of the Rytm's own tracks, so that it sends none for nothing
   void ask_notes() {
     bool want = false;
     for (const LfoSet& s : lfo.set) want |= s.retrig == kOnTrig && kind_of(s.t) == kFx;
+    want |= Feed::pumps();
     if (want == notes) return;
     const uint8_t m[3] = {'N', (uint8_t)want, 0};
     if (tell(m, 3)) notes = want;
@@ -335,11 +346,13 @@ struct Mod {
       if (Ent* x = entry(t)) x->live = true, x->zero |= zero, x->off += off;
     });
     const float f = sc.tick(ms(st));
+    eq_moved = 0;
     for (int i = 0; i < sc.mn; ++i)
       if (Ent* x = entry(sc.m[i].t)) x->live = x->morph = true, x->a = sc.m[i].a, x->b = sc.m[i].b;
     for (int i = 0; i < hi; ++i) {
       if (!e[i].t) continue;
       if (!e[i].live) e[i].held = false;        // back to its base, then gone
+      else if (kind_of(e[i].t) == kIns && param_of(e[i].t) >= 8 && param_of(e[i].t) < 12) eq_moved |= 1u << index_of(e[i].t);
       if (!rytms(e[i].t)) { work_out(e[i], f); continue; }
       to_rytm(e[i], ms(st)), e[i].dirty = false;
       if (!e[i].live) drop(e[i]);
@@ -364,7 +377,7 @@ struct Mod {
     last_us = st->now_us - 1000;
   }
   bool busy() const {
-    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy()) return true;
+    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy() || feed_fx.busy()) return true;
     for (const LfoSet& s : lfo.set)
       if (s.t) return true;
     return false;
@@ -410,12 +423,12 @@ struct Mod {
   }
   void load(const exb_step* st) {
     bool own;
-    lfo_dirty = scene_dirty = lfo_locked = scene_locked = false;
+    lfo_dirty = scene_dirty = fx_dirty = lfo_locked = scene_locked = fx_locked = false;
     lfo.clear();
     sc.clear_all();
     for (int i = 0; i < hi; ++i) e[i].held = false;
     int n = get(KEY_LFO, sizeof rec, &own);
-    if (n == -2) return void(loaded = false);   // EXB_EV_PROJECT comes when they are in
+    if (n == -2) return void(loaded = false);   // EXB_EV_PROJECT comes when they are in (the effects play on till then)
     loaded = true;
     if (n > 0 && rec[0] > kLfoVersion) lfo_locked = own;
     else take_lfos(rec, n, lfo.set);
@@ -426,6 +439,9 @@ struct Mod {
     n = get(KEY_XY, sizeof rec, &own);
     if (n > 0 && rec[0] > kXyVersion) xy_locked = own;
     else take_pad(rec, n, pad.s, &pad.hold);
+    n = get(chains::KEY_FX, sizeof rec, &own);
+    if (n > 0 && rec[0] > chains::kFxVersion) fx_locked = own;
+    chains::take(rec, n), chains::take_edited();
     if (!learn_read) read_learn();
     sc.swapped = false, sc.upper = sc.played >= kFaderMax / 2 + 1;
     uint8_t mode;
@@ -448,6 +464,8 @@ struct Mod {
     if (lfo_dirty && !lfo_locked) lfo_dirty = !put(KEY_LFO, put_lfos(lfo.set, rec));
     if (scene_dirty && !scene_locked) scene_dirty = !put(KEY_SCENE, put_scenes(sc, rec));
     if (pad.dirty && !xy_locked) pad.dirty = !put(KEY_XY, put_pad(pad.s, pad.hold, rec));
+    if (chains::take_edited()) fx_dirty = true;
+    if (fx_dirty && !fx_locked) fx_dirty = !put(chains::KEY_FX, chains::put(rec));
     if (learn.dirty && learn_read && !learn_locked) {
       rec[0] = kLearnVersion, rec[1] = (uint8_t)learn.n, rec[2] = rec[3] = 0;
       memcpy(rec + 4, learn.r, (size_t)learn.n * sizeof(Route));
@@ -571,6 +589,23 @@ struct Mod {
     if (did) scene_dirty = true;
   }
 
+  // ---- the effects' settings (effect_feed.h)
+  void fx_msg(const uint8_t* d, int n, bool box) {
+    if (d[1] == 'G' && box) feed_fx.granted(d[2]);
+    else if (d[1] == 'N' && box) feed_fx.ask_again();
+    else if (d[1] == 'B' && box && n >= 7 && d[2] < 2) core::ui::send_fx_is(d[2], d[3], d[4] != 0), chains::filter_is(d[2], d[5], d[6]), pages::changed();
+    else if (d[1] == 'S')
+      for (int k = 2; k + 3 <= n; k += 3) chains::set(d[k], d[k + 1], d[k + 2]), pages::changed();
+    if (d[1] == 'G' && box) look = d[2] >= req::kInsert && d[2] < req::kInsertBus ? d[2] - req::kInsert : kTracks;
+  }
+  void to_effects() {
+    feed_fx.send(kTrackVoice, [](int inst, int q, int v) { return exb_send(inst, EXB_EV_PARAM, q, v, nullptr, 0, 0) == 0; });
+    feed_fx.tell_mod(eq_moved, tell);
+  }
+  void pump(uint32_t tracks, int voice) {
+    feed_fx.trig(tracks, voice, kTrackVoice, [](int inst, int note) { exb_send(inst, EXB_EV_TRIG, note, 100, nullptr, 0, 0); });
+  }
+
   // ---- MIDI learn
   void learn_page(int from, int op, int what) {
     static const char* const k[learn_msg::kWhats] = {"fader", "a", "b"};
@@ -677,7 +712,12 @@ struct Mod {
     }
     return m ? m : (1u << kVoiceParams) - 1;
   }
-  float base(Tid t) const {                     // what the box has a voice's P or an effect's knob at, in steps; 64 where that is not known here
+  float base(Tid t) const {                     // what a voice's P or an effect's knob is at, in steps; 64 where that is not known here
+    if (const int k = kind_of(t), i = index_of(t), p = param_of(t); k == kIns && !moved_eq(t)) {
+      return (float)chains::knob(i, chain_at(p));
+    } else if (k == kMfx) {                     // LEV, the master's slots' MIX, the buses'
+      return (float)(!p ? chains::knob(chains::kGlobal, 2) : chains::knob(p < 5 ? 11 + ((p - 1) >> 1) : 8 + ((p - 5) >> 1), 5 + 6 * ((p - 1) & 1)));
+    }
     if (is_effect(kind_of(t))) {
       float at = -1.0f;
       if (moved_eq(t)) {                        // insert.cpp set_eq_bw
@@ -773,14 +813,17 @@ struct Mod {
   void trigged(int inst) {
     for (int t = 0; t < kTracks; ++t)
       for (const Group& x : g[t])
-        if (x.first >= 0 && inst >= x.first && inst < x.first + x.count) return note(kTrackVoice[t], inst);
+        if (x.first >= 0 && inst >= x.first && inst < x.first + x.count) return note(t, inst);
     for (int t = 0; t < kTracks; ++t)
       for (int p = 0; p < kParts; ++p) {
         int first, n;
-        if (exb_part(t, p, &first, &n) == 0 && inst >= first && inst < first + n) return note(kTrackVoice[t], inst);
+        if (exb_part(t, p, &first, &n) == 0 && inst >= first && inst < first + n) return note(t, inst);
       }
   }
-  void note(int voice, int inst) { plays[voice] = inst, lfo.trigged(voice); }
+  void note(int track, int inst) {
+    const int voice = kTrackVoice[track];
+    plays[voice] = inst, lfo.trigged(voice), pump(1u << track, voice);
+  }
 
   void step(const exb_step* st);                // (after page_state.h, whose instance it is)
 };
@@ -811,13 +854,14 @@ void Mod::step(const exb_step* st) {
       else if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'B' && d[1] == 'R' && v.a != 0x3FFF) live(st, true);   // Library: an import wrote the records
     } else if (d[0] == kRytmMsg) {
       if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) {
-        if (v.n > 3 && d[3]) notes = false;     // a new link: the mod has forgotten that it was asked
+        if (v.n > 3 && d[3]) notes = false, feed_fx.ask_again();   // a new link: the mod has forgotten what it was told
         rytm.box(d + 3, (int)v.n - 3, ms(st));
       }
     } else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
     else if (d[0] == 'M' && d[1] == 'I') learn_page(v.a, d[2], v.n > 3 ? d[3] : 0);
     else if (d[0] == 'M') scene_msg(v.a, d, (int)v.n, st);
-    else if (d[0] == 'N' && d[2]) lfo.trigged(-1);
+    else if (d[0] == 'I') fx_msg(d, (int)v.n, v.a == 0x3FFF);
+    else if (d[0] == 'N' && d[2]) lfo.trigged(-1), pump(v.n >= 5 ? d[3] | (uint32_t)d[4] << 8 : 0, -1);
   }
   moved(pad.moved), pad.moved = false;        // (a kit change under the finger)
   save();
@@ -828,6 +872,7 @@ void Mod::step(const exb_step* st) {
   mod_pages::morph.frame = playing && !knob ? mod_pages::kPlaying : mod_pages::kStill;
   pages::step(st->now_us);
   save();                                     // (an arrow held)
+  to_effects();
   ask_notes();
   idle = !busy();
   uint32_t wait = pages::due(st->now_us);

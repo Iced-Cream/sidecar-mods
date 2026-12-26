@@ -42,7 +42,7 @@ def test_the_routes_are_made_again_after_a_replay(w):  # noqa: F811
 
 # --- the pages -----------------------------------------------------------------------------------------------------------
 
-SHORTCUT = {"LFO": 33, "T14": 14}
+SHORTCUT = {"LFO": 33, "T14": 14, "FX": 35}                     # INSERT; MASTER, 36, is the MENU's alone
 
 
 def to_modulation(w, head, since=0):  # noqa: F811
@@ -104,7 +104,7 @@ def test_its_leds_show_with_the_page_alone(m):
 
 def test_librarys_menu_opens_them_over_its_page(m):
     library_wants(m)
-    for code in SHORTCUT.values():
+    for code in (*SHORTCUT.values(), 36):
         mark = len(m.box.sent)
         lib(m, *b"PO", code)
         m.sim.run(100)
@@ -183,7 +183,7 @@ def test_the_rytms_trigs_are_told_while_they_are_wanted(m):
     says(m, ord("N"), 1, 0)
     m.lib.sc_md_trig(1 << 0)
     m.lib.sc_md_trig(1 << 11)
-    assert notes() == [[0, 100]] * 2
+    assert notes() == [[0, 100, 1, 0], [0, 100, 0, 8]]                 # the tracks, a bit each
     on(m, 3, 0)                                                   # PLAITS on LT: the runtime tells of its trigs
     m.lib.sc_md_trig(1 << 3)
     assert len(notes()) == 2
@@ -192,4 +192,4 @@ def test_the_rytms_trigs_are_told_while_they_are_wanted(m):
     assert len(notes()) == 2
     says(m, ord("N"), 1, 0)
     m.lib.sc_md_trig(0xFFF)                                       # all in one block: one note
-    assert len(notes()) == 3
+    assert len(notes()) == 3 and notes()[-1] == [0, 100, 0xF7, 0x0F]

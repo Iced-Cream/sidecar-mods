@@ -36,8 +36,9 @@ const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &re
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
 // Play's and Modulation's pages, which the MENU has a row for
-const ui::ExtraPage kPlays[] = {{"SONG"}, {"FILL"}, {"LFO"}, {"MORPH"}};
-constexpr uint8_t kPlaysCode[] = {page_codes::kSong, page_codes::kFill, page_codes::kLfo, page_codes::kMorph};
+const ui::ExtraPage kPlays[] = {{"SONG"}, {"FILL"}, {"LFO"}, {"MORPH"}, {"INSERT"}, {"MASTER"}};
+constexpr uint8_t kPlaysCode[] = {page_codes::kSong, page_codes::kFill, page_codes::kLfo, page_codes::kMorph,
+                                 page_codes::kInsert, page_codes::kMaster};
 constexpr int kPlaysCount = sizeof kPlaysCode;
 #endif
 
