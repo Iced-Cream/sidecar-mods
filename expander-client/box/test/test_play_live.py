@@ -250,6 +250,8 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
             s.lib.fc_play_kit(1)                                    # no trig brings the track its words
         if k == 17 and trig:
             s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
+    while s.box.n % 5:                                              # PLAY just after a pass of the mod's: the change's word leaves
+        s.sim.run(10)                                               # 40 ms before the step's mark, as on the Rytm, whatever ran before
     s.play(34, each)
     assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
 
