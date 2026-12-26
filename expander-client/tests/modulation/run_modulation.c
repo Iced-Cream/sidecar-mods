@@ -9,9 +9,9 @@
 // More lines than trace_053's: list VOICE MASK (the stepped parameters), say HEX (a message, its answer printed),
 // want PICKING (Display, as instance 400, wants the XY page from here on; "view" prints what it has of it), mwant TOP
 // (the MORPH page, -1 no longer; "mview" prints it),
-// regrant TRACK (its instances made anew on the same handles), play TRACK PARAM BASE (Play's parameter; "play MS ..."
+// regrant TRACK (its instances made anew on the same handles, which the client mod says of an effect's), play TRACK PARAM BASE (Play's parameter; "play MS ..."
 // lines say what it plays), project (another one). regrant 12 makes the effects anew that are no track's.
-// The effects are there from the first of effect, chain, bw or mfx on (send FX, inserts, bus 3's chain, the master and a
+// The effects are there from the first of effect, chain, bw or mfx on; chain and mfx are settings the service keeps and sends (send FX, inserts, bus 3's chain, the master and a
 // plugin beside each send FX, as the parameters of their services have them): "fx", "ins" and "mfx" lines say what
 // upstream's fields of them would, in whole steps.
 #define _GNU_SOURCE
@@ -115,7 +115,8 @@ static int my_tell(const void* d, int n) {
     return printf("\n"), 0;
   }
   if (n > 2 && !memcmp(d, "\x60\x01", 2)) return printf("line %d %.*s\n", at_ms, n - 2, (const char*)d + 2), 0;
-  printf("tell");
+  if (n > 2 && *(const uint8_t*)d == 'I') printf("effects %d ", at_ms);   // what the client mod is told of the effects (effect_feed.h)
+  else printf("tell");
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
   printf("\n");
   return 0;
@@ -150,13 +151,19 @@ static int piece(const uint8_t* m, int n, uint8_t* v, size_t size, void* whole) 
   if (m[3] & 1) memcpy(whole, v, size), ++views;
   return view_bytes += n, 0;
 }
+static int sent;                                           // parameters, in this step
 static int my_send(int inst, int type, int a, int b, const void* d, int n, int delay) {
   const uint8_t* m = d;
   if (inst == DISPLAY && n >= 6 && m[0] == 0x70 && m[1] == 1) {
     if (m[2] == 9) return piece(m, n, view, sizeof view, &shown);
     if (m[2] == 7) return piece(m, n, morph, sizeof morph, &shown_morph);
   }
-  return (void)type, (void)a, (void)b, (void)delay, printf("to %d ", inst), my_tell(d, n);
+  if (type == EXB_EV_PARAM) {                                  // the kit's settings of the effects
+    if (inst < FX || inst >= TARGETS || a >= target[inst].params) DIE("parameter %d to instance %d", a, inst);
+    return ++sent, target[inst].base[a] = b, 0;
+  }
+  if (type == EXB_EV_TRIG) return printf("trig %d %d %d\n", at_ms, inst, a), 0;
+  return (void)delay, printf("to %d ", inst), my_tell(d, n);
 }
 static uint8_t wanted[2 + 44] = {0x74, 1, 7};              // struct Wants (display_feed.h)
 static struct { int project, scope, item, key, n; uint8_t* d; } rec[64];
@@ -232,7 +239,7 @@ static int ins_plays(int c, int p) {
     int t = 0;
     while (track_voice[t] != c) ++t;
     for (int u = t + 1; u < 12; ++u)
-      if (track_voice[u] == c && !gone[u] && !gone[t] && plays(INSERT + u, chain_param(p)) != plays(INSERT + t, chain_param(p)))
+      if (at_ms > 30 && track_voice[u] == c && !gone[u] && !gone[t] && plays(INSERT + u, chain_param(p)) != plays(INSERT + t, chain_param(p)))
         DIE("voice %d's inserts play parameter %d apart", c, p);
     return plays(INSERT + t, chain_param(p));
   }
@@ -253,7 +260,7 @@ static int mfx_plays(int p) {
   return p < 9 ? plays(FX + (p - 5) / 2, (p - 5) % 2 ? 21 : 15) : plays(BUS3, p == 9 ? 5 : 11);
 }
 static void set_effect(int h, int p, int v) { target[h].base[p] = v; }
-static void set_ins(int c, int p, int v) {
+static void set_ins(int c, int p, int v) {                 // (for `map`)
   if (c < 8) {
     for (int t = 0; t < 12; ++t)
       if (track_voice[t] == c) set_effect(INSERT + t, chain_param(p), v);
@@ -288,7 +295,7 @@ static int map(void) {
 }
 static void fresh_effects(void) {
   for (int h = FX; h < TARGETS; ++h)
-    if (h < INSERT || h >= BUS3 || !effects) fresh(h, h < FX + 2 ? 33 : h < INSERT ? 16 : h < MASTER ? 25 : 53);
+    if (h < INSERT || h >= BUS3 || !effects) fresh(h, h < FX + 2 ? 33 : h < INSERT ? 16 : h < MASTER ? 25 : 54);
   if (!effects) set_effect(FX, 7, 127), set_effect(FX + 1, 7, 127);
   for (int h = FX; h < FX + 2; ++h) set_effect(h, 31, 127), set_effect(h, 32, 127);
   effects = 1;
@@ -369,6 +376,12 @@ static void msg(const uint8_t* d, int n) {
 #define MSG(...) msg((const uint8_t[]){__VA_ARGS__}, (int)sizeof((const uint8_t[]){__VA_ARGS__}))
 #define LE(x) (uint8_t)(x), (uint8_t)((x) >> 8)
 
+// Settings, chains.h's numbers, as many to a message as fit
+static void setting(int c, int j, int v) {
+  struct exb_event* e = nev ? &evs[nev - 1] : 0;
+  if (!e || e->type != EXB_EV_MSG || e->n + 3 > 62 || memcmp(bytes[nev - 1], "IS", 2)) MSG('I', 'S', (uint8_t)c, (uint8_t)j, (uint8_t)v);
+  else memcpy(bytes[nev - 1] + e->n, (const uint8_t[]){(uint8_t)c, (uint8_t)j, (uint8_t)v}, 3), e->n += 3;
+}
 static uint8_t machines[17];                               // 5A 01 20 new kit m0..m11 (rytm.h)
 
 int main(int argc, char** argv) {
@@ -412,7 +425,7 @@ int main(int argc, char** argv) {
       if (nev) {
         struct exb_step s = {.n_events = (uint32_t)nev, .events = evs, .now_us = now_us, .frame = frame};
         struct timespec p, q;
-        calls = view_bytes = 0;
+        calls = view_bytes = sent = 0;
         clock_gettime(CLOCK_MONOTONIC, &p);
         c.control->step(inst, &s);
         clock_gettime(CLOCK_MONOTONIC, &q);
@@ -420,6 +433,7 @@ int main(int argc, char** argv) {
         total += us, ++steps, slow += us > 30;
         if (us > longest) longest = us;
         if (calls > most_calls) most_calls = calls;
+        if (sent > 48) DIE("%d parameters sent in a step", sent);
         if (view_bytes > most_view_bytes) most_view_bytes = view_bytes;
         nev = 0;
       }
@@ -467,8 +481,14 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "start")) clk.state = EXB_PLAY, ++clk.starts, playing = 1, marks = 0, next = frame, event(EXB_EV_CLOCK);
     else if (!strcmp(w, "stop")) clk.state = EXB_STOP, playing = 0, event(EXB_EV_CLOCK);
     else if (!strcmp(w, "regrant") && sscanf(q, "%d", &a) == 1) {
-      if (a == 12) fresh_effects();
-      else fresh(VOICE + a, 17), fresh(OUT + a, 3), fresh(INSERT + a, 25);
+      if (a == 12) {
+        fresh_effects();
+        for (k = 16; k < 18; ++k) MSG('I', 'G', (uint8_t)k);
+        for (k = 46; k < 48; ++k) MSG('I', 'G', (uint8_t)k);
+      } else {
+        fresh(VOICE + a, 17), fresh(OUT + a, 3), fresh(INSERT + a, 25);
+        if (effects) MSG('I', 'G', (uint8_t)(34 + a));
+      }
     }
     else if (!strcmp(w, "shed") && sscanf(q, "%d %d", &a, &b) == 2) gone[a] = b, fresh(VOICE + a, 17), fresh(OUT + a, 3), fresh(INSERT + a, 25);
     else if (!strcmp(w, "knob") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
@@ -481,14 +501,15 @@ int main(int argc, char** argv) {
       set_effect(FX + a, 2 + b, k), set_effect(FX + 2 + a, b, k * 128);
     } else if (!strcmp(w, "chain") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
-      set_ins(a, b, k);
+      setting(a, chain_param(b), k);
     } else if (!strcmp(w, "bw") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
       set_effect(FX + a, 6, b), set_effect(FX + a, 7, k);
     } else if (!strcmp(w, "mfx") && sscanf(q, "%d %d", &a, &b) == 2) {
       if (!effects) fresh_effects();
-      set_mfx(a, b);
-    } else if (!strcmp(w, "note") && sscanf(q, "%d", &a) == 1) MSG('N', (uint8_t)a, 100);
+      if (!a) setting(13, 2, b);
+      else setting(a < 5 ? 11 + (a - 1) / 2 : 8 + (a - 5) / 2, (a - 1) % 2 ? 11 : 5, b);
+    } else if (!strcmp(w, "note") && sscanf(q, "%d", &a) == 1) MSG('N', 0, 100, LE(1 << a));
     else if (!strcmp(w, "play") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!target[PLAY].params) fresh(PLAY, 192);
       target[PLAY].base[a * 16 + b] = k;

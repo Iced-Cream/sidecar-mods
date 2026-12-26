@@ -33,9 +33,6 @@
 #define REC_RT_AUTO (REC_RT_OUT + 2)
 _Static_assert(REC_RT_AUTO + 1 == REC_NROUTES, "sidecar.c's count of the recorder's routes");
 
-/* RECORDER's voice of each of the Rytm's: BD BT SD LT CH/OH MT/HT CY/CB RS/CP is upstream's order, which numbers the files */
-static const uint8_t rec_voice[TRK_VOICES] = { 0, 2, 7, 1, 3, 5, 4, 6 };
-
 static struct xl_part rec_part = { SC_ITEMS_RECORDER, 1, 1 };
 static uint16_t rec_count, rec_first;
 #define REC_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = REC_RANK, .nparts = 1, .control = XL_NONE, .parts = &rec_part, \
@@ -59,12 +56,13 @@ static struct {
 
 /* --- the audio ------------------------------------------------------------------------------------------------------------ */
 
-static void rec_route(int n, int on, struct xw_end src, struct xw_end dst, uint16_t gain) {
+static void rec_route_as(int n, int on, struct xw_end src, struct xw_end dst, uint16_t gain, uint8_t flag) {
   struct xl_route *r = &sc_routes[REC_ROUTE + n];
   if (rec.inst == XW_NONE14) on = 0;
   if (on && r->gain != gain) { r->gain = gain; r->flags = 0; }   /* said again below */
-  trk_route(REC_ROUTE + n, on, src, dst);
+  trk_route_as(REC_ROUTE + n, on, src, dst, flag);
 }
+static void rec_route(int n, int on, struct xw_end src, struct xw_end dst, uint16_t gain) { rec_route_as(n, on, src, dst, gain, 0); }
 static void rec_routes(void) {
   uint16_t ret = xr_return();
   int k, t, s;
@@ -76,11 +74,13 @@ static void rec_routes(void) {
     /* A silent user slot is shut at its TRACK OUT, which is after this: the core still plays the machine it kept, unheard.
        Up again as soon as the audio side has another kit, for the first notes. */
     uint16_t g = usr_quiet(t) && usr_quiet_heard(t) ? XW_NONE14 : trk[t].group;
-    uint8_t v = rec_voice[trk_voice[t]];
-    struct xw_end l = { 1, g, 0 }, r = { 1, g, 1 };
+    uint8_t v = ins_voice(t);
+    uint16_t x = ins_t[t].open ? ins_through(t, trk[t].group, trk[t].inst) : XW_NONE14, by = x != XW_NONE14 ? x : g;   /* after its INSERT */
+    uint8_t flag = x != XW_NONE14 ? XL_RT_INSERT : 0;
+    struct xw_end l = { 1, by, 0 }, r = { 1, by, 1 };
     struct xw_end il = { 1, rec.inst, (uint8_t)(REC_VOICE_L + v) }, ir = { 1, rec.inst, (uint8_t)(REC_VOICE_R + v) };
-    rec_route(REC_RT_VOICE + 2 * t, g != XW_NONE14, l, il, TRK_DRY_GAIN);
-    rec_route(REC_RT_VOICE + 2 * t + 1, g != XW_NONE14 && trk[t].out != OUT_TRK, r, ir, TRK_DRY_GAIN);
+    rec_route_as(REC_RT_VOICE + 2 * t, g != XW_NONE14, l, il, TRK_DRY_GAIN, flag);
+    rec_route_as(REC_RT_VOICE + 2 * t + 1, g != XW_NONE14 && trk[t].out != OUT_TRK, r, ir, TRK_DRY_GAIN, flag);
   }
   for (s = 0; s < SFX_SLOTS; s++)
     for (k = 0; k < 4; k++) {
@@ -136,7 +136,7 @@ static void rec_say(void) {
   uint8_t m[5] = { 'R', 'V', 0, 0, fxin_on };
   int t, v = 0;
   for (t = 0; t < XR_TRACKS; t++)
-    if (trk[t].group != XW_NONE14 && trk[t].out != OUT_TRK) v |= 1 << rec_voice[trk_voice[t]];
+    if (trk[t].group != XW_NONE14 && trk[t].out != OUT_TRK) v |= 1 << ins_voice(t);
   if (!rec.due && rec.voices == v && rec.fx == m[4]) return;
   m[2] = (uint8_t)(v & 0x7f);
   m[3] = (uint8_t)(v >> 7);

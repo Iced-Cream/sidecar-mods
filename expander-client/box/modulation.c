@@ -17,9 +17,11 @@
  *                      nothing), 4 its macros are muted (FUNC + QPER). 0026's report: from the audio interrupt, on a
  *                      change, at most one each 8 ms. The knob goes on moving its macros as stock has it.
  *
- *   'N' 0 100          a track with a machine of the Rytm's own trigs, for the LFOs of the send FX on TRIG, which any track of the
- *                      Rytm starts again: from the audio interrupt, once a block however many trig. Only while the service
- *                      wants it ('N' 1 0, 'N' 0 0 from it). It hears of the trigs of Sidecar's machines from the runtime.
+ *   'N' 0 100 lo hi    tracks with a machine of the Rytm's own trig, a bit each, for the LFOs of the send FX on TRIG, which any
+ *                      track of the Rytm starts again, and for the sidechains on PUMP that listen to one: from the audio
+ *                      interrupt, once a block however many trig. Only while the service wants it ('N' 1 0, 'N' 0 0 from
+ *                      it). It hears of the trigs of Sidecar's machines from the runtime.
+ *   'I' ..             the effects' (inserts.c)
  *
  * Its answers to console lines (60) come here when the mod sent the line, which it does not yet.
  */
@@ -28,7 +30,8 @@
 #define MD_REQ_INIT { .st = XL_REQ_ON | XL_REQ_DUE, .rank = MD_RANK, .control = SC_ITEMS_MODULATION, .g_group = XW_NONE14 }
 #define MD_NOTE_ROUTE 1                                 /* and 2: Play's is 0 */
 #define MD_CODE_MORPH 14
-#define MD_CODE_LFO 33
+#define MD_CODE_LFO 33                                  /* INSERT and MASTER: inserts.c */
+#define MD_P_FX 16
 #define MD_P_LFO 26                                     /* the profile's code of the key (expander-core box/ar2/profile.toml) */
 #define MD_QP_GAP 12u                                   /* blocks: 8 ms */
 /* Stock's own, RAM of OS 1.74 (re/os/1.74.toml: qperf_pos, qperf_stamp, qp_muted) */
@@ -57,7 +60,7 @@ static struct {                                         /* the audio interrupt's
   volatile uint8_t again;                               /* to be said, changed or not */
 } md_qp;
 static volatile uint8_t md_notes;                       /* the service wants 'N' */
-static uint8_t md_hit;                                  /* the audio interrupt's: one to be sent */
+static uint16_t md_hit;                                 /* the audio interrupt's: tracks to be sent, a bit each */
 
 static int md_send(const uint8_t *d, int n) {
   uint8_t out[80];
@@ -74,6 +77,7 @@ static void md_again(void) {
   md.track = PL_NONE;
   md.font = PL_FONT_FIRST;
   md_qp.again = 1;
+  ins_again();
 }
 static void md_grant(void) {
   const struct xl_req *r = &sc_reqs[MD_REQ];
@@ -99,6 +103,7 @@ static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
   if (!md_mine(inst)) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (sl_msg(b, n)) return 1;
+  if (ins_msg(b, n)) return 1;
   if (n >= 2 && b[0] == 'N') { md_notes = b[1] == 1; return 1; }
   if (n < 3 || b[0] != 0x34) return 1;
   md.lit = b[2] == 1 && n >= 19;
@@ -146,9 +151,10 @@ static void md_ask(uint8_t code) {
 }
 static void md_shortcut(uint8_t code) { st_by_key(); md_ask(code); }
 #define MD_SHORTCUTS { PL_P_UP, MD_P_LFO, XN_K_CALL, MD_CODE_LFO, md_shortcut }, \
+                     { PL_P_UP, MD_P_FX, XN_K_CALL, INS_CODE, md_shortcut }, \
                      { PL_P_UP, MD_CODE_MORPH - 1, XN_K_CALL, MD_CODE_MORPH, md_shortcut }   /* sc_decl's */
 static int md_asked(uint8_t code) {                     /* rec_msg's: Library's MENU names a page. 1: it is one of these */
-  if (code != MD_CODE_LFO && code != MD_CODE_MORPH) return 0;
+  if (code != MD_CODE_LFO && code != MD_CODE_MORPH && code != INS_CODE && code != INS_CODE_MASTER) return 0;
   md_ask(code);
   return 1;
 }
@@ -167,11 +173,13 @@ void md_leds(void) {                                    /* after pl_leds: SEQ mo
 /* --- the trigs of the Rytm's own machines ------------------------------------------------------------------------------------- */
 
 static void md_trigs(void) {                            /* the audio interrupt, each block */
-  static const uint8_t m[3] = { 'N', 0, 100 };
+  uint8_t m[5] = { 'N', 0, 100, 0, 0 };
   int t;
   if (!md_notes) { md_hit = 0; return; }
-  for (t = 0; t < 12; t++) md_hit |= MD_TRIG(t) && md.told[1 + t] != PL_NONE;
-  if (md_hit && md_send(m, 3)) md_hit = 0;              /* refused: with the next block */
+  for (t = 0; t < 12; t++) if (MD_TRIG(t) && md.told[1 + t] != PL_NONE) md_hit |= (uint16_t)(1u << t);
+  m[3] = (uint8_t)md_hit;
+  m[4] = (uint8_t)(md_hit >> 8);
+  if (md_hit && md_send(m, 5)) md_hit = 0;              /* refused: with the next block */
 }
 
 /* --- the QUICK PERF knob ------------------------------------------------------------------------------------------------------ */
@@ -211,6 +219,7 @@ void md_tick(void *ctrl) {
   if (!sc_decl.on || md.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
   md_tell();
   md_select();
+  ins_tell();
   md.font = (uint8_t)pp_font(md.font, md_send);
   for (k = 0; k < 2; k++) {
     uint8_t out[24];

@@ -235,12 +235,12 @@ def test_play_is_told_0_5_3s_byte(p, m, flag):  # noqa: F811
 
 # --- what they hear ---------------------------------------------------------------------------------------------------------
 
-IN_ROUTE = REC_ROUTE + 51                                # after the recorder's
+IN_ROUTE = 195                               # after the INSERTs' own (test_inserts.py)
 CHANNELS = [10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]       # ports 0 up: AUDIO IN L R, MAIN L R, the eight voices
 
 
 def heard(w):  # noqa: F811
-    return {r[1] - IN_ROUTE: v[:3] for r, v in w.port.sess.routes.items() if r[0] == 0 and r[1] >= IN_ROUTE}
+    return {r[1] - IN_ROUTE: v[:3] for r, v in w.port.sess.routes.items() if r[0] == 0 and IN_ROUTE <= r[1] < IN_ROUTE + 144}
 
 
 @pytest.mark.parametrize("m,ports", [(GRANULAR, 12), (LIVEIN, 2)])

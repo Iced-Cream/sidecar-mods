@@ -11,7 +11,7 @@
 
 namespace modsvc {
 
-constexpr int KEY_LFO = 0x20, KEY_SCENE = 0x21, KEY_XY = 0x22;
+constexpr int KEY_LFO = 0x20, KEY_SCENE = 0x21, KEY_XY = 0x22;   // 0x23: the effects' (chains.h)
 constexpr uint8_t kLfoVersion = 1, kSceneVersion = 1, kXyVersion = 1;
 
 struct SceneRec {                               // KEY_SCENE: this, then the scenes' locks one after another

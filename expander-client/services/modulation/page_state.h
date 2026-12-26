@@ -216,6 +216,9 @@ const char* label(Tid t, char* b, int cap) {     // "V3:HRM"
   return b;
 }
 float base(Tid t) { return it->base(t); }
+void manual_knob(Tid t) {                        // (a target whose knob is its base: that plays while the edit is held)
+  if (Ent* x = it->at[t] ? &it->e[it->at[t] - 1] : nullptr; x && x->morph) x->held = true;
+}
 bool rp_on() { return it->rytm.on; }
 bool rp_word_active(int track, int word) { return it->rytm.active(track, word); }
 }  // namespace mod
@@ -253,6 +256,18 @@ namespace ui {
 int remote_lfo_track(uint32_t* gen) {
   if (gen) *gen = it->selections;
   return it->selected;
+}
+int remote_selected_track(uint32_t* gen) { return remote_lfo_track(gen); }
+int remote_track_voice(int t) { return kTrackVoice[t]; }
+int remote_track_machine(int t) {                // whether one of Sidecar's plays it: 0x7F none, as upstream's voice byte
+  for (const Group& x : it->g[t])
+    if (x.first >= 0) return 0;
+  return 0x7F;
+}
+int out_route(int v) {                           // TRACK OUT's fourth parameter, 1 + the route
+  for (int t = 0; t < kTracks; ++t)
+    if (const int r = kTrackVoice[t] == v && it->out[t] >= 0 ? exb_param_value(it->out[t], 3) : -1; r > 0) return r - 1;
+  return 0;
 }
 int remote_voice_machine(int) { return -1; }     // (../../upstream/core/ui/page_lfo.cpp's own labels are not used)
 }  // namespace ui

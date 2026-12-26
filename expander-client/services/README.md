@@ -342,8 +342,8 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 
 - **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
   instruments' own samples. Then the patterns, each kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes, and the
-  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which the port does not
-  keep yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
+  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which Modulation keeps
+  with each kit but a bundle does not carry yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
 - **Which record is whose** only the client mod knows: Library asks it for the items of eight patterns or kits at a time
   (`'I' 'G'`, `'I' 'N'`, `../box/names.c`), and an import has it name those that have none yet. Without its answer the job
   waits, says so, and can be cancelled.
@@ -764,8 +764,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of expander-core's BOX RETURN and gains, no parameters of this mod's.
 - **The effects** (`effects.h`): FX1 and FX2's P2..P5, a user plugin's in their place too; the send FX's return chains (B1, B2); the
   voices' inserts (I1..I8, each on its tracks' chains), bus 3's (B3), the master's (M1, M2) and MFX. Those of the send FX
-  are heard now. The inserts, bus 3's chain and the master are moved as soon as the client asks for them (requests 34..45, 46 and 47, set aside in
-  `common/requests.h`), which it does not yet; until then TGT leaves them out. Their services count in whole steps, so what moves
+  and the voices' inserts (requests 34..45) are heard now. Bus 3's chain and the master are moved as soon as the client asks for them (46 and 47, set
+  aside in `common/requests.h`), which it does not yet; until then TGT leaves them out. Their services count in whole steps, so what moves
   them is rounded as 0.5.3 rounds it. The box has BASE and WIDTH for a return's two filters where B1:E1 and B1:E2 are the filters themselves, so SEND FX
   takes those two movements as parameters of their own (31 and 32, 127 nothing).
 - **The Rytm's own sound** (RT1..RT12, RFX), its scene and its PERF macros go to the client mod as 0.5.3's messages
@@ -774,7 +774,12 @@ offsets, the messages, the record keys and where each target is are at the top o
   slow. The mod says which kit it plays and each track's own machine (`5A 01 20`): under a Sidecar machine words 9..24 are P1..P16 and
   are left alone, and the names of P1..P8 are that machine's (`machine_labels.h`). At another kit nothing goes out until the new
   kit's settings have played for a millisecond, at most 100 ms. Not carried over: the ways to do without the mod's part (CCs).
-- **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes, 0x22 the XY pad), or the project's for a kit with none
+- **The effects' settings** are this service's (`chains.h`, decided 2026-12-26): it keeps them with each kit, draws 0.5.3's INSERT and MASTER pages
+  and sends each INSERT, SEND FX and MASTER its parameters (`effect_feed.h`), all of them to a new instance and the changed ones after that. It
+  tells the client mod which chains do something and where their sidechains listen (`'I' 'N'`), and the mod asks for the effects and routes
+  the sound (`../box/inserts.c`). It also starts a PUMP with its source's notes: Sidecar's own from the runtime, the Rytm's from the mod's `'N'`.
+  After a kit change the first note may play about 1 ms with the old kit's inserts (an estimate from the code, not measured).
+- **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes, 0x22 the XY pad, 0x23 the effects), or the project's for a kit with none
   of its own. The learned controllers are the box's (scope 1, key 0x21), as in 0.5.3.
 - **Idle**, with no LFO aimed, no scene on the fader, no learned controller moved and the pad let go, it asks for no wake.
 - **MIDI learn** hears what the client mod's two note routes bring: the Rytm's own controllers (port 0) and those of every
@@ -802,6 +807,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
 - **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`); and an effect's parameters
   go by number.
+- **The INSERT and MASTER pages** (`ins_page.cpp`, `mfx_page.cpp`: upstream's `page_ins.cpp` and `page_mfx.cpp`, unedited, over `shim/fx/`). UP + FX
+  opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
+  SIDECHAIN. They differ from 0.5.3 in this: H SEND reads `-`, because the voices' levels into the buses play nothing here yet; so bus 3, which has
+  no other input, says that nothing sends to it; HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages; and AMP is
+  left out of the TYPEs until something loads its captures from the card. MASTER has no key or MENU row yet, as nothing plays it.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).

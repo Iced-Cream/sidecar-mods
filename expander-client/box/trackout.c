@@ -100,9 +100,9 @@ static uint16_t trk_count[XR_TRACKS], trk_first[XR_TRACKS];
 #define TRK_REQ_INIT(t) { .rank = SC_RANK_TRACK + (t), .nparts = 1, .control = XL_NONE, .parts = &trk_part[t], \
                           .g_count = &trk_count[t], .g_first = &trk_first[t], .g_group = XW_NONE14 }
 
-static void trk_route(int n, int on, struct xw_end src, struct xw_end dst) {
+static void trk_route_as(int n, int on, struct xw_end src, struct xw_end dst, uint8_t flag) {
   struct xl_route *r = &sc_routes[n];
-  uint8_t flags = on ? XL_RT_ON : 0;                    /* never XL_RT_INSERT: dropped, it would pass 9 dB too loud */
+  uint8_t flags = on ? XL_RT_ON | flag : 0;
   if (r->flags == flags && (!on || (r->src.kind == src.kind && r->src.id == src.id && r->src.port == src.port &&
                                     r->dst.kind == dst.kind && r->dst.id == dst.id && r->dst.port == dst.port)))
     return;
@@ -111,6 +111,9 @@ static void trk_route(int n, int on, struct xw_end src, struct xw_end dst) {
   r->flags = flags;
   xl_route(&xb_link, sc_decl.place, (uint16_t)n);
 }
+
+/* Never XL_RT_INSERT here: a dropped TRACK OUT would pass 9 dB too loud. The routes out of an INSERT have it (inserts.c) */
+static void trk_route(int n, int on, struct xw_end src, struct xw_end dst) { trk_route_as(n, on, src, dst, 0); }
 
 /* The OUTs a voice can come to: those its kits name, a bit each. A route waits for each, since the first note in another
    kit can't wait for one, and only for those, since the box has 128 routes. One kit is read a tick. */
@@ -124,7 +127,13 @@ static void trk_look_through(void) {
   for (v = 0; v < TRK_VOICES; v++) { trk_uses[v] = trk_found[v]; trk_found[v] = 0; }
 }
 
-/* Track t's routes: the group into the service, and the service's ports out. With the service refused (no room, or a Pi
+static uint16_t ins_through(int t, uint16_t g, uint16_t i);   /* inserts.c */
+static int ins_open(int t);
+static int ins_track(int t, int machine);
+static void ins_release(int t), ins_room(int (*machine)(int t)), ins_keys(void);
+static int ins_stereo(int t, uint8_t st);
+
+/* Track t's routes: the group into the service, through the track's INSERT where it has one, and the service's ports out. With the service refused (no room, or a Pi
    that lacks it) the voice goes straight to its track at the voice gain; while it is still asked for, nothing plays. */
 static void trk_routes(int t) {
   uint16_t g = trk[t].group, i = trk[t].inst, ret = xr_return();
@@ -136,14 +145,27 @@ static void trk_routes(int t) {
   struct xw_end gl = { 1, g, 0 }, gr = { 1, g, 1 }, il = { 1, i, TRK_IN_L }, ir = { 1, i, TRK_IN_R };
   struct xw_end trk_o = { 1, i, TRK_P_TRK }, feed = { 1, i, TRK_P_FEED };
   struct xw_end voice = { 0, (uint16_t)(TRK_CH_VOICE + v), 0 }, stem = { 1, ret, (uint8_t)(XR_RET_STEM + v) };
+  uint16_t x = ins_through(t, g, i);
+  int by = (up || (dry && g != XW_NONE14)) && x != XW_NONE14;
+  struct xw_end xl = { 1, x, 0 }, xr = { 1, x, 1 };
   dry = dry && g != XW_NONE14;
   k_pre = up && ret != XW_NONE14 && uses >> OUT_PRE & 1;
   k_post = up && ret != XW_NONE14 && uses >> OUT_POST & 1;
   if (up || dry) xr_outs(sc_decl.place, t, (uint16_t)n, TRK_NOUTS, dry ? TRK_DRY_GAIN : XW_GAIN_UNITY);   /* the gains, before they go on */
   sc_routes[TRK_ROUTE_IN_L(t)].gain = sc_routes[TRK_ROUTE_IN_R(t)].gain = XW_GAIN_UNITY;
-  trk_route(TRK_ROUTE_IN_L(t), up, gl, il);
-  trk_route(TRK_ROUTE_IN_R(t), up, gr, ir);
-  if (dry) trk_route(n, 1, gl, voice);
+  sc_routes[INS_ROUTE + 2 * t].gain = sc_routes[INS_ROUTE + 2 * t + 1].gain = XW_GAIN_UNITY;
+  if (by && up) {                                       /* its way on is up before the voice goes into it: a tick later ... */
+    trk_route_as(INS_ROUTE + 2 * t, 1, xl, il, XL_RT_INSERT);
+    trk_route_as(INS_ROUTE + 2 * t + 1, 1, xr, ir, XL_RT_INSERT);
+    if (!ins_open(t)) by = 0;
+  }
+  trk_route(TRK_ROUTE_IN_L(t), up || by, gl, by ? xl : il);
+  trk_route(TRK_ROUTE_IN_R(t), up || by, gr, by ? xr : ir);
+  if (x == XW_NONE14 || !up) {                                     /* ... and goes once it no longer does */
+    trk_route(INS_ROUTE + 2 * t, 0, xl, il);
+    trk_route(INS_ROUTE + 2 * t + 1, 0, xr, ir);
+  }
+  if (dry) trk_route_as(n, 1, by ? xl : gl, voice, by ? XL_RT_INSERT : 0);
   else trk_route(n, up && (ret == XW_NONE14 || uses >> OUT_TRK & 1), trk_o, voice);
   for (k = 0; k < 2; k++) {
     struct xw_end pre = { 1, i, (uint8_t)(TRK_P_PRE + k) }, post = { 1, i, (uint8_t)(TRK_P_POST + k) };
@@ -220,7 +242,8 @@ static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
     trk[t].adopt = trk[t].late = trk[t].due = 0;
     return 1;
   }
-  if (!trk_send(t, hit || trk[t].shut) || !trk_stereo(t, first, n, trk[t].out != OUT_TRK)) return 0;
+  if (!trk_send(t, hit || trk[t].shut) || !trk_stereo(t, first, n, trk[t].out != OUT_TRK) ||
+      !ins_stereo(t, trk[t].out != OUT_TRK)) return 0;
   trk[t].adopt = trk[t].late = trk[t].shut = 0;
   return 1;
 }
@@ -281,6 +304,7 @@ static void trk_track(int t) {
   struct xl_req *voice = &sc_reqs[t], *r = &sc_reqs[TRK_REQ + t];
   uint16_t member = XW_NONE14;
   uint8_t owner;
+  int over = ins_track(t, (voice->st & XL_REQ_ON) != 0);
   if (!(voice->st & XL_REQ_ON)) {                       /* no Sidecar machine loaded for it */
     if (!(r->st & XL_REQ_ON)) return;
     trk[t].group = trk[t].inst = XW_NONE14;
@@ -288,6 +312,7 @@ static void trk_track(int t) {
     trk[t].kit = -1;
     trk[t].shut = 0;
     trk_routes(t);
+    if (over) ins_release(t);
     xl_release(&xb_link, sc_decl.place, (uint8_t)(TRK_REQ + t));
     return;
   }
@@ -306,6 +331,8 @@ static void trk_track(int t) {
   trk[t].look = 1;
   trk_rest = 0;
 }
+
+static int trk_has(int t) { return (sc_reqs[t].st & XL_REQ_ON) != 0; }   /* a machine of Sidecar's is loaded for it */
 
 /* A GRANT for a track's voice (req 0..11) or its service. */
 static void trk_grant(int t, int service) {
@@ -467,16 +494,22 @@ static void trk_shown(int32_t on) {
   trk_pg.touched = -1;
   st_alone(&trk_page);                                  /* UP + AMP alone opens it */
 }
-/* The keys the page takes and does nothing with, as 0.5.3's mask (sidecar-firmware core/ui/remote.cpp, kCatchKeys): those
+/* The keys the page takes and does nothing with but YES, as 0.5.3's mask (sidecar-firmware core/ui/remote.cpp, kCatchKeys): those
  * that open or change a stock screen, which would change unseen under the page. NO is the core's navigation's. The trigs,
  * pads, pad modes, TRK, FUNC and the transport stay stock's. Bits are the Rytm profile's codes. */
 #define TRK_K(c) (1u << ((c) & 31))
+#define TRK_KEY_YES 31
+#define TRK_CODE_INSERT 35                              /* services/common/page_codes.h */
 static const uint32_t trk_keys[4] = {
   TRK_K(16) | 0x3Fu << 21 | TRK_K(27) | TRK_K(28) | TRK_K(29) | TRK_K(30) | TRK_K(31),   /* FX, TRIG..LFO, the arrows, YES */
   0xFFu << (36 - 32) | TRK_K(46) | TRK_K(47) | TRK_K(49),   /* PUSH A..H, SONG, CHAIN, PAGE */
   TRK_K(64) | TRK_K(65) | TRK_K(68) | TRK_K(69),            /* GLOBAL, QPER, SAMPLER, PLAYMODE (without FUNC: stock's) */
 };
-static struct xb_page trk_page = { .draw = trk_draw, .enc = trk_enc, .shown = trk_shown, .keys = trk_keys, .encs = 0xff };
+static void md_shortcut(uint8_t code);                  /* modulation.c */
+static void trk_key(uint32_t code, uint32_t down) {     /* YES: the INSERT page, as in 0.5.3 */
+  if (code == TRK_KEY_YES && down) md_shortcut(TRK_CODE_INSERT);
+}
+static struct xb_page trk_page = { .draw = trk_draw, .key = trk_key, .enc = trk_enc, .shown = trk_shown, .keys = trk_keys, .encs = 0xff };
 
 /* sidecar.c's page and shortcut lists point here. Keys are the Rytm profile's codes (expander-core box/ar2/profile.toml). */
 #define TRK_KEY_UP 29
@@ -502,4 +535,6 @@ void trk_tick(void *ctrl) {
   if (!sc_decl.on) return;
   trk_look_through();
   for (t = 0; t < XR_TRACKS; t++) trk_track(t);
+  ins_room(trk_has);
+  ins_keys();
 }

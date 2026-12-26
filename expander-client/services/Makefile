@@ -46,8 +46,9 @@ TAPS := recorder
 # the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play, modulation: ../tests/modulation)
 CONTROLS := library play modulation
 SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
-# Modulation: its two pages are upstream's, shown by LIBRARY's page code with a table of its own
-modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp library/pages.cpp \
+# Modulation: its pages are upstream's, shown by LIBRARY's page code with a table of its own
+modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp \
+  modulation/ins_page.cpp modulation/mfx_page.cpp modulation/chains.cpp modulation/send_labels.cpp library/pages.cpp \
   ../upstream/core/ui/canvas.cpp ../upstream/core/ui/widgets.cpp library/libc.cpp play/libc.cpp
 modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -DPAGES_LIST='"../modulation/page_list.h"' \
   -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections

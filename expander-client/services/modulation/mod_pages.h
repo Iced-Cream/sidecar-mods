@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/modulation/mod_pages.h - MODULATION's two pages on the box's screen, LFO and MORPH, by LIBRARY's page code
-// (../library/pages.h): one page an instance, which of the two it shows by 'P' 'O' and the page's number. Both stand alone, so NO
+// services/modulation/mod_pages.h - MODULATION's pages on the box's screen, LFO, MORPH, INSERT and MASTER, by LIBRARY's page code
+// (../library/pages.h): one page an instance, which of them it shows by 'P' 'O' and the page's number. Each stands alone, so NO
 // closes the page. PAGES_LIST of that code (../Makefile).
 //
 // Every picture makes the Rytm draw its whole screen, so what moves by itself (an LFO's dot, a fader that is morphed by a
@@ -15,5 +15,5 @@ namespace mod_pages {
 constexpr uint8_t kLfoCode = page_codes::kLfo, kMorphCode = page_codes::kMorph;
 constexpr uint32_t kStill = 50000, kPlaying = 200000;
 constexpr uint32_t kKnobMs = 300;               // the knob is turning until this long after its last report
-extern pages::Page lfo, morph;
+extern pages::Page lfo, morph, insert, master;
 }  // namespace mod_pages

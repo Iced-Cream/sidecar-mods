@@ -260,10 +260,24 @@ static void sfx_user_grant(int s) {
   sfx[s].user = inst;
   sfx_routes();
 }
+static void sfx_fresh(int s);                           /* inserts.c */
+static int sfx_sends(int s);
+/* SEND FX INS, the service with the send FX's TYPEs in its return's chain too, from the first kit on that has one there until
+   the slot's service goes: it is dearer (D1 e). 1: the slot's request has another item now */
+static int sfx_build(int s, int on) {
+  uint16_t plain = (uint16_t)(sc_decl.first + SC_ITEMS_SEND_FX), more = (uint16_t)(sc_decl.first + SC_ITEMS_SEND_FX_INS);
+  uint16_t want = usr_dead(&xb_link.t->items[more]) ? plain : sfx_sends(s) ? more : on ? sfx_part[s].item : plain;
+  if (sfx_part[s].item == want) return 0;
+  sfx_part[s].item = want;
+  return 1;
+}
 static void sfx_grant(int s) {
   const struct xl_req *r = &sc_reqs[SFX_REQ + s];
   uint16_t inst = (r->st & XL_REQ_GRANTED) && sfx_count[s] ? sfx_first[s] : XW_NONE14;
-  if (inst != sfx[s].inst || !(r->g_flags & 1)) sfx[s].due = 1;      /* another instance, or not KEPT */
+  if (inst != sfx[s].inst || !(r->g_flags & 1)) {       /* another instance, or not KEPT */
+    sfx[s].due = 1;
+    if (inst != XW_NONE14) sfx_fresh(s);
+  }
   sfx[s].inst = inst;
   sfx_routes();
 }
@@ -311,10 +325,11 @@ void sfx_tick(void *ctrl) {
     struct xl_req *r = &sc_reqs[SFX_REQ + s];
     sfx_user(s, sfx_plays(kit, s));
     if (sfx_plays(kit, s)) {
+      int other = sfx_build(s, (r->st & XL_REQ_ON) != 0);
       sfx[s].idle = 0;
-      if (!(r->st & XL_REQ_ON)) {
-        r->st |= XL_REQ_ON | XL_REQ_DUE;
-        xl_request(&xb_link, sc_decl.place, (uint8_t)(SFX_REQ + s));
+      if (other || !(r->st & XL_REQ_ON)) {
+        r->st |= XL_REQ_ON;
+        usr_ask(SFX_REQ + s);
       }
     } else if ((r->st & XL_REQ_ON) && ++sfx[s].idle >= SFX_HOLD) {
       xl_release(&xb_link, sc_decl.place, (uint8_t)(SFX_REQ + s));

@@ -463,7 +463,7 @@ def compare_effects(scenario, ref, got):
         return out
     a, b = by_ms(ref), by_ms(got)
     n, near, far, edges = 0, 0, [], 0
-    for ms in range(3, scenario.t):
+    for ms in range(30, scenario.t):              # (every knob of every effect set at once is 25 steps' worth to send)
         if a[ms].keys() != b[ms].keys():
             far.append((ms, "rows", sorted(a[ms].keys() ^ b[ms].keys())))
             continue
@@ -534,9 +534,10 @@ def main():
     ap.add_argument("--build", type=Path, default=HERE / "../../services/build")
     ap.add_argument("--qemu", default="qemu-aarch64-static")
     ap.add_argument("--host", action="store_true", help="the host build of the service, not the expander's")
+    ap.add_argument("--only", metavar="WORD", help="the scenarios whose name begins so, and none of the service's own ways")
     ap.add_argument("--record", type=Path, metavar="TRACE")
     a = ap.parse_args()
-    all_ = scenarios()
+    all_ = {k: s for k, s in scenarios().items() if k.startswith(a.only or "")}
     if a.record:
         a.refs.mkdir(parents=True, exist_ok=True)
 
@@ -596,7 +597,7 @@ def main():
                 print("FAIL     0.5.3   %s\n         service %s" % b)
             for b in late[:3]:
                 print("     at the report", b)
-    failed += own_ways(play)
+    failed += 0 if a.only else own_ways(play)
     print("ALL PASS" if not failed else f"{failed} FAILED")
     return failed != 0
 
@@ -698,6 +699,26 @@ def own_ways(play):
     # a kit with none of its own starts from the project's
     s = held(S()).at(50).kit(4).at(100).text()
     check("a kit without its own takes the project's", last(play("inherit", s), 2)[2] == 1280)
+
+    # the effects' settings (effect_feed.h): FILTER on V1's slot A, V1 pumped by the Rytm's track 3, SPACE on bus 1's slot B, the master's
+    # slot 1 and its LEV. They are the kit's; what the client mod is to ask for and to route goes with them
+    sets = lambda *t: ("IS".encode() + bytes(x for one in t for x in one)).hex()   # noqa: E731
+    mine = [(0, 0, 1), (0, 1, 33), (0, 16, 1), (0, 17, 2), (8, 6, 13), (11, 0, 1), (13, 2, 90)]
+    said_fx = lambda r, w: [(int(x[1]), bytes(int(y, 16) for y in x[2:])) for x in (y.split() for y in r.stdout.splitlines()   # noqa: E731
+                                                                                    if y.startswith("effects ")) if int(x[3], 16) == ord(w)]
+    s = S().at(1).effect(0, 0, 0).at(5).say(sets(*mine)).at(50).kit(4).at(100).kit(2).at(150).project().at(200).back().kit(2).at(250)
+    r = play("fx_kits", S().at(0).kit(2).text().replace("0 end\n", "") + s.text())
+    needs = said_fx(r, "N")
+    want = bytes([1, *[0] * 7, 3, 0, 0, 1, 0] + [3] + [0] * 12 + [0])
+    check("a kit's effects come back with it", [m[2:] for _, m in needs if len(m) == 29][-1] == want, needs)
+    check("another kit has none", any(50 <= t < 100 and not any(m[2:]) for t, m in needs) and any(150 <= t < 200 and not any(m[2:]) for t, m in needs))
+    s = S().at(1).effect(0, 0, 0).at(5).say(sets(*mine)).at(20).note(2).at(30).note(3).at(40).say(b"IN\0".hex()).at(60)
+    r = play("fx_pump", s.text())
+    trigs = [tuple(map(int, x.split()[1:])) for x in r.stdout.splitlines() if x.startswith("trig ")]
+    check("a PUMP starts with its source's notes", len(trigs) == 1 and trigs[0][0] == 20 and trigs[0][2] == 0, trigs)
+    check("the mod is told all again", len([1 for t, _ in said_fx(r, "N") if t >= 40]) == 1)
+    r = play("fx_filter", S().at(1).effect(0, 0, 0).at(5).say(b"IB\0\1\0\0\x7f".hex()).say(sets((8, 12, 40))).at(50).text())
+    check("a bus's HPF is the kit's BASE", [m[2:5] for _, m in said_fx(r, "B")][-1] == bytes([0, 40, 127]), said_fx(r, "B"))
 
     # nothing to do: not called
     r = play("idle", S().at(1).rep(0).at(2000).text())

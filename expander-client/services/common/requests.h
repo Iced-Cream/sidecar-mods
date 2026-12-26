@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/common/requests.h - the client mod's request numbers its services know each other by (exb_part,
-// EXB_CONTROL_OF), decided 2026-12-22. The client mod's sc_reqs has to have them in these places. 34 to 47 are
-// set aside for the inserts and the master, which it does not ask for yet; 48 and up are free.
+// EXB_CONTROL_OF), decided 2026-12-22. The client mod's sc_reqs has to have them in these places. 48 and up are free.
 #pragma once
 
 namespace req {

@@ -21,19 +21,20 @@ is host-tested the same way, with the test in the service's place; neither an em
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33 |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
+| Insert effects (WP4.2) | `inserts.c` | Each Sidecar track's INSERT between its machine and its TRACK OUT, the sidechains' sources, the send FX's own chains, and the INSERT page's key: see "The insert effects" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
-| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO and MORPH pages: see "Modulation's pages" |
+| Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
 | Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages; those with the mod's own data (VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS) stay empty for now. Library is told the selected track (`'L' 'K'`, `recorder.c`), whose machine the lists show, and may set the knob that picks a row (`'P' 'W'`) |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
-| Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation and Display (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
+| Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT and SEND FX INS (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
 | Send FX (WP4.2) | `sendfx.c` | The SEND FX pages, kit data, p-locks, services and routes of the two send FX, and the FX return on AUDIO IN: see "The send FX" |
@@ -78,7 +79,7 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 | Parameters, 0..127 | 0 TYPE (upstream's ids), 1 ROUTE (64 up is POST), 2..5 P2..P5, 6 BASE, 7 WIDTH: one PARAM of eight when one changes |
 | Input 0 | the slot's bus of BOX RETURN |
 | Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
-| Input 2 | the sidechain key: not routed |
+| Input 2 | the sidechain key of the return's chain (`inserts.c`) |
 | Inputs 3 and 4 | the return of the user slot's plugin, only while TYPE is UFX1..UFX4 |
 | Outputs 0..3 | PRE L R to MAIN FX, POST L R to MAIN |
 | Tempo | the runtime's CLOCK |
@@ -99,8 +100,6 @@ It is off at boot and whenever the session closes, so a service asks again after
 - Pages 2 and 3 (WP8), and with them a user effect's knobs past its fourth.
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
-- The insert slots of the send FX's return: when they come, a kit with a send TYPE on one of them needs the file
-  `sendfxins` (SEND FX INS, the same ports and parameters, twice the memory) in place of `sendfx`.
 - 0030's mix report (host-link 50), and any service that asks for the FX return.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
@@ -182,9 +181,10 @@ The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 a
 | Keys | Page |
 | --- | --- |
 | UP + LFO | the selected track's two LFOs, A and B (LEFT, RIGHT). A to H: LFO, target, parameter, depth, wave, rate, sync, trig. YES: the DESIGN wave's 16 steps, on T1 to T16 |
+| UP + FX | INSERT: the selected track's two slots; YES the buses' chains, and again INSERT OUT; RIGHT the POST EQ, DOWN there the SIDECHAIN |
 | UP + T14 | MORPH: A the fader; T1 to T12 select a scene, held they show its locks, with ADD after the last; T15 or T16 held with one of them makes it scene A or B |
 
-They are rows of the MENU too, over SIDECAR. The same keys again, or NO, close the page.
+LFO and MORPH are rows of the MENU too, over SIDECAR. The same keys again, or NO, close the page.
 
 **The QUICK PERF knob** moves the MORPH fader while its macros are muted (FUNC + QPER), or always, or never: QPERF FADER on the MIDI page. The audio interrupt
 reads stock's own position of it and says it when it changes, at most once in 8 ms. Nothing of stock's is changed, so with ALWAYS it moves its macros too, as in 0.5.3.
@@ -203,7 +203,7 @@ until PAGE is let go, another key comes or 300 ms are over. SEQ mode, Sidecar's 
 
 NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample of DSP SAMPLE or SAMPLER), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
 Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
-0.5.3 locks from its INSERT and MASTER pages as well; the port has those from the expander's page of INSERT OUT, which does not lock yet.
+0.5.3 locks from its INSERT and MASTER pages as well; the port's INSERT and INSERT OUT pages do not lock from there yet.
 
 ## The recorder (`recorder.c`)
 
@@ -254,12 +254,37 @@ older one refuses the two routes to MAIN as a loop, because MAIN is also recorde
 instance, asked for when Library says so (`'P' 'V'` 1 or 2) and let go when it is done (`'P' 'V'` 0) or another Library comes. Its rank
 is 40: when the Pi has no room it goes before any track does.
 
+## The insert effects (`inserts.c`)
+
+A Sidecar track's insert chain, as 0.5.3's INSERT page sets it. The settings, the page and the effects' values are Modulation's
+(decided 2026-12-26, `services/README.md`); the mod asks for the effects and routes the sound.
+
+- **The way**: machine, INSERT, TRACK OUT. Request 34 + track, ranked 48 + track, so an insert is the first thing shed. It is asked for once a kit
+  has a chain that does something on that track's voice, and stays while the track has a machine of Sidecar's, since a chain
+  with nothing on passes the sound untouched. When a chain that is needed finds no room, those no chain needs go.
+- **No room**: a track whose INSERT was never granted plays straight into its TRACK OUT. One shed later is passed dry by the
+  runtime on the routes it had, which carry the INSERT flag.
+- **The numbers of the voices** are upstream's (BD BT SD LT CH/OH MT/HT CY/CB RS/CP), which `ins_voice` turns the Rytm's tracks into.
+
+| Route | From | To |
+| --- | --- | --- |
+| t, 102 + t | the voice group, L and R | INSERT's IN L and IN R, once the two below are up |
+| 171 + 2t, 172 + 2t | INSERT's L and R, flagged | TRACK OUT's IN L and IN R |
+| 339 + 4t .. 342 + 4t | the sidechain's source: a track of the Rytm's, AUDIO IN, or a voice of Sidecar's before its chain | INSERT's KEY |
+| 387 .. 394 | the same for bus 1 and 2 | SEND FX's KEY |
+
+**Buses 1 and 2** have their chain inside SEND FX. A kit with a send TYPE on one of its slots gets the file `sendfxins` (SEND FX INS: the
+same ports and parameters, twice the memory) instead, until that slot's service goes. Their HPF and LPF are the kit's BASE and WID.
+
+**Not there yet**: bus 3 (INSERT BUS, request 46), which has no input until the voices have levels into the buses; the master (47); AMP; and the
+levels themselves (H SEND on the page reads `-`).
+
 ## Track OUT (`trackout.c`)
 
 Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.11.0 (`xr_mod`'s `hit`, `xr_away`, `xr_old_kit`).
 
-**The page** opens on UP + AMP for the selected track, and NO leaves it. As in 0.5.3, keys
-that open a stock screen (AMP, FLTR, YES, ...) do nothing while it is open. It follows the selected track; on the FX track it
+**The page** opens on UP + AMP for the selected track, or with YES from the INSERT page's buses, and NO leaves it; YES goes on to INSERT. As in 0.5.3, keys
+that open a stock screen (AMP, FLTR, ...) do nothing while it is open. It follows the selected track; on the FX track it
 stays on the last drum track.
 
 | Knob | | |
@@ -282,7 +307,7 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
 
 | Route | From | To |
 | --- | --- | --- |
-| t, 102 + t | the voice group, L and R | the service's IN L and IN R |
+| t, 102 + t | the voice group, L and R | the service's IN L and IN R, or the track's INSERT ("The insert effects") |
 | 30 + 6t | TRK | the voice's own input |
 | 31 + 6t, 32 + 6t | PRE L and R | BOX RETURN's PRE pair |
 | 33 + 6t | FEED | BOX RETURN's stem of the voice, for its SEND FX 1 and 2 |
@@ -306,7 +331,7 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
 The mod now lists a page, so the core shows its EXPANDER / CONNECTED splash when a session opens, and INSERT OUT is in the
 mod's page list in the Expander menu.
 
-**Not there yet**: the insert chain this view belongs to in 0.5.3 (YES goes back to it there), DEC, the LFO and MORPH targets
+**Not there yet**: DEC, the LFO and MORPH targets
 of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER's stems.
 
 ## Not in the skeleton
