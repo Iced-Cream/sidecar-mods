@@ -14,11 +14,12 @@ import pytest
 import test_client as tc
 from test_client import CORE, HERE, KEYS, NONE14, RUNTIME, SLOTS, blk
 from test_midi import OFF, block, set_all
+from test_trackout import OUT, POST, block as audio_block, put
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
-         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins"]
+         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -113,6 +114,7 @@ def w(request, tmp_path, monkeypatch, installed):
     w.lib = w.box.lib
     for i, b in enumerate(tc.BLOBS):
         w.lib.sc_item_version(i, int.from_bytes(b[10:12], "little"))
+    w.lib.sc_item_version(999, int.from_bytes(tc.BOX_RETURN[10:12], "little"))   # the core's own
     w.lib.sc_patterns(0, 0, 0)
     w.lib.fc_tempo(120 * 120)
     for n in range(4):
@@ -543,6 +545,44 @@ def test_an_insert_set_on_its_page_is_heard(w):
     def rough(x):                                                 # how much of it changes from frame to frame
         return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
     assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
+
+
+def test_a_master_set_on_its_page_is_heard(w):
+    """the real Library, Modulation and MASTER, box/master.c: a track on POST, the MENU's MASTER row, SLOT 1's TYPE to FILTER, CUT down"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    put(w, OUT, SD_VOICE, POST)
+    for _ in range(40):                                           # the audio interrupt's part of box/trackout.c
+        audio_block(w)
+        w.sim.run(40)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)
+    out = note()
+    plain = out[0]
+    assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 6, ("YES",)):
+        w.tap(*keys)
+        w.sim.run(300)
+    w.sim.run(500)
+    assert w.lib.sc_md_page() == 2
+    w.lib.sc_enc(5, 1)
+    w.sim.run(200)
+    w.lib.sc_enc(0, -40)
+    w.sim.run(2500)
+    assert w.lib.sc_mst(0) != NONE14 and w.lib.sc_mst(2)
+    dull = note()[0]
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    assert 1 << 18 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
 
 
 def test_a_scene_locked_from_the_rytms_page_is_heard(w):

@@ -396,6 +396,7 @@ bool take_filter(int bus, uint8_t* base, uint8_t* width) {
   *base = f.base, *width = f.width;
   return f.turned && !(f.turned = false);
 }
+void off_main_is(uint8_t stems) { master::control.off_main = stems, master::control.known = 1; }
 void filter_is(int bus, int base, int width) {
   if (bus >= 0 && bus < kFiltered) g_filter[bus] = {u7(base), u7(width), false};
 }

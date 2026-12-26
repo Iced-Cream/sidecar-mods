@@ -11,6 +11,7 @@
 //                 'I' 'O'                          the INSERT page's YES: the mod's own INSERT OUT page
 //   from it:      'I' 'G' request                  a request was granted, and its instances are new; 'I' 'N': all of it again
 //                 'I' 'B' bus type route base width   the kit's send FX: its TYPE, ROUTE (1 POST), BASE and WIDTH
+//                 'I' 'M' off                      the Rytm's stems off its main bus, a bit each: the MASTER page counts the rest
 //                 'I' 'S' chain knob value ..      settings (chains.h's numbers), as a page would set them
 #pragma once
 #include <string.h>

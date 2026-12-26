@@ -594,6 +594,7 @@ struct Mod {
     if (d[1] == 'G' && box) feed_fx.granted(d[2]);
     else if (d[1] == 'N' && box) feed_fx.ask_again();
     else if (d[1] == 'B' && box && n >= 7 && d[2] < 2) core::ui::send_fx_is(d[2], d[3], d[4] != 0), chains::filter_is(d[2], d[5], d[6]), pages::changed();
+    else if (d[1] == 'M' && box) chains::off_main_is(d[2]), pages::changed();
     else if (d[1] == 'S')
       for (int k = 2; k + 3 <= n; k += 3) chains::set(d[k], d[k + 1], d[k + 2]), pages::changed();
     if (d[1] == 'G' && box) look = d[2] >= req::kInsert && d[2] < req::kInsertBus ? d[2] - req::kInsert : kTracks;

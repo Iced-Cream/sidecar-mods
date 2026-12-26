@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Sidecar client mod's items: one render service a machine, in sidecar.c's machine order (SC_PLAITS ...),
 # then SEND FX (sendfx.c), TRACK OUT (trackout.c), the control services Play (play.c) and Library (users.c), RECORDER (recorder.c),
-# the control services Modulation (modulation.c) and Display (display.c), INSERT (inserts.c) and SEND FX INS (sendfx.c), and the user slots U1..U5 and UFX1..UFX4: places for hashes that Library
+# the control services Modulation (modulation.c) and Display (display.c), INSERT (inserts.c), SEND FX INS (sendfx.c), MASTER and MASTER FX (master.c), and the user slots U1..U5 and UFX1..UFX4: places for hashes that Library
 # names once the project is open. A hash of zeros is never offered.
 # Last the web page (../web), which the runtime serves and which puts files on the card and rows in the lists.
 # Packed by expander-core's box/tools/pack.py; tools/build_client.py copies the services' AArch64 builds
@@ -50,6 +50,10 @@ file = "display.exb"
 file = "insert.exb"
 [[item]]
 file = "sendfxins.exb"
+[[item]]
+file = "master.exb"
+[[item]]
+file = "masterfx.exb"
 [[item]]
 hash = "0000000000000000000000000000000000000000000000000000000000000000"
 label = "U1"

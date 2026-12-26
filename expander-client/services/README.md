@@ -764,8 +764,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of expander-core's BOX RETURN and gains, no parameters of this mod's.
 - **The effects** (`effects.h`): FX1 and FX2's P2..P5, a user plugin's in their place too; the send FX's return chains (B1, B2); the
   voices' inserts (I1..I8, each on its tracks' chains), bus 3's (B3), the master's (M1, M2) and MFX. Those of the send FX
-  and the voices' inserts (requests 34..45) are heard now. Bus 3's chain and the master are moved as soon as the client asks for them (46 and 47, set
-  aside in `common/requests.h`), which it does not yet; until then TGT leaves them out. Their services count in whole steps, so what moves
+  the voices' inserts (requests 34..45) and the master (47) are heard now. Bus 3's chain is moved as soon as the client asks for it (46, set
+  aside in `common/requests.h`), which it does not yet. TGT leaves out what the box does not have at the time. Their services count in whole steps, so what moves
   them is rounded as 0.5.3 rounds it. The box has BASE and WIDTH for a return's two filters where B1:E1 and B1:E2 are the filters themselves, so SEND FX
   takes those two movements as parameters of their own (31 and 32, 127 nothing).
 - **The Rytm's own sound** (RT1..RT12, RFX), its scene and its PERF macros go to the client mod as 0.5.3's messages
@@ -811,7 +811,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
   SIDECHAIN. They differ from 0.5.3 in this: H SEND reads `-`, because the voices' levels into the buses play nothing here yet; so bus 3, which has
   no other input, says that nothing sends to it; HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages; and AMP is
-  left out of the TYPEs until something loads its captures from the card. MASTER has no key or MENU row yet, as nothing plays it.
+  left out of the TYPEs until something loads its captures from the card. MASTER opens from the MENU: 0.5.3 has it only among the pages one turns through.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).

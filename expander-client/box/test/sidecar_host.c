@@ -100,6 +100,14 @@ static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
 #define MD_QP_MUTED sc_qp_muted
 extern int32_t fc_trig_state[12];
 #define MD_TRIG(t) (fc_trig_state[t] == 1)
+/* the Rytm's mix (master.c): each track's pan as its voice reads it, and the voices off the main bus */
+static int16_t sc_pans[12] = { [0 ... 11] = 64 << 8 };
+static uint8_t sc_off_main;
+#define MST_PAN(t) (sc_pans[t])
+static const uint8_t sc_pan_owner[8] = { 0, 4, 1, 5, 9, 7, 10, 3 };   /* BD BT SD LT OH HT CY CP */
+#define MST_OWNER(v) sc_pan_owner[v]
+#define MST_OFF_MAIN sc_off_main
+void sc_mix(int t, int pan, int off) { sc_pans[t] = (int16_t)pan; sc_off_main = (uint8_t)off; }
 /* scene_lock.c's: a parameter's word is its id here but for the SRC records the tests turn, and what the view's kit has */
 static int sc_codes[1024], sc_view_value, sc_knob_id;
 static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
@@ -617,6 +625,7 @@ int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 int sc_ins(int t, int what) { return what ? ins_t[t].dropped : ins_t[t].inst; }
+int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item == sc_decl.first + SC_ITEMS_MASTER_FX; }
 int sc_sfx_item(int s) { return sfx_part[s].item == sc_decl.first + SC_ITEMS_SEND_FX_INS; }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {

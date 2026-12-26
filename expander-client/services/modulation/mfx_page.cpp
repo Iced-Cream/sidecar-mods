@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/modulation/mfx_page.cpp - the MASTER page on the box's screen (nothing opens it yet: its MENU row comes with the box's MASTER): upstream's, unedited,
+// services/modulation/mfx_page.cpp - the MASTER page on the box's screen (the MENU's row): upstream's, unedited,
 // over shim/fx/. Four slots; RIGHT the POST EQ, DOWN there the SIDECHAIN; YES bypasses the chain.
 #define CORE_POLY 1
 #include "../../upstream/core/ui/page_mfx.cpp"
