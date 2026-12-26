@@ -173,10 +173,9 @@ void md_leds(void) {                                    /* after pl_leds: SEQ mo
 
 /* --- the trigs of the Rytm's own machines ------------------------------------------------------------------------------------- */
 
-static void md_trigs(void) {                            /* the audio interrupt, each block */
+static void md_trigs(void) {                            /* the audio interrupt, each block with md_notes */
   uint8_t m[5] = { 'N', 0, 100, 0, 0 };
   int t;
-  if (!md_notes) { md_hit = 0; return; }
   for (t = 0; t < 12; t++) if (MD_TRIG(t) && md.told[1 + t] != PL_NONE) md_hit |= (uint16_t)(1u << t);
   m[3] = (uint8_t)md_hit;
   m[4] = (uint8_t)(md_hit >> 8);
@@ -185,16 +184,11 @@ static void md_trigs(void) {                            /* the audio interrupt, 
 
 /* --- the QUICK PERF knob ------------------------------------------------------------------------------------------------------ */
 
-/* ev_param_block (the audio interrupt): the newest position when its time comes; the last is never left out */
-void md_block(uint32_t pre);
-void md_block(uint32_t pre) {
-  static uint8_t blocks;
+/* The audio interrupt, every MD_QP_LOOK blocks: the newest position when its time comes; the last is never left out */
+static void md_look(void) {
   uint32_t pos, now;
   uint8_t m[4];
-  if (!pre) return;
-  md_trigs();
-  if (++blocks < MD_QP_LOOK) return;
-  blocks = 0;
+  if (!md_notes) md_hit = 0;
   pos = MD_QP_POS;
   if (!md_qp.init) { md_qp.init = 1; md_qp.pos0 = pos; md_qp.stamp0 = MD_QP_STAMP; md_qp.moved = pos != 0; }
   if (!md_qp.moved && (pos != md_qp.pos0 || MD_QP_STAMP != md_qp.stamp0)) md_qp.moved = 1;

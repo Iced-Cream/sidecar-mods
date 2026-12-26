@@ -159,11 +159,13 @@ extern struct xr_mod sc_xr;
  * where a call of each, twice a block, cost about 1.5 % of the Rytm's CPU. */
 void sc_param_block(uint32_t pre);
 void sc_param_block(uint32_t pre) {
+  static uint8_t look;
   if (pre) {
-    if (!pl.on || pl.owe || pl_nlk || pl_lt != pl_lh || !mi_rests()) pl_words(1);
+    if (pl_lt != pl_lh || (pl.on ? pl.owe || pl_nlk || !mi_rests() : !pl.let)) pl_words(1);
     if (!trk_rest || trk_was != TRK_AUDIO_KIT()) trk_block(1);
     if (prm.awake) prm_block(1);
-    md_block(1);
+    if (md_notes) md_trigs();
+    if (++look >= MD_QP_LOOK) { look = 0; md_look(); }
   } else {
     if (pl_nlk) pl_words(0);
     if (prm.awake) prm_block(0);
