@@ -19,6 +19,7 @@
 #include <analog-rytm-mk2/moments.h>
 #include <analog-rytm-mk2/screen.h>
 #include <analog-rytm-mk2/ui.h>
+#include <analog-rytm-mk2/voice.h>                      /* the idle sample skip */
 #include <std1.h>
 
 #define USR_MACHINES 5
@@ -428,6 +429,7 @@ void usr_tick(void *ctrl) {
   if (!lib.init) {                                      /* before the link opens: an item with no hash is not offered */
     for (k = 0; k < USR_SLOTS; k++) usr_item(k)->state = XL_IT_FAILED;
     lib.init = 1;
+    core_sample_skip_want = 1;                          /* once: a mod that has it as a setting may still turn it off */
   }
   usr_list();
   if (xl_state(&xb_link) == XL_OPEN) {                  /* a replay names the items itself */

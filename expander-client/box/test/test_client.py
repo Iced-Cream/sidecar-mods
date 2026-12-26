@@ -350,3 +350,11 @@ def test_a_pattern_saved_by_053_has_its_sidecar_tracks_locks_turned_round(w, lay
         assert got == want
     for t in range(12):
         w.lib.sc_kit_sound(t, None)
+
+
+def test_the_idle_sample_skip_is_on_and_stays_as_a_setting_leaves_it(w):
+    want = ctypes.c_uint8.in_dll(w.lib, "core_sample_skip_want")
+    assert want.value == 1
+    want.value = 0                                                  # another mod's setting turns it off
+    w.sim.run(1000)
+    assert want.value == 0
