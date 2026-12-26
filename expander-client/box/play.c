@@ -83,7 +83,8 @@ static struct {
   uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
   uint8_t sw[11], sw_due;               /* a 2D 03 that did not go yet */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
-  uint8_t held[12], owed[12];
+  uint8_t held[12], owed[12], owe;      /* owe: some track's is */
+  volatile uint8_t let;                 /* the audio interrupt has let go of all this since Play went */
 } pl = { .inst = XW_NONE14, .pat = -1, .next = PL_NONE, .next_item = XW_NONE14 };
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
@@ -124,6 +125,7 @@ static void pl_gone(void) {
   pl.on = 0;
   pl.mask = pl.pin = pl.pinned = pl.silent = pl.hand = 0;
   pl_take();
+  pl.let = 0;
   for (t = 0; t < 12; t++) sc_xr.voices[t] = 0;
 }
 
@@ -153,7 +155,7 @@ static int pl_trig(int t, const struct xr_trig *g) {
   m[0] = 0x10;
   if (g->velocity) {
     if (!pl_send(m, 5)) return XR_TRIG_LATER;
-    if (pl.held[t] && pl.held[t] != g->note + 1) pl.owed[t] = pl.held[t];
+    if (pl.held[t] && pl.held[t] != g->note + 1) { pl.owed[t] = pl.held[t]; pl.owe = 1; }
     pl.held[t] = (uint8_t)(g->note + 1);
     pl_owes(t);
   } else if (pl.held[t]) {
@@ -208,8 +210,11 @@ void pl_words(uint32_t pre);
 void pl_words(uint32_t pre) {
   int k, t;
   if (pre) {
-    if (!pl.on) { pl_lt = pl_lh; pl_nlk = 0; for (t = 0; t < 12; t++) pl.held[t] = pl.owed[t] = 0; return; }
-    for (t = 0; t < 12; t++) if (pl.owed[t] && !pl_owes(t)) break;
+    if (!pl.on) { pl_lt = pl_lh; pl_nlk = 0; for (t = 0; t < 12; t++) pl.held[t] = pl.owed[t] = 0; pl.owe = 0; pl.let = 1; return; }
+    if (pl.owe) {
+      for (t = 0; t < 12 && pl_owes(t); t++) {}
+      pl.owe = t < 12;
+    }
     pl_locks_due();
     mi_give();
   }

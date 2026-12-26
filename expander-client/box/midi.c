@@ -63,15 +63,17 @@ static int mi_trig(const uint16_t *p, int t, const struct xr_trig *g) {
    A track Play plays may never have either, so its values go from here as they were last set: each block, before the voices'
    code (pl_words). Stock takes the new kit a step before it sounds: until then they go as the coming pattern's */
 static int mi_plays(int t) { return (pl.mask | pl.pin) >> t & 1; }
+static struct { int32_t kit; uint8_t old; } mi_at = { -1, 1 };   /* old: since the audio side's kit changed, until no track is on the kit before */
+static int mi_rests(void) {             /* mi_give would find nothing */
+  return !mi_at.old && !pl.from && !mi.on && !(uint16_t)(~mi.still & 0xfff) && mi_at.kit == TRK_AUDIO_KIT();
+}
 static void mi_give(void) {
-  static int32_t kit = -1;
-  static uint8_t old = 1;               /* since the audio side's kit changed, until no track is on the kit before */
   unsigned look = (unsigned)mi.on | (uint16_t)~mi.still;
   int t, k, olds = 0;
-  if (kit != TRK_AUDIO_KIT()) { kit = TRK_AUDIO_KIT(); old = 1; }
-  if (old || pl.from) look = 0xfff;     /* a track may go on the machine with the next kit */
+  if (mi_at.kit != TRK_AUDIO_KIT()) { mi_at.kit = TRK_AUDIO_KIT(); mi_at.old = 1; }
+  if (mi_at.old || pl.from) look = 0xfff;     /* a track may go on the machine with the next kit */
   for (t = 0, look &= 0xfff; look; t++, look >>= 1) {
-    int before = old && xr_old_kit(t);
+    int before = mi_at.old && xr_old_kit(t);
     if (!(look & 1)) continue;
     olds |= before;
     if (mi.quiet[t] <= MI_QUIET) mi.quiet[t]++; else mi.still |= (uint16_t)(1u << t);
@@ -85,7 +87,7 @@ static void mi_give(void) {
     mi.gave[t].ok = 1;
     mi.due[t] = 1;                      /* the voice's code says all of its own when it runs again */
   }
-  old = (uint8_t)olds;
+  mi_at.old = (uint8_t)olds;
 }
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {

@@ -248,6 +248,7 @@ static int trk_adopt(int t, int hit, uint16_t first, uint8_t n) {
   return 1;
 }
 
+static int32_t trk_was = -1;                            /* the audio side's kit as trk_block last saw it */
 static volatile uint8_t trk_rest;                       /* trk_block found nothing to do: until the kit changes, a look or a hit */
 
 /* struct xr_mod's `hit`: ahead of a note, or as the track goes to a kit without Sidecar's machines */
@@ -263,12 +264,11 @@ static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
 void trk_block(uint32_t pre);
 void trk_block(uint32_t pre) {
   static uint8_t at;
-  static int32_t was = -1;
   static uint32_t since;
   int32_t kit = TRK_AUDIO_KIT();
   int k, t, settled, rest = 1;
   if (!pre || !sc_decl.on || xl_state(&xb_link) != XL_OPEN) return;
-  if (kit != was) { was = kit; since = core_block; trk_rest = 0; }
+  if (kit != trk_was) { trk_was = kit; since = core_block; trk_rest = 0; }
   if (trk_rest) return;
   /* stopped: the next note may be a keyboard's, which the box does not see */
   settled = !core_transport() && core_block - since > TRK_STOPPED;

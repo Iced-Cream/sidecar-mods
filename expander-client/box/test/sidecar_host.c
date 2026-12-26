@@ -359,9 +359,9 @@ void sc_clock(unsigned steps, int step) {
 void sc_block(uint16_t *words, int lfo) {               /* a block: stock's words, its LFO's move, what stock then plays */
   int k;
   memcpy(sc_words, words, sizeof sc_words);
-  pl_words(1);
+  sc_param_block(1);
   for (k = 0; k < 13 * 42; k++) sc_words[k / 42][k % 42] = (uint16_t)(sc_words[k / 42][k % 42] + lfo);
-  pl_words(0);
+  sc_param_block(0);
   memcpy(words, sc_words, sizeof sc_words);
 }
 /* the same with params.c's part: n blocks of the stand-in's clock, each rebuilt from `base` (8.8) as stock does, its LFO
@@ -421,15 +421,15 @@ int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0;
 /* the QUICK PERF knob as stock has it, then n blocks */
 void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
   sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
-  while (n-- > 0) { md_block(1); md_block(0); }
+  while (n-- > 0) { sc_param_block(1); sc_param_block(0); }
 }
 /* a block in which the tracks of `mask` trig, then one in which none does */
 void sc_md_trig(unsigned mask) {
   int t;
   for (t = 0; t < 12; t++) fc_trig_state[t] = (int32_t)(mask >> t & 1);
-  md_block(1); md_block(0);
+  sc_param_block(1); sc_param_block(0);
   for (t = 0; t < 12; t++) fc_trig_state[t] = 0;
-  md_block(1); md_block(0);
+  sc_param_block(1); sc_param_block(0);
 }
 int sc_md_notes(void) { return md_notes; }
 int sc_md_send(const uint8_t *d, int n) { return md_send(d, n); }
@@ -495,7 +495,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
-volatile uint8_t core_sample_skip_want;                                               /* core-ar2 sample.s */
+volatile uint8_t core_sample_skip_want, core_fx_skip_want, core_ui_skip_want;         /* core-ar2 sample.s, fx.s, cast.s */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_slist = { -1, 0 };
