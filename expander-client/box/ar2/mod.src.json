@@ -112,6 +112,11 @@
    "fn": "mi_project"
   },
   {
+   "event": "ev_project",
+   "fn": "usr_skip",
+   "order": 60
+  },
+  {
    "event": "ev_kit",
    "fn": "mi_kit"
   },
