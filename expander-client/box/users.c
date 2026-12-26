@@ -15,11 +15,12 @@
  *
  * The messages are listed at the head of services/library/library_svc.cpp. All of this runs in the UI task.
  */
+#include <analog-rytm-mk2/fx.h>
 #include <analog-rytm-mk2/keys.h>
 #include <analog-rytm-mk2/moments.h>
 #include <analog-rytm-mk2/screen.h>
 #include <analog-rytm-mk2/ui.h>
-#include <analog-rytm-mk2/voice.h>                      /* the idle sample skip */
+#include <analog-rytm-mk2/voice.h>                      /* the sample skip */
 #include <std1.h>
 
 #define USR_MACHINES 5
@@ -419,10 +420,15 @@ static void usr_grant(void) {
 }
 static void usr_closed(int fresh) { nm.due = 0; if (fresh) lib.inst = XW_NONE14; }
 
-/* The idle sample skip (core-ar2's sample.s): on from the first tick, and again as each project opens. analoghealth has it as
-   a setting kept with the project, off unless ticked, and writes that at ev_project: this comes after it (order 60). */
+/* core-ar2's skips that change neither the sound nor the screen (its SKIPS.md): the sample player's work for silent voices, the
+   delay's and the sends' while nothing feeds them, and the UI's repeated casts. On from the first tick, and again as each
+   project opens: analoghealth has them as settings kept with the project, off unless ticked, and writes those at ev_project;
+   this comes after it (order 60). Not the voice skip and the two clears, which change the sound a little. */
 void usr_skip(int32_t how);
-void usr_skip(int32_t how) { (void)how; core_sample_skip_want = 1; }          /* ev_project */
+void usr_skip(int32_t how) {                            /* ev_project */
+  (void)how;
+  core_sample_skip_want = core_fx_skip_want = core_ui_skip_want = 1;
+}
 
 /* ev_tick */
 void usr_tick(void *ctrl);
@@ -434,7 +440,7 @@ void usr_tick(void *ctrl) {
   if (!lib.init) {                                      /* before the link opens: an item with no hash is not offered */
     for (k = 0; k < USR_SLOTS; k++) usr_item(k)->state = XL_IT_FAILED;
     lib.init = 1;
-    core_sample_skip_want = 1;
+    usr_skip(0);
   }
   usr_list();
   if (xl_state(&xb_link) == XL_OPEN) {                  /* a replay names the items itself */

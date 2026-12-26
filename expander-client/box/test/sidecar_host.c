@@ -495,7 +495,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
-volatile uint8_t core_sample_skip_want;                                               /* core-ar2 sample.s */
+volatile uint8_t core_sample_skip_want, core_fx_skip_want, core_ui_skip_want;         /* core-ar2 sample.s, fx.s, cast.s */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_slist = { -1, 0 };

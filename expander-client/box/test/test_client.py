@@ -357,16 +357,17 @@ def test_a_pattern_saved_by_053_has_its_sidecar_tracks_locks_turned_round(w, lay
         w.lib.sc_kit_sound(t, None)
 
 
-def test_the_idle_sample_skip_is_on_again_with_each_project(w):
-    want = ctypes.c_uint8.in_dll(w.lib, "core_sample_skip_want")
-    assert want.value == 1
-    want.value = 0                                                  # turned off by hand in analoghealth's settings
+def test_the_skips_are_on_again_with_each_project(w):
+    wants = [ctypes.c_uint8.in_dll(w.lib, f"core_{k}_skip_want") for k in ("sample", "fx", "ui")]
+    assert [x.value for x in wants] == [1, 1, 1]
+    for x in wants:
+        x.value = 0                                                 # turned off by hand in analoghealth's settings
     w.sim.run(1000)
-    assert want.value == 0
+    assert [x.value for x in wants] == [0, 0, 0]
     w.lib.usr_skip(0)                                               # another project, after analoghealth's own handler
-    assert want.value == 1
+    assert [x.value for x in wants] == [1, 1, 1]
 
 
-def test_the_idle_sample_skip_comes_after_the_other_mods_at_a_project():
+def test_the_skips_come_after_the_other_mods_at_a_project():
     subs = json.loads((Path(__file__).parents[1] / "ar2/mod.src.json").read_text())["subscribe"]
     assert [s.get("order", 50) for s in subs if s["fn"] == "usr_skip" and s["event"] == "ev_project"] == [60]
