@@ -10,7 +10,7 @@ from test_pages import STACK, tap
 from test_trackout import DRY_GAIN, OUT, PRE, TRK, UNIT, params, put, routes
 
 INS, OUT_ST = 34, 25
-INS_OUT, SM, KEY = 171, 195, 339                                  # the routes out of the INSERTs, and the sidechains'
+INS_OUT, SM, KEY = 171, 207, 351                                  # the routes out of the INSERTs, and the sidechains'
 RANK = 48
 BASE, WID, ROUT, TYPE = 2, 3, 1, 0
 

@@ -40,6 +40,7 @@ bool take_edited();                             // something was set since the l
 bool take_changed();                            // ... or came in: what plays is to be sent
 bool take_filter(int bus, uint8_t* base, uint8_t* width);   // bus 0 or 1's HPF or LPF was turned: for the box
 void filter_is(int bus, int base, int width);   // the box's
+void off_main_is(uint8_t stems);                // the box's too: who is off the Rytm's main bus, a bit a stem
 
 bool on(int c);                                 // something in it changes the sound
 bool has_send(int c);                           // a slot has one of the send FX's TYPEs

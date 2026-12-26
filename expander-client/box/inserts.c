@@ -6,8 +6,9 @@
  * voice's row through its chain, a key bus every source writes). The settings are not here: Modulation keeps them with each
  * kit, draws the INSERT and MASTER pages and sends the effects their values (decided 2026-12-26). It tells this file
  *
- *   'I' 'N' need[13] key[13] flags   a chain each (0..7 the voices in upstream's order, ins_voice; 8..10 bus 1 to 3, 11 and 12 the master): need bit 0 it
- *                    does something, bit 1 it has a TYPE of the send FX; key its sidechain's source + 1, 0 none
+ *   'I' 'N' need[13] key[13] flags   a chain each (0..7 the voices in upstream's order, ins_voice; 8..10 bus 1 to 3, 11 and 12 the master's, master.c): need bit 0 it
+ *                    does something, bit 1 it has a TYPE of the send FX; key its sidechain's source + 1, 0 none; flags bit 1 the
+ *                    master's SRC is MIX
  *   'I' 'B' bus base width   bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WID
  *   'I' 'O'          the INSERT page's YES: the INSERT OUT page
  *
@@ -15,6 +16,7 @@
  *
  *   'I' 'G' request  its instances are new, and have nothing yet
  *   'I' 'N' 0        all of it again
+ *   'I' 'M' off      the stems off ROUTE TO MAIN, a bit each (master.c)
  *   'I' 'B' bus type route base width   the kit's send FX: what its pages show of them
  *
  * A track's INSERT stands between its voice group and its TRACK OUT. It is asked for while the voice's chain does something
@@ -35,13 +37,13 @@
 #define INS_CODE TRK_CODE_INSERT
 #define INS_CODE_MASTER 36
 #define INS_ROUTE_OUT(t) (INS_ROUTE + 2 * (t))
-#define INS_ROUTE_KEY(n) (INS_KEY_ROUTE + INS_KEYS * (n))   /* tracks, then bus 1 and 2 */
-_Static_assert(INS_NROUTES == 2 * XR_TRACKS && INS_NKEYS == INS_KEYS * (XR_TRACKS + SFX_SLOTS), "sidecar.c's count of the inserts' routes");
+#define INS_ROUTE_KEY(n) (INS_KEY_ROUTE + INS_KEYS * (n))   /* tracks, bus 1 and 2, the master's two */
+_Static_assert(INS_NROUTES == 2 * XR_TRACKS && INS_NKEYS == INS_KEYS * (XR_TRACKS + SFX_SLOTS + 2), "sidecar.c's count of the inserts' routes");
 
 static struct {
   uint8_t need[INS_CHAINS], key[INS_CHAINS], flags;     /* as Modulation said last */
   uint8_t retry;                                        /* it said something: ask again for what was refused */
-  uint32_t fresh;                                       /* 'I' 'G' is due: a bit a track, then the send FX */
+  uint32_t fresh;                                       /* 'I' 'G' is due: a bit a track, then the send FX and MASTER */
   uint8_t ask;                                          /* 'I' 'N' is due */
   uint8_t told[SFX_SLOTS][4], tell;                     /* 'I' 'B' as said, and a bit a bus to be said again */
 } ins;
@@ -155,9 +157,9 @@ static int sfx_sends(int s) { return ins.need[INS_BUS + s] >> 1 & 1; }
 
 /* Source s: 0..11 a track of the Rytm's, by its voice's own channel; 12 AUDIO IN L, 13 R, 14 their mean; 15..22 a voice of
    Sidecar's before its chain, the mean of its sides. Both sides of a voice are the same in mono. */
-static void ins_key(int n, uint16_t inst, int s) {
+static void ins_key(int n, uint16_t inst, int port, int s) {
   int t, k = 0, r = INS_ROUTE_KEY(n);
-  struct xw_end key = { 1, inst, INS_P_KEY }, from[INS_KEYS];
+  struct xw_end key = { 1, inst, (uint8_t)port }, from[INS_KEYS];
   int half = s == 14 || s >= 15;
   for (t = 0; t < INS_KEYS; t++) { from[t].kind = 0; from[t].id = 0; from[t].port = 0; }   /* (a channel of the box) */
   if (inst == XW_NONE14) s = -1;
@@ -179,15 +181,17 @@ static void ins_key(int n, uint16_t inst, int s) {
 static void ins_keys(void) {
   int t, s;
   for (t = 0; t < XR_TRACKS; t++)
-    ins_key(t, ins_t[t].dropped || trk[t].group == XW_NONE14 ? XW_NONE14 : ins_t[t].inst, ins.key[ins_voice(t)] - 1);
-  for (s = 0; s < SFX_SLOTS; s++) ins_key(XR_TRACKS + s, sfx[s].inst, ins.key[INS_BUS + s] - 1);
+    ins_key(t, ins_t[t].dropped || trk[t].group == XW_NONE14 ? XW_NONE14 : ins_t[t].inst, INS_P_KEY,
+                                            ins.key[ins_voice(t)] - 1);
+  for (s = 0; s < SFX_SLOTS; s++) ins_key(XR_TRACKS + s, sfx[s].inst, INS_P_KEY, ins.key[INS_BUS + s] - 1);
 }
 
 /* --- with Modulation ---------------------------------------------------------------------------------------------------------- */
 
 static int md_send(const uint8_t *d, int n);            /* modulation.c */
 
-static void ins_again(void) { ins.ask = 1; ins.tell = 3; }   /* it is new, or a replay is over */
+static void mst_again(void), mst_retry(void);          /* master.c */
+static void ins_again(void) { ins.ask = 1; ins.tell = 3; mst_again(); }   /* it is new, or a replay is over */
 /* 1: it was one of these */
 static int ins_msg(const uint8_t *b, int n) {
   void *kit = core_current_kit_item();
@@ -197,6 +201,7 @@ static int ins_msg(const uint8_t *b, int n) {
     for (k = 0; k < INS_CHAINS; k++) { ins.need[k] = b[2 + k]; ins.key[k] = b[2 + INS_CHAINS + k]; }
     ins.flags = b[2 + 2 * INS_CHAINS];
     ins.retry = 1;
+    mst_retry();
   } else if (b[1] == 'B' && n >= 5 && b[2] < SFX_SLOTS && kit) {
     SFX_SET(sfx_field[b[2]][F_BASE], kit, b[3] & 127);
     SFX_SET(sfx_field[b[2]][F_WID], kit, b[4] & 127);
@@ -212,8 +217,8 @@ static void ins_tell(void) {
   void *kit = core_current_kit_item();
   int k, s;
   if (ins.ask && md_send(all, 3)) ins.ask = 0;
-  for (k = 0; k < XR_TRACKS + SFX_SLOTS; k++) {
-    uint8_t m[3] = { 'I', 'G', (uint8_t)(k < XR_TRACKS ? INS_REQ + k : SFX_REQ + k - XR_TRACKS) };
+  for (k = 0; k <= XR_TRACKS + SFX_SLOTS; k++) {
+    uint8_t m[3] = { 'I', 'G', (uint8_t)(k < XR_TRACKS ? INS_REQ + k : k == XR_TRACKS + SFX_SLOTS ? MST_REQ : SFX_REQ + k - XR_TRACKS) };
     if (!(ins.fresh >> k & 1)) continue;
     if (!md_send(m, 3)) return;
     ins.fresh &= ~(1u << k);

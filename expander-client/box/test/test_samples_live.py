@@ -302,7 +302,7 @@ def test_a_subfolder_open_while_the_pi_starts_again_comes_back_by_itself(w):
     pi_again(w)
     assert browser(w, deep) == was and w.lib.sc_drive_load(deep, 0) == 0
     assert w.sim.until(lambda: w.lib.sc_library() == NONE14, 90_000), why(w)
-    assert w.sim.until(lambda: w.lib.sc_drive_load(deep, 0) == 1, 90_000), why(w)
+    assert w.sim.until(lambda: w.lib.sc_drive_load(deep, 0) == 1, 120_000), why(w)      # all the files go over again first, 92 s with MASTER's
     assert browser(w, deep) == was
     up = w.lib.sc_drive_parent(deep)
     assert list(browser(w, up)) == ["808"] and w.lib.sc_drive_parent(up) == 0

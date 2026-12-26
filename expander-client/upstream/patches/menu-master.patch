@@ -1,0 +1,10 @@
+--- a/core/ui/page_menu.cpp
++++ b/core/ui/page_menu.cpp
+@@ -45,6 +45,7 @@
+ #if SIDECAR_MORPH
+     {"MORPH", "MORPH"},   // 0.5.0: off (sidecar_features.h)
+ #endif
++    {"MASTER", "MASTER"},   // the port's: 0.5.3 has it on the page ring only
+ #if SIDECAR_LOOPER
+     {"LOOP", "LOOP"},   // 0.5.0 (core/ui/page_loop.cpp): no UP shortcut (it would need the Rytm mod)
+ #endif

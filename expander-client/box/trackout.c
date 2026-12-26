@@ -130,7 +130,7 @@ static void trk_look_through(void) {
 static uint16_t ins_through(int t, uint16_t g, uint16_t i);   /* inserts.c */
 static int ins_open(int t);
 static int ins_track(int t, int machine);
-static void ins_release(int t), ins_room(int (*machine)(int t)), ins_keys(void);
+static void ins_release(int t), ins_room(int (*machine)(int t)), ins_keys(void), mst_tick(void);
 static int ins_stereo(int t, uint8_t st);
 
 /* Track t's routes: the group into the service, through the track's INSERT where it has one, and the service's ports out. With the service refused (no room, or a Pi
@@ -179,7 +179,7 @@ static void trk_routes(int t) {
 static int pl_sequences(int t);                         /* play.c: Play has the track's notes, and no trig comes for them */
 
 static int trk_param(uint16_t inst, uint16_t first, int n, const uint16_t *v) {
-  uint8_t out[32];
+  uint8_t out[48];
   struct xw_box_param m = { inst, XW_NONE14, first, (uint8_t)n, v };
   return xl_send(&xb_link, out, xw_enc_box_param(out, sizeof out, &m));
 }
@@ -537,4 +537,5 @@ void trk_tick(void *ctrl) {
   for (t = 0; t < XR_TRACKS; t++) trk_track(t);
   ins_room(trk_has);
   ins_keys();
+  mst_tick();
 }

@@ -221,6 +221,7 @@ static void sfx_route(int n, int on, struct xw_end src, struct xw_end dst) {
 }
 
 /* the routes follow the instances, BOX RETURN's and which slot stutters */
+static struct xw_end mst_way(int k, struct xw_end ch);   /* master.c */
 static void sfx_routes(void) {
   void *kit = SFX_AUDIO_KIT();
   uint16_t ret = xr_return(), stutter = XW_NONE14;
@@ -233,7 +234,7 @@ static void sfx_routes(void) {
     for (k = 0; k < 4; k++) {                           /* PRE L R, POST L R */
       struct xw_end out = { 1, inst, (uint8_t)k };
       struct xw_end ch = { 0, (uint16_t)((k < 2 ? SFX_CH_FX : SFX_CH_MAIN) + (k & 1)), 0 };
-      sfx_route(n + 1 + k, inst != XW_NONE14, out, ch);
+      sfx_route(n + 1 + k, inst != XW_NONE14, out, mst_way(k, ch));
     }
     if (sfx_plays(kit, s) == T_STUTTER) stutter = inst;
     n = SFX_ROUTE_USER - SFX_ROUTE + s * SFX_USER_ROUTES;
