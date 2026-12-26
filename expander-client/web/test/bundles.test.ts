@@ -6,7 +6,7 @@ const job = (o: Partial<Job>): Job => ({ ok: true, job: "import", phase: "VERIFY
 const plan = (o: Partial<Plan> = {}): Plan => ({
   ok: true, bundle: "/Bundles/a.sidecar.zip", into: "TWO", new_bytes: 2048, reused_bytes: 0, from: { name: "ONE", key: "ONE", created: "2025-12-23T10:00:00Z", sidecar: "0.5.3" },
   files: { all: 1, write: 1, reuse: 0, relocated: 0, left_out: 0 }, lists: [["SAMPLES", 3, 0]],
-  not_yet: { patterns: 0, songs: 0, kits: 0, old_lists: 0, rytm: 0, packages: 0 }, slots: [], slots_now: 0, n_missing: 0, missing: [], ...o,
+  parts: { patterns: 0, kits: 0, songs: 0, sequencer: false }, not_yet: { inserts: 0, copies: 0, unread: 0, old_lists: 0, rytm: 0, packages: 0 }, slots: [], slots_now: 0, n_missing: 0, missing: [], ...o,
 });
 const text = (p: Plan) => planLines(p, (n) => `${n} B`).map((l) => l.text);
 
@@ -21,8 +21,9 @@ it("a plain plan is three lines", () => {
 it("warns of what is replaced and of what does not come", () => {
   const t = text(plan({
     lists: [["SAMPLES", 3, 4], ["WAVETABLES", 1, 1]], files: { all: 4, write: 1, reuse: 1, relocated: 1, left_out: 2 }, n_missing: 3, missing: ["/a.wav", "/b.wav"],
-    not_yet: { patterns: 2, songs: 1, kits: 0, old_lists: 0, rytm: 1, packages: 1 }, slots: [["U1", "synth", "1.0.0", false], ["UFX2", "echo", "1.1.0", true]], slots_now: 2,
+    parts: { patterns: 2, kits: 1, songs: 1, sequencer: true }, not_yet: { inserts: 3, copies: 0, unread: 1, old_lists: 0, rytm: 1, packages: 1 }, slots: [["U1", "synth", "1.0.0", false], ["UFX2", "echo", "1.1.0", true]], slots_now: 2,
   })).join("\n");
-  for (const s of ["replaces the 4 rows of SAMPLES and the 1 row of WAVETABLES in TWO", "not brought in yet: 2 pattern files, 1 song and the Rytm's own project file", "User slots: U1 synth 1.0.0 and UFX2 echo 1.1.0.", "replaces the 2 user slots assigned in TWO", "Not installed here: synth 1.0.0. Its slot stays silent", "1 plugin file in the bundle cannot be used",
+  for (const s of ["replaces the 4 rows of SAMPLES and the 1 row of WAVETABLES in TWO", "Also: 2 patterns, the LFOs, scenes and XY pad of 1 kit, the sequencer's settings and 1 song.", "replace what TWO has at the same patterns and kits. The others stay as they are, and no song is written over.",
+    "not brought in: INSERT settings, 1 file this Sidecar cannot read and the Rytm's own project file", "User slots: U1 synth 1.0.0 and UFX2 echo 1.1.0.", "replaces the 2 user slots assigned in TWO", "Not installed here: synth 1.0.0. Its slot stays silent", "1 plugin file in the bundle cannot be used",
     "2 files are left out", "/a.wav, /b.wav and 1 more"]) expect(t).toContain(s);
 });

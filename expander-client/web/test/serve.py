@@ -60,12 +60,14 @@ def routes(grants):
 
 
 def spare(m, at):
-    """The mod's part of the auto sampler: 'P' 'V' 2 is a JUNO it wants, 0 none. How many messages were looked at."""
+    """The mod's part of a bundle, and of the auto sampler: 'P' 'V' 2 is a JUNO it wants, 0 none. How many messages were looked at."""
     for _, b in m.msgs[at:]:
         if b[:2] == b"PV" and b[2]:
             m.set_counts(SPARE, [1])
         elif b[:2] == b"PV" and SPARE in m.grants:
             m.release(SPARE)
+        elif b[:2] == b"IG":                                      # a bundle's: which records are which pattern's or kit's (none here)
+            W.w.box.send("MSG", inst=m.grants[14].control, stamp=tp.NONE, data=b"IN" + b[2:4] + b"\x7f\x7f" * 8)
     return len(m.msgs)
 
 

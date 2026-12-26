@@ -18,7 +18,7 @@
 //   ... only B                 base + (b - base) x f                    scale 1 - f   offset b x f
 //   ... a stepped parameter    one side whole, switched at half way     scale 0 or 1  offset the side's value
 //   a held edit (EDIT H)       the edit, until the fader moves          scale 0       offset the edit
-//   ... of LEV, PAN, WID       the knob itself, which the box sends     scale 1       offset 0
+//   ... of LEV, PAN, WID, an insert's or the master's   the knob itself, which the box sends   scale 1   offset 0
 //
 // The LFOs' offsets add to MORPH's, and so do a learned controller's and the XY pad's. Whether a parameter is stepped is its service's own table (EXB_MOD_STEP), read with
 // exb_param_info, where upstream asked its pages (ui::remote_is_list).
@@ -26,12 +26,15 @@
 // Where a target is (target.h's ids, upstream's): a voice's V1..V8 are the members of its Rytm tracks' requests, every
 // machine of them; O1..O8 (LEV, PAN, WID) are its tracks' TRACK OUT instances; T and R (the sequencer's
 // and the arpeggiator's settings) are parameters of the Play service's control instance, track x 16 + 0..7 and + 8..12.
-// The Rytm's own (RT1..RT12, RFX, RYTM) go to the client mod (rytm.h). The others (send FX, sends, inserts, buses,
-// master) are kept in a kit and move nothing until their services exist.
+// The Rytm's own (RT1..RT12, RFX, RYTM) go to the client mod (rytm.h). FX1 and FX2, I1..I8, B1..B3, M1, M2 and MFX are
+// parameters of the send FX's, inserts' and master's services (effects.h), which count in whole steps, so what moves them
+// is rounded as upstream rounds it. The sends (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of
+// expander-core's BOX RETURN and gains that no service has yet.
 //
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
 // without its own starts from the project's (scope 0, the same keys), as upstream's files do. A record of a newer
-// version is not read and never written over. KEY_XY, the XY pad's slots, goes the same way. For the box: BOX_QPERF, the
+// version is not read and never written over. KEY_XY, the XY pad's slots, goes the same way, and so does KEY_FX, the insert
+// effects', the buses' and the master's settings (chains.h, sent on by effect_feed.h; AMP's captures by captures.h). For the box: BOX_QPERF, the
 // QUICK PERF knob's mode, and BOX_LEARN, the learned controllers.
 //
 // MIDI in (EXB_EV_MIDI) is what the client mod's note routes bring: the Rytm's own controllers (port 0 of a learned
@@ -52,17 +55,26 @@
 //   'L' 'K' track   the box's selected track, 12 its FX track: the LFO page shows that one's two
 //   'P' 'O' code    a page on the box's screen (mod_pages.h); 63 01 ..  the Rytm's font (common/rytm_font.h)
 //   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
-//   'N' channel velocity   a note of the Rytm's own tracks (0 up): the send FX's LFOs on TRIG
+//   'B' 'R'         from Library: an import wrote the kits' records, read them again
+//   'N' channel velocity tracks   a note of the Rytm's own tracks (which, a bit each, 2 bytes): the send FX's LFOs on TRIG and
+//                   the SIDECHAINs on PUMP that listen to one. The mod sends them while the last 'N' on it got from here has
+//                   on 1: something waits for them
+//   'I' ..          the effects' settings and what the mod has of them (effect_feed.h)
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
+//                   scene, scene=sel:N, scene=ab:A:B, scene=fader:V, scene=lock:N:NAME:V, unlock, clear, copy, qperf
 //                   -> 60 01 text, upstream's words; more than one where the routes do not fit; none to pos and up
 //   5A 01 20 new kit m0..m11   the box's kit and machines (rytm.h) -> 5A 01 .., what moves the Rytm's own sound
-//   74 01 struct    Display's Wants (common/display_feed.h) -> the XY page's view, in pieces, while it is wanted
+//   74 01 struct    Display's Wants (common/display_feed.h) -> the XY and MORPH pages' views, in pieces, while wanted
 #include "exb_desc.h"
 #include "../common/detent_turn.h"
 #include "../common/display_feed.h"
 #include "../common/learn_msg.h"
 #include "../common/requests.h"
+#include "chains.h"
+#include "effect_feed.h"
+#include "effects.h"
+#include "kit_records.h"
 #include "learn.h"
 #include "lfo.h"
 #include "mod_pages.h"
@@ -83,10 +95,10 @@ constexpr int kTracks = req::kTracks, kParts = 12, kVoiceParams = 16;
 constexpr int kPlayReq = req::kPlay;            // the Play service: its control instance
 constexpr int kEnts = 255;                      // 26 LFOs, two scenes of 64, 32 learned, the pad's 16; the rest is on its way out
 constexpr int kCalls = 160;                     // exb_mod_scale calls in one step; the rest goes on in the next
-constexpr int KEY_LFO = 0x20, KEY_SCENE = 0x21, KEY_XY = 0x22, BOX_QPERF = 0x20, BOX_LEARN = 0x21;
-constexpr uint8_t kLfoVersion = 1, kSceneVersion = 1, kXyVersion = 1, kLearnVersion = 1;
+constexpr int BOX_QPERF = 0x20, BOX_LEARN = 0x21;   // (the kit's: kit_records.h)
+constexpr uint8_t kLearnVersion = 1;
 constexpr int kLineMax = 200;                   // of a line's answer
-constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY page, HOME's tile, the picker's names
+constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY and MORPH pages, HOME's tile, the picker's names
 constexpr int kViewBytes = 1000;                // of the view in one step (display_feed.h)
 constexpr uint8_t kNone8 = 255;
 const uint8_t kTrackVoice[kTracks] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};   // upstream ui/remote.cpp kTrackVoice
@@ -101,16 +113,7 @@ struct Ent {
 };
 struct Group { int first, count; uint32_t steps; };
 
-struct SceneRec {                               // KEY_SCENE: this, then the scenes' locks one after another
-  uint8_t version;
-  int8_t a, b, sel;
-  uint16_t fader;
-  uint8_t n[kScenes];
-};
-static_assert(sizeof(SceneRec) == 18, "the record's layout");
-constexpr int kLfoBytes = 4 + (int)sizeof(LfoSet) * kLfos;
-constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes, kXyBytes = 4 + (int)sizeof(Pad::s);
-constexpr int kSceneBytes = (int)sizeof(SceneRec) + kScenes * kLocks * (int)sizeof(Lock);
+constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
 
 struct Mod {
   Lfos lfo;
@@ -123,6 +126,10 @@ struct Mod {
   uint8_t at[kKinds << 11];                     // a target's entry + 1
   Group g[kTracks][kParts];
   int out[kTracks];                             // each track's TRACK OUT instance, -1 none
+  Effects fx;                                   // the effects' instances
+  Feed feed_fx;                                 // the kit's settings of them, to them and to the mod
+  uint32_t eq_moved;                            // the chains whose POST EQ is moved now, a bit each
+  bool notes;                                   // the box was asked for the notes of the Rytm's own tracks
   int play;                                     // the Play service's instance, -1 none
   uint32_t play_steps[kTracks];
   int look, cursor;                             // the request looked up next; the entry applied next
@@ -140,25 +147,34 @@ struct Mod {
   dpy::Sender<sidecar_xy_view_t> feed;
   sidecar_xy_view_t view;                       // on its way to Display while `sending`
   bool sending, named;
+  dpy::Sender<sidecar_morph_view_t> morph_feed;  // MORPH's, the same way
+  sidecar_morph_view_t morph_view;
+  bool morph_sending;
+  uint32_t morph_ms;
   uint32_t view_ms, names_ms;
   int plays[8];                                 // the instance of each voice that was trigged last, -1 none
 
-  bool loaded, lfo_dirty, scene_dirty, lfo_locked, scene_locked, xy_locked, learn_read, learn_locked;
+  bool loaded, lfo_dirty, scene_dirty, fx_dirty, lfo_locked, scene_locked, xy_locked, fx_locked, learn_read, learn_locked;
   int kit;                                      // the kit these are of, -1 the project's own
   int edit_side;                                // the scene the Rytm's knobs lock in now: 0 A, 1 B, -1 none (scene_edit.h)
   uint32_t seed, kit_ms;                        // kit_ms: when the box went over to another kit, 0 never
   int selected;                                 // the box's track, 12 its FX track, -1 not known
   uint32_t selections;                          // how often it was another
   alignas(4) uint8_t rec[kSceneBytes];
+  static_assert(sizeof rec >= (size_t)chains::kFxMost, "the longest record is a kit's scenes");
 
   void init(uint32_t r) {
     lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
+    morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
     for (int& x : plays) x = -1;
     rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
       for (Group& x : t) x.first = -1;
     for (int& x : out) x = -1;
+    memset(&fx, -1, sizeof fx);
+    feed_fx.init(), captures::begin(), chains::clear();
+    for (int b = 0; b < 2; ++b) chains::filter_is(b, 0, 127);
   }
   static uint32_t ms(const exb_step* s) { return (uint32_t)(s->now_us / 1000); }
 
@@ -187,8 +203,13 @@ struct Mod {
       if (exb_param_info(inst, first + k, &p) == 0 && p.mod == EXB_MOD_STEP) m |= 1u << k;
     return m;
   }
-  // One request a step: a grant of another request comes with no event. What it finds is told its modulation again, so
-  // an instance made anew, on a handle that was in use before too, plays modulated within 13 steps.
+  static int first_of(int request) {            // its part 0's first instance, -1 none
+    int first = -1, n = 0;
+    return exb_part(request, 0, &first, &n) == 0 && n > 0 ? first : -1;
+  }
+  // One request a step (the effects that are no track's with Play): a grant of another request comes with no event. What it
+  // finds is told its modulation again, so an instance made anew, on a handle that was in use before too, plays modulated
+  // within 13 steps.
   void look_up() {
     const int r = look;
     look = look == kTracks ? 0 : look + 1;
@@ -199,6 +220,8 @@ struct Mod {
         play = first;
         for (int t = 0; t < kTracks; ++t) play_steps[t] = play < 0 ? 0 : steps_of(play, t * 16, 16);
       }
+      for (int s = 0; s < 2; ++s) fx.fx[s] = first_of(req::kSendFx + s), fx.plugin[s] = first_of(req::kSendFxUser + s);
+      fx.bus3 = first_of(req::kInsertBus), fx.master = first_of(req::kMaster);
     } else {
       for (int p = 0; p < kParts; ++p) {
         int first = -1, n = 0;
@@ -207,20 +230,28 @@ struct Mod {
         if (first != x.first && first >= 0) x.steps = steps_of(first, 0, kVoiceParams);
         x.first = first, x.count = n;
       }
-      int first = -1, n = 0;
-      out[r] = exb_part(req::kTrackOut + r, 0, &first, &n) == 0 && n > 0 ? first : -1;
+      out[r] = first_of(req::kTrackOut + r), fx.insert[r] = first_of(req::kInsert + r);
     }
+    feed_fx.look(fx);
     for (int i = 0; i < hi; ++i) {
       const Kind k = kind_of(e[i].t);
-      if (r == kTracks ? k == kSeq || k == kArp
-                       : (k == kV || k == kOut) && index_of(e[i].t) == kTrackVoice[r]) e[i].dirty = true;
+      const bool voice = k == kV || k == kOut || (k == kIns && index_of(e[i].t) < 8);
+      if (r == kTracks ? k == kSeq || k == kArp || (is_effect(k) && !voice)
+                       : voice && index_of(e[i].t) == kTrackVoice[r]) e[i].dirty = true;
     }
   }
   int put(int inst, int p, const Ent& x, bool step) {
     return exb_mod_scale(inst, p, step ? x.ss : x.s, step ? x.so : x.o), 1;
   }
-  // What an LFO moves something of, of the kinds it may have: a line for each kind apply() comes to know
-  static bool moves(Kind k) { return k == kV || k == kOut; }
+  // Whether TGT offers a target: what apply() moves. The voices', and FX1, FX2 and their chains, whether they play now or
+  // not; an insert's and the master's while the box has them
+  bool offers(Tid t) const {
+    const Kind k = kind_of(t);
+    if (k == kV || k == kOut || k == kFx || (k == kIns && (index_of(t) == 8 || index_of(t) == 9))) return true;
+    bool there = false;
+    places(fx, kTrackVoice, t, [&](int, int, int) { there = true; });
+    return there;
+  }
   int apply(const Ent& x) {                     // the calls it made
     const Kind k = kind_of(x.t);
     const int i = index_of(x.t), p = param_of(x.t);
@@ -236,6 +267,8 @@ struct Mod {
     } else if ((k == kSeq || k == kArp) && play >= 0) {
       const int q = (k == kArp ? 8 : 0) + p;
       calls += put(play, i * 16 + q, x, play_steps[i] >> q & 1);
+    } else if (is_effect(k)) {
+      places(fx, kTrackVoice, x.t, [&](int inst, int q, int by) { exb_mod_scale(inst, q, x.s, x.o * (1 << by)), ++calls; });
     }
     return calls;
   }
@@ -245,7 +278,11 @@ struct Mod {
   void work_out(Ent& x, float f) {
     const float off = x.off * 128.0f, a = x.a, b = x.b;
     float s = 1.0f, o = 0.0f, ss = 1.0f, so = 0.0f;
-    if (x.held && kind_of(x.t) == kOut) {       // the edit is the knob itself, which the box sends: the base plays
+    const Kind k = kind_of(x.t);
+    if (moved_eq(x.t)) {                        // no knob of its own to scale: by how far it is from what BASE and WIDTH give
+      const float knob = base(x.t) * 128.0f;
+      if (x.morph && !x.held) o = (x.a >= 0 && x.b >= 0 ? a + (b - a) * f : x.a >= 0 ? a + (knob - a) * f : knob + (b - knob) * f) - knob;
+    } else if (x.held && knob_offset(k)) {      // the edit is the knob itself, which the box sends: the base plays
     } else if (x.held) {
       s = ss = 0.0f, o = so = x.manual;
     } else if (x.morph) {
@@ -257,7 +294,10 @@ struct Mod {
     } else if (x.zero) {
       s = ss = 0.0f;
     }
-    const int ns = round(s * EXB_MOD_ONE), no = round(o + off), nss = round(ss * EXB_MOD_ONE), nso = round(so + off);
+    // (an effect's in whole steps: the send FX's rounded as a value, the others' as an offset, as upstream's end_tick)
+    const float steps = (o + off) / 128.0f;
+    const int no = !is_effect(k) ? round(o + off) : k == kFx ? (int)flo(steps + 0.5f) : round(steps);
+    const int ns = round(s * EXB_MOD_ONE), nss = round(ss * EXB_MOD_ONE), nso = round(so + off);
     if (ns != x.s || no != x.o || nss != x.ss || nso != x.so) x.s = ns, x.o = no, x.ss = nss, x.so = nso, x.dirty = true;
   }
   // The Rytm's own: its parameters, its scene and its macros (rytm.h), in this step and not with the calls below
@@ -275,6 +315,15 @@ struct Mod {
     if (x.live && x.morph) rytm.morph(x.t, x.a, x.b, sc.upper);
     else rytm.let_go(x.t, !x.live);
     if (x.morph && !modsvc::override_only(x.t)) rytm.fader = (uint16_t)sc.played;
+  }
+  // The box is told whether an LFO or a PUMP waits for the notes of the Rytm's own tracks, so that it sends none for nothing
+  void ask_notes() {
+    bool want = false;
+    for (const LfoSet& s : lfo.set) want |= s.retrig == kOnTrig && kind_of(s.t) == kFx;
+    want |= Feed::pumps();
+    if (want == notes) return;
+    const uint8_t m[3] = {'N', (uint8_t)want, 0};
+    if (tell(m, 3)) notes = want;
   }
   void tick(const exb_step* st) {
     const uint64_t since = ticked ? st->now_us - last_us : 0;
@@ -298,11 +347,13 @@ struct Mod {
       if (Ent* x = entry(t)) x->live = true, x->zero |= zero, x->off += off;
     });
     const float f = sc.tick(ms(st));
+    eq_moved = 0;
     for (int i = 0; i < sc.mn; ++i)
       if (Ent* x = entry(sc.m[i].t)) x->live = x->morph = true, x->a = sc.m[i].a, x->b = sc.m[i].b;
     for (int i = 0; i < hi; ++i) {
       if (!e[i].t) continue;
       if (!e[i].live) e[i].held = false;        // back to its base, then gone
+      else if (kind_of(e[i].t) == kIns && param_of(e[i].t) >= 8 && param_of(e[i].t) < 12) eq_moved |= 1u << index_of(e[i].t);
       if (!rytms(e[i].t)) { work_out(e[i], f); continue; }
       to_rytm(e[i], ms(st)), e[i].dirty = false;
       if (!e[i].live) drop(e[i]);
@@ -327,7 +378,7 @@ struct Mod {
     last_us = st->now_us - 1000;
   }
   bool busy() const {
-    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy()) return true;
+    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy() || feed_fx.busy()) return true;
     for (const LfoSet& s : lfo.set)
       if (s.t) return true;
     return false;
@@ -373,29 +424,25 @@ struct Mod {
   }
   void load(const exb_step* st) {
     bool own;
-    lfo_dirty = scene_dirty = lfo_locked = scene_locked = false;
+    lfo_dirty = scene_dirty = fx_dirty = lfo_locked = scene_locked = fx_locked = false;
     lfo.clear();
     sc.clear_all();
     for (int i = 0; i < hi; ++i) e[i].held = false;
     int n = get(KEY_LFO, sizeof rec, &own);
-    if (n == -2) return void(loaded = false);   // EXB_EV_PROJECT comes when they are in
+    if (n == -2) return void(loaded = false);   // EXB_EV_PROJECT comes when they are in (the effects play on till then)
     loaded = true;
     if (n > 0 && rec[0] > kLfoVersion) lfo_locked = own;
-    else if (n == kLfoBytes)
-      for (int i = 0; i < kLfos; ++i) memcpy(&lfo.set[i], rec + 4 + i * sizeof(LfoSet), sizeof(LfoSet)), Lfos::sanitize(&lfo.set[i]);
+    else take_lfos(rec, n, lfo.set);
     n = get(KEY_SCENE, sizeof rec, &own);
     if (n > 0 && rec[0] > kSceneVersion) scene_locked = own;
-    else if (n >= (int)sizeof(SceneRec)) read_scenes(n, st);
+    else if (int fader; take_scenes(rec, n, &sc, &fader) && fader <= kFaderMax && fader != sc.fader) sc.glide(fader, kSmoothMs, ms(st));
     pad.clear_all(), pad.dirty = xy_locked = false;
     n = get(KEY_XY, sizeof rec, &own);
     if (n > 0 && rec[0] > kXyVersion) xy_locked = own;
-    else if (n == kXyBytes) {
-      pad.hold = rec[1] == 1;
-      memcpy(pad.s, rec + 4, sizeof pad.s);
-      for (auto& a : pad.s)
-        for (Slot& x : a)
-          if (!Pad::target_ok(x.t) || x.depth < -100 || x.depth > 100) x = Slot{};
-    }
+    else take_pad(rec, n, pad.s, &pad.hold);
+    n = get(chains::KEY_FX, sizeof rec, &own);
+    if (n > 0 && rec[0] > chains::kFxVersion) fx_locked = own;
+    chains::take(rec, n), chains::take_edited();
     if (!learn_read) read_learn();
     sc.swapped = false, sc.upper = sc.played >= kFaderMax / 2 + 1;
     uint8_t mode;
@@ -413,39 +460,13 @@ struct Mod {
     }
     learn.dirty = false, learn.last = -1;
   }
-  void read_scenes(int n, const exb_step* st) {
-    SceneRec h;
-    memcpy(&h, rec, sizeof h);
-    int p = sizeof h;
-    for (int i = 0; i < kScenes; ++i)
-      for (int k = 0; k < h.n[i] && p + (int)sizeof(Lock) <= n; ++k, p += sizeof(Lock)) {
-        Lock l;
-        memcpy(&l, rec + p, sizeof l);
-        sc.lock(i, l.t, l.v);
-      }
-    sc.set_ab(h.a, h.b), sc.select(h.sel);
-    if (h.fader <= kFaderMax && h.fader != sc.fader) sc.glide(h.fader, kSmoothMs, ms(st));
-  }
   void save() {
     if (!loaded) return;
-    if (lfo_dirty && !lfo_locked) {
-      rec[0] = kLfoVersion, rec[1] = rec[2] = rec[3] = 0;
-      memcpy(rec + 4, lfo.set, sizeof lfo.set);
-      lfo_dirty = !put(KEY_LFO, kLfoBytes);
-    }
-    if (scene_dirty && !scene_locked) {
-      SceneRec h = {kSceneVersion, (int8_t)sc.a, (int8_t)sc.b, (int8_t)sc.sel, (uint16_t)sc.fader, {}};
-      int p = sizeof h;
-      for (int i = 0; i < kScenes; ++i)
-        h.n[i] = sc.s[i].n, memcpy(rec + p, sc.s[i].l, sc.s[i].n * sizeof(Lock)), p += sc.s[i].n * (int)sizeof(Lock);
-      memcpy(rec, &h, sizeof h);
-      scene_dirty = !put(KEY_SCENE, p);
-    }
-    if (pad.dirty && !xy_locked) {
-      rec[0] = kXyVersion, rec[1] = pad.hold, rec[2] = rec[3] = 0;
-      memcpy(rec + 4, pad.s, sizeof pad.s);
-      pad.dirty = !put(KEY_XY, kXyBytes);
-    }
+    if (lfo_dirty && !lfo_locked) lfo_dirty = !put(KEY_LFO, put_lfos(lfo.set, rec));
+    if (scene_dirty && !scene_locked) scene_dirty = !put(KEY_SCENE, put_scenes(sc, rec));
+    if (pad.dirty && !xy_locked) pad.dirty = !put(KEY_XY, put_pad(pad.s, pad.hold, rec));
+    if (chains::take_edited()) fx_dirty = true;
+    if (fx_dirty && !fx_locked) fx_dirty = !put(chains::KEY_FX, chains::put(rec));
     if (learn.dirty && learn_read && !learn_locked) {
       rec[0] = kLearnVersion, rec[1] = (uint8_t)learn.n, rec[2] = rec[3] = 0;
       memcpy(rec + 4, learn.r, (size_t)learn.n * sizeof(Route));
@@ -473,6 +494,9 @@ struct Mod {
   }
   void moved(bool m) {                          // the fader moved: every held edit lets go
     for (int i = 0; m && i < hi; ++i) e[i].held = false;
+  }
+  void qp_mode(uint8_t mode) {
+    if (mode != sc.qp_mode) sc.qp_mode = mode, exb_rec_put(1, BOX_QPERF, &mode, 1);
   }
   bool any_held() const {
     for (int i = 0; i < hi; ++i)
@@ -537,10 +561,7 @@ struct Mod {
         if (n >= 4) moved(sc.qperf(d[2], d[3], any_held(), ms(st)));
         break;
       case 'K':
-        if (n >= 3 && d[2] <= kQpAlways && d[2] != sc.qp_mode) {
-          const uint8_t mode = d[2];
-          sc.qp_mode = mode, exb_rec_put(1, BOX_QPERF, &mode, 1);
-        }
+        if (n >= 3 && d[2] <= kQpAlways) qp_mode(d[2]);
         break;
       case 'H':
         if (n >= 6 && u16(d + 2) < (kKinds << 11) && at[u16(d + 2)]) {
@@ -567,6 +588,34 @@ struct Mod {
       default: return;
     }
     if (did) scene_dirty = true;
+  }
+
+  // ---- the effects' settings (effect_feed.h)
+  void fx_msg(const uint8_t* d, int n, bool box) {
+    if (d[1] == 'G' && box) feed_fx.granted(d[2]);
+    else if (d[1] == 'N' && box) feed_fx.ask_again();
+    else if (d[1] == 'B' && box && n >= 7 && d[2] < 2) core::ui::send_fx_is(d[2], d[3], d[4] != 0), chains::filter_is(d[2], d[5], d[6]), pages::changed();
+    else if (d[1] == 'M' && box) chains::off_main_is(d[2]), pages::changed();
+    else if (d[1] == 'S')
+      for (int k = 2; k + 3 <= n; k += 3) chains::set(d[k], d[k + 1], d[k + 2]), pages::changed();
+    if (d[1] == 'G' && box) look = d[2] >= req::kInsert && d[2] < req::kInsertBus ? d[2] - req::kInsert : kTracks;
+  }
+  void to_effects() {
+    feed_fx.send(kTrackVoice, [](int inst, int q, int v) { return exb_send(inst, EXB_EV_PARAM, q, v, nullptr, 0, 0) == 0; });
+    feed_fx.tell_mod(eq_moved, tell);
+  }
+  uint32_t to_amps(const exb_step* st) {        // the captures of the AMP slots (captures.h); when it wants the next step
+    captures::Target t[captures::kInsts];
+    for (int k = 0; k < captures::kInsts; ++k) t[k] = feed_fx.target(k);
+    const uint32_t wait = captures::step(ms(st), t, kTrackVoice, !feed_fx.dirty, [&](int c, int s) {
+      const int v = chains::knob(c, 6 * s + 1), k = at[tid(kIns, c, 4 * s)];
+      return k ? v * e[k - 1].s / EXB_MOD_ONE + e[k - 1].o : v;   // as LFO and MORPH move it
+    });
+    if (captures::take_changed()) pages::changed();
+    return wait;
+  }
+  void pump(uint32_t tracks, int voice) {
+    feed_fx.trig(tracks, voice, kTrackVoice, [](int inst, int note) { exb_send(inst, EXB_EV_TRIG, note, 100, nullptr, 0, 0); });
   }
 
   // ---- MIDI learn
@@ -627,6 +676,8 @@ struct Mod {
       if (r == Pad::kState) pad.state(o, xy_locked);
       else cannot(o, "xy", l, n, "xy=pos:X:Y | up | set:x|y:SLOT:TARGET:DEPTH | clear:x|y:SLOT | hold:0|1");
       say(from, o);
+    } else if (begins(l, n, "scene")) {
+      scene_line(from, l, n, ms(st), o, m);
     } else if (begins(l, n, "learn")) {
       if (n > 5 && !learn.command(l + 6, n - 6)) {
         cannot(o, "learn", l, n, "learn=fader|a|b|NAME[:DEPTH] | clear:N | off");
@@ -646,7 +697,14 @@ struct Mod {
     }
   }
 
+  void scene_line(int from, const char* l, int n, uint32_t now, Text& o, char* m);   // (scene_line.h; m: what o is in)
+
   // ---- the XY page
+  static uint32_t hash(const void* p, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ ((const uint8_t*)p)[i]) * 16777619u;
+    return h;
+  }
   static void copy(char* to, int cap, const char* from) { Text(to, cap).s(from); }
   int voice_inst(int v) const {                 // the machine it plays, -1 none
     int inst = plays[v];
@@ -666,7 +724,25 @@ struct Mod {
     }
     return m ? m : (1u << kVoiceParams) - 1;
   }
-  float base(Tid t) const {                     // what the box has a voice's P at, in steps; 64 where that is not known here
+  float base(Tid t) const {                     // what a voice's P or an effect's knob is at, in steps; 64 where that is not known here
+    if (const int k = kind_of(t), i = index_of(t), p = param_of(t); k == kIns && !moved_eq(t)) {
+      return (float)chains::knob(i, chain_at(p));
+    } else if (k == kMfx) {                     // LEV, the master's slots' MIX, the buses'
+      return (float)(!p ? chains::knob(chains::kGlobal, 2) : chains::knob(p < 5 ? 11 + ((p - 1) >> 1) : 8 + ((p - 5) >> 1), 5 + 6 * ((p - 1) & 1)));
+    }
+    if (is_effect(kind_of(t))) {
+      float at = -1.0f;
+      if (moved_eq(t)) {                        // insert.cpp set_eq_bw
+        const int inst = fx.fx[index_of(t) - 8], b = inst < 0 ? -1 : exb_param_value(inst, kFxBase), w = inst < 0 ? -1 : exb_param_value(inst, kFxWidth);
+        if (b < 0 || w < 0) return 0.0f;
+        return (float)(param_of(t) == 8 ? b : b + w >= 127 ? 0 : 127 - b - w);
+      }
+      places(fx, kTrackVoice, t, [&](int inst, int q, int by) {
+        const int v = at < 0 ? exb_param_value(inst, q) : -1;
+        if (v >= 0) at = (float)v / (float)(1 << by);
+      });
+      return at < 0 ? 64.0f : at;
+    }
     const int inst = kind_of(t) == kV ? voice_inst(index_of(t)) : -1, v = inst >= 0 ? exb_param_value(inst, param_of(t)) : -1;
     return v >= 0 ? (float)v / 128.0f : 64.0f;
   }
@@ -713,27 +789,34 @@ struct Mod {
         voice_name(index_of(x.t), param_of(x.t), p, 5);
         prefix_name(x.t, l), l.c(':').s(p);
       }
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < offsetof(sidecar_xy_view_t, gen); ++i) h = (h ^ ((const uint8_t*)&view)[i]) * 16777619u;
-    view.gen = h;
+    view.gen = hash(&view, offsetof(sidecar_xy_view_t, gen));
   }
+  void compose_morph();                         // MORPH's (scene_line.h)
   void show(const exb_step* st) {
-    if (display < 0 || !wants.xy) return;
+    if (display < 0) return;
     const uint32_t now = ms(st);
-    if (!sending && now - view_ms >= (wants.xy == 1 ? kViewMs : kTileMs)) {
+    int budget = kViewBytes;
+    if (wants.xy && !sending && now - view_ms >= (wants.xy == 1 ? kViewMs : kTileMs)) {
       if (wants.xy_picking < 0) named = false;
       else if (!named || now - names_ms >= kNamesMs) named = true, names_ms = now, names();
       compose(), sending = true, view_ms = now;
     }
-    int budget = kViewBytes;
-    if (sending && feed.send(display, view, budget)) sending = false;
+    if (wants.xy && sending && feed.send(display, view, budget)) sending = false;
+    if (!wants.wants(dpy::kMorph)) return;
+    if (!morph_sending && now - morph_ms >= kViewMs) compose_morph(), morph_sending = true, morph_ms = now;
+    if (morph_sending && morph_feed.send(display, morph_view, budget)) morph_sending = false;
+  }
+  uint32_t view_wake() const {                  // microseconds to the next look at what the pages show, ~0 none is up
+    if (display < 0) return ~0u;
+    return wants.xy == 1 || wants.wants(dpy::kMorph) ? kViewMs * 1000 : wants.xy ? kTileMs * 1000 : ~0u;
   }
   void want(int from, const uint8_t* d, int n) {
     dpy::Wants w;
     if (n != 2 + (int)sizeof w) return;
     memcpy(&w, d + 2, sizeof w);
-    if (from != display || w.serial != wants.serial) feed.reset();
+    if (from != display || w.serial != wants.serial) feed.reset(), morph_feed.reset();
     if (w.xy != wants.xy || w.xy_picking != wants.xy_picking) view_ms = 0u - kTileMs, named = false;
+    if (w.wants(dpy::kMorph) != wants.wants(dpy::kMorph) || w.morph_top != wants.morph_top) morph_ms = 0u - kViewMs;
     display = from, wants = w;
   }
 
@@ -742,14 +825,17 @@ struct Mod {
   void trigged(int inst) {
     for (int t = 0; t < kTracks; ++t)
       for (const Group& x : g[t])
-        if (x.first >= 0 && inst >= x.first && inst < x.first + x.count) return note(kTrackVoice[t], inst);
+        if (x.first >= 0 && inst >= x.first && inst < x.first + x.count) return note(t, inst);
     for (int t = 0; t < kTracks; ++t)
       for (int p = 0; p < kParts; ++p) {
         int first, n;
-        if (exb_part(t, p, &first, &n) == 0 && inst >= first && inst < first + n) return note(kTrackVoice[t], inst);
+        if (exb_part(t, p, &first, &n) == 0 && inst >= first && inst < first + n) return note(t, inst);
       }
   }
-  void note(int voice, int inst) { plays[voice] = inst, lfo.trigged(voice); }
+  void note(int track, int inst) {
+    const int voice = kTrackVoice[track];
+    plays[voice] = inst, lfo.trigged(voice), pump(1u << track, voice);
+  }
 
   void step(const exb_step* st);                // (after page_state.h, whose instance it is)
 };
@@ -757,6 +843,7 @@ struct Mod {
 
 #include "page_state.h"
 #include "scene_edit.h"
+#include "scene_line.h"
 
 namespace {
 void Mod::step(const exb_step* st) {
@@ -768,6 +855,8 @@ void Mod::step(const exb_step* st) {
     const exb_event& v = st->events[i];
     const uint8_t* d = (const uint8_t*)v.data;
     if (pages::event(v) || (v.type == EXB_EV_MSG && pages::msg(v.a, d, v.n))) continue;
+    if (v.type == EXB_EV_DONE && captures::done(v.a, (int)v.b, (int)v.n)) continue;
+    if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_TRIGGED) trigged(v.a);
     else if (v.type == EXB_EV_PROJECT) rytm.project(ms(st)), live(st, true);
     else if (v.type == EXB_EV_LIVE) save(), live(st, false);
@@ -776,12 +865,17 @@ void Mod::step(const exb_step* st) {
     else if (v.type == EXB_EV_MSG && v.n >= 3 && d[0] == dpy::kWants && d[1] == 1) want(v.a, d, (int)v.n);
     else if (v.type != EXB_EV_MSG || v.n < 3) {
       if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'M') scene_msg(v.a, d, 2, st);
+      else if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'B' && d[1] == 'R' && v.a != 0x3FFF) live(st, true);   // Library: an import wrote the records
     } else if (d[0] == kRytmMsg) {
-      if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) rytm.box(d + 3, (int)v.n - 3, ms(st));
+      if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) {
+        if (v.n > 3 && d[3]) notes = false, feed_fx.ask_again();   // a new link: the mod has forgotten what it was told
+        rytm.box(d + 3, (int)v.n - 3, ms(st));
+      }
     } else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
     else if (d[0] == 'M' && d[1] == 'I') learn_page(v.a, d[2], v.n > 3 ? d[3] : 0);
     else if (d[0] == 'M') scene_msg(v.a, d, (int)v.n, st);
-    else if (d[0] == 'N' && d[2]) lfo.trigged(-1);
+    else if (d[0] == 'I') fx_msg(d, (int)v.n, v.a == 0x3FFF);
+    else if (d[0] == 'N' && d[2]) lfo.trigged(-1), pump(v.n >= 5 ? d[3] | (uint32_t)d[4] << 8 : 0, -1);
   }
   moved(pad.moved), pad.moved = false;        // (a kit change under the finger)
   save();
@@ -792,10 +886,13 @@ void Mod::step(const exb_step* st) {
   mod_pages::morph.frame = playing && !knob ? mod_pages::kPlaying : mod_pages::kStill;
   pages::step(st->now_us);
   save();                                     // (an arrow held)
+  to_effects();
+  ask_notes();
   idle = !busy();
   uint32_t wait = pages::due(st->now_us);
-  if (!idle || sending) wait = wait < 500 ? wait : 500;             // the next pass, a millisecond from this one
-  else if (display >= 0 && wants.xy && wait > (wants.xy == 1 ? kViewMs : kTileMs) * 1000) wait = (wants.xy == 1 ? kViewMs : kTileMs) * 1000;
+  if (!idle || sending || morph_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
+  else if (view_wake() < wait) wait = view_wake();
+  if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
   if (wait != ~0u) exb_wake(wait);
 }
 

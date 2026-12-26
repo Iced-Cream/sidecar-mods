@@ -63,7 +63,8 @@ static void st_page(uint8_t code) {     /* the core eats both keys */
                      ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
 
 /* CHOP's editor: a push of B..H on the SRC page of a track that has it. A keeps stock's push (its list, SRC's rows), and with a
-   trig or a pad held a push is stock's too (it clears the knob's lock). ev_knob_key, after sl_push: a scene's side comes first */
+   trig or a scene's or performance's pad held a push is stock's too (it clears the knob's lock there); a pad that only plays its
+   track holds nothing back, as on 0.5.3. ev_knob_key, after sl_push: a scene's side comes first */
 int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held);
 int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held) {
   static uint8_t pushed;                /* these presses were ours: their repeats and releases are too */

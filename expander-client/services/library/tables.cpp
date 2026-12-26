@@ -241,6 +241,7 @@ void Tables::step(uint64_t now) {
     if (at < frames) return;
     st = kIdle;
     if (exb_pool_filled(to, (uint32_t)frames * kFrameFloats, 2, 48000.0f)) return fail("no memory for it");
+    slot[to].mem = data, slot[to].made = now;
     slot[to].ready = true, slot[to].frames = (uint16_t)frames, slot[to].used = now;
     if (again) return replaced(slot[to].path);
     char t[sizeof slot[0].path + 80];

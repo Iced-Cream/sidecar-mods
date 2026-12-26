@@ -16,7 +16,7 @@ constexpr uint32_t kSumBite = 32768, kShaBite = 4096;  // bytes a step: 20 us on
 constexpr int kScan = 4096;                           // characters of an .sfz
 constexpr uint32_t kRetryUs = 50000, kPollUs = 20000;
 constexpr int kTries = 200;
-const char kFolder[] = "library/bundle", kPart[] = "library/bundle/part", kShared[] = "/shared/Bundles/", kEnding[] = ".sidecar.zip";
+const char kPart[] = "library/bundle/part", kShared[] = "/shared/Bundles/", kEnding[] = ".sidecar.zip";
 const char* const kNames[kLists] = {"SAMPLES", "WAVETABLES", "INSTRUMENTS"};
 const char* const kFormats[] = {"samplepool", "wtpool", "instpool", "poolused", "juno", "fm", "slots", "slotnotes", "fxslots"};
 const char* const kEntryNames[] = {"project/samples.pool.txt", "project/wavetables.pool.txt", "project/instruments.pool.txt",
@@ -26,7 +26,7 @@ constexpr int kUsedText = 3, kPresetText = 4, kSlotText = 6, kNoteText = 7, kFxT
 
 uint32_t least(uint64_t a, uint64_t b) { return (uint32_t)(a < b ? a : b); }
 bool is_file(int kind) { return kind == kSample || kind == kTake || kind == kSfz; }
-bool is_text(int kind) { return kind == kPool || kind == kProject; }
+bool in_project(int kind) { return kind == kPool || kind == kProject || kind == kSong || kind == kSeq; }
 int text_of(const char* name) {
   for (int w = 0; w <= kFxText; ++w)
     if (txt::same(name, kEntryNames[w])) return w;
@@ -51,6 +51,7 @@ void staged(char out[40], int k) {
 }
 }  // namespace
 
+bool text_known(const Entry& x) { return text_of(x.name) >= 0; }
 void Bundles::init(pools::Pools* l, presets::Lists* p, user::Slots* u, card::Index* i) {   // (the memory comes zeroed)
   lists_ = l, pre_ = p, um_ = u, idx_ = i, waits_ = "";
 }
@@ -93,7 +94,7 @@ void Bundles::project() {
   if (st_ == kIdle || st_ == kTidy) return;
   struct exb_project p;
   if (exb_project(&p) || p.id != id_) return fail("another project was loaded on the Rytm");
-  if ((st_ == kRowsIn && !dry_) || st_ == kPresetsIn) halt(), to(kRowsIn), got_ = false;   // (its lists are read again: once more)
+  if ((st_ == kRowsIn && !dry_) || (st_ > kRowsIn && st_ <= kAgain)) halt(), to(kRowsIn), got_ = false;   // (its records are read again: once more)
 }
 void Bundles::sum(uint32_t most) {
   const uint32_t n = least(left_, most);
@@ -107,8 +108,10 @@ void Bundles::warn(const char* w) {
 }
 
 // ---- export: the lists as text, and the files they name
-void Bundles::begin_export(uint32_t epoch) {
+void Bundles::begin_export(uint32_t epoch, bool takes) {
   man_.clear();
+  others_ = takes, extra_n_ = 0, n_locked_ = 0;
+  memset(src_, kInText, sizeof src_), memset(make_, 0, sizeof make_);
   importing_ = false, epoch_ = epoch, dos_ = dos_time(epoch);
   text_n_ = 0, list_ = row_ = 0, file_[0] = msg_[0] = 0, bytes_ = 0, n_warn_ = 0;
   if (epoch) {
@@ -120,7 +123,7 @@ void Bundles::begin_export(uint32_t epoch) {
   txt::copy(man_.clock, sizeof man_.clock, epoch ? "browser" : "none");
   txt::copy(man_.sidecar, sizeof man_.sidecar, "0.5.3 on Expander"), txt::copy(man_.board, sizeof man_.board, "pi");
   txt::copy(man_.rytm_name, sizeof man_.rytm_name, name_), txt::copy(man_.key, sizeof man_.key, key_);
-  phase(pCollect, 0), to(kRows);
+  phase(pCollect, 0), to(kSweep);
 }
 // Where a reference's file is, once its content is known: *at -1 it is not there. 0: not known yet
 int Bundles::need(const char* path, const uint8_t* sha, uint64_t size, int* at) {
@@ -139,7 +142,7 @@ int Bundles::add_file(int at, int kind) {             // its entry, -1 failed
   int e = man_.find(name);
   if (e >= 0) return e;
   if ((e = man_.add(name, kind)) < 0 || !man_.add_path(e, f.path + 7)) return fail("too many files for one bundle"), -1;
-  memcpy(man_.e[e].sha, f.sha, 32), man_.e[e].size = (uint32_t)f.size;
+  memcpy(man_.e[e].sha, f.sha, 32), man_.e[e].size = (uint32_t)f.size, src_[e] = kOnCard;
   return e;
 }
 void Bundles::missing(const char* path) {
@@ -298,10 +301,8 @@ void Bundles::preset_texts() {
     if (!um_->ready()) return (void)(waits_ = "the project is being read");
     slot_texts();
     if (st_ != kPresets) return;                      // (it failed)
-    uint64_t all = 0;
-    for (int e = 0; e < man_.n; ++e) all += man_.e[e].size;
-    if (all + (uint64_t)(man_.n + 1) * 2 * kAlign > kMost) return fail("too big for one bundle: the limit is 4 GB");
-    return bytes_ = all, phase(pHash, all), to(kSum);
+    to(kKits), at_ = -1, in_ = 0;
+    return;
   }
   if (!pre_->ready()) return (void)(waits_ = "the project is being read");
   const auto& l = pre_->l[sub_];
@@ -324,7 +325,22 @@ void Bundles::preset_texts() {
   if (text_n_ > text_at_ && !text_entry(kEntryNames[kPresetText + sub_], kFormats[kPresetText + sub_])) return;
   ++sub_, at_ = 0;
 }
+void Bundles::total() {
+  uint64_t all = 0;
+  for (int e = 0; e < man_.n; ++e) all += man_.e[e].size;
+  if (all + (uint64_t)(man_.n + 1) * 2 * kAlign > kMost) return fail("too big for one bundle: the limit is 4 GB");
+  bytes_ = all, phase(pHash, all), to(kSum);
+}
+void Bundles::source(int e, char p[card::kPath], uint32_t* base) const {
+  const Item& x = man_.e[e];
+  *base = 0;
+  if (src_[e] == kOnCard) return in_shared(p, man_.path[x.first]);
+  if (src_[e] == kInExtra) return *base = end_at_[e], txt::copy(p, card::kPath, kExtra);
+  txt::Out o(p, card::kPath);
+  o.raw("songs/").raw(key_).raw(txt::last(x.name, '/'));
+}
 void Bundles::changed(const Item& x) {
+  if (!x.paths) return fail(x.name, " changed during the export: export again");
   char p[card::kPath];
   in_shared(p, man_.path[x.first]);
   idx_->touched(p, true, exb_now());
@@ -334,7 +350,8 @@ void Bundles::changed(const Item& x) {
 void Bundles::sums(uint64_t now) {
   if (at_ == man_.n) return mw_.start(&man_, text_ + text_n_, kText), got_ = false, to(kHead);
   Item& x = man_.e[at_];
-  if (is_text(x.kind)) {
+  const uint8_t src = src_[at_];
+  if (src == kInText) {
     if (!off_) sh_.init(), x.crc = 0;
     const uint32_t n = least(x.size - off_, kShaBite);
     const char* t = text_ + end_at_[at_] + off_;
@@ -348,13 +365,23 @@ void Bundles::sums(uint64_t now) {
     if (code_ || (uint32_t)len_ != want_) return changed(x);
     in_ = 0, left_ = want_;
   }
-  if (left_) return sum(kSumBite);
+  if (left_) {
+    const uint32_t from = in_;
+    sum(src == kOnCard ? kSumBite : kShaBite);
+    if (src != kOnCard) sh_.update(io_ + from, in_ - from);
+    return;
+  }
+  if (off_ == x.size && src != kOnCard) {
+    if (!off_) sh_.init();
+    sh_.final(x.sha);
+  }
   if (off_ == x.size) return x.crc = off_ ? crc_ : 0, ++at_, off_ = crc_ = 0, void();
-  if (!off_) crc_ = 0;
+  if (!off_) crc_ = 0, sh_.init();
   char p[card::kPath];
-  in_shared(p, man_.path[x.first]);
+  uint32_t base;
+  source(at_, p, &base);
   want_ = least(x.size - off_, kIo);
-  ran(exb_file_read(p, off_, io_, (int)want_), now);
+  ran(exb_file_read(p, base + off_, io_, (int)want_), now);
 }
 void Bundles::head() {
   if (!got_) {
@@ -368,7 +395,7 @@ void Bundles::head() {
   }
   const uint32_t n = least(self_.size - off_, kSumBite);
   self_.crc = core::lib::crc32(self_.crc, text_ + text_n_ + off_, n);
-  if ((off_ += n) == self_.size) phase(pWrite, bytes_ + self_.size), to(kSweep);
+  if ((off_ += n) == self_.size) phase(pWrite, bytes_ + self_.size), to(kWrite), at_ = sub_ = -1, pos_ = 0, in_ = 0, headed_ = closing_ = appending_ = false;
 }
 bool Bundles::flush(uint64_t now) { return appending_ = ran(exb_file_append(kPart, io_, (int)in_), now); }
 // io_ fills with headers, texts and files and goes onto the end of the archive when it is full
@@ -396,20 +423,22 @@ void Bundles::write(uint64_t now) {
       if (!n) return fail("too big for one bundle: the limit is 4 GB");
       return in_ += (uint32_t)n, headed_ = true, off_ = crc_ = 0, void();
     }
+    const uint8_t src = at_ < 0 ? (uint8_t)kInText : src_[at_];
     if (off_ == x.size) {
-      if (is_file(x.kind) && crc_ != x.crc) return changed(x);
+      if (src != kInText && x.size && crc_ != x.crc) return changed(x);
       return headed_ = false, ++at_, void();
     }
     if (!room) return (void)flush(now);
     want_ = least(x.size - off_, room);
-    if (is_text(x.kind)) {
+    if (src == kInText) {
       want_ = least(want_, kSumBite);
       memcpy(io_ + in_, text_ + (at_ < 0 ? text_n_ : end_at_[at_]) + off_, want_);
       return in_ += want_, off_ += want_, done_ += want_, void();
     }
     char p[card::kPath];
-    in_shared(p, man_.path[x.first]);
-    return (void)ran(exb_file_read(p, off_, io_ + in_, (int)want_), now);
+    uint32_t base;
+    source(at_, p, &base);
+    return (void)ran(exb_file_read(p, base + off_, io_ + in_, (int)want_), now);
   }
   if (sub_ < 0) cd_at_ = (uint32_t)(pos_ + in_), cd_n_ = 0;
   for (int k = 0; k < 8; ++k) {
@@ -545,7 +574,7 @@ void Bundles::match() {                               // the directory's other e
     Item& e = man_.e[last_];
     if (e.data) return fail("damaged: twice in the bundle: ", x.name);
     if (e.size != x.size) return fail("damaged: ", x.name);
-    if (!txt::starts(x.name, is_text(e.kind) || e.kind == kSong || e.kind == kSeq ? "project/" : is_file(e.kind) ? "files/" : e.kind == kPackage ? "plugins/" : "rytm/"))
+    if (!txt::starts(x.name, in_project(e.kind) ? "project/" : is_file(e.kind) ? "files/" : e.kind == kPackage ? "plugins/" : "rytm/"))
       return fail("an entry outside its folder: ", x.name);
     if (is_file(e.kind) && !e.paths) return fail("manifest: no card path for ", x.name);
     e.crc = x.crc, e.local = x.local, e.data = 1, ++row_;
@@ -575,6 +604,7 @@ void Bundles::check(uint64_t now) {
   if (at_ == man_.n) return to(kTry), list_ = -1, next_text();
   Item& x = man_.e[at_];
   const int w = text_of(x.name);
+  const bool sha = w >= 0 || in_project(x.kind);
   if (back_) {
     back_ = false;
     if (code_ || (uint32_t)len_ != want_) return fail("the bundle cannot be read");
@@ -584,23 +614,24 @@ void Bundles::check(uint64_t now) {
       if (!get_local(io_, want_, end_at_[at_], &x, &err)) return fail(err, ": ", x.name);
       in_ = x.data - x.local;
       if (in_ > want_) return fail("damaged: ", x.name);
-      headed_ = true, crc_ = 0;
+      headed_ = true, crc_ = 0, sh_.init();
       if (w >= 0) {
         if (x.size > kTexts - text_n_) return fail("too long for this Sidecar: ", x.name);
-        has_[w] = true, text_off_[w] = text_n_, text_len_[w] = x.size, text_n_ += x.size, sh_.init();
+        has_[w] = true, text_off_[w] = text_n_, text_len_[w] = x.size, text_n_ += x.size;
       }
     }
     left_ = least(want_ - in_, x.size - off_);
   }
   if (left_) {
     const uint32_t from = off_, at = in_;
-    sum(w >= 0 ? kShaBite : kSumBite);
-    if (w >= 0) memcpy(text_ + text_off_[w] + from, io_ + at, off_ - from), sh_.update(io_ + at, off_ - from);
+    sum(sha ? kShaBite : kSumBite);
+    if (w >= 0) memcpy(text_ + text_off_[w] + from, io_ + at, off_ - from);
+    if (sha) sh_.update(io_ + at, off_ - from);
     return;
   }
   if (headed_ && off_ == x.size) {
-    if (w >= 0) sh_.final(sum_);
-    if (crc_ != x.crc || (w >= 0 && memcmp(sum_, x.sha, 32))) return fail("damaged: ", x.name);
+    if (sha) sh_.final(sum_);
+    if (crc_ != x.crc || (sha && memcmp(sum_, x.sha, 32))) return fail("damaged: ", x.name);
     return headed_ = false, off_ = 0, ++at_, void();
   }
   want_ = headed_ ? least(x.size - off_, kIo) : least(end_at_[at_] - x.local, kIo);
@@ -895,7 +926,7 @@ void Bundles::rows_in(uint64_t now) {
     if (dry_) {
       rmp_slot_entry fx[user::kFx];
       if (!slots_in(nullptr, fx)) return fail("the bundle's user slots cannot be read");
-      return phase(pPlan, 0), got_ = false, to(kGroups);
+      return got_ = false, phase(pPlan, 0), to(kParts);
     }
     return lists_->old_done(), got_ = false, to(kPresetsIn);
   }
@@ -1009,10 +1040,7 @@ void Bundles::presets_in() {
     if (has_[kSlotText] || has_[kNoteText])
       um_->take_map(text_ + text_off_[kSlotText], has_[kSlotText] ? (int)text_len_[kSlotText] : 0, text_ + text_off_[kNoteText], has_[kNoteText] ? (int)text_len_[kNoteText] : 0);
     if (has_[kFxText]) um_->take_fx(text_ + text_off_[kFxText], (int)text_len_[kFxText]);
-    txt::Out o(msg_, sizeof msg_);
-    o.raw("imported into ").raw(name_).raw(": ").num((uint32_t)n_put_).raw(" files written, ").num((uint32_t)n_reuse_);
-    o.raw(" already on the card. Save the project on the Rytm to keep it; load it again to take the import back.");
-    return finish(pDone);
+    return asked_ = false, asks_n_ = 0, to(kItemsIn);
   }
   const int w = kPresetText + sub_;
   if (!has_[w]) return (void)++sub_;
@@ -1045,7 +1073,7 @@ void Bundles::ask(web::Page* web, const web::Msg& m) {
       {"GET /bundle/status", kStatus}, {"GET /bundle/plan", kShow}, {"POST /bundle/export", kExport},
       {"POST /bundle/verify", kVerify}, {"POST /bundle/import", kImport}, {"POST /bundle/cancel", kCancel}};
   Ask& a = asks_[n_asks_];
-  a.m = m, a.m.text = nullptr, a.epoch = 0, a.path[0] = 0;   // (the text is the event's)
+  a.m = m, a.m.text = nullptr, a.epoch = 0, a.takes = true, a.path[0] = 0;   // (the text is the event's)
   int at = 0;
   for (const auto& o : kOps) {
     const int k = (int)strlen(o.s);
@@ -1063,6 +1091,7 @@ void Bundles::ask(web::Page* web, const web::Msg& m) {
       for (int k = 6; k < end - at; ++k) s = old::digit(v[k]) ? s * 10 + (uint64_t)(v[k] - '0') : ~0ull >> 8;
       if (s >= 1600000000ull && s <= 4000000000ull) a.epoch = (uint32_t)s;
     }
+    if (end - at == 7 && !memcmp(v, "takes=0", 7)) a.takes = false;
     at = end + 1;
   }
   ++n_asks_;
@@ -1073,11 +1102,11 @@ void Bundles::closed(int page) {
     if (asks_[i].m.page != page) asks_[kept++] = asks_[i];
   n_asks_ = kept;
 }
-const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool playing) {
+const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool playing, bool takes) {
   const bool runs = st_ != kIdle && st_ != kReady;
   const char* no = nullptr;
   if (w == kCancel && runs && st_ != kTidy) {
-    if (st_ == kMove || st_ == kPresetsIn || (st_ == kRowsIn && !dry_)) no = "too late: the files are being put in their places";
+    if (st_ == kMove || st_ > kRowsIn || (st_ == kRowsIn && !dry_)) no = "too late: the files are being put in their places";
     else halt(), txt::copy(msg_, sizeof msg_, "cancelled"), finish(pCancelled);
   } else if (w == kCancel && st_ == kReady) {
     txt::copy(msg_, sizeof msg_, "cancelled"), finish(pCancelled);
@@ -1093,7 +1122,7 @@ const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool play
       id_ = p.id, txt::copy(name_, sizeof name_, p.name);
       for (size_t k = strlen(name_); k && name_[k - 1] == ' ';) name_[--k] = 0;
       old::key_of_name(name_, key_);
-      if (w == kExport) begin_export(epoch);
+      if (w == kExport) begin_export(epoch, takes);
       else begin_import(path);
     }
   } else if (w == kImport) {
@@ -1112,7 +1141,7 @@ const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool play
 }
 void Bundles::act(const Ask& a, bool playing, txt::Out* o) {
   if (a.what == kShow) return st_ == kReady ? plan_json(o) : status_json(o, "no import is planned");
-  status_json(o, a.what == kStatus ? nullptr : ask_now(a.what, a.path, a.epoch, playing));
+  status_json(o, a.what == kStatus ? nullptr : ask_now(a.what, a.path, a.epoch, playing, a.takes));
 }
 Bundles::Shown Bundles::shown() const {
   Shown s = {(Phase)phase_, importing_, done_, total_, new_bytes_, old_bytes_, name_, msg_, waits_, man_.rytm_name[0] ? man_.rytm_name : man_.key, 0, 0};
@@ -1139,17 +1168,14 @@ void Bundles::status_json(txt::Out* o, const char* error) {
   o->raw(",\"bytes\":").num64(bytes_).ch('}');
 }
 void Bundles::plan_json(txt::Out* o) {
-  int seq = 0, songs = 0, other = 0, old_lists = 0, packs = 0, rytm = 0, files = 0;
+  int old_lists = 0, packs = 0, rytm = 0, files = 0;
   for (int e = 0; e < man_.n; ++e) {
     const Item& x = man_.e[e];
     const int w = text_of(x.name);
     if (is_file(x.kind)) files += x.paths;
-    else if (x.kind == kSeq) ++seq;
-    else if (x.kind == kSong) ++songs;
     else if (x.kind == kPackage) ++packs;
     else if (x.kind == kRytm) ++rytm;
     else if (x.kind == kPool) old_lists += w < 0;
-    else if (w < 0) ++other;
   }
   o->raw("{\"ok\":true,\"bundle\":").json(file_ + 7).raw(",\"from\":{\"name\":").json(man_.rytm_name[0] ? man_.rytm_name : man_.key);
   o->raw(",\"key\":").json(man_.key).raw(",\"created\":").json(man_.created).raw(",\"sidecar\":").json(man_.sidecar);
@@ -1170,7 +1196,9 @@ void Bundles::plan_json(txt::Out* o) {
     o->raw(first ? "[" : ",[").json(k == presets::kJuno ? "JUNO presets" : "6-OP FM presets").ch(',').num(n).ch(',').num((uint32_t)pre_->used(k)).ch(']');
     first = false;
   }
-  o->raw("],\"not_yet\":{\"patterns\":").num((uint32_t)seq).raw(",\"songs\":").num((uint32_t)songs).raw(",\"kits\":").num((uint32_t)other);
+  o->raw("],\"parts\":{\"patterns\":").num((uint32_t)n_patterns_).raw(",\"kits\":").num((uint32_t)n_kits_).raw(",\"songs\":").num((uint32_t)n_songs_);
+  o->raw(",\"sequencer\":").raw(tracks_in_ ? "true" : "false").raw("},\"not_yet\":{\"inserts\":").num((uint32_t)n_inserts_);
+  o->raw(",\"copies\":").num((uint32_t)n_copies_).raw(",\"unread\":").num((uint32_t)n_unread_);
   o->raw(",\"old_lists\":").num((uint32_t)old_lists).raw(",\"rytm\":").num((uint32_t)rytm).raw(",\"packages\":").num((uint32_t)packs);
   o->raw("},\"slots\":[");                          // [the slot, its plugin's id and version, whether that is installed here]
   rmp_slot_map map;
@@ -1205,10 +1233,19 @@ void Bundles::step(web::Page* web, uint64_t now, bool playing) {
   switch (st_) {
     case kTidy: case kSweep: case kClear:
       if (!back_) return (void)(ran(exb_job(EXB_JOB_DELETE, kFolder, nullptr), now));
-      if (st_ == kSweep) to(kWrite), at_ = sub_ = -1, pos_ = 0, in_ = 0, headed_ = closing_ = appending_ = false;
-      else if (st_ == kClear) to(kStage), got_ = reading_ = appending_ = closing_ = false;
+      if (st_ == kSweep) to(kSettle), said_ = 0, asked_ = false, asks_n_ = 0;
+      else if (st_ == kClear) to(kSettleIn), said_ = 0, asked_ = false, asks_n_ = 0;
       else to(kIdle);
       return;
+    case kSettle: case kSettleIn: return settle(now);
+    case kItems: case kItemsIn: return items(now);
+    case kKits: return kits_out(now);
+    case kSeqs: return patterns_out(now);
+    case kSongs: return songs_out(now);
+    case kTakes: return takes_out();
+    case kParts: return look_parts(now);
+    case kPartsIn: return parts_in(now);
+    case kAgain: return again_all();
     case kRows: return rows();
     case kMembers: return members(now);
     case kUsed: return used();

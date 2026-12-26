@@ -48,6 +48,9 @@ static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
 #define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
+static int sc_resting;                                  /* ev_ob_send handlers that rest, as core counts them */
+void core_ob_send_rest(int on) { sc_resting += on ? 1 : -1; }
+int sc_ob_resting(void) { return sc_resting; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
 #define FX_GAIN_PRE sc_gain
 #define FX_GAIN_POST (sc_gain + 2)
@@ -72,6 +75,8 @@ static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_DEC_40 0x12345u
 #define PL_ATK_0 0x54321u
 #define PL_WORDS(t) sc_words[t]
+/* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
+#define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
@@ -83,6 +88,10 @@ static uint8_t sc_pool[128][152];
 /* the sound the audio side has for track t: the UI's kit, or, while the UI is still at another, one made for the test */
 static uint8_t sc_heard[12][152];
 #define USR_AUDIO_SOUND(t) (sc_ui == fc_audio_kit ? USR_KIT_SOUND(core_current_kit_item(), t) : sc_heard[t])
+/* browse.c's: stock's heap */
+static int sc_heap_out;
+static uint64_t sc_heap[4096];
+#define BW_NEW(n) (sc_heap_out || (n) > sizeof sc_heap ? 0 : (uintptr_t)sc_heap)
 /* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
@@ -92,6 +101,16 @@ static uint32_t sc_qp_pos, sc_qp_stamp, sc_qp_muted;
 #define MD_QP_POS sc_qp_pos
 #define MD_QP_STAMP sc_qp_stamp
 #define MD_QP_MUTED sc_qp_muted
+extern int32_t fc_trig_state[12];
+#define MD_TRIG(t) (fc_trig_state[t] == 1)
+/* the Rytm's mix (master.c): each track's pan as its voice reads it, and the voices off the main bus */
+static int16_t sc_pans[12] = { [0 ... 11] = 64 << 8 };
+static uint8_t sc_off_main;
+#define MST_PAN(t) (sc_pans[t])
+static const uint8_t sc_pan_owner[8] = { 0, 4, 1, 5, 9, 7, 10, 3 };   /* BD BT SD LT OH HT CY CP */
+#define MST_OWNER(v) sc_pan_owner[v]
+#define MST_OFF_MAIN sc_off_main
+void sc_mix(int t, int pan, int off) { sc_pans[t] = (int16_t)pan; sc_off_main = (uint8_t)off; }
 /* scene_lock.c's: a parameter's word is its id here but for the SRC records the tests turn, and what the view's kit has */
 static int sc_codes[1024], sc_view_value, sc_knob_id;
 static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
@@ -320,6 +339,7 @@ static uint8_t sc_din_b[4096];
 int core_pattern_now(void) { return sc_now; }
 int core_pattern_next(void) { return sc_next; }
 int core_current_pattern(void) { return sc_shown; }
+int core_current_kit(void) { return 0; }                /* (fc_live is only given kit 0) */
 int core_track_speed(int t) { (void)t; return 2; }
 int core_track_step(int t) { return sc_step[t]; }
 void *core_pattern_item(int p) { return (char *)core_current_pattern_item() + (p - sc_shown); }
@@ -342,9 +362,9 @@ void sc_clock(unsigned steps, int step) {
 void sc_block(uint16_t *words, int lfo) {               /* a block: stock's words, its LFO's move, what stock then plays */
   int k;
   memcpy(sc_words, words, sizeof sc_words);
-  pl_words(1);
+  sc_param_block(1);
   for (k = 0; k < 13 * 42; k++) sc_words[k / 42][k % 42] = (uint16_t)(sc_words[k / 42][k % 42] + lfo);
-  pl_words(0);
+  sc_param_block(0);
   memcpy(words, sc_words, sizeof sc_words);
 }
 /* the same with params.c's part: n blocks of the stand-in's clock, each rebuilt from `base` (8.8) as stock does, its LFO
@@ -374,7 +394,7 @@ void sc_param_blocks(int n, const uint16_t *base, int lfo, uint16_t *eff) {
   memcpy(eff, sc_eff + 26, sizeof sc_words);
 }
 int sc_lfo_saw(int t, int w) { return sc_low[42 * t + w]; }
-int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? prm.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
+int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? hot.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
 int sc_kit_event(int kit, int how) { md_kit(kit, how); return md.anew; }
 void sc_scene(int on, const uint16_t *g) { sc_scene_on = (uint32_t)on; memcpy(sc_scene_g, g, sizeof sc_scene_g); }
 void sc_mod_route(int t, int k, int amount, int g) { sc_mods[t][k] = (uint32_t)(amount & 0xffff) << 16 | (uint32_t)g; }
@@ -395,16 +415,27 @@ int sc_clip(int pre, int kind, int op, int track, int undo) {
   return pl_clip((uint32_t)pre, &c);
 }
 int sc_play(int what) {
-  return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
+  return what == 0 ? hot.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
+int sc_display(void) { return dsp.inst; }
 int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0; }
 /* the QUICK PERF knob as stock has it, then n blocks */
 void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
   sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
-  while (n-- > 0) { md_block(1); md_block(0); }
+  while (n-- > 0) { sc_param_block(1); sc_param_block(0); }
 }
+/* a block in which the tracks of `mask` trig, then one in which none does */
+void sc_md_trig(unsigned mask) {
+  int t;
+  for (t = 0; t < 12; t++) fc_trig_state[t] = (int32_t)(mask >> t & 1);
+  sc_param_block(1); sc_param_block(0);
+  for (t = 0; t < 12; t++) fc_trig_state[t] = 0;
+  sc_param_block(1); sc_param_block(0);
+}
+int sc_md_notes(void) { return hot.notes; }
+int sc_md_send(const uint8_t *d, int n) { return md_send(d, n); }
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];
   int n = 2;
@@ -467,6 +498,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
+volatile uint8_t core_sample_skip_want, core_fx_skip_want, core_ui_skip_want;         /* core-ar2 sample.s, fx.s, cast.s */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_slist = { -1, 0 };
@@ -480,11 +512,19 @@ int core_sample_list_close(int32_t t, int32_t put_back) {
 }
 /* a set reaches the sound's own words later (here never): only this gives it */
 int core_param_word(int32_t t, int32_t i) { return core_param_value(t, (unsigned)i) & 0xffff; }
+static void sc_first_default(int t, int m) {            /* and stock's defaults: P1's, for a machine whose face has it */
+  const struct core_knob_face *f;
+  int k;
+  for (k = 0; k < SC_NMACH; k++)
+    if (SC_SLOT(k) == m && sc_entries[k] && sc_entries[k]->fns && sc_entries[k]->fns->face && (f = sc_entries[k]->fns->face(1, 0)) != 0)
+      core_param_set(t, 10, f->def, 0);
+}
 void sc_set_machine(int t, int m) {                     /* stock's setter with its event */
   sc_kit_sounds[t] = (uint8_t *)core_current_kit_item() + 42 + 152 * t;
   mi_machine(1, 0, m, t);
   usr_machine(1, 0, m, t);
   fc_machine(t, m);
+  sc_first_default(t, m);
   mi_machine(0, 0, m, t);
   usr_machine(0, 0, m, t);
 }
@@ -505,6 +545,7 @@ const char *sc_midi_face(int k) { const struct core_knob_face *f = mi_face(MI_RE
 
 /* --- samples.c --- */
 int sc_fine(int id) { return sc_fine_flag[id]; }
+void sc_told_again(void) { smp_src_again(); }
 int sc_src_id(int m, int k) { return sc_src_ids[m][k]; }
 int sc_smpl_id(int page, int k) {                       /* knob k of SMPL page 4 or 5, -1 where stock's page stays */
   const struct core_page *p = (page == sm_page.page ? sm_page : sm_page2).info(page);
@@ -549,6 +590,25 @@ int sc_lib_inv(void) { return sc_reqs[LIB_REQ].inv ? sc_reqs[LIB_REQ].inv[0] : 0
 
 /* --- users.c ---------------------------------------------------------------------------------------------------------- */
 int sc_library(void) { return lib.inst; }
+/* browse.c: the folder as core-ar2 asks for it, and what the browser was told to read again */
+static int sc_refills, sc_refilled;
+void core_drive_refill(const struct core_drive_folder *f, int32_t folder) { if (f == &bw_folder) { sc_refills++; sc_refilled = folder; } }
+static const char *sc_say;
+void core_drive_say(const char *text) { sc_say = text; }
+const char *sc_drive_said(void) { const char *s = sc_say; sc_say = 0; return s; }   /* since the last call */
+int sc_drive_refills(int last) { return last ? sc_refilled : sc_refills; }
+const char *sc_drive_name(void) { return bw_folder.name; }
+int sc_drive_list(int folder) { return bw_folder.list((uint32_t)folder); }
+int sc_drive_parent(int folder) { return bw_folder.parent((uint32_t)folder); }
+int sc_drive_load(int folder, int i) { return bw_folder.load((uint32_t)folder, (uint32_t)i); }
+const char *sc_drive_entry(int folder, int i, uint32_t *size, int *to) {   /* 0: none */
+  struct core_drive_entry e = { 0, 0, -1 };
+  if (bw_folder.entry((uint32_t)folder, (uint32_t)i, &e)) return 0;
+  *size = e.size;
+  *to = e.folder;
+  return e.name;
+}
+void sc_no_heap(int on) { sc_heap_out = on; }
 int sc_tag(int t) { return (int)USR_TAG(USR_KIT_SOUND(core_current_kit_item(), t)); }
 void sc_tag_set(int t, int v) { USR_TAG_SET(USR_KIT_SOUND(core_current_kit_item(), t), v); }
 void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)machine; USR_TAG_SET(sc_heard[t], tag); }
@@ -568,6 +628,9 @@ void sc_ui_kit(int kit) { sc_ui = kit; }
 int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
+int sc_ins(int t, int what) { return what == 2 ? ins_part[t].item - sc_decl.first : what ? ins_t[t].dropped : ins_t[t].inst; }
+int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item - sc_decl.first; }
+int sc_sfx_item(int s) { return sfx_part[s].item == sc_decl.first + SC_ITEMS_SEND_FX_INS; }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {
   const struct core_machine *m = &sc_machine_midi;

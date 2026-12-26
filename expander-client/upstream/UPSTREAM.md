@@ -9,14 +9,14 @@ sidecar-firmware checkout and shows the difference against what is committed.
 | `engines/` | sidecar-firmware `core/engines/setup_engines.sh`'s output: Plaits and stmlib (Mutable Instruments' eurorack, pinned by `teensy/setup_plaits_lib.sh`), DaisySP (Electrosmith, `teensy/setup_daisysp_lib.sh`), Juno (from shorepine/amy, `teensy/setup_juno_lib.sh`), Sampler (`teensy/setup_sampler_lib.sh`), MDKit (soejrd/mdkit, `third_party/mdkit`, with the MD plugin's glue) | trigcondition/sidecar-firmware `ace19d7` (Sidecar 0.5.3) | MIT (Plaits, stmlib, DaisySP, amy), CC0 1.0 (mdkit), GPL-2.0-or-later (sidecar-firmware's own files among them) |
 | `core/` | sidecar-firmware `core/`, the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `core/fx/` | the effects' DSP, part of the row above: `insert.h` (the INSERT chains), `send_fx.h` with `cloudseed_fx.h`, `rings_fx.h`, `tape_fx.h`, `halo_fx.h`, `stutter_fx.h` (the send FX), `sat_fx.h` (SAT), `limiter.h` (the master's), `knob_labels.h` | `ace19d7` | GPL-2.0-or-later; the MIT parts in them (Cloud Seed, Rings and others) are named in `core/fx/THIRD_PARTY_LICENSES.txt` |
-| `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
+| `third_party/nam/` | sidecar-firmware `third_party/nam/embedded`: TONE3000's NAM A2-Lite engine, the Cortex-A76 build (AMP), and its `.namb` reader (`namb/`), with its `LICENSE` and `NOTICE` | `ace19d7` | MIT |
 | `teensy/libraries/RytmPlugins/src/` | sidecar-firmware's reader of a project's slot map and what decides which plugin a user slot plays (`rmp_slots`, `rmp_resolve`, and the loader and message files they include), the files listed in `tools/sync_upstream.sh` | `ace19d7` | GPL-2.0-or-later |
 | `sdk/rmp/` | sidecar-firmware `sdk/rmp`, the plugin SDK | `ace19d7` | GPL-2.0-or-later; `shim/audio/` MIT (its `NOTICE`) |
-| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts, without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
+| `pi/ui/` | sidecar-firmware `pi/ui`, the touchscreen app's pages and fonts and the undo they share with the SEQ page (`seq_touch`), without its boot screen, its Pi glue and its remote UI | `ace19d7` | GPL-2.0-or-later; the fonts are made from Arimo (OFL 1.1, `fonts/OFL-Arimo.txt`), with symbols of Font Awesome 5 Free (OFL 1.1) as LVGL's own fonts have them |
 | `lvgl/` | lvgl/lvgl, the sources those pages reach and their headers (the list is in `tools/sync_upstream.sh`) | `c016f72` (9.4.0, the commit `pi/ui/fetch-lvgl.sh` pins) | MIT (`LICENCE.txt`) |
 | `plugins/` | sidecar-firmware `plugins/`: every plugin folder, its test plugins among them | `ace19d7` | MIT, with these exceptions. `modele`: GPL-2.0-or-later. `mdkit`: its voices CC0 1.0, the glue MIT. `sc_grain`: its sample CC0 1.0. `noiseplethora`: its algorithms are not in the folder; `plugins/fetch_np.sh` fetches them (Befaco Noise Plethora `6dea196`, GPL-3.0-or-later, FibonacciCluster CC BY-SA 4.0; Teensy Audio `3039be2`, MIT). Each folder's LICENSE and NOTICE say whose work it is |
 | `third_party/mdkit/` | sidecar-firmware `third_party/mdkit` (soejrd/mdkit), which the `mdkit` plugin builds from | `ace19d7` | CC0 1.0 |
-| `core/ui/` | the SEQ and SONG pages' drawing, the FILL, REC, MENU, KEYS, USER SLOTS, LFO, MORPH, SAMPLE, AUTO, POOL, PROJECT and CHOP pages, the canvas, the widgets, part of `core/` above; the fonts in `core/ui/fonts/` are original glyphs | `ace19d7` | GPL-2.0-or-later; the fonts CC0 1.0 (`core/ui/fonts/LICENSE`) |
+| `core/ui/` | the SEQ and SONG pages' drawing, the FILL, REC, MENU, KEYS, USER SLOTS, LFO, MORPH, INSERT, MASTER, SAMPLE, AUTO, POOL, PROJECT and CHOP pages, the canvas, the widgets, part of `core/` above; the fonts in `core/ui/fonts/` are original glyphs | `ace19d7` | GPL-2.0-or-later; the fonts CC0 1.0 (`core/ui/fonts/LICENSE`) |
 | `web-next/`, `web/lfo.js`, `VERSION` | sidecar-firmware's web page (all of `web-next`), the LFO figures it reads from `web/`, and the release it says it is | `ace19d7` | GPL-2.0-or-later; its fonts OFL-1.1 and libraries MIT (`web-next/public/licenses/`) |
 
 `engines/` is byte-identical to the tree the WP0.1 reference renders were built from (`core/build/engines` at
@@ -24,8 +24,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 
 ## Edits
 
-- `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum takes four bits at a time instead of
-  one, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
+- `patches/seq-crc32.patch` (`core/seq/pattern.cpp`): the pattern file's checksum is `lib/sha256.h`'s, eight bytes at a
+  time instead of one bit, same result. The Play service reads and writes a record inside a control step of 100 us, and the checksum was
   half of it.
 - `patches/dump-words.patch` (`core/seq/rytm_dump.cpp`): a pattern dump is summed, unpacked and packed eight bytes at a
   time, same result (compared on 3,000 random patterns). FILL does all three inside one control step.
@@ -37,6 +37,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
   (compared with the unpatched code on 400 random takes).
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
+- `patches/menu-master.patch` (`core/ui/page_menu.cpp`): a row for MASTER, which 0.5.3 reaches by turning through its pages.
+- `patches/seq-touch.patch` (`pi/ui/seq_touch.cpp`): the history stands in memory of the blob, not from `new`. Same edits.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).

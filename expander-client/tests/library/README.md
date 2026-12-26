@@ -31,10 +31,15 @@ box pool, is checked by sound in `../pool`.
   the code read off the screen.
 - `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
   bundle exported and imported from the box.
+- `test_box_browser.py` has the card in the Rytm's own browser, the test in the mod's place: folders, their order, names and sizes, a folder that
+  changes or goes, an open one after a restart of the Pi, 512 entries, and LOAD TO PROJ of samples and presets. The mod's half: `../../box/test/test_browse.py`.
 - `test_midi_page.py` has the MIDI page with the real MODULATION: controllers learned, replaced, stopped and cleared, and the QPERF FADER setting, read off the screen.
 - `test_scene_lock.py` has a scene locked from the Rytm's own pages: 0.5.3's own cases (its `core/tests/test_scene.cpp`), and every word of a track's sound.
 - `test_mod_pages.py` has MODULATION's LFO and MORPH pages: the keys and turns of `golden/mod_pages.script`, 35 pictures compared pixel by pixel with those
   0.5.3's own code draws for them (`golden/mod_pages.txt`, from `mod_pages_oracle.cpp`; an LFO's dot, which runs, may stand elsewhere), the LEDs, opening and closing.
+  Its INSERT and MASTER pages the same way: `golden/fx_pages.script`, 71 pictures (`golden/fx_pages.txt`), and with captures on the card
+  `golden/amp_pages.script`, 15 (`golden/amp_pages.txt`). Left out are H of a voice's view, which reads `-` here,
+  and the footer of `sc_duck`.
 - `test_chop_page.py` has CHOP's slice editor with a real CHOP: the keys and turns of `golden/chop_page.script`, 39 pictures compared pixel by
   pixel with those 0.5.3's own code draws for them (`golden/chop_page.txt`, from `chop_page_oracle.cpp`; LAZY's running playhead and the mark of
   an unsaved map are left out), and the maps that come of it, auditions, LAZY's taps, RESAMPLE's question and RSET.
@@ -57,6 +62,11 @@ box pool, is checked by sound in `../pool`.
   files, cancels and other projects. With `SIDECAR_FIRMWARE=<sidecar-firmware>` every export is also checked by upstream's
   `tools/bundle.py`, and with `BUNDLE_ORACLE=<...>/core/build/bundle_oracle` too 0.5.3's own bundle job reads what is written
   here, its fixture is read here, user slots go there and back, and both import the same bundle into 40 random cards, which come out with the same files.
+- `test_bundle_parts.py` has the bundles' patterns, kits, songs and unused takes, with Play and Modulation running and the test as
+  the client mod. With `SIDECAR_FIRMWARE` and `BUNDLE_ORACLE` as above, 0.5.3's bundle job also imports a bundle from here and
+  exports the same patterns, settings and songs again.
+- `check_texts` (built below) reads and writes random LFO, scene, XY pad and sequencer settings files, damaged ones too, with
+  0.5.3's code and with the Library's (`kit_texts.h`), and compares what comes out: `check_texts 9000`.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.
 
@@ -81,11 +91,17 @@ The pages' pictures:
     <sidecar-firmware>/core/build/pages_oracle > golden/pages.txt
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/mod_pages_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
+    mkdir -p /tmp/card/Samples && PYTHONPATH=../modulation python3 -c 'import nam_files; nam_files.card("/tmp/card/NAM")'
+    <sidecar-firmware>/core/build/mod_pages_oracle /tmp/card < golden/amp_pages.script > golden/amp_pages.txt
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/chop_page_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/chop_page_oracle < golden/chop_page.script > golden/chop_page.txt
 
 0.5.3's bundle job:
 
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/bundle_oracle CXX=g++ CC=gcc
+
+The check of a bundle's texts:
+
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/check_texts CXX=g++ CC=gcc SERVICES=$PWD/../../services
 
 `<sidecar-firmware>` is `ace19d7` with the project's Linux patch (WP0.1) and its engines set up.

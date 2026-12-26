@@ -221,6 +221,7 @@ static void sfx_route(int n, int on, struct xw_end src, struct xw_end dst) {
 }
 
 /* the routes follow the instances, BOX RETURN's and which slot stutters */
+static struct xw_end mst_way(int k, struct xw_end ch);   /* master.c */
 static void sfx_routes(void) {
   void *kit = SFX_AUDIO_KIT();
   uint16_t ret = xr_return(), stutter = XW_NONE14;
@@ -233,7 +234,7 @@ static void sfx_routes(void) {
     for (k = 0; k < 4; k++) {                           /* PRE L R, POST L R */
       struct xw_end out = { 1, inst, (uint8_t)k };
       struct xw_end ch = { 0, (uint16_t)((k < 2 ? SFX_CH_FX : SFX_CH_MAIN) + (k & 1)), 0 };
-      sfx_route(n + 1 + k, inst != XW_NONE14, out, ch);
+      sfx_route(n + 1 + k, inst != XW_NONE14, out, mst_way(k, ch));
     }
     if (sfx_plays(kit, s) == T_STUTTER) stutter = inst;
     n = SFX_ROUTE_USER - SFX_ROUTE + s * SFX_USER_ROUTES;
@@ -260,10 +261,24 @@ static void sfx_user_grant(int s) {
   sfx[s].user = inst;
   sfx_routes();
 }
+static void sfx_fresh(int s);                           /* inserts.c */
+static int sfx_sends(int s);
+/* SEND FX INS, the service with the send FX's TYPEs in its return's chain too, from the first kit on that has one there until
+   the slot's service goes: it is dearer (D1 e). 1: the slot's request has another item now */
+static int sfx_build(int s, int on) {
+  uint16_t plain = (uint16_t)(sc_decl.first + SC_ITEMS_SEND_FX), more = (uint16_t)(sc_decl.first + SC_ITEMS_SEND_FX_INS);
+  uint16_t want = usr_dead(&xb_link.t->items[more]) ? plain : sfx_sends(s) ? more : on ? sfx_part[s].item : plain;
+  if (sfx_part[s].item == want) return 0;
+  sfx_part[s].item = want;
+  return 1;
+}
 static void sfx_grant(int s) {
   const struct xl_req *r = &sc_reqs[SFX_REQ + s];
   uint16_t inst = (r->st & XL_REQ_GRANTED) && sfx_count[s] ? sfx_first[s] : XW_NONE14;
-  if (inst != sfx[s].inst || !(r->g_flags & 1)) sfx[s].due = 1;      /* another instance, or not KEPT */
+  if (inst != sfx[s].inst || !(r->g_flags & 1)) {       /* another instance, or not KEPT */
+    sfx[s].due = 1;
+    if (inst != XW_NONE14) sfx_fresh(s);
+  }
   sfx[s].inst = inst;
   sfx_routes();
 }
@@ -311,10 +326,11 @@ void sfx_tick(void *ctrl) {
     struct xl_req *r = &sc_reqs[SFX_REQ + s];
     sfx_user(s, sfx_plays(kit, s));
     if (sfx_plays(kit, s)) {
+      int other = sfx_build(s, (r->st & XL_REQ_ON) != 0);
       sfx[s].idle = 0;
-      if (!(r->st & XL_REQ_ON)) {
-        r->st |= XL_REQ_ON | XL_REQ_DUE;
-        xl_request(&xb_link, sc_decl.place, (uint8_t)(SFX_REQ + s));
+      if (other || !(r->st & XL_REQ_ON)) {
+        r->st |= XL_REQ_ON;
+        usr_ask(SFX_REQ + s);
       }
     } else if ((r->st & XL_REQ_ON) && ++sfx[s].idle >= SFX_HOLD) {
       xl_release(&xb_link, sc_decl.place, (uint8_t)(SFX_REQ + s));
@@ -332,14 +348,10 @@ void sfx_tick(void *ctrl) {
    scene, the performances and the FX LFO in them. */
 #define SFX_LOOK 4                                      /* blocks between looks */
 #define SFX_GAP 8
-void sfx_block(void);
-void sfx_block(void) {
-  static uint8_t blocks;
+static __attribute__((noinline)) void sfx_look(void) {
   static int handle[SFX_SLOTS * SFX_P];
   int v[SFX_SLOTS * SFX_P], s, k;
   void *kit;
-  if (++blocks < SFX_LOOK) return;
-  blocks = 0;
   for (s = 0; s < SFX_SLOTS; s++) if (sfx[s].gap < SFX_GAP) sfx[s].gap = (uint8_t)(sfx[s].gap + SFX_LOOK);
   if ((sfx[0].inst == XW_NONE14 && sfx[1].inst == XW_NONE14) || xl_state(&xb_link) != XL_OPEN ||
       !(kit = SFX_AUDIO_KIT()))
@@ -375,6 +387,13 @@ void sfx_block(void) {
     sfx[s].due = 0;
     sfx[s].gap = 0;
   }
+}
+void sfx_block(void);
+void sfx_block(void) {                                  /* small, as it runs every block */
+  static uint8_t blocks;
+  if (++blocks < SFX_LOOK) return;
+  blocks = 0;
+  sfx_look();
 }
 
 /* --- the knobs ---------------------------------------------------------------------------------------------------- */
@@ -592,9 +611,15 @@ static void sfx_adopt_pattern(void *pat) {
 #define FXIN_ASK 0x26
 #define FXIN_IS 0x27
 static volatile uint8_t fxin_on;
+static uint8_t fxin_rests;                              /* as core was told: nothing to do in ev_ob_send */
 static uint16_t fxin_to = XW_NONE14;                    /* an answer is due to this instance */
 
-static void fxin_closed(void) { fxin_on = 0; fxin_to = XW_NONE14; }
+static void fxin_set(uint8_t on) {
+  if (on && fxin_rests) { fxin_rests = 0; core_ob_send_rest(0); }
+  fxin_on = on;
+  if (!on && !fxin_rests) { fxin_rests = 1; core_ob_send_rest(1); }
+}
+static void fxin_closed(void) { fxin_set(0); fxin_to = XW_NONE14; }
 static void fxin_answer(void) {
   uint8_t out[24], b[2] = { FXIN_IS, fxin_on };
   struct xw_box_msg m = { fxin_to, XW_NONE14, b, 2 };
@@ -603,7 +628,7 @@ static void fxin_answer(void) {
 static void fxin_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[4];
   if (xw_unpack78(packed, len, b, sizeof b) != 2 || b[0] != FXIN_ASK) return;
-  if (b[1] < 2) fxin_on = b[1];
+  if (b[1] < 2) fxin_set(b[1]);
   fxin_to = inst;
   fxin_answer();
 }

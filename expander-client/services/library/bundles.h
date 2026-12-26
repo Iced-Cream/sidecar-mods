@@ -5,27 +5,40 @@
 //
 //   project  the one that is loaded on the Rytm, for both: its records are the only ones a service reaches (decided
 //            2026-12-23). An import fills it in, and loading it again without a save takes that back.
-//   carried  the pool lists with their files, the JUNO and FM presets, and which plugin each user slot plays. Patterns, kits,
-//            scenes and songs are not yet (decided 2026-12-23): an import says how many of them it left out.
+//   carried  the pool lists with their files, the JUNO and FM presets, which plugin each user slot plays, the patterns, every
+//            kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes and the sampler's takes that nothing
+//            names. Not the INSERT settings, which the port does not keep yet: an import says how many files of them it
+//            left out. Nor the saved and the previous copy 0.5.3 has of a pattern or a kit: the runtime keeps those itself.
+//   items    a pattern's and a kit's records are known by the item the box has for each, which only the client mod can say:
+//            'I' 'G' and 'I' 'N' below. An import has it name those that have none.
 //   plugins  themselves are not in it: 0.5.3's packages cannot run here, and a service cannot read the card's library. The
 //            plan says which are not installed; a slot fills when its plugin is.
 //   card     the archive is written in the mod's own folder and moved to /shared/Bundles whole; an import's files are
 //            written there too, checked by their sha256, and moved when all are right. The folder goes at the next start.
-//   lists    a list the bundle does not have stays as it is in the project.
+//   lists    a list the bundle does not have stays as it is in the project; so does a pattern, and a kit's LFOs, scenes or pad.
 //
 // The page (upstream's words; the bundles themselves are listed, deleted, sent and fetched as any file, files_page.h):
 //   GET /bundle/status                   {"ok","job","phase","done","total","key","file","msg","waiting","bytes"}
 //   GET /bundle/plan                     what an import will do, once it is READY
-//   POST /bundle/export   epoch=S        the loaded project to the card. S: seconds since 1970, for its name and date
+//   POST /bundle/export   epoch=S        the loaded project to the card. S: seconds since 1970, for its name and date.
+//                                       &takes=0: without the sampler's takes that nothing names
 //   POST /bundle/verify   path=P         a bundle looked through and an import planned; nothing is written
 //   POST /bundle/import                  ... and done
 //   POST /bundle/cancel
 // One job at a time, a bounded bite a step, the card's work by the runtime's file jobs.
+//
+// Messages (7-bit bytes; an item is two, low first, 0x3FFF none):
+//   to the mod    'I' 'G' kind, from, make low, make high     the items of eight patterns (kind 0) or kits (1), from .. from + 7.
+//                 make: those that are to have one, a bit each (four and four)
+//   from the mod  'I' 'N' kind, from, eight items             once the runtime has been told of those it made
+//   to Play       'B' 'S'      -> 'B' 'S' bits: 1 edits are not in the records yet (they go there now), 2 a song take is recorded
+//   to Play and Modulation     'B' 'R': an import is over, read the records and the takes again
 #pragma once
 #include "../common/web.h"
 #include "bundlefile.h"
 #include "index.h"
 #include "instruments.h"
+#include "kit_texts.h"
 #include "old_text.h"
 #include "pools.h"
 #include "preset_lists.h"
@@ -34,6 +47,8 @@
 namespace bundle {
 
 constexpr int kIo = 256 * 1024;                       // a read or a write of the card
+constexpr char kFolder[] = "library/bundle";         // while a job runs, in the mod's own folder
+constexpr char kExtra[] = "library/bundle/extra";     // an export's patterns and kits as files, one after the other
 constexpr uint32_t kTexts = 3u << 20;                 // the project's lists as text
 constexpr int kAsks = 4, kAnswer = 24 * 1024;
 
@@ -52,7 +67,7 @@ struct Bundles {
   void step(web::Page* web, uint64_t now, bool playing);
   uint32_t due(uint64_t now) const;                   // as pools::Pools::due
   bool waiting() const { return n_asks_ > 0; }
-
+  bool msg(bool mod, const uint8_t* d, int n);        // from the mod, or from Play: false: not one of the above
 
   // The PROJECT page's (project_page.h): the job as it is, and what it is asked, null or why not
   enum What : uint8_t { kStatus, kShow, kExport, kVerify, kImport, kCancel };
@@ -65,16 +80,20 @@ struct Bundles {
     uint32_t slots, absent;                           // the user slots it sets, a bit each; those whose plugin is not here
   };
   Shown shown() const;
-  const char* ask_now(What w, const char* path, uint32_t epoch, bool playing);
+  const char* ask_now(What w, const char* path, uint32_t epoch, bool playing, bool takes = true);
 
  private:
   enum St : uint8_t { kIdle = 0, kTidy,
-    kRows, kMembers, kUsed, kPresets, kSum, kHead, kSweep, kWrite, kPlace,                              // export
-    kFind, kTail, kDir, kFirst, kManText, kRead, kMatch, kTable, kCheck, kTry, kGroups, kLook, kSort, kPlan, kChange, kReady,   // import
-    kClear, kStage, kMove, kRowsIn, kPresetsIn };
+    kSweep, kSettle, kItems, kRows, kMembers, kUsed, kPresets, kKits, kSeqs, kSongs, kTakes, kSum, kHead, kWrite, kPlace,   // export
+    kFind, kTail, kDir, kFirst, kManText, kRead, kMatch, kTable, kCheck, kTry, kParts, kGroups, kLook, kSort, kPlan, kChange, kReady,   // import
+    kClear, kSettleIn, kStage, kMove, kRowsIn, kPresetsIn, kItemsIn, kPartsIn, kAgain };
+  // Where an entry's bytes come from in an export: text_, the shared folder, kExtra, the project's folder of song takes
+  enum Source : uint8_t { kInText = 0, kOnCard, kInExtra, kSongFile };
+  // ... and what an entry is to an import, beside the lists and the files
+  enum Part : uint8_t { pNone = 0, pKit, pTracks, pPattern, pSong, pInsert, pCopy, pUnread };
   enum Act : uint8_t { kReuse = 0, kPut, kLeft };
   static constexpr int kKept = 9;                     // the texts an import reads: three lists, the used rows, JUNO, FM, the user slots' three
-  struct Ask { web::Msg m; What what; uint32_t epoch; char path[card::kPath]; };
+  struct Ask { web::Msg m; What what; uint32_t epoch; bool takes; char path[card::kPath]; };
   struct Place {
     int16_t group;                                    // the instrument it moves with, -1 none
     int16_t next;                                     // in its path's chain
@@ -95,7 +114,7 @@ struct Bundles {
   void halt();
 
   // export
-  void begin_export(uint32_t epoch);
+  void begin_export(uint32_t epoch, bool takes);
   int need(const char* path, const uint8_t* sha, uint64_t size, int* at);
   int add_file(int at, int kind);
   void missing(const char* path);
@@ -112,6 +131,29 @@ struct Bundles {
   void changed(const Entry& x);
   void write(uint64_t now);
   void place(uint64_t now);
+  void total();
+  void source(int e, char p[card::kPath], uint32_t* base) const;
+
+  // the patterns, the kits and the songs (bundle_parts.cpp)
+  void settle(uint64_t now);
+  void items(uint64_t now);
+  int item(int kind, int k) const { return item_[kind][k]; }
+  bool room(uint32_t n, uint64_t now);                // io_ has n bytes free; what is in it goes to kExtra first
+  bool extra(const char* name, int kind, const char* format, int ver, uint32_t n);   // n bytes at io_ + in_ are an entry
+  void kits_out(uint64_t now);
+  void patterns_out(uint64_t now);
+  void songs_out(uint64_t now);
+  void takes_out();
+  static Part part_of(const Entry& x, int* what, int* k);
+  static bool song_name(const Entry& x);
+  bool part_text(int e, uint64_t now);                // an entry of the archive whole in io_: false: not yet
+  void look_parts(uint64_t now);
+  void parts_in(uint64_t now);
+  void refused(uint64_t now);
+  void pattern_in(int e, int k, uint64_t now);
+  void song_in(int e, uint64_t now);
+  void again_all();
+
   bool absolute(const char* t, int n, int* at, int end, int* v, int* v_end, bool* folder);
 
   // import
@@ -193,6 +235,19 @@ struct Bundles {
   uint64_t new_bytes_, old_bytes_;
   char warn_[4][120];
   int n_warn_;
+
+  // the parts
+  uint16_t item_[2][128];                             // the box's item of each pattern and kit, kNoItem none
+  uint8_t make_[2][16], src_[kEntries], part_[kEntries];
+  bool asked_, takes_, others_;                       // others_: the takes too that nothing names
+  uint8_t said_;                                      // Play's 'B' 'S' + 1, 0 not yet
+  int asks_n_;
+  uint64_t asked_at_;
+  uint8_t kits_seen_[17];                             // that the bundle has something of, a bit each; 128 the project's
+  uint32_t extra_n_;                                  // kExtra's bytes
+  int n_patterns_, n_kits_, n_songs_, n_inserts_, n_copies_, n_unread_, n_unnamed_, n_locked_;
+  bool tracks_in_;
+  int song_no_;                                       // the number a song's take is tried by, 0 its own name
 
   struct exb_file page_[16];
   Ask asks_[kAsks];

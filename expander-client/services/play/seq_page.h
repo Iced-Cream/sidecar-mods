@@ -3,13 +3,14 @@
 // the keys, the encoders, the questions, NOTE EDIT, the LEDs and what the page shows. It works on the sequencer's own
 // state, so seq.cpp includes it once, at its end; the page itself is drawn elsewhere, from a copy (page.h). Kept close to
 // upstream, as seq.cpp is. What differs:
-//   - Upstream asks the console for PRINT RND and the Pi's touch editor for its undo history; both are here.
+//   - Upstream asks the console for PRINT RND; it is here.
 //   - A pattern still being read takes no edits.
 //   - LATENCY is shown and not turned: it is CLOCK's lead.
 #include "fx/insert.h"
 #include "fx/send_fx.h"
 #include "list_turn.h"
 #include "page.h"
+#include "seq_touch.h"
 #include "ui/page.h"
 
 namespace core {
@@ -66,6 +67,8 @@ struct Ui {
   int ne_del_n = 0;
   uint32_t msg_dur = 2500;             // the transient footer's time
 } ui;
+uint32_t view_gen = 0;          // TRK + TRIG's requests: the touchscreen follows view_track (touch.cpp)
+int view_track = -1;
 // NOTE EDIT's undo: the track before the gesture running and after the last one
 Track ne_pre, ne_after;
 bool ne_after_on = false;
@@ -93,34 +96,10 @@ void ne_cover_outside();
 void start_empty(int r);
 void say(const char* m, uint32_t dur = 2500);   // a footer for dur ms
 
-// ---- the undo history: upstream's pi/ui/seq_touch.cpp's, kept to what the Rytm's keys reach (no redo)
-constexpr int kUndo = 24;       // levels, shared by the tracks
-struct Level {
-  int track, pattern;           // -1 free
-  uint32_t age;
-  Track t;
-};
-Level levels[kUndo];
-uint32_t level_age = 0;
-void undo_clear() {
-  for (Level& l : levels) l.track = -1;
-}
-void undo_save(int r, int pattern, const Track& t) {
-  Level* to = &levels[0];       // a free one, else the oldest
-  for (Level& l : levels)
-    if (to->track >= 0 && (l.track < 0 || l.age < to->age)) to = &l;
-  to->track = r, to->pattern = pattern, to->age = ++level_age;
-  memcpy(&to->t, &t, sizeof t);
-}
-bool undo_take(int r, int pattern, Track& t) {
-  Level* from = nullptr;
-  for (Level& l : levels)
-    if (l.track == r && l.pattern == pattern && (!from || l.age > from->age)) from = &l;
-  if (!from) return false;
-  memcpy(&t, &from->t, sizeof t);
-  from->track = -1;
-  return true;
-}
+// ---- the undo history: upstream's (pi/ui/seq_touch.cpp), one for the Rytm's keys and the touchscreen's
+void undo_clear() { seq_touch::reset(); }
+void undo_save(int r, int pattern, const Track& t) { seq_touch::save_level(r, pattern, t); }
+bool undo_take(int r, int pattern, Track& t) { return seq_touch::undo_level(r, pattern, t); }
 
 // fix1028 review: the poly track's menu, its OFF and RESTORE questions are about a track of one pattern - another
 // pattern (a switch, a load) or the track no poly track now (the console, POLY CONFIG, a Rytm machine) drops them, so
@@ -1643,6 +1622,28 @@ bool note_edit_range(int e, int* lo, int* hi) {
   }
   return n > 0;
 }
+// ---- the touchscreen's edits (touch.cpp)
+void undo_prepare(int r) {   // (seqed=undo / redo: the snapshot ends with it - round 3, NB-1)
+  if (reading()) return;
+  ne_cover_outside();
+  if (r == ne_after_r) ne_after_on = false;
+}
+void level_taken(int r) {
+  if (r == ne_after_r && cur->index == ne_after_p) ne_after_on = false;
+}
+void note_moved(int r, int fi, int fp, int ti, int tp) {
+  if (!ui.ne || r != ui.ne_track || cur->index != ui.ne_pattern || fi < 0 || fi >= kMaxSteps || ti < 0 || ti >= kMaxSteps) return;
+  bool sel = ne_sel_has(fi, fp);
+  if (sel) ne_sel_set(fi, fp, false), ne_sel_set(ti, tp, true);
+  if (fi == ui.ne_idx && fp == ui.ne_pitch) ne_go(ti, tp);
+  ne_bump();
+}
+Pattern& edit_pattern() { return *cur; }
+Track* edit_seq_track(int r, bool create) {   // (its slot is there while it is in the mask, so `create` makes none)
+  (void)create;
+  return in_mask(r) && !reading() ? track_of(*cur, r, false) : nullptr;
+}
+void touched() { mark_dirty(); }
 bool data_wanted() {
   return in_mask(ui_track());
 }
@@ -1751,6 +1752,7 @@ int lock_base(int param) { return base_value(ui_track(), param); }
 
 void view_request(int r) {
   if (r < 0 || r >= kRytmTracks) return;
+  ++view_gen, view_track = r;
   if (!seqmode) ui.track = r;   // (seq mode: its track, the Rytm's selected one: this one)
   ui.view_opened = true, ui.lockpg = -1;
   ui.prompt = in_mask(r) ? 0 : can_seq(r) == 1 ? kPromptMake : kPromptExplain, ui.prompt_track = r;
@@ -1784,6 +1786,10 @@ void page_closed() {
   ne_leave();   // U1
   ui.func = false, ui.push_down = 0, ui.cond_e = -1, ui.tv = kTvNotes, ui.sv = kSvNotes, ui.msg_ms = 0;   // rui1050 (a FUNC
 }                                                                                                        // release lost with the page)
+uint32_t view_requests(int* track) {
+  if (track) *track = view_track;
+  return view_gen;
+}
 bool shown_wanted() { return false; }   // (what page_seq.cpp's entry in upstream's page list asks)
 bool any_tracks() { return mask != 0; }
 bool shown_poly() { return in_mask(ui_track()); }
@@ -1802,7 +1808,7 @@ void seqmode_end(bool view_too) {
 
 // ---- what the sequencer tells the page (declared at seq.cpp's top)
 void page_reset() {
-  ui = Ui{};
+  ui = Ui{}, view_gen = 0, view_track = -1;
   ne_after_on = false, ne_after_r = ne_after_p = -1, ne_deg_key = ne_deg_scale = -1;
   seqmode = we_opened = false, seqmode_track = -1, seqopen_track = -2;
   undo_clear();
@@ -1940,7 +1946,7 @@ bool picture(uint32_t ms, bool all) {
   if (w.play_step != pic_step && (pic_step < 0 || w.play_step < 0 || ms - pic_ms >= kPicPlayheadMs))
     pic_step = w.play_step, pic_pos = w.play_pos, pic_ms = ms;
   w.play_step = pic_step, w.play_pos = pic_step < 0 ? -1 : pic_pos;
-  if (ui.ne) ne_fix();
+  if (ui.ne && !w.prompt) ne_fix();          // (a question hides NOTE EDIT, it does not end it: upstream's page asks nothing of it then)
   const bool locks = w.lock_page >= 0 && w.held >= 0;
   int base[8] = {}, about = w.prompt ? w.prompt_track : w.track;
   for (int e = 0; e < 8 && locks; ++e)
@@ -1958,7 +1964,7 @@ bool picture(uint32_t ms, bool all) {
   if (w.t) memcpy(&p.track, w.t, sizeof p.track);
   sniprintf(p.msg, sizeof p.msg, "%s", w.msg ? w.msg : "");
   p.has_track = w.t != nullptr, p.has_msg = w.msg != nullptr;
-  p.ne = note_edit();
+  p.ne = w.prompt ? NoteEdit{} : note_edit();
   if (p.ne.on) {
     memcpy(p.ne_sel, ui.ne_sel, sizeof p.ne_sel);
     for (int e = 0; e < 5; ++e) p.range[e].on = note_edit_range(e, &p.range[e].lo, &p.range[e].hi);

@@ -3,7 +3,7 @@
 #ifndef SC_ITEMS_H
 #define SC_ITEMS_H
 #include "xb_decl.h"
-#define SC_ITEMS_COUNT 28
+#define SC_ITEMS_COUNT 35
 #define SC_ITEMS_PLAITS 0
 #define SC_ITEMS_JUNO 1
 #define SC_ITEMS_DAISYSP 2
@@ -22,15 +22,22 @@
 #define SC_ITEMS_LIBRARY 15
 #define SC_ITEMS_RECORDER 16
 #define SC_ITEMS_MODULATION 17
-#define SC_ITEMS_U1 18
-#define SC_ITEMS_U2 19
-#define SC_ITEMS_U3 20
-#define SC_ITEMS_U4 21
-#define SC_ITEMS_U5 22
-#define SC_ITEMS_UFX1 23
-#define SC_ITEMS_UFX2 24
-#define SC_ITEMS_UFX3 25
-#define SC_ITEMS_UFX4 26
-#define SC_ITEMS_SIDECAR_PAGE 27
+#define SC_ITEMS_DISPLAY 18
+#define SC_ITEMS_INSERT 19
+#define SC_ITEMS_SEND_FX_INS 20
+#define SC_ITEMS_MASTER 21
+#define SC_ITEMS_MASTER_FX 22
+#define SC_ITEMS_INSERT_AMP 23
+#define SC_ITEMS_MASTER_AMP 24
+#define SC_ITEMS_U1 25
+#define SC_ITEMS_U2 26
+#define SC_ITEMS_U3 27
+#define SC_ITEMS_U4 28
+#define SC_ITEMS_U5 29
+#define SC_ITEMS_UFX1 30
+#define SC_ITEMS_UFX2 31
+#define SC_ITEMS_UFX3 32
+#define SC_ITEMS_UFX4 33
+#define SC_ITEMS_SIDECAR_PAGE 34
 extern struct xb_item sc_items[SC_ITEMS_COUNT];
 #endif

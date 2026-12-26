@@ -1,0 +1,158 @@
+# The INSERT and MASTER pages (mod_pages_oracle.cpp, test_mod_pages.py).
+# Pictures of a voice's view are named voice_: H differs there.
+page INSERT
+show voice_off
+turn 5 1
+show voice_filter
+turn 0 5
+show voice_cut
+turn 0 -60
+show voice_cut_low
+turn 2 40
+show voice_mode
+turn 5 4
+turn 5 4
+show voice_type_2
+turn 1 60
+show voice_type_2_p2
+turn 4 6
+show voice_slot_b
+turn 5 6
+turn 5 6
+turn 5 6
+turn 5 6
+show voice_b_eq
+turn 0 -20
+show voice_b_eq_low
+turn 5 6
+turn 0 30
+show voice_b_comp
+turn 1 10
+show voice_b_comp_rat
+turn 5 6
+show voice_b_delay
+turn 0 -60
+show voice_b_delay_time
+turn 5 6
+show voice_b_trem
+turn 0 50
+show voice_b_trem_rate
+turn 5 6
+show voice_b_ring
+turn 0 9
+show voice_b_ring_freq
+press RIGHT
+show eq_flat
+turn 0 40
+show eq_hpf
+turn 1 40
+show eq_lpf
+turn 2 9
+show eq_low
+turn 2 -30
+show eq_low_centre
+turn 3 -30
+show eq_high
+press DOWN
+show sc_off
+turn 0 6
+show sc_pump
+turn 2 -20
+show sc_pump_dpth
+turn 3 30
+show sc_pump_att
+turn 6 24
+show sc_pump_shap
+turn 7 24
+show sc_pump_thr
+turn 1 6
+show sc_src
+turn 0 6
+show sc_duck
+turn 6 50
+show sc_duck_kbas
+turn 7 50
+show sc_duck_kwid
+press T1
+show sc_mon
+press T1
+show sc_mon_off
+press YES
+show sc_bus_1
+press YES
+show sc_bus_2
+press LEFT
+show eq_bus_2
+turn 3 20
+show eq_bus_2_high
+press LEFT
+turn 4 -6
+show bus_2
+turn 5 6
+show bus_2_filter
+turn 5 -6
+turn 6 -6
+show bus_1
+press NO
+show voice_again
+page MASTER
+show master
+turn 5 6
+show master_filter
+turn 3 40
+show master_filter_drv
+turn 4 6
+turn 5 -6
+show master_2_halo
+turn 0 20
+show master_2_halo_p1
+turn 1 5
+show master_2_halo_p2
+turn 5 -6
+show master_2_cloud
+turn 0 60
+show master_2_cloud_char
+turn 5 -6
+turn 0 40
+show master_2_rings
+turn 5 -6
+turn 0 30
+show master_2_space
+turn 2 60
+show master_2_space_mode
+turn 5 -6
+turn 2 60
+show master_2_comb
+turn 6 30
+show master_2_mix
+turn 5 -6
+show master_2_chorus
+turn 5 -6
+show master_2_sat
+turn 0 60
+show master_2_sat_char
+turn 2 30
+show master_2_sat_tone
+turn 4 6
+show master_3
+press YES
+show master_bypass
+press YES
+press RIGHT
+show master_eq
+turn 0 60
+show master_eq_hpf
+turn 7 -30
+show master_lev
+press DOWN
+show master_sc
+turn 0 6
+show master_sc_pump
+press YES
+show master_sc_m2
+press NO
+show master_back
+page INSERT
+press YES
+turn 5 -6
+show bus_1_off

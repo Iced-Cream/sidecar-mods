@@ -214,7 +214,7 @@ try {
   });
   await check("bundles: the project exported, downloaded, sent back under another name and imported, then deleted", async () => {
     await go("/library/projects");
-    await see("Not in a bundle yet: the project's patterns");
+    await see("Not in a bundle: the INSERT settings");
     await see("None yet");
     const list = page.getByRole("list", { name: "Bundles on the card" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
     await page.getByRole("button", { name: "Export the loaded project" }).click();

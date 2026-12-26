@@ -130,6 +130,9 @@ class Sender {
   // Only the bytes [from, to) are this owner's (kStatus). Unset: all.
   void only(size_t from, size_t to) { from_ = (uint32_t)from, to_ = (uint32_t)to; }
 
+  // Display has another view than this one, or none
+  bool differs(const T& now) const { return !fresh_ || dirty_ || memcmp((const uint8_t*)&now + from_, (const uint8_t*)&sent_ + from_, to_ - from_) != 0; }
+
   bool send(int display, const T& now, int& budget, bool always = false) {
     const uint8_t* n = (const uint8_t*)&now;
     uint8_t* s = (uint8_t*)&sent_;
@@ -143,6 +146,7 @@ class Sender {
       budget -= kHead + 2, at_ = from_, dirty_ = fresh_ = true;
     }
     while (at_ < to_) {
+      while (at_ + 8 <= to_ && memcmp(n + at_, s + at_, 8) == 0) at_ += 8;
       while (at_ < to_ && n[at_] == s[at_]) ++at_;
       if (at_ >= to_) break;
       uint32_t e = at_ + 1, same = 0;                // up to a gap longer than a head, or a full piece

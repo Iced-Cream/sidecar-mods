@@ -15,4 +15,9 @@ extern const pages::Page kPage;
 void begin(pools::Pools* l, card::Index* i, voices::Voices* v, const tables::Tables* t, const inst::Instruments* n);   // the first step
 void step();                                 // each step, whichever page shows
 bool busy();                                 // step() has work now
+bool command(const char* line, bool playing, txt::Out* o);   // "browse=...", "pool=K:assign:...": false: another
+
+// The touchscreen's browser (touch.h): core::srclib's calls (../../upstream/core/lib/srclib.h), and
+void touch_browses(int list);                // the list whose folder it shows, -1 none
+int file_at(int list, int item);             // an item's file in the card's index, -1 none
 }  // namespace lists_page

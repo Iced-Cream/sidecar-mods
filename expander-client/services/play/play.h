@@ -116,6 +116,7 @@ void to_box(const uint8_t* m, int n);           // a stock SysEx for the box's o
 
 // ---- song.cpp: SONG (upstream's song.h has the take, the replay and the undo)
 namespace song {
+struct Take;
 constexpr size_t kBytes = 5u << 20;             // its memory, out of the instance's
 void begin(void* mem);                          // the first step: everything from the start
 void stepped(uint32_t ms);                      // a step begins
@@ -129,11 +130,24 @@ void message(const uint8_t* b, int n);          // the 64's body
 void done(int h, int code, int n);              // EXB_EV_DONE
 void link_lost();
 void tick(uint32_t ms);
+bool recording();                               // a take is being recorded, or its file not whole yet
+void list_again();                              // the takes in the folder changed
 bool idle();                                    // a piece of card work; true: more at once
 uint32_t wake_us();                             // the next step at the latest, 0 nothing runs
 bool command(const char* line, char* out, int cap);   // upstream's console line "song"
 void show();                                    // its page is asked for
+const Take* shown(uint32_t* gen);               // the take recorded or loaded (null: none); *gen is another when it changed
 }  // namespace song
+
+// ---- touch.cpp: the touchscreen's SEQ and SONG pages (Display, ../display/)
+namespace touch {
+void reset();
+bool command(const char* line, char* out, int cap);   // "seqed=...": the SEQ page's edits
+bool from(int inst);                            // Display is that instance
+void message(const uint8_t* d, int n);          // ... and this its message
+void tick(uint32_t ms, bool (*time_left)(uint32_t us));
+uint32_t wake_us();                             // the next step at the latest, 0 nothing is due
+}  // namespace touch
 
 // ---- live.cpp
 namespace live {
@@ -158,6 +172,7 @@ int64_t switch_frame();                      // where the notes of a predicted p
 void rewind();                               // the clock back to the stream's next block, when nothing sounds
 bool behind();                               // frames() is short of the horizon
 bool waiting();                              // the pattern to play is still being read
+bool save_all_now();                         // what is edited, without the usual wait; true: nothing is left to save
 uint16_t pins();                             // the tracks whose notes are Play's
 bool jobs();                                 // one piece of loading or saving; true: more to do
 bool watch();                                // a pinned track's silence is not told yet

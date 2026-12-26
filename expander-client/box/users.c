@@ -15,10 +15,12 @@
  *
  * The messages are listed at the head of services/library/library_svc.cpp. All of this runs in the UI task.
  */
+#include <analog-rytm-mk2/fx.h>
 #include <analog-rytm-mk2/keys.h>
 #include <analog-rytm-mk2/moments.h>
 #include <analog-rytm-mk2/screen.h>
 #include <analog-rytm-mk2/ui.h>
+#include <analog-rytm-mk2/voice.h>                      /* the sample skip */
 #include <std1.h>
 
 #define USR_MACHINES 5
@@ -86,6 +88,8 @@ static int usr_send(const uint8_t *d, int n) {
   return lib.inst != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m));
 }
 
+#include "names.c"
+
 /* --- what Library says -------------------------------------------------------------------------------------------------- */
 
 /* 'U' 'S' slot, state, u16 version, u16 tag, 32 bytes, label, name. 1: it was Library's message */
@@ -94,6 +98,7 @@ static int usr_msg(uint16_t inst, const uint8_t *packed, int len) {
   int n, k, i, ln, nn;
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
+  if (n >= 2 && b[0] == 'I' && b[1] == 'G') { nm_msg(b, n); return 1; }
   if (n < 42 || b[0] != 'U' || b[1] != 'S' || (k = b[2]) >= USR_SLOTS || b[3] > USR_MISSING) return 1;
   ln = b[40];
   if (ln > (int)sizeof usr[k].label.s || 42 + ln > n) return 1;
@@ -413,7 +418,17 @@ static void usr_grant(void) {
   lib.inst = inst;
   usr_again();
 }
-static void usr_closed(int fresh) { if (fresh) lib.inst = XW_NONE14; }
+static void usr_closed(int fresh) { nm.due = 0; if (fresh) lib.inst = XW_NONE14; }
+
+/* core-ar2's skips that change neither the sound nor the screen (its SKIPS.md): the sample player's work for silent voices, the
+   delay's and the sends' while nothing feeds them, and the UI's repeated casts. On from the first tick, and again as each
+   project opens: analoghealth has them as settings kept with the project, off unless ticked, and writes those at ev_project;
+   this comes after it (order 60). Not the voice skip and the two clears, which change the sound a little. */
+void usr_skip(int32_t how);
+void usr_skip(int32_t how) {                            /* ev_project */
+  (void)how;
+  core_sample_skip_want = core_fx_skip_want = core_ui_skip_want = 1;
+}
 
 /* ev_tick */
 void usr_tick(void *ctrl);
@@ -425,6 +440,7 @@ void usr_tick(void *ctrl) {
   if (!lib.init) {                                      /* before the link opens: an item with no hash is not offered */
     for (k = 0; k < USR_SLOTS; k++) usr_item(k)->state = XL_IT_FAILED;
     lib.init = 1;
+    usr_skip(0);
   }
   usr_list();
   if (xl_state(&xb_link) == XL_OPEN) {                  /* a replay names the items itself */
@@ -437,6 +453,7 @@ void usr_tick(void *ctrl) {
     }
     if (lib.get && usr_send(get, 2)) lib.get = 0;
     usp_tick();
+    nm_tick();
   }
   usr_names();
 }

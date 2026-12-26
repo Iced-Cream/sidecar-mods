@@ -2,6 +2,7 @@
 """A sample from the card to a track's way into the Rytm, with everything real but the Rytm: the client mod, Library, BOX POOL,
 the sample machines on expander-runtime's C runtime. Skipped without the host builds (test/Makefile, `live`)."""
 import array
+import ctypes
 import math
 import wave
 
@@ -9,7 +10,7 @@ import pytest
 
 import test_client as tc
 from test_client import CORE, NONE14, blk
-from test_play_live import installed, scale, w, why  # noqa: F401  (it skips the module where there is no runtime)
+from test_play_live import DESC, installed, rtloop, scale, w, why  # noqa: F401  (it skips the module where there is no runtime)
 from test_users_live import LOUD, QUIET, SD, SD_VOICE, asks
 
 POOL = CORE / "services" / "build" / "host" / "boxpool.exb"
@@ -42,6 +43,8 @@ def pool(monkeypatch, tmp_path):
     with wave.open(str(folder / "steps.wav"), "wb") as f:         # sixteen tones, one each of CHOP's slices (no map: 1/16 each)
         f.setparams((1, 2, RATE, 0, "NONE", ""))
         f.writeframes(array.array("h", (round(16000 * math.sin(2 * math.pi * tone(n // SLICE) * n / RATE)) for n in range(16 * SLICE))).tobytes())
+    (folder / "Kits" / "808").mkdir(parents=True)
+    (folder / "Kits" / "808" / "deep.wav").write_bytes((folder / "steps.wav").read_bytes())
     (folder / "keys.sfz").write_text("<region> sample=tone.wav lokey=0 hikey=127 pitch_keycenter=60\n")
     for name, (seconds, hz) in FILES.items():
         with wave.open(str(folder / f"{name}.wav"), "wb") as f:
@@ -239,3 +242,67 @@ def test_multisample_plays_an_instrument_of_the_card(w):
     assert pitch(sounding(plays(w, MSAMP))) == pytest.approx(HZ, rel=0.02), why(w)
     w.sim.run(1500)
     assert pitch(sounding(plays(w, MSAMP, note=72, ms=400))) == pytest.approx(2 * HZ, rel=0.02)
+
+
+def test_chops_editor_has_the_sample_before_the_first_trig(w):
+    """Its page is the same before the track has ever played and after: the slices, and not NO SAMPLE ON SRC."""
+    fill(w, 1, "steps")
+    four(w, CHOP)
+    w.lib.fc_word(SD, 10, 1 << 8)                                 # SRC, turned to A001
+    w.sim.run(1500)
+    for flags in (1, 16):                                         # a push of C, and its release
+        assert w.lib.sc_push(w.lib.sc_src_id(CHOP, 2), 0, 2, flags)
+    w.sim.run(2500)
+    before = w.pic()
+    assert peak(w.pi.heard(0)[SD_VOICE]) < QUIET                  # it has not played
+    plays(w, CHOP, ms=3000)
+    assert w.pic() == before and any(before), why(w)
+
+
+# ---- the card in the Rytm's sample browser (box/browse.c and Library's box_browser)
+def browser(w, folder):
+    """The folder as the Rytm's browser gets it: {name: (its place, its size, the folder it is, or -1)}."""
+    w.lib.sc_drive_entry.restype = ctypes.c_char_p
+    assert w.sim.until(lambda: w.lib.sc_drive_list(folder) >= 0, 5000), why(w)
+    out = {}
+    for i in range(w.lib.sc_drive_list(folder)):
+        size, to = ctypes.c_uint32(), ctypes.c_int()
+        name = w.lib.sc_drive_entry(folder, i, ctypes.byref(size), ctypes.byref(to))
+        out[name.decode()] = (i, size.value, to.value)
+    return out
+
+
+def test_load_to_proj_in_the_rytms_browser_fills_a_row_that_plays(w):
+    top = browser(w, 0)
+    assert list(top) == ["Kits", "high", "long", "steps", "tone"] and top["tone"][1:] == (44 + 2 * RATE, -1)
+    assert w.lib.sc_drive_load(0, top["tone"][0]) == 1
+    w.sim.run(1500)
+    machine(w, DSPS, 1)
+    out = hit(w, 1, 1600)
+    assert loud(out)[SD_VOICE] > LOUD and pitch(out[SD_VOICE]) == pytest.approx(HZ, rel=0.01), why(w)
+
+
+def pi_again(w):
+    """the Pi with its card, started again"""
+    w.link.cut()
+    w.sim.run(20)                                                 # what was under way
+    w.sim._ends.remove(w.pi)
+    w.pi.close()
+    w.sim.run(15_000)                                             # the box notices
+    w.link.mend()
+    w.pi = rtloop.LoopPi(w.sim, 1, ins=len(DESC["in"]), outs=len(DESC["out"]), card=w.card)
+    w.pi.attach(w.link)
+
+
+def test_a_subfolder_open_while_the_pi_starts_again_comes_back_by_itself(w):
+    kits = browser(w, 0)["Kits"][2]
+    deep = browser(w, kits)["808"][2]
+    was = browser(w, deep)
+    assert list(was) == ["deep"] and w.lib.sc_drive_parent(deep) == kits
+    pi_again(w)
+    assert browser(w, deep) == was and w.lib.sc_drive_load(deep, 0) == 0
+    assert w.sim.until(lambda: w.lib.sc_library() == NONE14, 90_000), why(w)
+    assert w.sim.until(lambda: w.lib.sc_drive_load(deep, 0) == 1, 120_000), why(w)      # all the files go over again first, 92 s with MASTER's
+    assert browser(w, deep) == was
+    up = w.lib.sc_drive_parent(deep)
+    assert list(browser(w, up)) == ["808"] and w.lib.sc_drive_parent(up) == 0

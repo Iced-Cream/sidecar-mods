@@ -7,7 +7,8 @@
 #   upstream/engines/  the engine libraries as sidecar-firmware's core/engines/setup_engines.sh makes them (Plaits and
 #                      stmlib, DaisySP, Juno, Sampler, MDKit), from the pinned third-party checkouts its scripts fetch
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
-#   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and remote
+#   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and
+#                      remote; and its pattern editor (seq_touch: Play's), then the port's edit to that
 #   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
 #                      those include with services/display/lv_conf.h (asked of gcc -MM)
 #   upstream/teensy/libraries/RytmPlugins/src/   the user slots' map and resolver, the files listed in RMP below, unchanged
@@ -43,7 +44,7 @@ CORE=(
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h
   sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp ui/page_song.cpp
-  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp ui/page_lfo.cpp ui/page_morph.cpp ui/page_samp.cpp ui/page_auto.cpp ui/page_pool.cpp ui/page_project.cpp ui/page_chop.cpp
+  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp ui/page_lfo.cpp ui/page_morph.cpp ui/page_samp.cpp ui/page_auto.cpp ui/page_pool.cpp ui/page_project.cpp ui/page_chop.cpp ui/page_ins.cpp ui/page_mfx.cpp
   ui/fonts/font3x5.h ui/fonts/font5x7.h ui/fonts/LICENSE
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
   fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt
@@ -102,8 +103,8 @@ for f in "${CORE[@]}"; do
 done
 rm -rf "$DEST/pi" "$DEST/lvgl"
 mkdir -p "$DEST/pi/ui/fonts" "$DEST/lvgl"
-cp "$SF"/pi/ui/*.[ch] "$DEST/pi/ui/"
-(cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h seq_touch.h)
+cp "$SF"/pi/ui/*.[ch] "$SF/pi/ui/seq_touch.cpp" "$DEST/pi/ui/"
+(cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h)
 cp "$SF"/pi/ui/fonts/*.c "$SF/licenses/OFL-Arimo.txt" "$DEST/pi/ui/fonts/"
 "$SF/pi/ui/fetch-lvgl.sh" "$tmp"
 (cd "$tmp/lvgl-src"

@@ -46,11 +46,13 @@ TAPS := recorder
 # the control parts: no reference renders (library: ../tests/pool, ../tests/library, play: ../tests/play, modulation: ../tests/modulation)
 CONTROLS := library play modulation
 SERVICES := $(MACHINES) $(EFFECTS) $(TAPS) $(CONTROLS)
-# Modulation: its two pages are upstream's, shown by LIBRARY's page code with a table of its own
-modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp library/pages.cpp \
+# Modulation: its pages are upstream's, shown by LIBRARY's page code with a table of its own
+modulation_SRC := modulation/modulation_svc.cpp modulation/lfo_page.cpp modulation/morph_page.cpp \
+  modulation/ins_page.cpp modulation/mfx_page.cpp modulation/chains.cpp modulation/captures.cpp modulation/nam_file.cpp modulation/send_labels.cpp library/pages.cpp \
   ../upstream/core/ui/canvas.cpp ../upstream/core/ui/widgets.cpp library/libc.cpp play/libc.cpp
 modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -DPAGES_LIST='"../modulation/page_list.h"' \
   -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+modulation_CSRC := ../upstream/third_party/nam/embedded/namb/namb_reader.c
 modulation_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
 juno_SRC := juno/juno_svc.cpp
@@ -72,23 +74,24 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
-  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/seq_engine.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
-  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp \
-  library/samp_page.cpp library/chop_page.cpp \
+  library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
+  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
-library_FLAGS := -Ilibrary/shim -I../upstream/core -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+library_FLAGS := -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
   seq/xcmd.cpp seq/lockfill.cpp seq/filltargets.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp ui/canvas.cpp ui/widgets.cpp) $(ENG)/Plaits/plaits/resources.cc
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp \
+  $(ENG)/Plaits/plaits/resources.cc
 # (of Plaits' tables only the FM presets' banks are reached: what is not is left out)
-play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
+play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I../upstream/pi/ui -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
   -ffunction-sections -fdata-sections -Wl,--gc-sections
 play_AFLAGS := -mno-outline-atomics   # (page_draw.cpp's exchange in place, not a call to libgcc)
 # C engine sources, compiled as C (upstream's CFLAGS: -std=c99, the same float flags)
@@ -142,7 +145,12 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 	$(HOST_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_HOBJ)
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
-build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp page_samp.cpp page_auto.cpp page_chop.cpp) $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp and samp_engine.cpp include them)
+build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp page_samp.cpp page_auto.cpp page_chop.cpp) ../upstream/core/seq/pattern.cpp play/store.cpp $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp, samp_engine.cpp and seq_engine.cpp include them)
+build/aarch64/library.elf build/host/library.elf: build/gen/table_looks.h $(wildcard ../upstream/pi/ui/*.h)
+build/gen/table_looks.h: library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp ../upstream/core/wavetable/tables.h
+	@mkdir -p build/gen
+	$(HOST_CXX) -O2 -Ilibrary/shim -o build/gen/table_looks library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp -lm
+	build/gen/table_looks > $@
 build/aarch64/modulation.elf build/host/modulation.elf: $(wildcard library/pages.* library/shim/*/*.h ../upstream/core/ui/page_*.cpp ../upstream/pi/ui/*.h)   # (included)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
@@ -212,10 +220,10 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	  $(OV)/runtime/exb_names.c -lm
 
 # The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
-build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h $(LOADER) $(OV)/stamp
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h ../tests/play/views.h $(LOADER) $(OV)/stamp
 	@mkdir -p $(dir $@) $(OV)/runtime
 	cd $(OV) && python3 tools/exb.py write
-	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob \
+	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I../upstream/pi/ui \
 	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 
 # MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
@@ -226,10 +234,11 @@ build/host/run_modulation: ../tests/modulation/run_modulation.c build/aarch64/ru
 	@mkdir -p build/host
 	$(HOST_CC) -O2 $(RUNMOD) -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
 MODREFS ?= /mnt/project-files/wp3.2b/refs
-test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb
+test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build/host/modulation.exb build/host/run_modulation \
+  $(foreach s,sendfx sendfxins insert insertamp insertbus master masteramp masterfx,build/host/$(s).exb)
 	python3 ../tests/modulation/check.py --refs $(MODREFS) --qemu $(QEMU) --build build
 	MODULATION_EXB=$(abspath build/host/modulation.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/modulation ../tests/modulation/test_runtime.py ../tests/modulation/test_captures.py
 
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 FX_REFS ?= /mnt/project-files/sidecar-0.5.3-refs/renders
@@ -242,8 +251,17 @@ test: all build/aarch64/run_service
 	python3 ../tests/refs/check_user_fx.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_trackout.py --qemu $(QEMU) --build build
 
+# SONG's lanes in pieces against upstream's in one go (../tests/play/lanes_check.cpp)
+build/host/lanes_check: ../tests/play/lanes_check.cpp play/song_lanes.h $(wildcard ../upstream/core/song/*)
+	@mkdir -p build/host
+	$(HOST_CXX) -std=c++17 -O2 $(filter -I% -D%,$(play_FLAGS)) -ffunction-sections -Wl,--gc-sections -o $@ $< \
+	  $(addprefix ../upstream/core/song/,replay.cpp model.cpp)
+
 # Play against upstream's sequencer (../tests/play/README.md)
-test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb build/host/lanes_check
+	build/host/lanes_check
+	python3 ../tests/play/check_touch.py
+	python3 ../tests/play/check_touch.py --target aarch64
 	python3 ../tests/play/check_play.py
 	python3 ../tests/play/check_play.py --target aarch64
 	python3 ../tests/play/check_service.py
@@ -255,17 +273,19 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) bui
 	python3 ../tests/play/check_page.py --target aarch64
 
 # Display: its pages beside upstream's (SIDECAR_FIRMWARE: a sidecar-firmware checkout at the commit of
-# ../upstream/UPSTREAM.md), then on the runtime (../tests/display/README.md)
+# ../upstream/UPSTREAM.md), then on the runtime (../tests/display/README.md). Needs an expander-core checkout for BOX POOL
 SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
 TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
   FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
-test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) $(foreach s,play modulation library chop granular wavetable msamp recorder,build/host/$(s).exb)
+	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	+$(TWIN) fetch
 	+$(TWIN) OUT=$(abspath build/host/twin)
 	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
-	DISPLAY_EXB=$(abspath build/host/display.exb) EXPANDER_RUNTIME=c PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py
+	DISPLAY_EXB=$(abspath build/host/display.exb) CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
+	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=128 PYTHONPATH=$(RT)/tests:$(RT) \
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py
 
 .PHONY: all sizes test test-play test-modulation test-display
 
@@ -279,7 +299,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library recorder granular msamp juno fm modulation chop,build/host/$(s).exb)
+test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

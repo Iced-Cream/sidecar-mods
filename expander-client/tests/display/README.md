@@ -37,5 +37,18 @@ The service proper on expander-runtime's C build, over its simulated wire and a 
 up, pages by the mod and by a finger, a key's line to the mod, settings kept on the card, two instances, the screen saver,
 displays of other sizes.
 
-Not checked here: a real display, a real touch panel, times on a Pi, and views sent by the real Play, Modulation and
-Library, which do not send them yet.
+## With the services beside it (`test_services.py`)
+
+The real Play, Modulation and Display on the same runtime: a finger sets a note on the SEQ page and takes it back, the play head moves,
+SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again;
+scenes, their locks and the fader on the MORPH page, the pad on XY.
+
+## With the Library (`test_library_touch.py`)
+
+The real Library, BOX POOL, RECORDER, CHOP, GRANULAR, WAVETABLE and MULTISAMPLE beside Display, with a card: each machine's
+page shows what its track plays, a row picked with a finger is told to the mod, a file goes into the pool from the card's
+browser, a take starts and stops, a preset is added, CHOP's slices are made, deleted and taken back, a project is exported,
+and a Display made again gets every page again. What the pages say was compared with upstream's by reading its code, not by
+running it beside; the pages' drawing is upstream's own (above).
+
+Not checked here: a real display, a real touch panel, and times on a Pi.

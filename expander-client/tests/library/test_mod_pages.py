@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The LFO and MORPH pages on the box's screen (services/modulation/lfo_page.cpp, morph_page.cpp): the keys and turns of
-golden/mod_pages.script, each picture compared with the one 0.5.3's own code drew for them (golden/mod_pages.txt,
-mod_pages_oracle.cpp); and what is the port's own: opening, closing, the LEDs, the targets an LFO has here, the MENU's rows."""
+"""The LFO, MORPH, INSERT and MASTER pages on the box's screen (services/modulation/lfo_page.cpp, morph_page.cpp, ins_page.cpp,
+mfx_page.cpp): the keys and turns of golden/mod_pages.script, fx_pages.script and amp_pages.script, each picture compared with the one 0.5.3's own code
+drew for them (golden/mod_pages.txt, fx_pages.txt, amp_pages.txt, mod_pages_oracle.cpp); and what is the port's own: opening, closing, the LEDs, the targets an LFO has here, the MENU's rows."""
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,10 +10,13 @@ import pytest
 from lib_world import KEYS, MODULATION, NONE, Lib, needs_c
 from test_screen import RYTM, Glass
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "modulation"))
+import nam_files  # noqa: E402
+
 pytestmark = needs_c
 HERE = Path(__file__).with_name("golden")
-GOLDEN = {n: bytes.fromhex(h) for n, h in map(str.split, open(HERE / "mod_pages.txt"))}
-LFO, MORPH = 33, 14
+GOLDEN = {n: bytes.fromhex(h) for f in ("mod_pages.txt", "fx_pages.txt", "amp_pages.txt") for n, h in map(str.split, open(HERE / f))}
+LFO, MORPH, INSERT, MASTER = 33, 14, 35, 36
 BLUE, ORANGE, WHITE, DIM, OFF = 47, 52, 111, 107, 0                # the Rytm's palette
 
 
@@ -45,7 +49,7 @@ class ModPages(Lib):
     def do(self, line):
         what, *a = line.split()
         if what == "page":
-            return self.open({"LFO": LFO, "MORPH": MORPH}[a[0]])
+            return self.open({"LFO": LFO, "MORPH": MORPH, "INSERT": INSERT, "MASTER": MASTER}[a[0]])
         if what == "wait":
             return self.w.run(int(a[0]))
         if what == "track":
@@ -101,6 +105,34 @@ def test_every_picture_is_0_5_3s(x):
     assert not bad
 
 
+def effects(x, script):
+    bad = {}
+    for line in open(HERE / script):
+        if line[0] == "#":
+            continue
+        if not line.startswith("show"):
+            x.do(line)
+            continue
+        name = line.split()[1]
+        left = off(name, x.picture())
+        if name.startswith("voice"):                              # H: a voice's level into a bus, not here yet
+            left = [(c, y) for c, y in left if not (c >= 96 and 41 <= y < 54)]
+        if name == "sc_duck":                                     # its footer there: the oracle has no sound of the Rytm's
+            left = [p for p in left if p[1] < 55]
+        if left:
+            bad[name] = (len(left), left[:6])
+    assert not bad
+
+
+def test_every_picture_of_the_effects_is_0_5_3s(x):
+    effects(x, "fx_pages.script")
+
+
+def test_every_picture_of_amp_is_0_5_3s(tmp_path):
+    nam_files.card(tmp_path / "Expander" / "shared" / "NAM")
+    effects(ModPages(tmp_path), "amp_pages.script")
+
+
 def test_opened_switched_and_closed(x):
     x.open(LFO)
     lfo = x.picture()
@@ -150,7 +182,7 @@ def test_an_lfos_targets_are_those_that_move_something(x):
         if now == seen[-1]:
             break
         seen.append(now)
-    assert len(seen) == 17
+    assert len(seen) == 21                                                 # OFF, the voices, their OUT, FX1, FX2, B1, B2: no insert here
 
 
 def test_it_follows_the_selected_track_and_shows_what_moves(x):

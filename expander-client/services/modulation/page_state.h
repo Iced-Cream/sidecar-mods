@@ -3,7 +3,7 @@
 // own state: upstream core/lfo.cpp's names and the order of its lists, and of core/mod's what the pages call. Included at the
 // end of modulation_svc.cpp, which has the state.
 //
-// Different from upstream: TGT lists only what the port's LFOs move (Mod::moves), so the lists grow with the services. A
+// Different from upstream: TGT lists only what the port's LFOs move (Mod::offers), so the sends are not in it, nor an insert the box has not. A
 // target another way set, by a console line or in a kit, still shows. A voice's P is unused ("-") where its service calls it
 // "P<n>", which is how the services name those the machine has no label for, and on a voice that plays no machine.
 #pragma once
@@ -160,7 +160,7 @@ bool target_step(Settings* s, int d) {
   const int was = at, dir = d < 0 ? -1 : 1;
   for (int n = d < 0 ? -d : d; n > 0; --n) {
     int to = at + dir;
-    while (to > 0 && to < kTRt && !Mod::moves(mod::kind_of(lfo_tid(to, 0)))) to += dir;
+    while (to > 0 && to < kTRt && !it->offers(lfo_tid(to, 0))) to += dir;
     if (to < 0 || to >= kTRt) break;
     at = to;
   }
@@ -216,6 +216,9 @@ const char* label(Tid t, char* b, int cap) {     // "V3:HRM"
   return b;
 }
 float base(Tid t) { return it->base(t); }
+void manual_knob(Tid t) {                        // (a target whose knob is its base: that plays while the edit is held)
+  if (Ent* x = it->at[t] ? &it->e[it->at[t] - 1] : nullptr; x && x->morph) x->held = true;
+}
 bool rp_on() { return it->rytm.on; }
 bool rp_word_active(int track, int word) { return it->rytm.active(track, word); }
 }  // namespace mod
@@ -253,6 +256,18 @@ namespace ui {
 int remote_lfo_track(uint32_t* gen) {
   if (gen) *gen = it->selections;
   return it->selected;
+}
+int remote_selected_track(uint32_t* gen) { return remote_lfo_track(gen); }
+int remote_track_voice(int t) { return kTrackVoice[t]; }
+int remote_track_machine(int t) {                // whether one of Sidecar's plays it: 0x7F none, as upstream's voice byte
+  for (const Group& x : it->g[t])
+    if (x.first >= 0) return 0;
+  return 0x7F;
+}
+int out_route(int v) {                           // TRACK OUT's fourth parameter, 1 + the route
+  for (int t = 0; t < kTracks; ++t)
+    if (const int r = kTrackVoice[t] == v && it->out[t] >= 0 ? exb_param_value(it->out[t], 3) : -1; r > 0) return r - 1;
+  return 0;
 }
 int remote_voice_machine(int) { return -1; }     // (../../upstream/core/ui/page_lfo.cpp's own labels are not used)
 }  // namespace ui

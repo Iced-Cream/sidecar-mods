@@ -108,10 +108,30 @@ def test_the_row_stays_in_its_bank_at_both_ends(lib, m, index):
     assert lib.sc_mach_face(m, 2, 0) == -1
 
 
+@pytest.mark.parametrize("m,first", [(GRANULAR, 10 << 8), (CHOP, 10 << 8), (MSAMP, 0)])
+def test_a_machine_starts_in_bank_a_whatever_the_one_before_left(lib, m, first):
+    lib.sc_set_machine(TRACK, 44)
+    lib.core_param_set(TRACK, 10, 0x3880, 0)                         # PLAITS' knob, with a fraction
+    lib.sc_set_machine(TRACK, SLOTS[m])
+    assert lib.core_param_word(TRACK, 10) == first
+    lib.core_param_set(TRACK, 10, 5 << 8 | 2 << 5, 0)                # and then a turn stays in its bank again
+    assert lib.sc_mach_face(m, 1, 0) == 2 << 5
+
+
 # --- the words ------------------------------------------------------------------------------------------------------------
 
 def second(m):
     return [row[4] << 8 for row in table(TABLES[m][1])]
+
+
+@pytest.mark.parametrize("m", [*TABLES, None])
+def test_a_cleared_sound_has_the_machines_own_sample_words(lib, m):
+    snd = (ctypes.c_uint16 * 76)(*[77 << 8] * 76)
+    lib.mi_fresh(snd, 45)
+    assert set(snd) == {77 << 8}                                     # DSP SAMPLE's are stock's defaults
+    lib.mi_fresh(snd, MIDI if m is None else SLOTS[m])
+    assert list(snd[27:35]) == ([0] * 8 if m is None else second(m))
+    assert set(snd[:27]) | set(snd[35:]) == {77 << 8}
 
 
 @pytest.mark.parametrize("m", TABLES)
@@ -168,6 +188,44 @@ def test_the_row_goes_out_without_the_glide(w, m):  # noqa: F811
     assert got.pop(0) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}
 
 
+def told_src(w, mark=0):  # noqa: F811
+    """each instance that was told a row without a trig, with the row's word"""
+    return [(m.inst, list(m.value)) for m in w.box.of("PARAM", mark) if m.first == 0 and len(m.value) == 1]
+
+
+def test_chop_hears_its_src_before_the_first_trig(w):  # noqa: F811
+    """0.5.3's waveform before the first trig (its test_chop.cpp, test_before_trig)"""
+    w.lib.sc_set_machine(2, SLOTS[CHOP])                             # (which gives the track the machine's first row)
+    w.lib.fc_word(2, 10, 5 << 8 | 2 << 5)                            # row 5 of bank C is in the kit
+    w.sim.run(1000)
+    inst = w.lib.sc_req(2, 5)
+    assert told_src(w) == [(inst, [(5 << 8 | 2 << 5) >> 1])]
+    mark = len(w.box.sent)
+    w.sim.run(2000)
+    assert told_src(w, mark) == []                                   # once
+    w.lib.fc_word(2, 10, 6 << 8)
+    w.sim.run(200)
+    assert told_src(w, mark) == [(inst, [6 << 7])]
+
+
+def test_the_others_hear_theirs_with_the_trig(w):  # noqa: F811
+    for t, m in enumerate((GRANULAR, LIVEIN, MSAMP)):
+        w.lib.fc_word(t, 10, 5 << 8)
+        w.lib.sc_set_machine(t, SLOTS[m])
+    w.sim.run(1000)
+    assert told_src(w) == []
+
+
+def test_a_new_instance_hears_src_again(w):  # noqa: F811
+    w.lib.sc_set_machine(2, SLOTS[CHOP])
+    w.lib.fc_word(2, 10, 5 << 8)
+    w.sim.run(1000)
+    mark = len(w.box.sent)
+    w.lib.sc_told_again()
+    w.sim.run(200)
+    assert told_src(w, mark) == [(w.lib.sc_req(2, 5), [5 << 7])]
+
+
 @pytest.mark.parametrize("m,flag", [(GRANULAR, 0x38), (LIVEIN, 0x78), (CHOP, 0x18), (MSAMP, 0x30)])
 def test_play_is_told_0_5_3s_byte(p, m, flag):  # noqa: F811
     mark = len(p.box.sent)
@@ -177,12 +235,12 @@ def test_play_is_told_0_5_3s_byte(p, m, flag):  # noqa: F811
 
 # --- what they hear ---------------------------------------------------------------------------------------------------------
 
-IN_ROUTE = REC_ROUTE + 51                                # after the recorder's
+IN_ROUTE = 207                               # after the INSERTs' own (test_inserts.py)
 CHANNELS = [10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]       # ports 0 up: AUDIO IN L R, MAIN L R, the eight voices
 
 
 def heard(w):  # noqa: F811
-    return {r[1] - IN_ROUTE: v[:3] for r, v in w.port.sess.routes.items() if r[0] == 0 and r[1] >= IN_ROUTE}
+    return {r[1] - IN_ROUTE: v[:3] for r, v in w.port.sess.routes.items() if r[0] == 0 and IN_ROUTE <= r[1] < IN_ROUTE + 144}
 
 
 @pytest.mark.parametrize("m,ports", [(GRANULAR, 12), (LIVEIN, 2)])

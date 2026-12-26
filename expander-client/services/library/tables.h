@@ -37,6 +37,8 @@ struct Slot {
   uint16_t frames;
   uint64_t used;                           // when a voice last asked for it
   uint8_t sha[32];
+  const float* mem;                        // the frames, while it is ready
+  uint64_t made;                           // when it was
   char path[pools::kPath];                 // empty: nothing
 };
 struct Voice {
@@ -72,6 +74,7 @@ struct Tables {
   void step(uint64_t now);
   uint32_t due(uint64_t now) const;        // as pools::Pools::due
   int users(int code) const;               // the voices that have the row as their A (upstream's count)
+  bool failed(int code) const { return bad[code / 32] >> (code % 32) & 1; }
   int resident(int code) const;            // the slot that has the row's table, -1 none
   void moved(int code);                    // the row has another entry now, or its file is there again
   void files_came();                       // a file that made no table may be another now

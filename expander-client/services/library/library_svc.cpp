@@ -16,7 +16,7 @@
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
-// Not here yet: a bundle's patterns, kits and songs.
+// The card in the Rytm's own sample browser, and LOAD TO PROJ there: box_browser.h.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
 // pool_slot, bank * 127 + 1..127, 0 none; a code is bank * 128 + row):
@@ -54,9 +54,13 @@
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
-//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor
+//   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
+//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
+//   to and from the mod, for a project bundle (bundles.h): 'I' 'G' and 'I' 'N', which item each pattern and kit is
+//   to Play: 'B' 'S'               save what is edited now -> 'B' 'S' bits: 1 not all saved yet, 2 a song take is being recorded
+//   to Play and Modulation: 'B' 'R'   the project's records and songs changed: read them again
 //   to and from RECORDER, request 30: 'R' 'C' and the others in ../common/rec_msg.h
 //   from a voice:
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
@@ -121,10 +125,13 @@
 //                                command's result too
 //   the commands "samp=..."      the sampler; the same
 //   POST /time                   the browser's clock, for the takes' names: the Expander has none
+//   60 01 <text>             from Display: a console line, as a command above; the views it wants go to it (touch.h)
 //   the page's status, unasked   its members "rec", "play" and "samp", twice a second at most
 #include "exb_desc.h"
 
+#include "../common/display_feed.h"
 #include "autosamp.h"
+#include "box_browser.h"
 #include "bundles.h"
 #include "chop_page.h"
 #include "files_page.h"
@@ -150,6 +157,7 @@
 #include "status_page.h"
 #include "tables.h"
 #include "text.h"
+#include "touch.h"
 #include "user_slots.h"
 #include "voices.h"
 
@@ -178,6 +186,7 @@ struct Library {
   recorder::Recorder rec;         // the recorder and its takes
   sampler::Sampler samp;           // the sampler
   autosamp::Auto asamp;            // the auto sampler
+  box_browser::Browser browse;    // the card in the Rytm's browser
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
   uint32_t untold;                 // the lists that changed since Play was told
@@ -201,7 +210,9 @@ struct Library {
   void take(const uint8_t* d, uint32_t n) { txt::copy(line, sizeof line, (const char*)d, n); }
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
-    if (chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n)) return;
+    if (n >= 3 && d[0] == dpy::kLine && d[1] == 1 && who != kFromMod) return touched(d + 2, n - 2);
+    if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
+    if (touch::msg(who, d, n) || chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
@@ -209,7 +220,7 @@ struct Library {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
-      int r = lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
+      int r = lists_page::command(line, playing(), &o) || lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
       if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
@@ -229,6 +240,29 @@ struct Library {
       put14(m + 5, row < 0 ? 0x3FFF : (uint32_t)row);
       answer(who, m, k);
     }
+  }
+  // A console line of the web page's or the touchscreen's, whose answers go to the log. 0 not one of the Library's, 1 done, in o,
+  // 2 its answer comes later, -1 refused
+  int run(txt::Out* o) {
+    if (lists_page::command(line, playing(), o) || lists.command(line, playing(), o) || lib(o)) return 1;
+    int r = pre.command(line, 0, true, o);
+    if (!r) r = cut.command(line, 0, true, o);
+    if (!r) r = um.command(line, o);
+    if (!r) r = rec.command(line, o);
+    return r ? r : sampled(o);
+  }
+  void log(txt::Out* o) {                    // cut in the middle: the page looks at both ends
+    if (o->n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o->n - 56, 57);
+    exb_log(text);
+  }
+  void touched(const uint8_t* d, uint32_t n) {   // a key on the touchscreen
+    take(d, n);
+    if (!touch::line(line, sizeof line)) return;
+    txt::Out o(text, sizeof text);
+    const int r = run(&o);
+    if (r < 0) touch::refused(line, text);
+    if (r == 1 || r < 0) log(&o);
+    if (!r) exb_log("LIBRARY: the touchscreen's key has no use here yet");
   }
   void names(uint16_t who, int l, int from) {
     uint8_t m[kNames] = {'P', 'N', (uint8_t)l};
@@ -257,18 +291,10 @@ struct Library {
     if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
     take((const uint8_t*)m.text, (uint32_t)m.n);
     txt::Out o(text, sizeof text);
-    if (!lists.command(line, playing(), &o) && !lib(&o)) {
-      int r = pre.command(line, 0, true, &o);
-      if (!r) r = cut.command(line, 0, true, &o);
-      int u = r ? 0 : um.command(line, &o);
-      if (!r && !u) u = rec.command(line, &o);
-      if (!r && !u) u = sampled(&o);
-      if (u < 0) return exb_log(text), (void)web.result(m, 409, text);
-      if (u) r = 1;
-      if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
-    }
-    if (o.n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o.n - 56, 57);
-    exb_log(text);   // (cut in the middle: the page looks at both ends)
+    const int r = run(&o);
+    if (r < 0) return exb_log(text), (void)web.result(m, 409, text);
+    if (r != 1) return (void)web.result(m, r ? 200 : 400, r ? "" : "not a command of the Library's");
+    log(&o);
     web.result(m, 200, "");
   }
   int sampled(txt::Out* o) {
@@ -333,6 +359,7 @@ struct Library {
       stepped = true;
       pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
+      touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
     }
     vs.start();
     bool wake = false;
@@ -357,7 +384,7 @@ struct Library {
         um.reload();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -381,11 +408,13 @@ struct Library {
     pages::step(now);
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
+    touch::step(now, playing());
     samp.step(now, playing());
     asamp.step(now, s->frame, playing());
     if (samp.take_changed() | asamp.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
+    browse.step(now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
     web.pump();
@@ -413,6 +442,10 @@ struct Library {
     if (y < at) at = y;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
+    const uint32_t z = touch::due(now);
+    if (z < at) at = z;
+    const uint32_t r = browse.due(now);
+    if (r < at) at = r;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
     if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
@@ -473,6 +506,7 @@ void* make(const struct exb_make*) {
   x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
+  x->browse.init(&x->idx, &x->lists, &x->pre);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));

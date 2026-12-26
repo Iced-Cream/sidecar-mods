@@ -31,6 +31,7 @@ constexpr Route kRoutes[] = {
     {"browse", req::kLibrary},   {"preset", req::kLibrary},  {"bundle", req::kLibrary},
     {"chop", req::kLibrary},     {"sedit", req::kLibrary},   {"rec", req::kLibrary},
     {"play", req::kLibrary},     {"loop", req::kLibrary},
+    {"gr", req::kLibrary},       {"wt", req::kLibrary},      {"msamp", req::kLibrary},
 };
 int owner(const char* line) {
   const char* e = strchr(line, '=');

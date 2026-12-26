@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
 FREE, TRIG, PLAY = range(3)
-V, FX, SND, INS, OUT = 1, 2, 3, 4, 7
+V, FX, SND, INS, MFX, OUT = 1, 2, 3, 4, 6, 7
 RYTM, RS, RA, RFX = 11, 12, 13, 14
 SEQ, ARP = 8, 9
 KIT_EMPTY = 7
@@ -183,6 +183,79 @@ def scenarios():
     s.at(1500).knob(4, 0, 33).hold(tid(OUT, 4, 0), 33 << 7).knob(0, 0, 70).hold(tid(OUT, 0, 0), 70 << 7)   # edits by hand
     s.at(1700).fader(9000, 1).at(1900).ab(-1, -1).at(2100).tgt(0, 0).tgt(1, 0).at(2400)
 
+    def effects(s, knob):                         # every knob of the effects: the scenario starts with them
+        for i in range(2):
+            for k in range(4):
+                s.effect(i, k, knob())
+            s.bw(i, knob() // 2, knob())
+        for c in range(13):
+            for p in range(18):
+                if not (c in (8, 9) and p in (8, 9)) and not (c == 11 and 8 <= p < 12):
+                    s.chain(c, p, knob())
+        for p in range(11):
+            s.mfx(p, knob())
+        return s
+    each = [tid(FX, i, k) for i in range(2) for k in range(4)] + [tid(MFX, 0, p) for p in range(11)]
+    each += [tid(INS, c, p) for c in range(13) for p in range(18) if not (c == 11 and 8 <= p < 12)]
+
+    # every target of the effects in turn: a slow LFO on it, wide enough to meet both ends, and turned off
+    s = out["fx_each"] = S(20)
+    effects(s.at(1), lambda: s.r.randrange(30, 98))
+    for n, t in enumerate(each):
+        s.at(30 + 12 * n).lfo(n % 26, t, (SINE, TRI, SAWUP, SQR)[n % 4], 100 + n % 20, s.r.choice([-64, -40, 35, 63]))
+    s.at(30 + 12 * len(each))
+    for i in range(26):
+        s.tgt(i, 0)
+    s.at(s.t + 60)
+
+    # all kinds at once: LFOs (two on one), knobs turned under them, MORPH with both sides, one, and held edits
+    s = out["fx_mix"] = S(21)
+    effects(s.at(1), lambda: s.r.randrange(128))
+    some = s.r.sample(each, 30) + [tid(INS, 8, 8), tid(INS, 8, 9), tid(INS, 9, 8), tid(INS, 9, 9), tid(FX, 0, 0), tid(FX, 1, 3)]
+    for i, t in enumerate(some[-20:] + [some[-1], some[-3]]):
+        s.at(30 + i).lfo(i, t, s.r.randrange(7), s.r.randrange(60, 120), s.r.randrange(-64, 64))
+    for n, t in enumerate(some):
+        s.at(60 + n)
+        if n % 4 != 3:
+            s.lock(0, t, s.r.randrange(16384))
+        if n % 4 != 2:
+            s.lock(1, t, s.r.randrange(16384))
+    s.at(200).ab(0, 1)
+
+    def turn():
+        what = s.r.randrange(4)
+        if what == 0:
+            s.effect(s.r.randrange(2), s.r.randrange(4), s.r.randrange(128))
+        elif what == 1:
+            s.bw(s.r.randrange(2), s.r.randrange(128), s.r.randrange(128))
+        elif what == 2:
+            s.mfx(s.r.randrange(11), s.r.randrange(128))
+        else:
+            c, p = s.r.randrange(13), s.r.randrange(18)
+            s.chain(c, 0 if c in (8, 9, 11) and 8 <= p < 12 else p, s.r.randrange(128))
+    for t in range(210, 2600, 17):
+        s.at(t)
+        turn()
+        if t % 3 == 0:
+            s.fader(s.r.choice([0, 16383, s.r.randrange(16384)]), s.r.choice([1, 1, 2]))
+        if t % 5 == 0:                            # an edit by hand: the knob, and the word that it was
+            v = s.r.randrange(128)
+            s.effect(1, 3, v).hold(tid(FX, 1, 3), v << 7).mfx(0, v).hold(tid(MFX, 0, 0), v << 7).bw(0, v // 2, 40).hold(tid(INS, 8, 8), v // 2 << 7)
+    s.at(2600).ab(-1, -1).at(2900)
+
+    # an LFO on TRIG aimed at a send FX starts again with a note of any track of the Rytm, or of Sidecar's; an insert's never
+    s = out["fx_trig"] = S(22)
+    effects(s.at(1), lambda: 64)
+    for v in range(8):
+        s.rep(v)
+    s.at(30).lfo(0, tid(FX, 0, 0), SAWUP, 70, 60, 0, TRIG).lfo(1, tid(FX, 1, 2), SH, 60, 63, 0, TRIG)
+    s.lfo(2, tid(INS, 8, 0), SAWUP, 70, 60, 0, TRIG).lfo(3, tid(INS, 0, 0), SAWDN, 75, 60, 0, TRIG).lfo(4, tid(MFX, 0, 0), TRI, 70, 60, 0, TRIG)
+    s.lfo(5, tid(FX, 0, 1), SAWUP, 70, 60, 0, FREE)
+    for k in range(20):
+        s.at(211 + 131 * k)
+        s.note(s.r.randrange(12)) if k % 3 else s.rep(s.r.randrange(8), trig=1)
+    s.at(3000)
+
     # controllers: a target's offset (alone, two on one, over an LFO), 14 bits, scenes A and B, the fader and who has it
     s = out["learn"] = S(15)
     s.at(1).rep(0).rep(1).lock(0, tid(V, 0, 2), 2000).lock(1, tid(V, 0, 2), 14000).lock(2, tid(V, 1, 3), 9000)
@@ -228,6 +301,32 @@ def scenarios():
                 "pos:1", "pos:a:b", "hold:2", "clear:x:0", "nope", "", "up:1"):
         s.line("xy=" + bad)
     s.at(2900).line("xy=set:x:1:RYTM:PERF3:-40").line("xy=set:y:3:MFX:LEV:9").line("xy").at(3000).view(0).at(3100)
+
+    stock = (0, 2, 4, 27, 6, 8, 127, 9, 10, 11, 12, 14)
+    # the touchscreen's MORPH page: what it shows and every line its keys say, right and wrong
+    s = out["scene_lines"] = S(20)
+    s.at(1).kit(2).rep(0).rep(1).rep(2).rytm(1, *stock).mwant(0).line("scene").at(60).mview()
+    names = [f"V{v}:P{p}" for v in (1, 2, 3, 8) for p in (3, 2, 5, 16)] + ["S3:F1", "X4:B2", "MFX:LEV",
+             "MFX:B3B", "O2:PAN", "T3:SPD", "T3:SWG", "T12:RLOW", "R1:MODE", "R4:GATE", "LOOP:BAL", "RT1:FRQ", "RT8:VM1", "RT2:MUL", "RT4:P8", "RT12:WAV", "RFX:TIM", "RFX:SEQ"]
+    for k, name in enumerate(names):
+        s.at(70 + 10 * k).line(f"scene=lock:1:{name}:{s.r.choice([0, 127, 64, '50.5', '127.99', '0.004', s.r.randrange(128)])}")
+    for name in ("FX1:P2", "FX2:P5", "I2:A3", "B3:S1", "M1:E4", "RT7:P1"):     # (not shown: here they go by number)
+        s.line(f"scene=lock:2:{name}:5")
+    s.line("scene").at(600).mview().mwant(9).at(700).mview().mwant(30).at(800).mview().mwant(200).at(900).mview().mwant(0)
+    s.line("scene=lock:1:v1:p3:3").line("scene=unlock:1:V1:P2").line("scene=unlock:1:V1:P2").line("scene=copy:1:12").line("scene=ab:1:12")
+    s.at(1000).line("scene=fader:9000").at(1010).line("scene").at(1100).mview().line("scene=sel:12").fader(100, 1).at(1160).mview()
+    s.line("scene=qperf:off").line("scene=qperf:always").line("scene=clear:12").line("scene=sel:3").line("scene=ab:0:3").at(1300).mview()
+    for n in range(64):
+        s.at(1310 + n).line(f"scene=lock:3:V{1 + n % 8}:P{2 + n // 8}:{n * 2}")
+    s.at(1400).line("scene=lock:3:FX1:P2:1").line("scene=lock:3:V1:P1:1").mwant(50).at(1500).mview()
+    for bad in ("ab:13:1", "ab:1", "ab:1:2:3", "lock:1:ZZ1:Q:3", "fader:20000", "fader:-1", "fader:", "lock:1:V1:P1:200", "lock:1:V1:P1:128",
+                "lock:0:V1:P1:2", "lock:1:V1:P1", "lock:1:V1:P1:5.", "lock:1:V1:P1:x", "lock:2:RYTM:SCN:5", "lock:2:RYTM:PERF1:300", "sel:0", "sel:3:",
+                "sel:13", "nope", "", "qperf:on", "unlock:3:V1", "copy:1:13", "clear:", ":", "lock:1:V1:P1:3:4"):
+        s.line("scene=" + bad)
+    for n in range(1, 13):
+        s.at(1500 + 10 * n).line(f"scene=copy:3:{n}")
+    s.at(1700).rytm(0, *stock[:6], 3, 127, *stock[8:]).line("scene=sel:1").line("scene=clear:1").line("scene=lock:1:RT8:VM1:4").line("scene=lock:1:RT2:MUL:4")
+    s.line("scene=lock:1:RT1:VM4:4").line("scene=lock:1:RT7:SYN8:4").mwant(0).at(1800).mview().line("scene=ab:0:0").at(1900)
 
     # the pad's slots go with the kit; a finger on it when the kit changes is let go, and ignored until it lifts
     s = out["xy_kits"] = S(17)
@@ -349,6 +448,42 @@ def compare_out(scenario, ref, got):
                if abs(a[ms][v][k] - b[ms][v][k]) > 64 + 2]
 
 
+def compare_effects(scenario, ref, got):
+    """The effects' knobs after each millisecond's tick, in whole steps: the comparisons, those a step apart, those further. A
+    step apart is what the two round differently: MORPH with one side locked (0.5.3 rounds its sum, the runtime the base's
+    share and the service the rest), and a wave that is at half a step in floating point. A
+    wave's own jump may be a millisecond apart, a few times."""
+    def by_ms(lines):
+        now, at, out = {}, {}, []
+        for w in (x.split() for x in lines if x.startswith(("fx ", "ins ", "mfx "))):
+            at.setdefault(int(w[1]), {})[w[0], int(w[2])] = [int(v) for v in w[3:]]
+        for ms in range(scenario.t):
+            now.update(at.get(ms, {}))
+            out.append(dict(now))
+        return out
+    a, b = by_ms(ref), by_ms(got)
+    n, near, far, edges = 0, 0, [], 0
+    for ms in range(30, scenario.t):              # (every knob of every effect set at once is 25 steps' worth to send)
+        if a[ms].keys() != b[ms].keys():
+            far.append((ms, "rows", sorted(a[ms].keys() ^ b[ms].keys())))
+            continue
+        for key, x in a[ms].items():
+            y = b[ms][key]
+            n += len(x)
+            if x == y:
+                continue
+            for k, (u, v) in enumerate(zip(x, y)):
+                near += abs(u - v) == 1
+                if abs(u - v) > 1:
+                    beside = [a[m][key][k] for m in (ms - 1, ms + 1) if m < scenario.t]
+                    edges += min(abs(v - w) for w in beside) <= 1
+                    if min(abs(v - w) for w in beside) > 1:
+                        far.append((ms, key, k, u, v))
+    if edges > 5:
+        far.append((edges, "edges a millisecond apart"))
+    return n, near, far
+
+
 def compare_words(ref, got):
     """What the console answered, the XY page showed and the Rytm was sent, word for word and in the same millisecond. The service lists many routes in more than one
     message, "learn, 6: ..." the ones after the first. The records of one message to the Rytm may stand in another order."""
@@ -359,11 +494,11 @@ def compare_words(ref, got):
     a, b = [], []
     for lines, out in ((ref, a), (got, b)):
         for x in lines:
-            if x.startswith("line ") and x.split(" ", 2)[2].startswith("learn, "):
+            if x.startswith("line ") and x.split(" ", 2)[2].startswith(("learn, ", "scene, ")):
                 out[-1] += x.split(" ", 2)[2][5:]
             elif x.startswith("rytm "):
                 out.append(in_order(x))
-            elif x.startswith(("line ", "view ")):
+            elif x.startswith(("line ", "view ", "mview ")):
                 out.append(x)
     n = max(len(a), len(b))
     return [(x, y) for x, y in zip(a + ["nothing"] * (n - len(a)), b + ["nothing"] * (n - len(b))) if x != y]
@@ -399,9 +534,10 @@ def main():
     ap.add_argument("--build", type=Path, default=HERE / "../../services/build")
     ap.add_argument("--qemu", default="qemu-aarch64-static")
     ap.add_argument("--host", action="store_true", help="the host build of the service, not the expander's")
+    ap.add_argument("--only", metavar="WORD", help="the scenarios whose name begins so, and none of the service's own ways")
     ap.add_argument("--record", type=Path, metavar="TRACE")
     a = ap.parse_args()
-    all_ = scenarios()
+    all_ = {k: s for k, s in scenarios().items() if k.startswith(a.only or "")}
     if a.record:
         a.refs.mkdir(parents=True, exist_ok=True)
 
@@ -409,7 +545,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "rytm "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "rytm ", "fx ", "ins ", "mfx "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -435,18 +571,23 @@ def main():
         r = play(name, s.text(lists))
         _, got, got_out = read(r.stdout)
         return name, (compare(name, s, ref, got), report_moments(s, ref, got), compare_out(s, ref_out, got_out), r.stderr.strip().splitlines()[-1],
-                      compare_words(ref_out, got_out))
+                      compare_words(ref_out, got_out), compare_effects(s, ref_out, got_out))
     with ThreadPoolExecutor(4) as ex:
         for name, x in ex.map(one, all_):
             if x is None:
                 failed += 1
                 print(f"FAIL {name}: the reference is of another scenario, record it again")
                 continue
-            (n, worst, bad), (moments, sooner, late), (outs, far), stats, words = x
+            (n, worst, bad), (moments, sooner, late), (outs, far), stats, words, (fx_n, fx_near, fx_far) = x
             ok = not bad and not late and not far and (name != "out" or outs > 500)
+            ok = ok and not fx_far and bool(fx_n) == name.startswith("fx_")
             failed += not ok
             print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} values, worst {worst / 128:.4f} steps off, "
                   f"{moments} reports ({sooner} on the new base sooner); {stats}")
+            if fx_n:
+                print(f"     the effects: {fx_n} values, {fx_near} a step apart")
+            for b in fx_far[:8]:
+                print("    ", *b)
             for b in bad[:6]:
                 print("     ms %d V%d:P%d 0.5.3 %.1f service %.1f" % b)
             for b in far[:12]:
@@ -456,7 +597,7 @@ def main():
                 print("FAIL     0.5.3   %s\n         service %s" % b)
             for b in late[:3]:
                 print("     at the report", b)
-    failed += own_ways(play)
+    failed += 0 if a.only else own_ways(play)
     print("ALL PASS" if not failed else f"{failed} FAILED")
     return failed != 0
 
@@ -558,6 +699,26 @@ def own_ways(play):
     # a kit with none of its own starts from the project's
     s = held(S()).at(50).kit(4).at(100).text()
     check("a kit without its own takes the project's", last(play("inherit", s), 2)[2] == 1280)
+
+    # the effects' settings (effect_feed.h): FILTER on V1's slot A, V1 pumped by the Rytm's track 3, SPACE on bus 1's slot B, the master's
+    # slot 1 and its LEV. They are the kit's; what the client mod is to ask for and to route goes with them
+    sets = lambda *t: ("IS".encode() + bytes(x for one in t for x in one)).hex()   # noqa: E731
+    mine = [(0, 0, 1), (0, 1, 33), (0, 16, 1), (0, 17, 2), (8, 6, 13), (11, 0, 1), (13, 2, 90)]
+    said_fx = lambda r, w: [(int(x[1]), bytes(int(y, 16) for y in x[2:])) for x in (y.split() for y in r.stdout.splitlines()   # noqa: E731
+                                                                                    if y.startswith("effects ")) if int(x[3], 16) == ord(w)]
+    s = S().at(1).effect(0, 0, 0).at(5).say(sets(*mine)).at(50).kit(4).at(100).kit(2).at(150).project().at(200).back().kit(2).at(250)
+    r = play("fx_kits", S().at(0).kit(2).text().replace("0 end\n", "") + s.text())
+    needs = said_fx(r, "N")
+    want = bytes([1, *[0] * 7, 3, 0, 0, 1, 0] + [3] + [0] * 12 + [0])
+    check("a kit's effects come back with it", [m[2:] for _, m in needs if len(m) == 29][-1] == want, needs)
+    check("another kit has none", any(50 <= t < 100 and not any(m[2:]) for t, m in needs) and any(150 <= t < 200 and not any(m[2:]) for t, m in needs))
+    s = S().at(1).effect(0, 0, 0).at(5).say(sets(*mine)).at(20).note(2).at(30).note(3).at(40).say(b"IN\0".hex()).at(60)
+    r = play("fx_pump", s.text())
+    trigs = [tuple(map(int, x.split()[1:])) for x in r.stdout.splitlines() if x.startswith("trig ")]
+    check("a PUMP starts with its source's notes", len(trigs) == 1 and trigs[0][0] == 20 and trigs[0][2] == 0, trigs)
+    check("the mod is told all again", len([1 for t, _ in said_fx(r, "N") if t >= 40]) == 1)
+    r = play("fx_filter", S().at(1).effect(0, 0, 0).at(5).say(b"IB\0\1\0\0\x7f".hex()).say(sets((8, 12, 40))).at(50).text())
+    check("a bus's HPF is the kit's BASE", [m[2:5] for _, m in said_fx(r, "B")][-1] == bytes([0, 40, 127]), said_fx(r, "B"))
 
     # nothing to do: not called
     r = play("idle", S().at(1).rep(0).at(2000).text())

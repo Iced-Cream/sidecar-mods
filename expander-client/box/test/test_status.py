@@ -180,7 +180,7 @@ def test_a_push_on_chops_src_page_opens_its_editor(r, track):  # noqa: F811
     mark = len(r.box.sent)
     assert push(r, 0) == [0, 0, 0]                           # SLC's neighbour SRC keeps its list
     assert r.lib.sc_push(300, 0, 3, PRESS) == 0              # another page's knob
-    for held in (1, 2, 3):                                   # a trig or a pad held: stock clears the lock
+    for held in (1, 2, 3):                                   # a trig, a scene's or performance's pad held: stock clears the lock
         assert not r.lib.sc_push_held(r.lib.sc_src_id(49, 3), 3, held)
     assert to_library(r, b"PO", mark) == []
 
@@ -209,6 +209,13 @@ def test_without_a_library_the_push_is_stocks(w):  # noqa: F811
         if w.lib.sc_library() == NONE14:
             break
     assert w.lib.sc_library() == NONE14 and push(w, 3) == [0, 0, 0]
+
+
+def test_a_row_picked_on_the_touchscreen_is_the_knobs(r):  # noqa: F811
+    src(r, 3, GRANULAR)
+    n = r.lib.fc_sets()
+    lib(r, *b"PW", 3, 0, 1 << 4, 5)                               # row B005 of SAMPLES
+    assert r.lib.fc_sets() == n + 1 and r.lib.fc_last_set(0) == 3 and r.lib.fc_last_set(2) == (5 << 7 | 1 << 4) << 1
 
 
 def test_rset_turns_the_knob_of_a_chop_track_only(r):  # noqa: F811

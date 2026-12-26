@@ -22,3 +22,8 @@ $(B)/mod_pages_oracle: $(POOLS_TESTS)mod_pages_oracle.cpp $(CORE_OBJ) $(B)/liben
 # and CHOP's editor's (test_chop_page.py):  ... build/chop_page_oracle
 $(B)/chop_page_oracle: $(POOLS_TESTS)chop_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and the check of a bundle's texts (check_texts.cpp), which reads four of its sources in:  SERVICES=...  build/check_texts
+TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o seq/seq.o),$(CORE_OBJ))
+$(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(wildcard $(SERVICES)/library/kit_texts.*) $(TEXTS_OBJ) $(B)/libengines.a
+	$(CXX) -std=c++17 -O1 -g -fsanitize=address -I$(SERVICES)/common -I. -c -o $(B)/kit_texts.o $(SERVICES)/library/kit_texts.cpp
+	$(CXX) $(CXXFLAGS) -w -fsanitize=address -o $@ $< $(B)/kit_texts.o $(TEXTS_OBJ) $(B)/libengines.a

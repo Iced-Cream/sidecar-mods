@@ -278,6 +278,21 @@ int Presets::add(int kind, int folder, int row, int to, bool force, bool* there)
     default: return kNo;
   }
 }
+int Presets::load(int folder, int row, txt::Out* o) {
+  const int kind = card.f[folder].kind;
+  const Lists::List& x = lists.l[kind];
+  if (x.locked) return o->raw("the project's list is not changed: ").raw(x.locked), 1;
+  bool there = false, spare = false;
+  int s = add(kind, folder, row, -1, false, &there);
+  if (s == kReading || s == kBusy) return s == kReading ? 0 : -1;
+  if (s == kFull && kind == kJuno) {
+    for (int k = x.n - 1; k >= 0 && !spare; --k)
+      if (k < kFactory && x.row[k].used && !memcmp(x.row[k].b, juno::kPatches[k].b, kJunoBytes)) s = add(kind, folder, row, k, true, &there), spare = true;
+  }
+  record(kind, s, there, spare);
+  return result_text(o), 1;
+}
+int Presets::load_end(txt::Out* o) { return fetch.on && fetch.add ? 0 : (result_text(o), 1); }
 void Presets::record(int kind, int slot, bool there, bool forced) { res = {res.seq + 1, kind, slot, there, forced}; }
 void Presets::result_text(txt::Out* o) const {
   if (!res.seq) return;
@@ -480,6 +495,43 @@ void Presets::write_presets(web::Page* web) {
   result_text(&out);
   out.raw("\"}}");
   answered(web);
+}
+
+// ---- the touchscreen's page: upstream's pi/engine/preset_pi.cpp Fill and preset_index.cpp view()
+void Presets::view(sidecar_preset_view_t* v, int kind, int folder, int first) const {
+  const CardIndex& c = card;
+  memset(v, 0, sizeof *v);
+  v->kind = kind = kind ? kFm : kJuno, v->folder = folder, v->first = first, v->up = -1;
+  v->count[0] = lists.rows(kJuno), v->count[1] = lists.rows(kFm);
+  v->msg_seq = res.seq;
+  txt::Out said(v->msg, sizeof v->msg);
+  result_text(&said);
+  if (first < 0 || (folder >= 0 && (!c.ready || folder >= c.nf))) return;
+  v->ready = 1, v->igen = c.gen;
+  if (folder < 0) {
+    v->total = lists.rows(kind), v->built_in = lists.built_in(kind), v->full = c.full[kind];
+    txt::Out(v->title, sizeof v->title).raw(kind == kJuno ? "JUNO " : "FM ").raw(v->built_in ? "BUILT-IN" : "LIST");
+  } else {
+    const CardIndex::Folder& f = c.f[folder];
+    v->total = f.n, v->up = f.up, v->full = c.full[f.kind];
+    int id[10], d = 0;
+    for (int x = folder; x >= 0 && d < 10; x = c.f[x].up) id[d++] = x;
+    char part[21];
+    txt::Out o(v->title, sizeof v->title);
+    while (d--) txt::copy(part, sizeof part, c.text + c.f[id[d]].text), o.raw(o.n ? "/" : "").raw(part);
+  }
+  for (int r = first; r < v->total && v->n < PRE_ROWS; ++r) {
+    const int n = v->n++;
+    v->kid[n] = -1;
+    if (folder < 0) {
+      static_assert(PRE_NAME == kShown, "upstream's");
+      lists.row_name(kind, r, v->name[n]), v->flags[n] = lists.row_used(kind, r) ? 2 : 0;
+      continue;
+    }
+    const CardIndex::Item& i = *c.item(folder, r);
+    txt::copy(v->name[n], PRE_NAME, c.name(i));
+    if (i.type == CardIndex::kDir) v->flags[n] = 1, v->kid[n] = (short)i.data;
+  }
 }
 
 // ---- the rows' names for the mod and Play

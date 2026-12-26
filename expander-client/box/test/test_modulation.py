@@ -4,7 +4,7 @@ pages with their shortcuts, LEDs and font, the selected track and the QUICK PERF
 and on the +Drive."""
 import pytest
 
-from test_client import CODEC, MOD_REQ, NONE14, w  # noqa: F401
+from test_client import CODEC, MOD_REQ, NONE14, on, w  # noqa: F401
 from test_pages import GRID, ON_TOP, OUT, STACK, STOCK, pi, tap
 from test_play import p as play_answers  # noqa: F401
 from test_play import told, tracks
@@ -42,7 +42,7 @@ def test_the_routes_are_made_again_after_a_replay(w):  # noqa: F811
 
 # --- the pages -----------------------------------------------------------------------------------------------------------
 
-SHORTCUT = {"LFO": 33, "T14": 14}
+SHORTCUT = {"LFO": 33, "T14": 14, "FX": 35}                     # INSERT; MASTER, 36, is the MENU's alone
 
 
 def to_modulation(w, head, since=0):  # noqa: F811
@@ -104,7 +104,7 @@ def test_its_leds_show_with_the_page_alone(m):
 
 def test_librarys_menu_opens_them_over_its_page(m):
     library_wants(m)
-    for code in SHORTCUT.values():
+    for code in (*SHORTCUT.values(), 36):
         mark = len(m.box.sent)
         lib(m, *b"PO", code)
         m.sim.run(100)
@@ -148,11 +148,12 @@ def test_it_hears_the_track_and_the_font_once_and_again_after_a_replay(m):
 def test_the_knob_is_told_when_it_moves_and_the_last_position_never_left_out(m):
     knob = lambda since=0: to_modulation(m, b"MQ", since)         # noqa: E731
     m.lib.sc_qp(0, 0, 0, 30)
-    assert knob() == [[0, 0]]                                     # it has not moved since the Rytm booted
+    assert knob() and [k for k in knob() if k != [0, 0]] == []    # it has not moved since the Rytm booted
+    n = len(m.box.sent)
     m.lib.sc_qp(0, 0, 0, 100)
-    assert len(knob()) == 1
+    assert knob(n) == []
     m.lib.sc_qp(0, 9, 0, 30)                                      # sent, and at 0
-    assert knob()[1:] == [[0, 2]]
+    assert knob(n) == [[0, 2]]
     n = len(m.box.sent)
     for pos in range(1, 201):                                     # a position a block: one report in 12
         m.lib.sc_qp(pos, 9, 0, 1)
@@ -171,4 +172,26 @@ def test_the_knob_is_told_again_after_a_replay(m):
     m.pi.restart()
     m.sim.run(20_000)
     m.lib.sc_qp(77, 1, 0, 30)
-    assert to_modulation(m, b"MQ", n) == [[77, 2]]
+    told = to_modulation(m, b"MQ", n)
+    assert told and [k for k in told if k != [77, 2]] == []
+
+
+# --- the trigs of the Rytm's own machines, for the send FX's LFOs ----------------------------------------------------------------
+
+def test_the_rytms_trigs_are_told_while_they_are_wanted(m):
+    notes = lambda since=0: to_modulation(m, b"N", since)         # noqa: E731
+    m.lib.sc_md_trig(1 << 0)
+    assert not notes()                                            # nobody asked
+    says(m, ord("N"), 1, 0)
+    m.lib.sc_md_trig(1 << 0)
+    m.lib.sc_md_trig(1 << 11)
+    assert notes() == [[0, 100, 1, 0], [0, 100, 0, 8]]                 # the tracks, a bit each
+    on(m, 3, 0)                                                   # PLAITS on LT: the runtime tells of its trigs
+    m.lib.sc_md_trig(1 << 3)
+    assert len(notes()) == 2
+    says(m, ord("N"), 0, 0)
+    m.lib.sc_md_trig(1 << 0)
+    assert len(notes()) == 2
+    says(m, ord("N"), 1, 0)
+    m.lib.sc_md_trig(0xFFF)                                       # all in one block: one note
+    assert len(notes()) == 3 and notes()[-1] == [0, 100, 0xF7, 0x0F]

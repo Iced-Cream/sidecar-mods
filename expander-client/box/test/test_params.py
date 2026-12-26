@@ -32,6 +32,7 @@ def boxes(w, since=0):  # noqa: F811
 
 @pytest.fixture
 def p(w):  # noqa: F811
+    w.box.words = False
     assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 20_000)
     w.sim.run(300)
     after(w)                                                      # the block in which it finds that the link is new

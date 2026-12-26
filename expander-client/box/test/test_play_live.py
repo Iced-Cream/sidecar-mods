@@ -14,11 +14,13 @@ import pytest
 import test_client as tc
 from test_client import CORE, HERE, KEYS, NONE14, RUNTIME, SLOTS, blk
 from test_midi import OFF, block, set_all
+from test_trackout import OUT, POST, block as audio_block, put
 
 LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
-         "sendfx", "trackout", "play", "library", "recorder", "modulation"]
+         "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx",
+         "insertamp", "masteramp"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -27,7 +29,9 @@ os.environ["EXPANDER_RUNTIME"] = "c"
 os.environ.setdefault("PLAT_HOST_MEMORY", "256")
 sys.path.insert(0, str(RUNTIME / "tests"))
 sys.path.insert(0, str(CORE / "box" / "tools"))
+sys.path.append(str(HERE.parents[1] / "tests" / "modulation"))
 
+import nam_files  # noqa: E402
 import profile as profile_tool  # noqa: E402
 import test_loop as rtloop  # noqa: E402
 from sim.link import Link, Sim  # noqa: E402
@@ -113,12 +117,14 @@ def w(request, tmp_path, monkeypatch, installed):
     w.lib = w.box.lib
     for i, b in enumerate(tc.BLOBS):
         w.lib.sc_item_version(i, int.from_bytes(b[10:12], "little"))
+    w.lib.sc_item_version(999, int.from_bytes(tc.BOX_RETURN[10:12], "little"))   # the core's own
     w.lib.sc_patterns(0, 0, 0)
     w.lib.fc_tempo(120 * 120)
     for n in range(4):
         w.lib.fc_set_handle(200 + n, 1 + n)                       # a pattern's handle is 1 to 255
     w.lib.fc_port(1)
     assert w.sim.until(lambda: w.lib.sc_play(0) == 1, 90_000), chr(10).join(map(str, why(w)))
+    assert w.sim.until(lambda: w.lib.sc_session_state() & 2, 30_000)   # XL_S_READY: the first time every file goes to the Pi before the rest
     w.sim.run(4500)                                               # the core's splash
     yield w
     w.pi.close()
@@ -515,6 +521,139 @@ def test_the_rytms_own_sound_is_moved_from_a_learned_controller(w):
     assert w.lib.sc_prm(3) == 11, w.said(0x60)[-1]                 # scene 12
     w.lib.sc_md_line(b"learn=clear:1")
     pi.plat_host_midi_plug(1, 0xFF, None)
+
+
+def test_an_lfo_on_a_send_fx_set_to_trig_asks_for_the_rytms_notes(w):
+    """the real Modulation: box/modulation.c sends 'N' while such an LFO is on, and not before or after"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.sim.run(500)
+
+    def say(*b):
+        assert w.lib.sc_md_send(bytes(b), len(b))
+        w.sim.run(100)
+        return w.lib.sc_md_notes()
+    assert say(ord("L"), ord("S"), 0, 3, 1) == 0                  # LFO 1 on TRIG, no target yet
+    assert say(ord("L"), ord("T"), 0, 0, 2 << 3) == 1             # FX1:P2
+    assert say(ord("L"), ord("S"), 0, 3, 0) == 0
+
+
+def test_an_insert_set_on_its_page_is_heard(w):
+    """the real Modulation and INSERT, box/inserts.c: UP + FX, SLOT A's TYPE to FILTER, CUT down, and the same note is a duller sound"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)[5]
+    plain = note()
+    assert w.lib.sc_ins(SD, 0) == NONE14 and max(map(abs, plain)) > 1 << 22
+    before = w.pic()
+    w.tap("UP", "FX")
+    w.sim.run(500)
+    page = w.pic()
+    assert page != before
+    w.lib.sc_enc(5, 1)
+    w.sim.run(200)
+    w.lib.sc_enc(0, -40)
+    w.sim.run(200)
+    assert w.pic() != page
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14
+    dull = note()
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
+
+
+def test_an_amp_set_on_its_page_plays_its_capture(w):
+    """the real Modulation and INSERT AMP, box/inserts.c, captures on the card: TYPE to AMP brings the other file,
+    MODL another capture's sound, GAIN the level; with another TYPE again the track keeps the file"""
+    nam_files.card(w.card / "Expander" / "shared" / "NAM")
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)[5]
+
+    def turn(knob, by):
+        w.lib.sc_enc(knob, by)
+        w.sim.run(200)
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    w.tap("UP", "FX")
+    w.sim.run(500)
+    turn(5, 1)
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 19              # INSERT
+    for _ in range(8):
+        turn(5, 6)
+    w.sim.run(3000)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 23              # INSERT AMP
+    first = note()
+    turn(0, 60)
+    turn(0, 60)
+    w.sim.run(1000)
+    last = note()
+    assert min(max(map(abs, x)) for x in (first, last)) > 1 << 22
+    assert abs(rough(last) / rough(first) - 1) > 0.2              # another capture is another sound
+    turn(1, -40)
+    assert max(map(abs, note())) < max(map(abs, last)) / 2
+    turn(5, -6)
+    w.sim.run(2500)
+    assert w.lib.sc_ins(SD, 0) != NONE14 and w.lib.sc_ins(SD, 2) == 23
+
+
+def test_a_master_set_on_its_page_is_heard(w):
+    """the real Library, Modulation and MASTER, box/master.c: a track on POST, the MENU's MASTER row, SLOT 1's TYPE to FILTER, CUT down"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    put(w, OUT, SD_VOICE, POST)
+    for _ in range(40):                                           # the audio interrupt's part of box/trackout.c
+        audio_block(w)
+        w.sim.run(40)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+
+    def note():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return w.pi.heard(0, at)
+    out = note()
+    plain = out[0]
+    assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 6, ("YES",)):
+        w.tap(*keys)
+        w.sim.run(300)
+    w.sim.run(500)
+    assert w.lib.sc_md_page() == 2
+    w.lib.sc_enc(5, 1)
+    w.sim.run(200)
+    w.lib.sc_enc(0, -40)
+    w.sim.run(2500)
+    assert w.lib.sc_mst(0) != NONE14 and w.lib.sc_mst(2)
+    dull = note()[0]
+
+    def rough(x):                                                 # how much of it changes from frame to frame
+        return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
+    assert 1 << 18 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
 
 
 def test_a_scene_locked_from_the_rytms_page_is_heard(w):
