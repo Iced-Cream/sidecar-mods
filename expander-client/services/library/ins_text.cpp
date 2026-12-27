@@ -19,7 +19,7 @@ void text(int, int, int, char* b, int) { b[0] = 0; }
 
 namespace ins_text {
 Kit kit;
-uint8_t left;
+bool decays;
 
 namespace {
 using namespace core;
@@ -27,7 +27,7 @@ constexpr int kWords = 10, kWord = 12;          // upstream's kLineWords, and th
 constexpr const char* kRoutes[3] = {"TRK", "PRE", "POST"};
 constexpr uint8_t kPlain[4] = {0, 100, 64, 64};
 
-uint8_t sends[kVoices][ins::kBuses], decay[kVoices];
+uint8_t decay[kVoices];
 char files[ins::kChains][ins::kSlots][captures::kNameMax];
 
 int num(const char* p) {                        // -1 none
@@ -171,6 +171,12 @@ int text(const uint8_t* rec, int n, txt::Out* o) {
     for (int k = 0; k < sc::kParams; ++k) value(ins::sc_param(c, k));
     o->ch('\n');
   }
+  for (int v = 0; v < kVoices; ++v) {
+    if (!ins::send_knob(v, 0) && !ins::send_knob(v, 1) && !ins::send_knob(v, 2)) continue;
+    words(o, "SEND", ins::chain_name(v));
+    for (int bus = 0; bus < ins::kBuses; ++bus) value(ins::send_knob(v, bus));
+    o->ch('\n');
+  }
   if (ins::control.route3) o->raw("ROUTE B3 POST\n");
   for (int v = 0; v < kVoices; ++v) {
     const uint8_t* q = kit.out[v];
@@ -195,7 +201,7 @@ int text(const uint8_t* rec, int n, txt::Out* o) {
 void begin() {
   chains::clear(), kit_clear();
   for (int b = 0; b < kFilters; ++b) chains::filter_is(b, 0, 127);
-  memset(sends, 0, sizeof sends), memset(decay, 0, sizeof decay), memset(files, 0, sizeof files);
+  memset(decay, 0, sizeof decay), memset(files, 0, sizeof files);
 }
 bool line(const char* b) {
   char w[kWords][kWord];
@@ -216,7 +222,7 @@ bool line(const char* b) {
     if (c < 0 || c >= kVoices) return false;
     for (int bus = 0; bus < ins::kBuses; ++bus) {
       if (num(w[2 + bus]) < 0) return false;
-      sends[c][bus] = u7(num(w[2 + bus]));
+      ins::set_send(c, bus, u7(num(w[2 + bus])));
     }
     return true;
   }
@@ -249,8 +255,8 @@ int end(uint8_t* rec) {
     for (int s = 0; s < ins::kSlots; ++s)
       if (files[c][s][0]) chains::set_file(c, s, files[c][s]);
   for (int b = 0; b < kFilters; ++b) chains::take_filter(b, &kit.filter[b][0], &kit.filter[b][1]);
-  left = 0;
-  for (int v = 0; v < kVoices; ++v) left |= (uint8_t)((sends[v][0] || sends[v][1] || sends[v][2] ? kSends : 0) | (decay[v] ? kDecays : 0));
+  decays = false;
+  for (const uint8_t d : decay) decays |= d != 0;
   return chains::put(rec);
 }
 }  // namespace ins_text

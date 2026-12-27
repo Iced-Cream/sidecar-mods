@@ -261,7 +261,7 @@ bool Bundles::part_text(int e, uint64_t now) {
 }
 void Bundles::look_parts(uint64_t now) {
   if (!at_ && !back_ && !got_) {
-    n_patterns_ = n_kits_ = n_songs_ = n_sends_ = n_decays_ = n_copies_ = n_unread_ = 0, tracks_in_ = outs_left_ = false;
+    n_patterns_ = n_kits_ = n_songs_ = n_decays_ = n_copies_ = n_unread_ = 0, tracks_in_ = outs_left_ = false;
     memset(make_, 0, sizeof make_), memset(part_, pNone, sizeof part_), memset(kits_seen_, 0, sizeof kits_seen_);
   }
   for (int n = 0; n < 32; ++n, ++at_, got_ = false) {
@@ -279,7 +279,7 @@ void Bundles::look_parts(uint64_t now) {
         if (p == pPattern) seq_engine::begin(k, -1);
         if (p == pPattern ? !seq_engine::unpack(io_, (int)x.size) : !kit_texts::record((kit_texts::What)w, (const char*)io_, x.size, rec)) p = pUnread;
         if (p == pKit && w == kit_texts::kInserts) {
-          n_sends_ += (ins_text::left & ins_text::kSends) != 0, n_decays_ += (ins_text::left & ins_text::kDecays) != 0;
+          n_decays_ += ins_text::decays;
           outs_left_ |= k < 0 && !ins_text::kit_plain();
         }
       }

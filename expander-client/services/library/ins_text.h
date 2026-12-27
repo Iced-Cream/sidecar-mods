@@ -4,8 +4,7 @@
 // its load() does; the settings themselves, their limits and defaults are Modulation's own code (../modulation/chains.h).
 //
 // The text has more than Modulation's record: each voice's OUT, and bus 1 and 2's HPF and LPF, are the Rytm's here, in its kit.
-// They come and go beside the record, in `kit`. Two things have no place in the port yet and are only counted: the voices'
-// levels into the buses (SEND), and OUT's DEC. An HPF and an LPF of bus 1 or 2 that cross are not to be had with BASE and WID:
+// They come and go beside the record, in `kit`. OUT's DEC has no place in the port yet and is only counted. An HPF and an LPF of bus 1 or 2 that cross are not to be had with BASE and WID:
 // the LPF then opens as far as it takes.
 #pragma once
 #include <stdint.h>
@@ -24,8 +23,7 @@ extern Kit kit;                                 // what text() writes, and what 
 void kit_clear();                               // as a new kit has them
 bool kit_plain();                               // ... which they are
 
-enum Left : uint8_t { kSends = 1, kDecays = 2 };
-extern uint8_t left;                            // what the text end() has read says that the port has no place for
+extern bool decays;                             // the text end() has read has a DEC
 
 int text(const uint8_t* rec, int n, txt::Out* o);   // n 0: a kit with no record. 0: a record this build cannot read
 void begin();

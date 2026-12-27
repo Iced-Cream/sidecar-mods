@@ -1197,8 +1197,7 @@ void Bundles::plan_json(txt::Out* o) {
     first = false;
   }
   o->raw("],\"parts\":{\"patterns\":").num((uint32_t)n_patterns_).raw(",\"kits\":").num((uint32_t)n_kits_).raw(",\"songs\":").num((uint32_t)n_songs_);
-  o->raw(",\"sequencer\":").raw(tracks_in_ ? "true" : "false").raw("},\"not_yet\":{\"sends\":").num((uint32_t)n_sends_);
-  o->raw(",\"decays\":").num((uint32_t)n_decays_).raw(",\"outs\":").raw(outs_left_ ? "true" : "false");
+  o->raw(",\"sequencer\":").raw(tracks_in_ ? "true" : "false").raw("},\"not_yet\":{\"decays\":").num((uint32_t)n_decays_).raw(",\"outs\":").raw(outs_left_ ? "true" : "false");
   o->raw(",\"copies\":").num((uint32_t)n_copies_).raw(",\"unread\":").num((uint32_t)n_unread_);
   o->raw(",\"old_lists\":").num((uint32_t)old_lists).raw(",\"rytm\":").num((uint32_t)rytm).raw(",\"packages\":").num((uint32_t)packs);
   o->raw("},\"slots\":[");                          // [the slot, its plugin's id and version, whether that is installed here]

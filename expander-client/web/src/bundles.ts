@@ -9,7 +9,7 @@ export interface Plan {
   files: { all: number; write: number; reuse: number; relocated: number; left_out: number };
   lists: [name: string, rows: number, now: number][];
   parts: { patterns: number; kits: number; songs: number; sequencer: boolean };
-  not_yet: { sends: number; decays: number; outs: boolean; copies: number; unread: number; old_lists: number; rytm: number; packages: number };
+  not_yet: { decays: number; outs: boolean; copies: number; unread: number; old_lists: number; rytm: number; packages: number };
   slots: [slot: string, id: string, version: string, installed: boolean][]; slots_now: number;
   n_missing: number; missing: string[];
 }
@@ -46,7 +46,7 @@ export function planLines(p: Plan, size: (n: number) => string): { text: string;
   if (parts.length) out.push({ text: `Also: ${and(parts)}.` });
   if (b.patterns || b.kits || b.sequencer) out.push({ text: `They replace what ${p.into} has at the same patterns and kits. The others stay as they are${b.songs ? ", and no song is written over" : ""}.`, warn: true });
   const n = p.not_yet, left = [
-    n.sends && `the send levels into the buses of ${count(n.sends, "kit")}`, n.decays && `OUT's DEC of ${count(n.decays, "kit")}`, n.outs && "OUT and the bus filters of the project's default INSERT settings",
+    n.decays && `OUT's DEC of ${count(n.decays, "kit")}`, n.outs && "OUT and the bus filters of the project's default INSERT settings",
     n.copies && "saved copies of patterns and kits", n.unread && count(n.unread, "file this Sidecar cannot read", "files this Sidecar cannot read"),
     n.old_lists && count(n.old_lists, "list of an older Sidecar", "lists of an older Sidecar"), n.rytm && "the Rytm's own project file",
   ].filter((s): s is string => !!s);

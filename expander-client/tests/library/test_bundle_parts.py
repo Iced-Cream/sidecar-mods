@@ -46,7 +46,7 @@ SONG = json.dumps({"format": "sidecar-song", "project": "ONE", "events": [[0, "p
 INS_HEAD = ("# Sidecar inserts: CHAIN SLOT TYPE P1 P2 P3 P4 / PEQ CHAIN HPF LPF LOW HIGH / AMP CHAIN SLOT FILE / SEND Vn B1 B2 B3 / "
             "ROUTE B3 PRE|POST / OUT Vn TRK|PRE|POST LEV PAN WID DEC\n")
 FX = ("V1 A FILTER 80 20 0 0\nV3 B AMP 12 64 64 100\nAMP V3 B Plexi Crunch.namb\nB2 A SPACE 50 0 80 60 40\nM1 A SAT 30 64 0 127\nPEQ V2 20 0 64 70\n"
-      "PEQ B1 30 10 64 64\nSC V1 PUMP BD 90 0 20 60 40 50\nSCK V4 DUCK SD 50 70 10 50 33 20\nROUTE B3 POST\n")
+      "PEQ B1 30 10 64 64\nSC V1 PUMP BD 90 0 20 60 40 50\nSCK V4 DUCK SD 50 70 10 50 33 20\nSEND V1 0 0 90\nSEND V8 1 2 3\nROUTE B3 POST\n")
 OUTS = "OUT V2 PRE 90 64 64 0\nOUT V7 POST 100 0 127 0\n"
 MFX = "MFX 0 MIX 101 1 2 3 4 5 -12\n"
 INS = (INS_HEAD + FX + OUTS + MFX).encode()
@@ -101,7 +101,7 @@ def test_everything_goes_in_and_comes_out_the_same(tmp_path, beside):
     x.items.update({(0, 0): 9, (1, 0): 7})                        # the ones on the screen have theirs already
     plan, s = bring_in(x, lay(x, made(everything(), rytm="ONE")))
     assert plan["parts"] == {"patterns": 3, "kits": 6, "songs": 2, "sequencer": True}
-    assert plan["not_yet"] == {"sends": 0, "decays": 0, "outs": False, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
+    assert plan["not_yet"] == {"decays": 0, "outs": False, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
     assert sorted(x.items) == [(0, 0), (0, 5), (0, 127), (1, 0), (1, 8), (1, 39), (1, 76), (1, 127)]
     assert x.kits == {0: BOX_INS, 76: BOX_INS[:32] + KIT[32:]}
     assert songs(x) == {"take-001.json": SONG, "My Song.json": SONG[:-9]} and not own(x).exists()
@@ -155,7 +155,7 @@ def test_what_does_not_go_in_is_counted(tmp_path):
                ("project/songs/sub/a.json", "song", b"{}", None, {}), ("project/later.txt", "project", b"?", None, {}),
                ("project/xy/k002.txt", "project", XY, None, {})]
     plan, _ = bring_in(x, lay(x, made(entries)))
-    assert plan["not_yet"] == {"sends": 0, "decays": 0, "outs": False, "copies": 2, "unread": 8, "old_lists": 0, "rytm": 0, "packages": 0}
+    assert plan["not_yet"] == {"decays": 0, "outs": False, "copies": 2, "unread": 8, "old_lists": 0, "rytm": 0, "packages": 0}
     assert plan["parts"] == {"patterns": 0, "kits": 1, "songs": 0, "sequencer": False}
     assert of_project(read(export(x)[0])[1]) == {"project/xy/k002.txt": XY}
 
@@ -164,11 +164,11 @@ def test_insert_settings_the_port_has_no_place_for_are_counted(tmp_path):
     x = lib(tmp_path / "a")
     ins = lambda s: (INS_HEAD + s).encode()
     plan, _ = bring_in(x, lay(x, made([("project/ins.txt", "project", ins("V1 A SAT 1 2 3 4\nOUT V1 POST 100 64 64 9\n"), None, {}),
-                                       ("project/ins/k001.txt", "project", ins("SEND V1 0 0 90\nSEND V8 1 2 3\nPEQ B1 100 90 64 64\n"), None, {}),
-                                       ("project/ins/k002.txt", "project", ins("SEND V1 0 5 0\nOUT V3 TRK 100 64 64 20\n"), None, {}),
+                                       ("project/ins/k001.txt", "project", ins("PEQ B1 100 90 64 64\n"), None, {}),
+                                       ("project/ins/k002.txt", "project", ins("OUT V3 TRK 100 64 64 20\n"), None, {}),
                                        ("project/ins/k003.txt", "project", ins("SEND V1 0 0 0\n"), None, {})])))
     assert plan["parts"]["kits"] == 4
-    assert plan["not_yet"] == {"sends": 2, "decays": 2, "outs": True, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
+    assert plan["not_yet"] == {"decays": 2, "outs": True, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
     here = of_project(read(export(x)[0])[1])
     assert here["project/ins.txt"] == ins("V1 A SAT 1 2 3 4\n")
     assert here["project/ins/k001.txt"] == ins("PEQ B1 100 27 64 64\n")   # an LPF that crosses the HPF opens as far as it takes

@@ -86,10 +86,10 @@ bool up_tracks(const std::string& t, std::string* out) {
   }
   return !seq::tracks_locked;
 }
-// What the port has no place for is taken out of what 0.5.3 keeps before it writes: the voices' levels into the buses, OUT's DEC.
+// What the port has no place for is taken out of what 0.5.3 keeps before it writes: OUT's DEC.
 // So is an LPF of bus 1 or 2 that crosses its HPF, which opens here as far as it takes
-int cut_sends, cut_decays, cut_crossed;
-bool up_ins(const std::string& t, std::string* out, uint8_t* left) {
+int cut_decays, cut_crossed;
+bool up_ins(const std::string& t, std::string* out, bool* left) {
   card_ok = true;
   strcpy(ins::g_proj, project), ins::g_kit = -1, ins::clear();
   for (int c = ins::kM0; c < ins::kChains; ++c)         // (its clear() leaves the master's captures of the kit before)
@@ -99,14 +99,13 @@ bool up_ins(const std::string& t, std::string* out, uint8_t* left) {
   bool ok = true;
   for (int k; (k = fmt::next_line(bytes(t), (uint32_t)t.size(), &at, b, sizeof b)) >= 0;)
     if (k && b[0] != '#') ok &= ins::from_line(b);
-  *left = 0;
+  *left = false;
   for (int v = 0; v < ins::kVoices; ++v) {
-    for (int bus = 0; bus < ins::kBuses; ++bus) *left |= ins::send_knob(v, bus) ? 1 : 0, ins::set_send(v, bus, 0);
-    *left |= out::param(v, 3) ? 2 : 0, out::set_param(v, 3, 0);
+    *left |= out::param(v, 3) != 0, out::set_param(v, 3, 0);
   }
   for (int c = ins::kBus0; c < ins::kBus0 + 2; ++c)
     if (const int h = ins::eq_param(c, 0); h + ins::eq_param(c, 1) > 127) ins::set_eq(c, 1, 127 - h), cut_crossed += ok;
-  cut_sends += ok && *left & 1, cut_decays += ok && *left & 2;
+  cut_decays += ok && *left;
   ins::settings_due(), ins::g_locked = false;
   char fn[80];
   ins::file_name(fn, sizeof fn, -1);
@@ -232,12 +231,12 @@ int main(int argc, char** argv) {
     int took = 0;
     for (int i = 0; i < n && bad < 5; ++i) {
       std::string t = w == kLfo ? lfo_text() : w == kScene ? scene_text() : w == kXy ? xy_text() : w == kInserts ? inserts_text() : tracks_text(), there;
-      uint8_t left = 0;
+      bool left = false;
       if (w != kTracks && up_to(4)) damage(&t);
       const bool up = w == kLfo ? core::up_lfo(t, &there) : w == kScene ? core::up_scene(t, &there) : w == kXy ? core::up_xy(t, &there) : w == kInserts ? core::up_ins(t, &there, &left) : core::up_tracks(t, &there);
       memset(rec, 0xEE, sizeof rec);
       const int k = record((What)w, t.data(), (uint32_t)t.size(), rec);
-      const bool same_left = w != kInserts || !k || left == ins_text::left;
+      const bool same_left = w != kInserts || !k || left == ins_text::decays;
       const std::string here = k ? std::string(out, (size_t)text((What)w, rec, k, out, sizeof out)) : "";
       const int again = k ? record((What)w, here.data(), (uint32_t)here.size(), back) : 0;
       // (an INSERT slot that is OFF has knobs in the record that neither writes: there the text again is what counts)
@@ -248,7 +247,7 @@ int main(int argc, char** argv) {
       }
       ++bad;
       printf("%s %d: upstream %s, here %s\n", kName[w], i, up ? "takes it" : "does not", k ? "takes it" : "does not");
-      if (!same_left) printf("  what stays out: upstream's %d, here %d\n", left, ins_text::left);
+      if (!same_left) printf("  a DEC: upstream's %d, here %d\n", left, ins_text::decays);
       if (!same_back) printf("  our own text is read back differently\n");
       if (k && up) {
         size_t at = 0;
@@ -262,7 +261,7 @@ int main(int argc, char** argv) {
     }
     printf("%s: %d texts, %d taken whole\n", kName[w], n, took);
   }
-  printf("ins: of those taken %d with levels into the buses, %d with a DEC and %d with a crossed HPF and LPF, which stay out\n",
-         core::cut_sends, core::cut_decays, core::cut_crossed);
+  printf("ins: of those taken %d with a DEC and %d with a crossed HPF and LPF, which stay out\n",
+         core::cut_decays, core::cut_crossed);
   return bad != 0;
 }

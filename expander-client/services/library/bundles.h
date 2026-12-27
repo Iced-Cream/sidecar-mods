@@ -8,8 +8,8 @@
 //   carried  the pool lists with their files, the JUNO and FM presets, which plugin each user slot plays, the patterns, every
 //            kit's LFOs, scenes, XY pad and INSERT settings (ins_text.h: with the buses, the master and Track OUT), the
 //            sequencer's settings, the song takes and the sampler's takes that nothing names. Not the saved and the previous
-//            copy 0.5.3 has of a pattern or a kit: the runtime keeps those itself. Of the INSERT settings the voices' levels
-//            into the buses and OUT's DEC have no place here yet: an import says how many kits have them.
+//            copy 0.5.3 has of a pattern or a kit: the runtime keeps those itself. Of the INSERT settings OUT's DEC
+//            has no place here yet: an import says how many kits have one.
 //   items    a pattern's and a kit's records are known by the item the box has for each, which only the client mod can say:
 //            'I' 'G' and 'I' 'N' below. An import has it name those that have none.
 //   plugins  themselves are not in it: 0.5.3's packages cannot run here, and a service cannot read the card's library. The
@@ -253,7 +253,7 @@ struct Bundles {
   uint64_t asked_at_;
   uint8_t kits_seen_[17];                             // that the bundle has something of, a bit each; 128 the project's
   uint32_t extra_n_;                                  // kExtra's bytes
-  int n_patterns_, n_kits_, n_songs_, n_sends_, n_decays_, n_copies_, n_unread_, n_unnamed_, n_locked_;
+  int n_patterns_, n_kits_, n_songs_, n_decays_, n_copies_, n_unread_, n_unnamed_, n_locked_;
   bool tracks_in_, outs_left_;                        // outs_left_: the project's INSERT settings name an OUT, which only a kit has here
   int song_no_;                                       // the number a song's take is tried by, 0 its own name
 
