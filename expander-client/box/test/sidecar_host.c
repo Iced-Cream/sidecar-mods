@@ -78,6 +78,7 @@ static uint16_t sc_vel[12], sc_words[13][42];
 /* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
 #define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
+#define PL_KEPT() ((void *)((char *)core_pattern_item(0) + 128))   /* item 328 of the stand-in's */
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
 /* users.c's: a sound's fingerprint where 0.5.3 had it in the live sound, and the pool */

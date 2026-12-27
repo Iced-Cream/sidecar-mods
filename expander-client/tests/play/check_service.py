@@ -134,6 +134,45 @@ def recording():
     check("without REC it is only played", len(ons(log)) == 1, ons(log))
 
 
+COPY, PASTE, CLEARED, UNDONE, RELOAD, SAVE = 5, 6, 7, 8, 18, 19        # 2D 0A's, a track's
+
+
+def track_op(at, op, track, arg=0):
+    return f"{at} 0a {op:x} 0 {track - 1:x} 1 0 {arg & 127:x} {arg >> 7:x} 0\n"
+
+
+def track_edits():
+    head = ("machine 1 0x00\nmachine 2 0x00\nbpm 125\nframes 700000\n480 edit seq=track:1:on\n480 edit seq=len:1:32\n"
+            "480 edit seq=step:1:1:48:100\n480 edit seq=step:1:20:50:101\n")
+    play = "200000 play\n390000 stop\n"
+
+    def steps(log, track):
+        return [(o[1], round((o[0] - 200000) / 5760) + 1) for o in ons(log, f"{track}.")]
+
+    def recs(log, item):
+        return sorted({w[4] for w in log if w[1] == "put" and w[3] == str(item) and w[5] != "0"} -
+                      {w[4] for w in log if w[1] == "put" and w[3] == str(item) and w[5] == "0"})
+    both = [(48, 1), (50, 20), (48, 33)]
+    # each within the 200 ms before an edit is saved
+    log = run(head + track_op(960, COPY, 1) + track_op(1440, PASTE, 2) + play)
+    check("COPY TRACK and PASTE TRACK carry the steps and the length, an edit just made too", steps(log, 1) == steps(log, 2) == both, ons(log))
+    check("... and they are the other track's records", recs(log, 16001) == ["200", "201"], [w for w in log if w[1] == "put"])
+    log = run(head + track_op(48000, CLEARED, 1) + play)
+    check("CLEAR TRACK takes the steps", not ons(log), ons(log))
+    log = run(head + track_op(48000, CLEARED, 1) + track_op(96000, UNDONE, 1, 1) + play)
+    check("... and its UNDO brings them back", steps(log, 1) == both, ons(log))
+    log = run(head + track_op(48000, COPY, 1) + "50000 pattern 3 127\n96000 0a 6 3 1 1 0 0 0 0\n" + play)
+    check("a track copied in one pattern is pasted in another", steps(log, 2) == both, ons(log))
+    kept, edit = 1200, "96000 edit seq=step:1:3:55:102\n"
+    log = run(head + track_op(48000, SAVE, 1, kept) + edit + track_op(144000, RELOAD, 1, kept) + play)
+    check("SAVE TRACK writes the track's records under the saved state's item", recs(log, kept * 16) == ["200", "201"], [w for w in log if w[1] == "put"])
+    check("... and RELOAD TRACK takes them back", steps(log, 1) == both, ons(log))
+    log = run(head + edit + track_op(144000, RELOAD, 1, kept) + play)
+    check("a track the saved state has no steps of has none after RELOAD TRACK", not ons(log), ons(log))
+    log = run(head + track_op(48000, SAVE, 1) + edit + track_op(144000, RELOAD, 1) + play)
+    check("with no item of its own the saved state is the pattern: nothing moves", len(ons(log)) == 4 and not recs(log, 0), ons(log))
+
+
 def records():
     head = "machine 1 0x00\nbpm 125\nframes 500000\n"
     edit = "480 edit seq=track:1:on\n480 edit seq=len:1:48\n480 edit seq=step:1:1:48:100\n480 edit seq=step:1:40:50:101\n"
@@ -460,7 +499,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, counts, chop, instances, recording, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
+    for part in (pads, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
         part()
     sys.exit(failed > 0)
 
