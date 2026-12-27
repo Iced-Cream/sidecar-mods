@@ -49,7 +49,9 @@ Where it works differently from upstream, on purpose:
   upstream's.
 - **Records, not files.** A track's steps are records of the track's item (scope 5, pattern item x 16 + track), a record
   a page of 16 steps that has any; seed, key and scale are the pattern's (scope 4). Each is upstream's own pattern file. So the runtime's
-  own copy, paste, clear, save and reload carry them (port plan Q46), and an edit writes one page. A record this build
+  own copy, paste, clear, save and reload of a pattern carry them (port plan Q46), and an edit writes one page. A track's are
+  Play's: its COPY, PASTE, CLEAR and UNDO work on the steps in memory as upstream's, and SAVE TRACK and RELOAD TRACK move the
+  track's records to and from the item the Rytm keeps the pattern's saved state under, which the mod names. A record this build
   cannot read locks the pattern: it is not played and never written over.
 - **One pattern has up to four poly tracks**, as upstream. Records of a fifth are left as they are and logged.
 - **Instances.** Track t's notes go to the instances of part 0 of the mod's request t. The mod's requests
@@ -83,7 +85,7 @@ From the mod:
 |---|---|---|
 | `2D` | `02 <now> <next, 7F none> <item> <next's item>` | the pattern playing and the one queued |
 | `2D` | `03 <to> <item> <sixteenth, two bytes> [<since PLAY, three bytes>]` | the queued pattern sounds from here on, starting at that sixteenth of its own. The last three are the sixteenth this is, counted as the clock marks; without them Play takes the nearest to now |
-| `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte |
+| `2D` | `04`, `05`, `06`, `0A`, `0B`, `0C`, `0D` | scale, mutes, live REC, a trig edit, the pattern was written (every time: FILL counts them), FILL held, solo: upstream's 2D bodies; `0A` has the page shown as one more byte, and SAVE TRACK and RELOAD TRACK (18, 19) have the item of the pattern's saved state as their number, low then high, 0 while that is the pattern's own |
 | `33` | a byte a track, then `<hi> <lo>` | what each track plays: upstream's voice byte, `7F` none. The last two, if there, are the tracks on the MIDI machine (bit 0 track 1): of such a track's byte only the voice, its low three bits, counts |
 | `45` | `<track> <lo> <hi>` | upstream's arpeggiator code |
 | `3B` | `[1]` | another kit; with the 1 the coming pattern's, as a `43`'s |
@@ -98,6 +100,7 @@ From the mod:
 | `64` | `02 <24 sends> <12 knobs> <route>` | the send FX as the box has them, on every change |
 | `64` | `04` | asks for SONG's state again |
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>`; SONG's commands below |
+| `28` | `02 <track> <step, 127 none> <status>` | how a chord's write-back went, for the log: 0 written, 1 no step recorded in the last second, 2 its locks don't fit, 3 not recording, or no chord on that machine. Its second byte is 02 and not the version, as upstream's |
 | `60` from Display | text | what a finger did on the touchscreen: `seqed=`, `seq=` and `song=` lines. Its answers go to the runtime's log |
 | `74` from Display | `dpy::Wants` | which views it wants, and the page that shows |
 
@@ -118,7 +121,7 @@ answers with upstream's status text. The Rytm's own knobs and mutes reach SONG a
 mod makes a note route from the box to Play.
 
 The client mod's half is `../../box/play.c`, `play_pages.c` for the pages and `midi.c` for the MIDI machine's `43` and
-`44`. It does not send the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
+`44`. It does not send the console's `60` yet. `65` it has no use for: FILL's page does it.
 
 With Library, which Play finds as request 14 of its own mod:
 

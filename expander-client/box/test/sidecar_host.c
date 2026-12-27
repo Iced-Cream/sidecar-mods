@@ -48,6 +48,9 @@ static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
 #define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
+static int sc_resting;                                  /* ev_ob_send handlers that rest, as core counts them */
+void core_ob_send_rest(int on) { sc_resting += on ? 1 : -1; }
+int sc_ob_resting(void) { return sc_resting; }
 static int32_t sc_gain[4], sc_delay[64], sc_reverb[64];
 #define FX_GAIN_PRE sc_gain
 #define FX_GAIN_POST (sc_gain + 2)
@@ -75,6 +78,7 @@ static uint16_t sc_vel[12], sc_words[13][42];
 /* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
 #define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
+#define PL_KEPT() ((void *)((char *)core_pattern_item(0) + 128))   /* item 328 of the stand-in's */
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
 /* users.c's: a sound's fingerprint where 0.5.3 had it in the live sound, and the pool */
@@ -250,6 +254,43 @@ int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
 int sc_map_calls(int t) { return sc_mapped[t]; }
 int sc_map_to(int t, int c) { return sc_maps[t][c]; }
 
+/* core-ar2 0.34's track edit and lock room, as stand-ins: one track's data and lock block, the rows the pattern has left
+ * for a one-row lock on a track that has none of it yet, and what became of the last edit */
+static uint8_t sc_te_data[CORE_TRACK_DATA], sc_te_locks[CORE_TRACK_LOCKS], sc_te_copy[CORE_TRACK_DATA + CORE_TRACK_LOCKS];
+static int sc_te_room = 71, sc_te_open, sc_te_track = -1, sc_te_puts, sc_te_moved;
+int core_track_edit(int track, struct core_track_edit *e) {
+  if ((unsigned)track > 12 || sc_te_open) return -1;
+  sc_te_open = 1;
+  memcpy(sc_te_copy, sc_te_data, sizeof sc_te_data);
+  memcpy(sc_te_copy + sizeof sc_te_data, sc_te_locks, sizeof sc_te_locks);
+  *e = (struct core_track_edit){ sc_te_copy, sc_te_copy + sizeof sc_te_data, track, 0 };
+  return 0;
+}
+int core_track_edit_done(struct core_track_edit *e, int commit) {
+  sc_te_open = 0;
+  if (!commit) return 0;
+  if (sc_te_moved) return -1;
+  memcpy(sc_te_data, e->data, sizeof sc_te_data);
+  memcpy(sc_te_locks, e->locks, sizeof sc_te_locks);
+  sc_te_track = e->track;
+  sc_te_puts++;
+  return 0;
+}
+int core_lock_room(int track, int id, int cleared) {    /* id: a sample word's record, 39..46 for the words 17..24 */
+  int s, has = 0;
+  if ((unsigned)track > 12 || cleared) return -1000;
+  for (s = 0; s < 64; s++) has |= !(sc_te_locks[88 * s + 2 * (id - 22)] & 0x80);
+  return sc_te_room - !has;
+}
+void sc_edit_start(int room, int moved) {               /* a track with no locks; room: the rows free; moved: another pattern */
+  memset(sc_te_data, 0, sizeof sc_te_data);
+  memset(sc_te_locks, 0xff, sizeof sc_te_locks);
+  sc_te_room = room; sc_te_moved = moved; sc_te_track = -1; sc_te_puts = 0;
+}
+uint8_t *sc_edit_data(void) { return sc_te_data; }
+uint8_t *sc_edit_locks(void) { return sc_te_locks; }
+int sc_edit(int what) { return what == 0 ? sc_te_puts : what == 1 ? sc_te_track : sc_te_open; }
+
 /* core-ar2 0.15's looks and 0.38's texts, as core asks them: knob k (knobs[]' index), value 8.8 */
 int sc_look(int m, int k) {
   const struct core_machine *e = sc_entries[m];
@@ -359,9 +400,9 @@ void sc_clock(unsigned steps, int step) {
 void sc_block(uint16_t *words, int lfo) {               /* a block: stock's words, its LFO's move, what stock then plays */
   int k;
   memcpy(sc_words, words, sizeof sc_words);
-  pl_words(1);
+  sc_param_block(1);
   for (k = 0; k < 13 * 42; k++) sc_words[k / 42][k % 42] = (uint16_t)(sc_words[k / 42][k % 42] + lfo);
-  pl_words(0);
+  sc_param_block(0);
   memcpy(words, sc_words, sizeof sc_words);
 }
 /* the same with params.c's part: n blocks of the stand-in's clock, each rebuilt from `base` (8.8) as stock does, its LFO
@@ -391,7 +432,7 @@ void sc_param_blocks(int n, const uint16_t *base, int lfo, uint16_t *eff) {
   memcpy(eff, sc_eff + 26, sizeof sc_words);
 }
 int sc_lfo_saw(int t, int w) { return sc_low[42 * t + w]; }
-int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? prm.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
+int sc_prm(int what) { return what == 0 ? prm.used : what == 1 ? hot.awake : what == 2 ? prm.parts : what == 3 ? sc_scene_set : what == 4 ? sc_perf_set[0] : what == 5 ? sc_perf_set[1] : sc_perf_sets; }
 int sc_kit_event(int kit, int how) { md_kit(kit, how); return md.anew; }
 void sc_scene(int on, const uint16_t *g) { sc_scene_on = (uint32_t)on; memcpy(sc_scene_g, g, sizeof sc_scene_g); }
 void sc_mod_route(int t, int k, int amount, int g) { sc_mods[t][k] = (uint32_t)(amount & 0xffff) << 16 | (uint32_t)g; }
@@ -412,7 +453,7 @@ int sc_clip(int pre, int kind, int op, int track, int undo) {
   return pl_clip((uint32_t)pre, &c);
 }
 int sc_play(int what) {
-  return what == 0 ? pl.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
+  return what == 0 ? hot.on : what == 1 ? pl.inst : what == 2 ? (int)sc_xr.taken : what == 3 ? pl.pinned : pl.silent;
 }
 /* modulation.c: its service's instance, and a console line to it */
 int sc_md(void) { return md.inst; }
@@ -421,17 +462,17 @@ int sc_md_page(void) { return md_page.in ? xb_page_on_top(&md_page) ? 2 : 1 : 0;
 /* the QUICK PERF knob as stock has it, then n blocks */
 void sc_qp(unsigned pos, unsigned stamp, unsigned muted, int n) {
   sc_qp_pos = pos; sc_qp_stamp = stamp; sc_qp_muted = muted;
-  while (n-- > 0) { md_block(1); md_block(0); }
+  while (n-- > 0) { sc_param_block(1); sc_param_block(0); }
 }
 /* a block in which the tracks of `mask` trig, then one in which none does */
 void sc_md_trig(unsigned mask) {
   int t;
   for (t = 0; t < 12; t++) fc_trig_state[t] = (int32_t)(mask >> t & 1);
-  md_block(1); md_block(0);
+  sc_param_block(1); sc_param_block(0);
   for (t = 0; t < 12; t++) fc_trig_state[t] = 0;
-  md_block(1); md_block(0);
+  sc_param_block(1); sc_param_block(0);
 }
-int sc_md_notes(void) { return md_notes; }
+int sc_md_notes(void) { return hot.notes; }
 int sc_md_send(const uint8_t *d, int n) { return md_send(d, n); }
 int sc_md_line(const char *text) {
   uint8_t d[66] = { 0x60, 1 }, out[100];
@@ -495,6 +536,7 @@ void sc_midi(int v, int t, int note, int vel, int seq, int rel, const uint16_t *
   sc_v_trig = sc_v_rel = 0;
 }
 void sc_blocks_midi(int n) { while (n-- > 0) mi_give(); }   /* as pl_words does each block */
+volatile uint8_t core_sample_skip_want, core_fx_skip_want, core_ui_skip_want;         /* core-ar2 sample.s, fx.s, cast.s */
 int sc_muted(int v) { int m = core_sample_mute[v]; core_sample_mute[v] = 0; return m; }
 /* the sample list, open for a track on a slot: NO puts the slot back */
 static struct { int track, slot; } sc_slist = { -1, 0 };
@@ -626,6 +668,7 @@ int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 int sc_ins(int t, int what) { return what == 2 ? ins_part[t].item - sc_decl.first : what ? ins_t[t].dropped : ins_t[t].inst; }
 int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item - sc_decl.first; }
+int sc_bus(void) { return bus.inst; }
 int sc_sfx_item(int s) { return sfx_part[s].item == sc_decl.first + SC_ITEMS_SEND_FX_INS; }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {

@@ -81,19 +81,7 @@
   },
   {
    "event": "ev_param_block",
-   "fn": "pl_words"
-  },
-  {
-   "event": "ev_param_block",
-   "fn": "trk_block"
-  },
-  {
-   "event": "ev_param_block",
-   "fn": "prm_block"
-  },
-  {
-   "event": "ev_param_block",
-   "fn": "md_block"
+   "fn": "sc_param_block"
   },
   {
    "event": "ev_trig_vel",
@@ -118,6 +106,11 @@
   {
    "event": "ev_project",
    "fn": "mi_project"
+  },
+  {
+   "event": "ev_project",
+   "fn": "usr_skip",
+   "order": 60
   },
   {
    "event": "ev_kit",

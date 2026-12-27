@@ -171,7 +171,7 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   n = xw_unpack78(packed, len, b, sizeof b);
   if (n >= 3 && b[0] == 'P' && b[1] == 'O') {
     st_by_menu();
-    if (!md_asked(b[2]) && pl.on) pp_ask(b[2]);
+    if (!md_asked(b[2]) && hot.on) pp_ask(b[2]);
     return 1;
   }
   if (n >= 6 && b[0] == 'P' && b[1] == 'W') {

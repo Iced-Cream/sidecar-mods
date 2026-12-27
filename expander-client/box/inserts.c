@@ -7,7 +7,8 @@
  * kit, draws the INSERT and MASTER pages and sends the effects their values (decided 2026-12-26). It tells this file
  *
  *   'I' 'N' need[13] key[13] flags   a chain each (0..7 the voices in upstream's order, ins_voice; 8..10 bus 1 to 3, 11 and 12 the master's, master.c): need bit 0 it
- *                    does something, bit 1 it has a TYPE of the send FX, bit 2 an AMP; key its sidechain's source + 1, 0 none; flags bit 1 the
+ *                    does something, bit 1 it has a TYPE of the send FX, bit 2 an AMP, bits 3 to 5 a voice has a level into bus 1 to 3 (buses.c);
+ *                    key its sidechain's source + 1, 0 none; flags bit 0 bus 3 returns POST, bit 1 the
  *                    master's SRC is MIX
  *   'I' 'B' bus base width   bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WID
  *   'I' 'O'          the INSERT page's YES: the INSERT OUT page
@@ -38,13 +39,15 @@
 #define INS_CODE TRK_CODE_INSERT
 #define INS_CODE_MASTER 36
 #define INS_ROUTE_OUT(t) (INS_ROUTE + 2 * (t))
-#define INS_ROUTE_KEY(n) (INS_KEY_ROUTE + INS_KEYS * (n))   /* tracks, bus 1 and 2, the master's two */
-_Static_assert(INS_NROUTES == 2 * XR_TRACKS && INS_NKEYS == INS_KEYS * (XR_TRACKS + SFX_SLOTS + 2), "sidecar.c's count of the inserts' routes");
+#define INS_ROUTE_KEY(n) (INS_KEY_ROUTE + INS_KEYS * (n))   /* tracks, bus 1 and 2, the master's two, bus 3 */
+_Static_assert(INS_NROUTES == 2 * XR_TRACKS && INS_NKEYS == INS_KEYS * (XR_TRACKS + SFX_SLOTS + 3), "sidecar.c's count of the inserts' routes");
 
+#define INS_FRESH_BUS (1u << (XR_TRACKS + SFX_SLOTS + 1))
+#define INS_FRESH_STAGE(t) (1u << (XR_TRACKS + SFX_SLOTS + 2 + (t)))
 static struct {
   uint8_t need[INS_CHAINS], key[INS_CHAINS], flags;     /* as Modulation said last */
   uint8_t retry;                                        /* it said something: ask again for what was refused */
-  uint32_t fresh;                                       /* 'I' 'G' is due: a bit a track, then the send FX and MASTER */
+  uint32_t fresh;                                       /* 'I' 'G' is due: a bit a track, then the send FX, MASTER, bus 3, and each track's TRACK OUT */
   uint8_t ask;                                          /* 'I' 'N' is due */
   uint8_t told[SFX_SLOTS][4], tell;                     /* 'I' 'B' as said, and a bit a bus to be said again */
 } ins;
@@ -174,6 +177,7 @@ static int ins_stereo(int t, uint8_t st) {
   return 1;
 }
 
+static void ins_stage_fresh(int t) { ins.fresh |= INS_FRESH_STAGE(t); }
 static void sfx_fresh(int s) { ins.fresh |= 1u << (XR_TRACKS + s); }
 static int sfx_sends(int s) { return ins.need[INS_BUS + s] >> 1 & 1; }
 
@@ -214,7 +218,7 @@ static void ins_keys(void) {
 
 static int md_send(const uint8_t *d, int n);            /* modulation.c */
 
-static void mst_again(void), mst_retry(void);          /* master.c */
+static void mst_again(void), mst_retry(void), bus_retry(void);   /* master.c, buses.c */
 static void ins_again(void) { ins.ask = 1; ins.tell = 3; mst_again(); }   /* it is new, or a replay is over */
 /* 1: it was one of these */
 static int ins_msg(const uint8_t *b, int n) {
@@ -228,6 +232,7 @@ static int ins_msg(const uint8_t *b, int n) {
     ins.flags = b[2 + 2 * INS_CHAINS];
     ins.retry = 1;
     mst_retry();
+    bus_retry();
   } else if (b[1] == 'B' && n >= 5 && b[2] < SFX_SLOTS && kit) {
     SFX_SET(sfx_field[b[2]][F_BASE], kit, b[3] & 127);
     SFX_SET(sfx_field[b[2]][F_WID], kit, b[4] & 127);
@@ -243,8 +248,9 @@ static void ins_tell(void) {
   void *kit = core_current_kit_item();
   int k, s;
   if (ins.ask && md_send(all, 3)) ins.ask = 0;
-  for (k = 0; k <= XR_TRACKS + SFX_SLOTS; k++) {
-    uint8_t m[3] = { 'I', 'G', (uint8_t)(k < XR_TRACKS ? INS_REQ + k : k == XR_TRACKS + SFX_SLOTS ? MST_REQ : SFX_REQ + k - XR_TRACKS) };
+  for (k = 0; ins.fresh && k < 2 * XR_TRACKS + SFX_SLOTS + 2; k++) {
+    int b = k - XR_TRACKS - SFX_SLOTS;
+    uint8_t m[3] = { 'I', 'G', (uint8_t)(k < XR_TRACKS ? INS_REQ + k : b < 0 ? SFX_REQ + k - XR_TRACKS : !b ? MST_REQ : b == 1 ? BUS_REQ : TRK_REQ + b - 2) };
     if (!(ins.fresh >> k & 1)) continue;
     if (!md_send(m, 3)) return;
     ins.fresh &= ~(1u << k);

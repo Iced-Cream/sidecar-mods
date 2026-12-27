@@ -72,6 +72,7 @@ line a command, `FRAME COMMAND`:
 | `switch TO` | the queued pattern starts |
 | `master N` | the pattern's change length, in sixteenths |
 | `trig TRACK NOTE VELOCITY PAD`, `trigoff TRACK`, `note TRACK NOTE VELOCITY` | the box's trigs, pads |
+| `written TRACK STEP STATUS` | the mod's answer to a chord's write-back (step 0: none) |
 | `knob TRACK P VALUE`, `grant TRACK N`, `lead N`, `records 0/1`, `project`, `hello`, `reset` | the box and the runtime around it |
 | `ports 0/1` | the MIDI ports and the way to the Rytm's MIDI OUT refuse, or take, what comes |
 | `rytm trigs PATTERN TRACK STEP...`, `rytm vel PATTERN TRACK STEP VALUE` | the Rytm's own pattern: trigs put in it, or a velocity edited (with its DIRTY) |

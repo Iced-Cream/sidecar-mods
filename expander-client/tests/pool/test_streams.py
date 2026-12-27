@@ -4,6 +4,7 @@ as much as it takes, and the voice reads the rest while it plays. What is heard 
 own StreamVoice on a file that is always read in time (stream/stream_check.cpp), so a read that came late or a frame from the
 wrong place would show. The tests' pool is 1 MB and cuts a sample at 150,000 frames."""
 import random
+import re
 import struct
 import subprocess
 import wave
@@ -140,6 +141,33 @@ def test_a_sample_longer_than_the_pool_holds_plays_whole(tmp_path):
     x.trig("sampler")
     x.w.run(700)
     assert x.same(start, 29000) < AT_ONCE
+    x.sound()
+
+
+def test_library_counts_the_silence_a_late_card_makes(tmp_path):
+    """Four octaves up a voice needs more than the simulated card brings: it is silent for a while, again and again."""
+    x = Long(tmp_path, 400000, 2)
+    x.set(sta=50)                                                # from beyond what the pool holds
+    x.w.run(3000)
+
+    def lib():
+        before = len(x.mod.msgs)
+        x.w.box.send("MSG", inst=x.control, stamp=0x3FFF, data=b"PClib")
+        x.w.run(100)
+        return [bytes(m[2:]).decode() for _, m in x.mod.msgs[before:] if bytes(m[:2]) == b"PA"][0]
+    x.trig("sampler")
+    x.w.run(5500)                                                # to its end
+    assert lib().endswith("; samples: 0 ms of silence from a late card")
+    x.set(sta=50, tun=112)
+    x.w.run(500)
+    start = x.mark()
+    x.trig("sampler")
+    x.w.run(3000)
+    got = x.heard_rows(start)[1][0]
+    got = got[:max(i for i, v in enumerate(got) if v) + 1]
+    silent = sum(not any(got[k:k + 4]) for k in range(0, len(got), 4)) * 4   # (a zero by itself is sound)
+    said = re.search(r"; samples: (\d+) ms of silence from a late card$", lib())
+    assert silent > 4800 and abs(int(said[1]) - silent / 48) < 5, (said, silent / 48)
     x.sound()
 
 

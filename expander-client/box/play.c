@@ -14,7 +14,8 @@
  *   - trigs, pads and releases of Play's tracks, from the audio interrupt (pl_trig).
  *
  * From Play, taken as they come in (pl_msg_now): the tracks it plays and their pins (2E), their silence (46), locks of
- * the Rytm's own sound words (62) and MIDI OUT (4F). The rest at the next pass (pl_msg).
+ * the Rytm's own sound words (62) and MIDI OUT (4F). The rest at the next pass (pl_msg), a played chord for the step it was
+ * recorded on (28) among them.
  *
  * Its pages, with their keys and LEDs, are play_pages.c.
  *
@@ -24,6 +25,8 @@
 #include <analog-rytm-mk2/ui.h>
 #include <analog-rytm-mk2/load.h>
 #include <analog-rytm-mk2/keys.h>
+#include <analog-rytm-mk2/lock.h>
+#include <analog-rytm-mk2/track.h>
 #include <std1.h>
 
 #define PL_REQ 12
@@ -34,6 +37,7 @@
 #define SC_VOICES 0x66
 #define PL_FILL_KEY 0xb2                /* FILL (0026's K_FILL, measured) */
 #define PL_BLOCK 32                     /* frames */
+#define PL_CHORD_BLOCKS 1500            /* a chord comes within a second of its last pad, as upstream */
 
 /* Stock's own, RAM and tables of OS 1.74 (0026's addresses of 1.73 through re/os/1.74.toml) */
 #ifndef SC_HOST
@@ -46,6 +50,8 @@
    the LFO adds to them. Not core_track_words: those are the smoother's targets, where a value stays until the next trig */
 #define PL_WORDS(t) ((volatile uint16_t *)(0x8000f7a8u + 84u * (uint32_t)(t)))
 #define PL_DATA(item) ((const volatile uint8_t *)(item))
+#define PL_KEPT() ((void *)((char *)core_pattern_item(0) - 85760))   /* stock's copy of the pattern in hand, which RELOAD takes
+                                                                        back: a pattern's size ahead of the 128 */
 #define PL_ARP(snd) core_store_get(STORE(sc_arp), (snd), 0)
 #define PL_ARP_SET(snd, v) core_store_set(STORE(sc_arp), (snd), 0, (v))
 STORE_FIELD(sc_arp);
@@ -64,7 +70,6 @@ static void mi_give(void);
 
 static struct {
   volatile uint16_t inst;               /* Play's instance, XW_NONE14 while there is none */
-  volatile uint8_t on;                  /* it has answered the hello */
   uint8_t hello, wait, first;           /* 35 is due; ticks until it is said again; the next 2E is the first */
   volatile uint8_t again;               /* Play wants everything */
   /* from the 2E and the 46 (the MIDI task writes, whole words) */
@@ -73,18 +78,21 @@ static struct {
   uint8_t grid, live, kit, fill;
   int name_due;                         /* the pattern Play wants named + 1, and the ticks until it is said */
   uint8_t name_wait;
+  uint8_t edit_wait;                    /* ticks until the trig edits go on: an item was just made for one of them */
   /* the pattern change: written by stock a step before it sounds */
   int pat;                              /* the clock's last */
   volatile uint16_t from;               /* 0x100 | the pattern still sounding, 0 none under way */
   uint16_t from_ticks;
-  volatile uint16_t next_item;          /* the queued pattern's item as last looked up, and the pattern */
-  volatile uint8_t next;
+  int coming, coming_from;              /* the queued pattern as last seen, -1 none, the one playing then, and the tick */
+  uint32_t coming_at;
+  volatile int seen_pat;                /* the pattern on the screen and the last item of its the Pi has: pl_seen */
+  volatile uint16_t seen;
   volatile uint8_t busy;                /* the UI task is saying which pattern plays */
   uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
   uint8_t sw[11], sw_due;               /* a 2D 03 that did not go yet */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
-  uint8_t held[12], owed[12];
-} pl = { .inst = XW_NONE14, .pat = -1, .next = PL_NONE, .next_item = XW_NONE14 };
+  uint8_t held[12], owed[12];           /* hot.owe: some track's is */
+} pl = { .inst = XW_NONE14, .pat = -1, .coming = -1, .seen_pat = -1 };
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
@@ -115,15 +123,16 @@ static uint8_t pl_hi(unsigned v) { return (uint8_t)(v >> 7 & 0x7f); }
 /* --- whose trigs Play takes ------------------------------------------------------------------------------------------ */
 
 static void pl_take(void) {
-  sc_xr.taken = pl.on ? (uint32_t)(pl.mask | pl.pin | pl.arp | pl.hand) : 0;
+  sc_xr.taken = hot.on ? (uint32_t)(pl.mask | pl.pin | pl.arp | pl.hand) : 0;
 }
 /* no Play: the tracks are the core's again, and what it holds of the Rytm's is let go (the frames and words by the
    audio interrupt, which sees the masks) */
 static void pl_gone(void) {
   int t;
-  pl.on = 0;
+  hot.on = 0;
   pl.mask = pl.pin = pl.pinned = pl.silent = pl.hand = 0;
   pl_take();
+  hot.let = 0;
   for (t = 0; t < 12; t++) sc_xr.voices[t] = 0;
 }
 
@@ -138,7 +147,7 @@ static int pl_owes(int t) {
   pl.owed[t] = 0;
   return 1;
 }
-static int pl_sequences(int t) { return pl.on && (pl.mask >> t & 1); }
+static int pl_sequences(int t) { return hot.on && (pl.mask >> t & 1); }
 
 static int pl_trig(int t, const struct xr_trig *g) {
   unsigned b = 1u << t, plays = pl.mask | (pl.pin & ~pl.arp);
@@ -153,7 +162,7 @@ static int pl_trig(int t, const struct xr_trig *g) {
   m[0] = 0x10;
   if (g->velocity) {
     if (!pl_send(m, 5)) return XR_TRIG_LATER;
-    if (pl.held[t] && pl.held[t] != g->note + 1) pl.owed[t] = pl.held[t];
+    if (pl.held[t] && pl.held[t] != g->note + 1) { pl.owed[t] = pl.held[t]; hot.owe = 1; }
     pl.held[t] = (uint8_t)(g->note + 1);
     pl_owes(t);
   } else if (pl.held[t]) {
@@ -164,11 +173,23 @@ static int pl_trig(int t, const struct xr_trig *g) {
   return XR_TRIG_TAKEN;
 }
 
+/* A chord on the pads while the Rytm records live. Stock records one note a step, the last pad's; Play makes a chord of them
+   all and sends it (28), and pl_chord writes it into that step. */
+static struct { volatile uint8_t have, step, pat; volatile uint32_t at; } pl_rec[12];
+
 /* ev_live_rec: a track Play sequences records in Play, and stock writes nothing */
 int32_t pl_live_rec(int32_t track, int32_t note, int32_t vel, int32_t step);
 int32_t pl_live_rec(int32_t track, int32_t note, int32_t vel, int32_t step) {
-  (void)note; (void)vel; (void)step;
-  return pl.on && track >= 0 && track < 12 && (pl.mask >> track & 1);
+  int p;
+  (void)note; (void)vel;
+  if (track < 0 || track > 11) return 0;
+  if (hot.on && (pl.mask >> track & 1)) return 1;
+  p = core_current_pattern();
+  pl_rec[track].step = (uint8_t)(step < 0 ? 0 : step > 63 ? 63 : step);   /* stock's own clamp */
+  pl_rec[track].pat = (uint8_t)p;
+  pl_rec[track].at = core_block;
+  pl_rec[track].have = p >= 0;
+  return 0;
 }
 
 /* --- the Rytm's own words (62) ---------------------------------------------------------------------------------------
@@ -178,42 +199,49 @@ int32_t pl_live_rec(int32_t track, int32_t note, int32_t vel, int32_t step) {
 #define PL_LQ 256
 #define PL_LOCKS 48
 static struct pl_lock { uint32_t at; uint16_t v; uint8_t t, w, on; } pl_lq[PL_LQ];
-static volatile uint16_t pl_lh, pl_lt;
 static struct { uint8_t t, w; uint16_t v, base; } pl_lk[PL_LOCKS];
-static uint8_t pl_nlk;
 
 static void pl_lock_in(const uint8_t *b) {   /* <track> <word> <on> <value, two> <frames, two> */
-  struct pl_lock *e = &pl_lq[pl_lh % PL_LQ];
-  unsigned room = PL_LQ - (uint16_t)(pl_lh - pl_lt);
+  struct pl_lock *e = &pl_lq[hot.lh % PL_LQ];
+  unsigned room = PL_LQ - (uint16_t)(hot.lh - hot.lt);
   if (b[0] > 11 || b[1] < 1 || b[1] > 41 || room < (b[2] ? 64u : 1u)) return;   /* an end always has room */
   e->t = b[0]; e->w = b[1]; e->on = b[2];
   e->v = (uint16_t)((b[3] << 7 | b[4]) << 1);
   e->at = core_block + (uint32_t)(b[5] << 7 | b[6]) / PL_BLOCK;
-  pl_lh = (uint16_t)(pl_lh + 1);
+  hot.lh = (uint16_t)(hot.lh + 1);
 }
 static void pl_locks_due(void) {
-  while (pl_lt != pl_lh) {
-    const struct pl_lock *e = &pl_lq[pl_lt % PL_LQ];
+  while (hot.lt != hot.lh) {
+    const struct pl_lock *e = &pl_lq[hot.lt % PL_LQ];
     int k;
     if ((int32_t)(core_block - e->at) < 0) return;
-    for (k = 0; k < pl_nlk && (pl_lk[k].t != e->t || pl_lk[k].w != e->w); k++) {}
-    if (e->on && (k < pl_nlk || pl_nlk < PL_LOCKS)) {
-      if (k == pl_nlk) { pl_lk[k].t = e->t; pl_lk[k].w = e->w; pl_nlk++; }
+    for (k = 0; k < hot.nlk && (pl_lk[k].t != e->t || pl_lk[k].w != e->w); k++) {}
+    if (e->on && (k < hot.nlk || hot.nlk < PL_LOCKS)) {
+      if (k == hot.nlk) { pl_lk[k].t = e->t; pl_lk[k].w = e->w; hot.nlk++; }
       pl_lk[k].v = e->v;
-    } else if (!e->on && k < pl_nlk) pl_lk[k] = pl_lk[--pl_nlk];
-    pl_lt = (uint16_t)(pl_lt + 1);
+    } else if (!e->on && k < hot.nlk) pl_lk[k] = pl_lk[--hot.nlk];
+    hot.lt = (uint16_t)(hot.lt + 1);
   }
 }
 void pl_words(uint32_t pre);
-void pl_words(uint32_t pre) {
+__attribute__((noinline)) void pl_words(uint32_t pre) {
   int k, t;
   if (pre) {
-    if (!pl.on) { pl_lt = pl_lh; pl_nlk = 0; for (t = 0; t < 12; t++) pl.held[t] = pl.owed[t] = 0; return; }
-    for (t = 0; t < 12; t++) if (pl.owed[t] && !pl_owes(t)) break;
+    if (!hot.on) {
+      hot.lt = hot.lh;
+      hot.nlk = hot.owe = 0;
+      for (t = 0; t < 12; t++) pl.held[t] = pl.owed[t] = 0;
+      hot.let = 1;
+      return;
+    }
+    if (hot.owe) {
+      for (t = 0; t < 12 && pl_owes(t); t++) {}
+      hot.owe = t < 12;
+    }
     pl_locks_due();
     mi_give();
   }
-  for (k = 0; k < pl_nlk; k++) {
+  for (k = 0; k < hot.nlk; k++) {
     volatile uint16_t *w = PL_WORDS(pl_lk[k].t) + pl_lk[k].w;
     int v = pl_lk[k].v;
     if (pre) {
@@ -234,11 +262,9 @@ void pl_words(uint32_t pre) {
  * + 168 and + 232 + 8 v the amp's left and right (target and flags, rate), + 296 + 8 v the filter's, + 10 and + 26 + 2 v
  * the VCA's levels, already times the velocity. */
 static struct { uint8_t was, open, closing; } pl_pin;
-void pl_frame(uint32_t *frame);
-void pl_frame(uint32_t *frame) {
+static __attribute__((noinline)) void pl_frame_pins(uint32_t *frame) {
   uint8_t *f = (uint8_t *)frame, now = 0;
   uint32_t m = pl.pinned, rate[2], v, k;
-  if (!m && !pl_pin.was && !pl_pin.closing) return;
   rate[0] = (PL_DEC_40 & 0xfffffu) | 0xb0100000u;                       /* the consumer's own encodings: DEC, */
   rate[1] = (PL_ATK_0 & 0xfffffu);                                      /* ATK 0 to hold (3) or to start (b) */
   for (v = 0; v < 8; v++) {
@@ -271,12 +297,31 @@ void pl_frame(uint32_t *frame) {
   }
   pl_pin.was = now;
 }
+void pl_frame(uint32_t *frame);
+void pl_frame(uint32_t *frame) {                        /* small, as it runs every block */
+  if (pl.pinned || pl_pin.was || pl_pin.closing) pl_frame_pins(frame);
+}
 
 /* --- the pattern change ------------------------------------------------------------------------------------------------
  * Stock makes the next pattern the playing one while the old one's last step starts. Play is told at the step where the
  * new one sounds: the first call of the clock after that in which a track starts step 0, or (DIRECT JUMP and TEMP JUMP
  * keep the position) once a master step has gone by. Until then the 2D 02 says the old one plays and the new one waits. */
 static const uint8_t pl_ticks[7] = { 12, 16, 24, 32, 48, 96, 192 };     /* a step at core_track_speed 0..6 */
+/* The box layer's pass gives the pattern on the screen an item of its own, and the Pi hears of the copy a tick or two
+   later: until then what is in it is only under the one before. This runs just ahead of that pass, so it has that one. */
+static uint16_t pl_handle(int p) {
+  unsigned h = core_ext_handle(STORE_PATTERN, core_pattern_item(p), 0);
+  return h && h < XW_NONE14 ? (uint16_t)h : XW_NONE14;
+}
+static int pl_told(uint16_t h) { return xb_link.lv_set && !xb_link.lv_due && xb_link.lv_pattern == h; }
+static void pl_seen(void) {
+  int p = core_current_pattern();
+  uint16_t h = pl_handle(p < 0 ? 0 : p);
+  if (p == pl.seen_pat && !pl_told(h)) return;
+  pl.seen_pat = -1;                     /* pl_step may come in between */
+  pl.seen = h;
+  pl.seen_pat = p;
+}
 static int pl_pos(int t) {              /* the sixteenth a track's step starts at */
   int s = core_track_speed(t), at = core_track_step(t);
   return s < 0 || s > 6 || at < 0 ? 0 : at * pl_ticks[s] / 24;
@@ -296,7 +341,8 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   if (first < 0 || (!zero && pl.from_ticks < 24)) return;
   pos = zero ? 0 : pl_pos(first);
   pl.sw[0] = 0x2d; pl.sw[1] = 1; pl.sw[2] = 3; pl.sw[3] = (uint8_t)to;
-  t = pl.next == to ? pl.next_item : XW_NONE14;
+  t = pl_handle(to);                    /* here: a chain's next was never queued */
+  if (pl.seen_pat == to && !pl_told((uint16_t)t)) t = pl.seen;
   pl.sw[4] = pl_hi((unsigned)t); pl.sw[5] = pl_lo((unsigned)t);
   pl.sw[6] = pl_hi((unsigned)pos); pl.sw[7] = pl_lo((unsigned)pos);
   s = (pl.tick + 12) / 24;              /* the sixteenth since PLAY, as the CLOCK marks count them */
@@ -306,7 +352,7 @@ void pl_step(uint32_t steps, uint32_t trigs) {
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
-  if (pl.sw_due && !pl.busy && (!pl.on || pl_send(pl.sw, 11))) { pl.sw_due = 0; pl.from = 0; }
+  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 11))) { pl.sw_due = 0; pl.from = 0; }
   if (pl.from_ticks < 0xffff) pl.from_ticks++;
   pl.tick = play ? pl.tick + 1 : 0;
   if (now != pl.pat && now >= 0) {
@@ -344,13 +390,23 @@ int32_t pl_clip(uint32_t pre, const struct core_clip *c) {
                                      { 13, 14, 15, 0, 0, 0 } };
   int op = c->kind < 5 && c->op < 6 ? ops[c->kind][c->op] : 0, p = core_current_pattern(), k;
   uint8_t *e = pl_eq[pl_eh & 7];
-  if (pre || !op || !pl.on || p < 0 || (uint8_t)(pl_eh - pl_et) >= 8) return 0;
+  if (pre || !op || !hot.on || p < 0 || (uint8_t)(pl_eh - pl_et) >= 8) return 0;
   if (c->kind == CLIP_PAGE && (c->track > 11 || pl_length(pl_data(p), c->track) > 16)) return 0;
   e[0] = 0x2d; e[1] = 1; e[2] = 0x0a; e[3] = (uint8_t)op; e[4] = (uint8_t)p;
   e[5] = c->kind != CLIP_PATTERN && c->track < 12 ? c->track : PL_NONE;
   e[6] = 1;                             /* core tells of those that acted */
   for (k = 7; k < 11; k++) e[k] = 0;
   if (c->op == CLIP_UNDO) e[8] = c->undo == CLIP_CLEAR ? 1 : 2;
+  if (c->kind == CLIP_TRACK && c->op >= CLIP_RELOAD) {   /* Play moves the track's steps: the saved copy's item, if it has its own */
+    void *kept = PL_KEPT();
+    unsigned h = core_ext_handle(STORE_PATTERN, kept, 0);
+    if (h == pl_handle(p)) h = 0;
+    else if (h && c->op == CLIP_SAVE && core_ext_shared(STORE_PATTERN, kept)) {   /* a pasted pattern's too: not that one's steps */
+      h = core_ext_handle(STORE_PATTERN, kept, 1);
+      pl.edit_wait = 3;                 /* its SPLIT goes out before the edit names it */
+    }
+    if (h < XW_NONE14) { e[8] = pl_lo(h); e[9] = pl_hi(h); }
+  }
   pl_eh++;
   return 0;
 }
@@ -364,13 +420,22 @@ int32_t pl_clip(uint32_t pre, const struct core_clip *c) {
 static int pl_item(int p) {
   unsigned h;
   if (p < 0 || p > 127) return XW_NONE14;
-  h = core_ext_handle(STORE_PATTERN, core_pattern_item(p), 0);
-  if (!h || h >= XW_NONE14) h = XW_NONE14;
+  h = pl_handle(p);
   if (p == core_current_pattern() && xb_link.lv_set) {
     unsigned told = xb_link.lv_pattern < XW_NONE14 ? xb_link.lv_pattern : XW_NONE14;
     if (xb_link.lv_due || told != h) return -1;
   } else if (p == core_current_pattern()) return XW_NONE14;
   return (int)h;
+}
+/* Stock empties its queue some 0.2 s before the change, and Play has the new pattern's first step planned by then: the
+   queued one stays the next for two steps more. One taken back that late is a prediction that fails, as Play knows them. */
+static int pl_coming(int now, int next) {
+  const volatile uint8_t *d = pl_data(now);
+  uint32_t hold = 2u * pl_ticks[d && d[85690] < 7 ? d[85690] : 2];
+  if (core_transport() != 1) { pl.coming = -1; return next; }
+  if (next >= 0 && next != now) { pl.coming = next; pl.coming_from = now; pl.coming_at = pl.tick; return next; }
+  if (pl.coming < 0 || pl.coming_from != now || pl.tick - pl.coming_at > (hold < 48 ? 48 : hold)) { pl.coming = -1; return next; }
+  return pl.coming;
 }
 static int pl_say_pattern(void) {
   int now = core_pattern_now(), next = core_pattern_next(), ok;
@@ -382,11 +447,11 @@ static int pl_say_pattern(void) {
   if (from) { next = now; now = (int)(from & 0x7f); }
   if (now < 0) now = core_current_pattern();
   if (now < 0) return 1;
+  if (!from) next = pl_coming(now, next);
   if (next < 0 || next == now) next = PL_NONE;
   a = pl_item(now);
   b = next == PL_NONE ? XW_NONE14 : pl_item(next);
   if (a < 0 || b < 0) return 1;         /* at the next tick; the rest need not wait */
-  if (!from) { pl.next = PL_NONE; pl.next_item = (uint16_t)b; pl.next = (uint8_t)next; }
   m[3] = (uint8_t)now; m[4] = (uint8_t)next;
   m[5] = pl_hi((unsigned)a); m[6] = pl_lo((unsigned)a); m[7] = pl_hi((unsigned)b); m[8] = pl_lo((unsigned)b);
   pl.busy = 1;                          /* the clock's 2D 03 waits: never this 02 after it */
@@ -431,7 +496,7 @@ static int pl_say_written(int p) {
   return !due;
 }
 /* the send FX as the kit has them, for SONG: a track's two sends (the sound's index 0), and a slot's six knobs in 0025's
-   order: TYPE, ROUT, P2..P5. The last byte was the Sidecar's own routing, which the kit has here. */
+   order: TYPE, ROUT, P2..P5. The last byte was the Sidecar's own routing, which the kit has here: 0. */
 static int pl_say_fx(void) {
   uint8_t m[40];                        /* filled by hand: an initialiser would call memset, and there is none here */
   void *kit = core_current_kit_item();
@@ -449,6 +514,7 @@ static int pl_say_fx(void) {
     m[28 + 6 * s] = SFX_GET(sfx_field[s][F_ROUT], kit) ? 64 : 0;
     for (k = 0; k < SFX_P; k++) m[29 + 6 * s + k] = pl_lo(SFX_GET(sfx_field[s][F_P2 + k], kit));
   }
+  m[39] = 0;
   return pl_say(pl_was.fx, m, 40);
 }
 static void pl_fx_set(int kind, int i, int v) {         /* SONG's replay, and its undo */
@@ -502,19 +568,20 @@ void pl_tick(void *ctrl) {
   unsigned mutes, solos;
   (void)ctrl;
   if (!sc_decl.on || pl.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
-  if (pl.hello || (!pl.on && !--pl.wait)) {
+  if (pl.hello || (!hot.on && !--pl.wait)) {
     if (!pl_send(hello, 2)) { pl.hello = 1; return; }
     pl.hello = 0;
     pl.first = 1;
     pl.wait = CORE_TICK_HZ;
   }
-  if (!pl.on) return;
+  if (!hot.on) return;
   if (again) {
     uint8_t *w = (uint8_t *)&pl_was;
     unsigned k;
     pl.again = 0;
     for (k = 0; k < sizeof pl_was; k++) w[k] = 0;
   }
+  pl_seen();
   pp_tick(again);
   if (pl.name_due) {                    /* its GIVEN goes out before the 2D 02 names it, as the box layer's LIVE */
     if (!pl.name_wait) {
@@ -545,6 +612,7 @@ void pl_tick(void *ctrl) {
     if (!pl_say(pl_was.fill, m, 4)) return;
   }
   if (!pl_say_scale(p)) return;
+  if (pl.edit_wait && --pl.edit_wait) return;
   for (; pl_et != pl_eh; pl_et++)
     if (!pl_send(pl_eq[pl_et & 7], 11)) return;
   t = core_current_pattern();
@@ -582,7 +650,7 @@ static int pl_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
     pl.pin = (uint16_t)(n >= 9 ? (b[7] | b[8] << 7) & 0xfff : 0);
     pl.pinned = (uint16_t)((b[4] & 4 ? 0 : pl.mask) | pl.pin);
     if (pl.first || (b[4] & 2)) { pl.first = 0; pl.again = 1; }
-    pl.on = 1;
+    hot.on = 1;
     pl_take();
     return 1;
   case 0x46:
@@ -599,6 +667,46 @@ static int pl_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
     return 0;
   }
 }
+/* A played chord into the step its last pad was recorded on (upstream 0026's pc_apply): <track> <root> <CHD> <INV> <SPR> <VOI>.
+   The step's note becomes the root, and its locks of the sample words 21..24 the chord. Velocity, micro timing and length stay
+   as stock recorded them. All four locks fit in the pattern's lock rows or nothing is written. Play is told how it went:
+   0 written, 1 no step recorded in the last second, 2 no room, 3 not recording or no chord on this machine. */
+#define PL_CHORD_LEV 46                 /* stock's record of the last of them, LEV: a lock of it takes one row */
+#define PL_CHORD_WORD 21                /* a lock's code is its word's number */
+static int pl_chord_write(const uint8_t *b, uint8_t *step) {
+  struct core_track_edit e;
+  void *pat = core_current_pattern_item();
+  const uint8_t *snd;
+  int t = b[0], m, k, s, room, need = 0, has[4];
+  if (t > 11 || !pl.live) return 3;
+  snd = pat ? core_pattern_sound(pat, t) : 0;
+  m = snd ? snd[SC_LIVE_MACHINE] : -1;
+  if (m != SC_SLOT(SC_FM) && m != SC_SLOT(SC_GRANULAR) && m != SC_SLOT(SC_MSAMP)) return 3;
+  if (!pl_rec[t].have || core_block - pl_rec[t].at > PL_CHORD_BLOCKS || pl_rec[t].pat != core_current_pattern()) return 1;
+  *step = pl_rec[t].step;
+  room = core_lock_room(t, PL_CHORD_LEV, 0);   /* less LEV's row, if the track has none yet */
+  if (room <= -1000 || core_track_edit(t, &e)) return 3;
+  for (k = 0; k < 4; k++) {
+    const uint8_t *w = e.locks + 2 * (PL_CHORD_WORD + k);
+    for (s = has[k] = 0; s < 64 && !has[k]; s++) has[k] = !(w[88 * s] & 0x80);
+    if (!has[k]) { e.locks[0x1600 + PL_CHORD_WORD + k] = 0; need++; }   /* whole values: a row each, not stock's two for STA and END */
+  }
+  if (!has[3]) room++;
+  if (need > room) { core_track_edit_done(&e, 0); return 2; }
+  e.data[0x80 + *step] = b[1];
+  for (k = 0; k < 4; k++) {
+    uint8_t *w = e.locks + 88 * *step + 2 * (PL_CHORD_WORD + k);
+    w[0] = b[2 + k];
+    w[1] = 0;
+  }
+  return core_track_edit_done(&e, 1) ? 1 : 0;           /* -1: another pattern since */
+}
+static void pl_chord(const uint8_t *b) {
+  uint8_t m[5] = { 0x28, 2, b[0], PL_NONE, 0 };
+  m[4] = (uint8_t)pl_chord_write(b, &m[3]);
+  pl_send(m, 5);
+}
+
 static int pl_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[48];
   int n, k;
@@ -611,6 +719,9 @@ static int pl_msg(uint16_t inst, const uint8_t *packed, int len) {
       void *pat = core_current_pattern_item(), *snd = pat ? core_pattern_sound(pat, b[2]) : 0;
       if (snd) PL_ARP_SET(snd, (unsigned)(b[3] | b[4] << 7) & 0x3ff);
     }
+    break;
+  case 0x28:
+    if (n >= 8) pl_chord(b + 2);
     break;
   case 0x61:                            /* a pattern with edits has no item */
     if (n >= 3 && b[2] < 128 && !pl.name_due) { pl.name_due = b[2] + 1; pl.name_wait = 0; }

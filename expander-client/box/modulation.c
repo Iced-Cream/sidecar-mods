@@ -34,6 +34,7 @@
 #define MD_P_FX 16
 #define MD_P_LFO 26                                     /* the profile's code of the key (expander-core box/ar2/profile.toml) */
 #define MD_QP_GAP 12u                                   /* blocks: 8 ms */
+#define MD_QP_LOOK 4u                                   /* blocks between looks: under 3 ms */
 /* Stock's own, RAM of OS 1.74 (re/os/1.74.toml: qperf_pos, qperf_stamp, qp_muted) */
 #ifndef SC_HOST
 #define MD_QP_POS (*(const volatile uint32_t *)0x42f9210cu)     /* 0..255, never cleared; 0 until the panel first sends */
@@ -59,7 +60,6 @@ static struct {                                         /* the audio interrupt's
   uint8_t init, moved;
   volatile uint8_t again;                               /* to be said, changed or not */
 } md_qp;
-static volatile uint8_t md_notes;                       /* the service wants 'N' */
 static uint16_t md_hit;                                 /* the audio interrupt's: tracks to be sent, a bit each */
 
 static int md_send(const uint8_t *d, int n) {
@@ -84,7 +84,7 @@ static void md_grant(void) {
   uint16_t inst = r->st & XL_REQ_GRANTED ? r->g_control : XW_NONE14;
   if (inst == md.inst && (r->g_flags & 1)) return;
   md_gone();
-  md_notes = 0;
+  hot.notes = 0;
   md.inst = md_page.inst = inst;
   prm_lost();
   md_again();
@@ -104,7 +104,7 @@ static int md_msg(uint16_t inst, const uint8_t *packed, int len) {
   n = xw_unpack78(packed, len, b, sizeof b);
   if (sl_msg(b, n)) return 1;
   if (ins_msg(b, n)) return 1;
-  if (n >= 2 && b[0] == 'N') { md_notes = b[1] == 1; return 1; }
+  if (n >= 2 && b[0] == 'N') { hot.notes = b[1] == 1; return 1; }
   if (n < 3 || b[0] != 0x34) return 1;
   md.lit = b[2] == 1 && n >= 19;
   for (k = 0; md.lit && k < 16; k++) md.led[k] = b[3 + k];
@@ -173,10 +173,9 @@ void md_leds(void) {                                    /* after pl_leds: SEQ mo
 
 /* --- the trigs of the Rytm's own machines ------------------------------------------------------------------------------------- */
 
-static void md_trigs(void) {                            /* the audio interrupt, each block */
+static __attribute__((noinline)) void md_trigs(void) {   /* the audio interrupt, each block with hot.notes */
   uint8_t m[5] = { 'N', 0, 100, 0, 0 };
   int t;
-  if (!md_notes) { md_hit = 0; return; }
   for (t = 0; t < 12; t++) if (MD_TRIG(t) && md.told[1 + t] != PL_NONE) md_hit |= (uint16_t)(1u << t);
   m[3] = (uint8_t)md_hit;
   m[4] = (uint8_t)(md_hit >> 8);
@@ -185,21 +184,19 @@ static void md_trigs(void) {                            /* the audio interrupt, 
 
 /* --- the QUICK PERF knob ------------------------------------------------------------------------------------------------------ */
 
-/* ev_param_block (the audio interrupt): the newest position when its time comes; the last is never left out */
-void md_block(uint32_t pre);
-void md_block(uint32_t pre) {
+/* The audio interrupt, every MD_QP_LOOK blocks: the newest position when its time comes; the last is never left out */
+static __attribute__((noinline)) void md_look(void) {
   uint32_t pos, now;
   uint8_t m[4];
-  if (!pre) return;
-  md_trigs();
+  if (!hot.notes) md_hit = 0;
   pos = MD_QP_POS;
   if (!md_qp.init) { md_qp.init = 1; md_qp.pos0 = pos; md_qp.stamp0 = MD_QP_STAMP; md_qp.moved = pos != 0; }
   if (!md_qp.moved && (pos != md_qp.pos0 || MD_QP_STAMP != md_qp.stamp0)) md_qp.moved = 1;
-  if (md_qp.since < MD_QP_GAP) { md_qp.since++; return; }
+  if (md_qp.since < MD_QP_GAP) { md_qp.since += MD_QP_LOOK; return; }
   now = (pos & 0xff) << 8 | (MD_QP_MUTED ? 4u : 0u) | (md_qp.moved ? 2u : 0u);
   if ((now == md_qp.last && !md_qp.again) || md.inst == XW_NONE14) return;
   m[0] = 'M'; m[1] = 'Q'; m[2] = (uint8_t)(now >> 8); m[3] = (uint8_t)now;
-  md_qp.since = 1;                                      /* refused: again in 8 ms */
+  md_qp.since = MD_QP_LOOK;                             /* refused: again in 8 ms */
   if (!md_send(m, 4)) return;
   md_qp.last = now;
   md_qp.again = 0;

@@ -11,7 +11,7 @@ from test_client import NONE14, PLAY_REQ, SLOTS, blk, on, w  # noqa: F401
 STEP, HELLO = 0x2D, 0x35
 PATTERN_2, GRID, LIVE = 5, 1, 2
 CLIP_PATTERN, CLIP_TRACK, CLIP_PAGE, CLIP_TRIGS = 0, 1, 3, 4
-COPY, PASTE, CLEAR, UNDO = 0, 1, 2, 3
+COPY, PASTE, CLEAR, UNDO, RELOAD, SAVE = 0, 1, 2, 3, 4, 5
 
 
 def two(v):
@@ -224,6 +224,115 @@ def test_a_sequenced_tracks_trigs_and_pads_go_to_play(p):
     assert len(trigs(p, mark)) == 1 and not p.lib.pl_live_rec(0, 60, 100, 3)
 
 
+# --- a played chord into its step ------------------------------------------------------------------------------------------
+
+FM, WAVETABLE, GRANULAR, MSAMP = 3, 5, 8, 11              # their places among the machines
+CHORD = (57, 2, 1, 2, 5)                                  # the root, CHD INV SPR VOI
+NOTES, SM_LOCKS = 0x80, 2 * 21                            # the track's note bytes; a step's locks of the sample words 21..24
+
+
+@pytest.fixture
+def rec(p):
+    """6-OP FM on SD while the Rytm records live, and nothing locked on it"""
+    p.lib.sc_edit_data.restype = p.lib.sc_edit_locks.restype = ctypes.POINTER(ctypes.c_uint8)
+    p.lib.sc_set_machine(1, SLOTS[FM])
+    p.lib.sc_mode(LIVE, 1)
+    p.lib.sc_edit_start(71, 0)
+    p.sim.run(300)
+    return p
+
+
+def chord(w, track=1, what=CHORD):  # noqa: F811
+    """Play's 28; what the mod answers: the step (127 none) and how it went"""
+    mark = len(w.box.sent)
+    tell(w, 0x28, 1, track, *what, run=60)
+    (got,) = [bytes(m.data) for m in w.box.sent[mark:] if m.name == "MSG" and m.data[0] == 0x28]
+    assert got[1:3] == bytes([2, track]) and len(got) == 5 and not w.lib.sc_edit(2)
+    return tuple(got[3:])
+
+
+def written(w):  # noqa: F811
+    """the steps' notes and chord locks that are there: {step: (note, the four words)}"""
+    d, x = w.lib.sc_edit_data(), w.lib.sc_edit_locks()
+    rows = {s: bytes(x[88 * s + k] for k in range(88)) for s in range(64)}
+    out = {}
+    for s, r in rows.items():
+        if d[NOTES + s] or r != b"\xff" * 88:
+            assert set(r[:SM_LOCKS] + r[SM_LOCKS + 8:]) == {255}
+            out[s] = d[NOTES + s], [r[SM_LOCKS + 2 * k] << 8 | r[SM_LOCKS + 2 * k + 1] for k in range(4)]
+    return out
+
+
+@pytest.mark.parametrize("m", [FM, GRANULAR, MSAMP])
+def test_a_chord_on_the_pads_goes_into_the_step_it_was_recorded_on(rec, m):
+    rec.lib.sc_set_machine(1, SLOTS[m])
+    for step in (5, 6, 63):                                       # one note a step is stock's, the last pad's
+        assert not rec.lib.pl_live_rec(1, 64, 100, step)
+        assert chord(rec) == (step, 0)
+        assert written(rec)[step] == (57, [v << 8 for v in CHORD[1:]])
+    assert sorted(written(rec)) == [5, 6, 63] and (rec.lib.sc_edit(0), rec.lib.sc_edit(1)) == (3, 1)
+    assert not rec.lib.pl_live_rec(1, 64, 100, -1) and chord(rec) == (0, 0)
+
+
+def test_a_chord_needs_a_step_recorded_within_a_second_on_its_own_track_and_pattern(rec):
+    assert chord(rec) == (127, 1)
+    rec.lib.pl_live_rec(2, 64, 100, 9)
+    assert chord(rec) == (127, 1)
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    rec.lib.fc_blocks(1400)
+    assert chord(rec) == (9, 0)
+    rec.lib.sc_edit_start(71, 0)
+    rec.lib.fc_blocks(1501)
+    assert chord(rec) == (127, 1)
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    rec.lib.sc_patterns(1, 1, 1)
+    assert chord(rec)[1] == 1
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    rec.lib.sc_edit_start(71, 1)                                  # it changes while the track is written
+    assert chord(rec) == (9, 1)
+    assert not written(rec)
+
+
+def test_a_chord_that_does_not_fit_in_the_lock_rows_writes_nothing(rec):
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    rec.lib.sc_edit_start(3, 0)
+    assert chord(rec) == (9, 2) and not written(rec) and not rec.lib.sc_edit(0)
+    rec.lib.sc_edit_start(4, 0)
+    assert chord(rec) == (9, 0)
+    rec.lib.sc_edit_start(0, 0)
+    x = rec.lib.sc_edit_locks()
+    for k in range(8):
+        x[88 * 30 + SM_LOCKS + k] = 0                             # all four are locked on another step: no row more
+    assert chord(rec) == (9, 0) and sorted(written(rec)) == [9, 30]
+    rec.lib.sc_edit_start(1, 0)
+    for k in range(6):
+        x[88 * 30 + SM_LOCKS + k] = 0                             # three are, and VOI's row is the last
+    assert chord(rec) == (9, 0)
+
+
+def test_a_chords_locks_take_a_row_each_unless_the_track_has_fine_ones(rec):
+    x = rec.lib.sc_edit_locks()
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    for k in range(4):
+        x[0x1600 + 21 + k] = 0x5A
+    x[88 * 30 + SM_LOCKS], x[88 * 30 + SM_LOCKS + 1] = 3, 128     # word 21 has a lock with a fine half
+    assert chord(rec) == (9, 0)
+    assert [x[0x1600 + 21 + k] for k in range(4)] == [0x5A, 0, 0, 0]
+
+
+def test_a_chord_is_refused_without_recording_or_a_machine_with_one(rec):
+    rec.lib.pl_live_rec(1, 64, 100, 9)
+    for slot in (SLOTS[WAVETABLE], SLOTS[0], 4):
+        rec.lib.sc_set_machine(1, slot)
+        assert chord(rec) == (127, 3)
+    rec.lib.sc_set_machine(1, SLOTS[FM])
+    rec.lib.sc_mode(LIVE, 0)
+    assert chord(rec) == (127, 3)
+    rec.lib.sc_mode(LIVE, 1)
+    assert chord(rec, 12) == (127, 3)
+    assert not written(rec) and chord(rec) == (9, 0)
+
+
 def test_an_arpeggiators_track_gives_play_its_trigs_and_pads(p):
     on(p, 0, 0)
     snd = (ctypes.c_uint8 * 152)()
@@ -354,6 +463,31 @@ def test_the_clipboards_edits_carry_upstreams_numbers(p):
     assert len(told(p, mark, STEP, 0x0A)) == 1                    # one page: that one
 
 
+KEPT = 328                                                        # sidecar_host.c PL_KEPT: the stand-in's item
+
+
+def test_a_tracks_save_and_reload_name_the_item_of_the_saved_state(p):
+    def edit(op):
+        mark = len(p.box.sent)
+        p.lib.sc_clip(0, CLIP_TRACK, op, 6, 0xFF)
+        p.sim.run(300)
+        (b,) = told(p, mark, STEP, 0x0A)
+        return b[0], b[2], b[5] | b[6] << 7
+    p.lib.fc_set_handle(200, 7)
+    p.lib.fc_set_handle(KEPT, 7)                                  # nothing edited since the pattern change: one item
+    assert (edit(SAVE), edit(RELOAD)) == ((19, 6, 0), (18, 6, 0))
+    p.lib.fc_set_handle(KEPT, 200)
+    assert (edit(SAVE), edit(RELOAD)) == ((19, 6, 200), (18, 6, 200))
+    p.lib.fc_share(KEPT, 1)                                       # another pattern has that item too, by a paste
+    assert edit(RELOAD) == (18, 6, 200)
+    mark = len(p.box.sent)
+    p.lib.sc_clip(0, CLIP_TRACK, SAVE, 6, 0xFF)
+    p.lib.fc_tick()
+    assert not told(p, mark, STEP, 0x0A)                          # the new item is told first
+    p.sim.run(300)
+    assert told(p, mark, STEP, 0x0A)[0][5:7] == [300 & 127, 300 >> 7]
+
+
 def test_a_page_edit_of_a_long_track_is_not_guessed(p):
     d = (ctypes.c_uint8 * 86016).from_address(ctypes.cast(p.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))())
     d[85689], d[917 * 6 + 0x2C5] = 1, 32
@@ -374,7 +508,7 @@ def test_songs_send_fx_come_from_the_kit_and_go_back(p):
     p.sim.run(400)
     fx = told(p, 0, 0x64, 2)[-1]
     assert fx[:24] == [v for t in range(12) for v in (t, t + 1)]
-    assert fx[24:30] == [1, 64, 33, 0, 0, 0] and len(fx) == 37
+    assert fx[24:30] == [1, 64, 33, 0, 0, 0] and len(fx) == 37 and fx[36] == 0
     tell(p, 0x64, 1, 3, 1, 2, 99, run=200)
     assert p.lib.sc_field(4) == 99
     tell(p, 0x64, 1, 3, 1, 1, 0, run=200)

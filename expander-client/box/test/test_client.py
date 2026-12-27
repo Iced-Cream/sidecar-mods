@@ -5,6 +5,7 @@ the TRK route, the TRIG and PARAM reports with upstream's P1..P8, flashed and on
 import ctypes
 import hashlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -39,11 +40,11 @@ SLOTS = [44, 41, 51, 40, 42, 46, 45, 43, 47, 48, 49, 52]     # 0.5.3's slots, in
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE", "DSP SAMPLE", "SAMPLER",
           "GRANULAR", "LIVE IN", "CHOP", "MULTISAMP"]
 USERS = ["U1", "U2", "U3", "U4", "U5", "UFX1", "UFX2", "UFX3", "UFX4"]
-ITEMS = LABELS[:-1] + ["MULTISAMPLE", "SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER", "MODULATION", "DISPLAY", "INSERT", "SEND FX INS", "MASTER", "MASTER FX", "INSERT AMP", "MASTER AMP"]   # the machines' services, the mod's other thirteen; then USERS, and the core's own
+ITEMS = LABELS[:-1] + ["MULTISAMPLE", "SEND FX", "TRACK OUT", "PLAY", "LIBRARY", "RECORDER", "MODULATION", "DISPLAY", "INSERT", "SEND FX INS", "MASTER", "MASTER FX", "INSERT AMP", "MASTER AMP", "INSERT BUS"]   # the machines' services, the mod's other fourteen; then USERS, and the core's own
 BLOBS = [make_blob("render", ins=1, outs=2, cost=2, size=2000 + 100 * i, salt=i if i < 6 else 20 + i) for i in range(8)]
 BLOBS += [make_blob("render", ins=n, outs=2, cost=2, size=2400 + 50 * i, salt=40 + i) for i, n in enumerate((12, 2, 0, 0))]
 BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
-          make_blob("render", ins=2, outs=6, cost=1, size=2600, salt=8),
+          make_blob("render", ins=2, outs=9, cost=1, size=2600, salt=8),
           make_blob("control", cost=2, size=2900, salt=9),
           make_blob("control", cost=2, size=3000, salt=10),
           make_blob("render", ins=37, outs=2, cost=2, size=3100, salt=11),
@@ -54,7 +55,8 @@ BLOBS += [make_blob("render", ins=5, outs=4, cost=2, size=2700, salt=6),
           make_blob("render", ins=14, outs=4, cost=2, size=2520, salt=16),
           make_blob("render", ins=14, outs=4, cost=3, size=2770, salt=17),
           make_blob("render", ins=3, outs=2, cost=4, size=2530, salt=18),
-          make_blob("render", ins=14, outs=4, cost=3, size=2540, salt=19)]
+          make_blob("render", ins=14, outs=4, cost=3, size=2540, salt=19),
+          make_blob("render", ins=3, outs=2, cost=2, size=2550, salt=30)]
 
 
 def zip_of(index):
@@ -125,11 +127,15 @@ class Box:
         assert self.lib.fc_sysex(data, len(data)) == 1
 
     voice = None
+    words = True
 
     def tick(self):
         for _ in range(15):
-            self.lib.trk_block(1)                     # ev_param_block, ahead of the core's
-            self.lib.sc_blocks_midi(1)                # ... and pl_words' part of it for the MIDI machine
+            if self.words:
+                self.lib.sc_param_block(1)            # ev_param_block, ahead of the core's
+            else:
+                self.lib.trk_block(1)                 # the same without params.c's part, whose blocks the test counts
+                self.lib.sc_blocks_midi(1)
             if self.voice:
                 self.voice()                          # a voice's code, as stock runs it after its first trig
             self.lib.fc_blocks(1)
@@ -350,3 +356,19 @@ def test_a_pattern_saved_by_053_has_its_sidecar_tracks_locks_turned_round(w, lay
         assert got == want
     for t in range(12):
         w.lib.sc_kit_sound(t, None)
+
+
+def test_the_skips_are_on_again_with_each_project(w):
+    wants = [ctypes.c_uint8.in_dll(w.lib, f"core_{k}_skip_want") for k in ("sample", "fx", "ui")]
+    assert [x.value for x in wants] == [1, 1, 1]
+    for x in wants:
+        x.value = 0                                                 # turned off by hand in analoghealth's settings
+    w.sim.run(1000)
+    assert [x.value for x in wants] == [0, 0, 0]
+    w.lib.usr_skip(0)                                               # another project, after analoghealth's own handler
+    assert [x.value for x in wants] == [1, 1, 1]
+
+
+def test_the_skips_come_after_the_other_mods_at_a_project():
+    subs = json.loads((Path(__file__).parents[1] / "ar2/mod.src.json").read_text())["subscribe"]
+    assert [s.get("order", 50) for s in subs if s["fn"] == "usr_skip" and s["event"] == "ev_project"] == [60]

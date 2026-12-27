@@ -21,9 +21,10 @@ is host-tested the same way, with the test in the service's place; neither an em
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, MASTER 47 (46 is set aside for bus 3) |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, INSERT BUS 46, MASTER 47 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Insert effects (WP4.2) | `inserts.c` | Each Sidecar track's INSERT between its machine and its TRACK OUT, the sidechains' sources, the send FX's own chains, and the INSERT page's key: see "The insert effects" |
+| Insert buses (WP3.2b) | `buses.c` | The voices' ways into buses 1 to 3, and bus 3's chain: see "The insert buses" |
 | Master FX (WP4.2) | `master.c` | MASTER in front of the box's outputs, its sidechains, and the Rytm's stems and mix for SRC MIX: see "The master" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -35,6 +36,8 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages; those with the mod's own data (VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS) stay empty for now. Library is told the selected track (`'L' 'K'`, `recorder.c`), whose machine the lists show, and may set the knob that picks a row (`'P' 'W'`) |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
+| core-ar2's skips | `users.c` (`usr_skip`) | The mod switches on the three that change neither the sound nor the screen: the sample player's work for a voice that plays no sample (0.5.3's 0021 has its own), the delay's and the send mixer's while nothing feeds them (until the delay is first used), and stock's repeated class casts in the UI. Written at the mod's first tick and again as each project opens, after analoghealth, whose settings SAMPLE SKIP, FX SKIP and UI SKIP would otherwise switch them off there: those rows can read off while the skips run, and unticking one by hand holds until the next project. The voice skip and the reverb's and delay's clears change the sound a little and stay off |
+| Each audio block | `sidecar.c` (`sc_param_block`) | One handler of `ev_param_block` for `play.c`, `trackout.c`, `params.c` and `modulation.c`, which calls each only when it has something to do |
 | Items | `items.toml` | The twelve machines' render services, SEND FX, TRACK OUT, Play, Library, RECORDER, Modulation, Display, INSERT, SEND FX INS, MASTER, MASTER FX, INSERT AMP and MASTER AMP (`services/`), and nine empty places for the user slots' plugins, and the web page, packed into the payload, or offered by hash alone with `--hash-only` (D7) |
 | 0.5.3's sounds | `sidecar.c` | A sound saved by 0.5.3 (no layout ID, one of the six machines) has its P1..P8 turned round once as it loads (`ev_store_adopt`), so it keeps its settings; the word offsets are inferred until the emulator gate (decided 2026-12-20) |
 | 0.5.3's patterns | `sidecar.c` | In a project saved by 0.5.3 (no layout ID), each pattern's p-locks of P1..P8 on a track whose kit sound is one of the six are turned round the same way once the project has loaded (core-ar2 0.38's pattern `ev_store_adopt`, `core_pattern_locks_map`); core writes them into the stored project, so it happens once. A single pattern sent by SysEx is not turned |
@@ -78,7 +81,7 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 | | |
 | --- | --- |
 | Parameters, 0..127 | 0 TYPE (upstream's ids), 1 ROUTE (64 up is POST), 2..5 P2..P5, 6 BASE, 7 WIDTH: one PARAM of eight when one changes |
-| Input 0 | the slot's bus of BOX RETURN |
+| Input 0 | the slot's bus of BOX RETURN, and the voices' levels into it (`buses.c`) |
 | Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
 | Input 2 | the sidechain key of the return's chain (`inserts.c`) |
 | Inputs 3 and 4 | the return of the user slot's plugin, only while TYPE is UFX1..UFX4 |
@@ -119,6 +122,7 @@ tracks play as without it.
 | A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
 | Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
 | Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
+| A chord on the pads while the Rytm records live | on 6-OP FM, MULTISAMPLE and GRANULAR, on a track Play does not sequence. Stock records the last pad's note; Play sends the chord (`28`) and the mod writes it into that step: the note becomes the root, and P13 to P16 (CHD INV SPR VOI) are locked. Only for a step recorded within the last second, and only if all four locks fit in the pattern: else nothing is written |
 | The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
 | Locks of the Rytm's own 42 sound words | laid on the words each block, on the block they are due; words 1 to 8 before the LFO, the rest with its move kept |
 | Arpeggiator | in the sound (`sc_arp`), read from 0.5.3's place in a sound it saved |
@@ -126,8 +130,6 @@ tracks play as without it.
 **Differences from 0.5.3**
 - A page copied, pasted, cleared or undone on a track longer than 16 steps does not reach Play's steps: core-ar2 does not
   say which page. The same edit of a whole track or pattern does.
-
-**Not there yet**: a played chord written back into the trig (`28`), which needs 6-OP FM's chord words.
 
 ## Play's pages (`play_pages.c`)
 
@@ -281,8 +283,24 @@ same ports and parameters, twice the memory) instead, until that slot's service 
 chain on that has an AMP until its service goes. Refused, the track goes back to `insert`: the rest of the chain plays, and MODL says NO ROOM. It is
 asked for again when a kit comes with an AMP on another chain than the one before. When an INSERT finds no room, builds with AMP that the kit does not need go back to `insert`.
 
-**Not there yet**: bus 3 (INSERT BUS, request 46), which has no input until the voices have levels into the buses; and the
-levels themselves (H SEND on the page reads `-`).
+## The insert buses (`buses.c`)
+
+A voice's levels into buses 1, 2 and 3: H SEND on the INSERT page, X1..X8 for the LFOs and MORPH. TRACK OUT mixes them, Modulation sends them,
+and the mod makes the routes. `'I' 'N'` says which voice has a level into which bus, or has one that an LFO or MORPH moves.
+
+- **Buses 1 and 2** go into the SEND FX of that slot, beside BOX RETURN's bus, and into the slot's plugin. Bus 3 goes into INSERT BUS.
+- **Bus 3**: request 46, rank 12, while a voice has a level into it and its chain does something, and half a minute longer. It returns on PRE or POST as
+  its ROUTE says, through MASTER while there is one. Refused or shed it is silent, as its input is nothing but those levels, so its routes carry no
+  INSERT flag.
+- **Routes** are there only while a level is, and a second longer for its glide to 0, because the box has 256 in all.
+
+| Route | From | To |
+| --- | --- | --- |
+| 419 + 6t, 420 + 6t | TRACK OUT's BUS 1 | SEND FX 1's input 0, its plugin's |
+| 421 + 6t, 422 + 6t | TRACK OUT's BUS 2 | the same of SEND FX 2 |
+| 423 + 6t, 424 + 6t | TRACK OUT's BUS 3 | INSERT BUS's IN L and IN R |
+| 491, 492 | INSERT BUS's L and R | MAIN FX or MAIN, or MASTER |
+| 415 .. 418 | the sidechain's source | INSERT BUS's KEY |
 
 ## The master (`master.c`)
 
@@ -292,7 +310,7 @@ page. It needs expander-core 0.16.0 (`xr_return_to`).
 - **When**: request 47, rank 7, while a kit has something on a chain or SRC on MIX, and half a minute longer, since a pattern may bring that kit back. It is released only once all that played into it goes straight out again, so nothing on MAIN stops. The file is
   `master`, or `masterfx` (MASTER FX, dearer) from the first kit on with a send TYPE on a slot until the service goes, or `masteramp` (MASTER AMP)
   for an AMP without one. Where there is no room for the dearer file, `master` plays the rest, until the kit in use needs another build.
-- **The way**: what BOX RETURN and the send FX play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only
+- **The way**: what BOX RETURN, the send FX and bus 3 play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only
   get other ends, so nothing drops out as it comes and goes. Refused, everything plays straight out. Shed, the runtime passes it dry until what plays into it changes.
 - **SRC MIX** adds the Rytm's eight stems, with the pans and the ROUTE TO MAIN switches the Rytm plays them with: 0030's mix report, as MASTER's parameters 54 to 63 and
   Modulation's `'I' 'M'`, 20 times a second when they change. Take the tracks off ROUTE TO MAIN; the page counts those still on it.
@@ -432,6 +450,7 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | LIVE IN (48) | INPT GAIN GATE HOLD MON ATK DEC SUS | REL |
 | CHOP (49) | SRC SLC TUNE MRPH SEED NBR VEL LEV | STUT SLEN TAPE TTIM, ATK DEC DIR LOOP |
 | MULTISAMPLE (52) | INST VEL LEV RTRG ATK DEC SUS REL | TUNE FINE STRT LOOP, CHD INV SPR VOI |
+| 6-OP FM (40) | its P1..P8, on records of its own | E..H: CHD INV SPR VOI. A..D are empty; 0.5.3 leaves stock's sample knobs there, which are not heard |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
@@ -444,7 +463,7 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
 - **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
   those of DSP SAMPLE and SAMPLER, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
-  The other four have words of their own each, which start at 0.5.3's defaults.
+  The other four and 6-OP FM have words of their own each, which start at 0.5.3's defaults.
 - **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
   SAMPLER's entries at the first tick, after the core has placed its own.
 - **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected

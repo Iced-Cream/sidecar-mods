@@ -63,15 +63,17 @@ static int mi_trig(const uint16_t *p, int t, const struct xr_trig *g) {
    A track Play plays may never have either, so its values go from here as they were last set: each block, before the voices'
    code (pl_words). Stock takes the new kit a step before it sounds: until then they go as the coming pattern's */
 static int mi_plays(int t) { return (pl.mask | pl.pin) >> t & 1; }
+static struct { int32_t kit; uint8_t old; } mi_at = { -1, 1 };   /* old: since the audio side's kit changed, until no track is on the kit before */
+static int mi_rests(void) {             /* mi_give would find nothing */
+  return !mi_at.old && !pl.from && !mi.on && !(uint16_t)(~mi.still & 0xfff) && mi_at.kit == TRK_AUDIO_KIT();
+}
 static void mi_give(void) {
-  static int32_t kit = -1;
-  static uint8_t old = 1;               /* since the audio side's kit changed, until no track is on the kit before */
   unsigned look = (unsigned)mi.on | (uint16_t)~mi.still;
   int t, k, olds = 0;
-  if (kit != TRK_AUDIO_KIT()) { kit = TRK_AUDIO_KIT(); old = 1; }
-  if (old || pl.from) look = 0xfff;     /* a track may go on the machine with the next kit */
+  if (mi_at.kit != TRK_AUDIO_KIT()) { mi_at.kit = TRK_AUDIO_KIT(); mi_at.old = 1; }
+  if (mi_at.old || pl.from) look = 0xfff;     /* a track may go on the machine with the next kit */
   for (t = 0, look &= 0xfff; look; t++, look >>= 1) {
-    int before = old && xr_old_kit(t);
+    int before = mi_at.old && xr_old_kit(t);
     if (!(look & 1)) continue;
     olds |= before;
     if (mi.quiet[t] <= MI_QUIET) mi.quiet[t]++; else mi.still |= (uint16_t)(1u << t);
@@ -85,7 +87,7 @@ static void mi_give(void) {
     mi.gave[t].ok = 1;
     mi.due[t] = 1;                      /* the voice's code says all of its own when it runs again */
   }
-  old = (uint8_t)olds;
+  mi_at.old = (uint8_t)olds;
 }
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch);
 void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
@@ -111,7 +113,7 @@ void mi_engine(int32_t voice, void *frame, uint16_t *blk, int32_t pitch) {
     mi.v[voice].seq = (uint8_t)(core_trig_step(t, &step) && step.known);
   } else if (core_voice_released(voice)) mi.v[voice].rel = 1;
   if (mi.v[voice].hold) mi.v[voice].hold--;
-  if (!pl.on || !(mi.on >> t & 1)) { mi.v[voice].trig = mi.v[voice].rel = 0; return; }
+  if (!hot.on || !(mi.on >> t & 1)) { mi.v[voice].trig = mi.v[voice].rel = 0; return; }
   change = mi.due[t] || mi.v[voice].track != t + 1;
   for (k = 0; k < MI_P; k++) {
     p[k] = (uint16_t)(blk[mi_word(k)] >> 1 & 0x3fff);
@@ -175,18 +177,19 @@ static void mi_told(int again) {        /* Play has the 33 */
 }
 /* A track's eight sample words change hands with the machine: they are a sample's, this machine's VAL1..SEL4, or DSP SAMPLE's
    and SAMPLER's P9..P16 (samples.c; one kind, so their sample stays from one to the other, as in 0.5.3), or those of one of
-   samples.c's other four, a kind each. What a side had
+   samples.c's others, a kind each. What a side had
    is kept as the track leaves it and given back as it returns. Kept with the sound's address and name, and dropped as its kit
    is loaded again, so that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8),
    VAL1..SEL4 0, and P9..P16 0.5.3's, with SMP OFF. RAM only */
 #define MI_NAME 4                       /* a live sound's name, 16 bytes */
-enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_KINDS };
+enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_FM, MI_KINDS };
 static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[MI_KINDS][8]; } mi_old[12];
 static const uint16_t mi_new[MI_ROWS + 1][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
                                               { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV; the others' are in samples.c's tables */
 static int mi_kind(int machine) {
   return machine == MI_SLOT ? MI_VALS : sm_slot(machine) ? MI_ROWS : machine == SM_GRANULAR ? MI_GRANULAR :
-         machine == SM_LIVEIN ? MI_LIVEIN : machine == SM_CHOP ? MI_CHOP : machine == SM_MSAMP ? MI_MSAMP : MI_SAMPLE;
+         machine == SM_LIVEIN ? MI_LIVEIN : machine == SM_CHOP ? MI_CHOP : machine == SM_MSAMP ? MI_MSAMP :
+         machine == SM_FM ? MI_FM : MI_SAMPLE;
 }
 static int mi_kind_on(int t) { return mi_kind(sm_machine(sm_sound(t))); }
 static void mi_swap(int t, int keep, int give) {

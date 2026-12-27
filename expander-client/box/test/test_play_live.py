@@ -6,6 +6,7 @@ services' host builds (test/Makefile, `live`)."""
 import ctypes
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -20,7 +21,7 @@ LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
          "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx",
-         "insertamp", "masteramp"]
+         "insertamp", "masteramp", "insertbus"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -250,6 +251,8 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
             s.lib.fc_play_kit(1)                                    # no trig brings the track its words
         if k == 17 and trig:
             s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
+    while s.box.n % 5:                                              # PLAY just after a pass of the mod's: the change's word leaves
+        s.sim.run(10)                                               # 40 ms before the step's mark, as on the Rytm, whatever ran before
     s.play(34, each)
     assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
 
@@ -295,6 +298,8 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     def each(k):
         if k == 6:
             s.lib.sc_patterns(0, 1, 0)
+        if k == 14:                                               # stock's queue is empty a while before the change
+            s.lib.sc_patterns(0, 0, 0)
         if k == 15:
             s.lib.sc_patterns(1, 1, 0)
     uneven(s, late, clock)
@@ -303,14 +308,17 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
           and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
     gaps = [round(b - a) for a, b in zip(on, on[1:])]
-    assert len(on) >= 28 and all(abs(g - STEP) <= 20 for g in gaps), " ".join(map(str, gaps))
+    assert len(on) >= 28 and abs(gaps[0] - STEP) <= 20, gaps      # the first at once after PLAY: a little late
+    assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
-@pytest.mark.parametrize("ahead", [0, 1, 2])
+@pytest.mark.parametrize("ahead, queue", [(0, "kept"), (1, "kept"), (2, "kept"), (0, "emptied"), (0, "chain"), (0, "copied")])
 @pytest.mark.parametrize("w", [False], indirect=True)
-def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead):
+def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead, queue):
     """the Rytm shows the new pattern a step or two after it plays, and what tells the Pi of it may wait for messages ahead
-    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks"""
+    of it: Play is never told another pattern's name for it, or none, which would end the voices of its tracks. Stock
+    empties its queue a step or two before the change, and a chain's next may never be in it. And the new pattern may
+    have got an item of its own just now, which the Pi has not heard of yet"""
     scale(w)
     for n in range(2):
         w.lib.sc_patterns(n, n, n)
@@ -327,13 +335,30 @@ def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follow
     assert asked[-1] == 4
     names = {0: [0, 1], 1: [0, 2]}                                # the items: core's handles, in the order they were made
     mark, t0 = len(w.box.sent), w.sim.now
+    copies, tick = [], w.box.tick
+
+    def ticked():
+        n = w.box.n
+        if w.box.n % 5 == 4 and copies and copies[0][0] == "told":
+            w.lib.fc_ext(2, 5, *copies.pop(0)[1:])                # CORE_EXT_SPLIT, at the core's tick after
+        tick()
+        if n % 5 == 4 and copies and t0 + 1950 < w.sim.now:       # the last pass before A02's first step
+            _, a, b = copies[0]
+            w.lib.fc_set_handle(201, b)
+            copies[0] = ("told", a, b)
+    if queue == "copied":
+        copies.append(("due", 2, 60))
+        names[1] = [0, 60]
+        w.box.tick = ticked
 
     def each(k):
-        if k in (6, 22):
+        if k in (6, 22) and queue != "chain":
             w.lib.sc_patterns(k == 22, k == 6, k == 22)
+        if k in (14, 30) and queue == "emptied":
+            w.lib.sc_patterns(k == 30, k == 30, k == 30)
         if k in (15, 31):
-            w.lib.sc_patterns(k == 15, k == 15, k == 31)
-        if k in (17, 33):
+            w.lib.sc_patterns(k == 15, k == 15, k == 31 or queue == "copied")
+        if k in (17, 33) and queue != "copied":
             w.lib.fc_live(1, k == 33, 1)                          # its kit is there first
         if k in (18, 34):
             w.lib.sc_patterns(k == 18, k == 18, k == 18)
@@ -341,7 +366,7 @@ def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follow
                 w.lib.fc_ext(3, 2, 30 + i, 0)                     # CORE_EXT_GIVEN: told one a pass, before the pattern
     w.play(40, each)
     said = [(m[1], m[3:5]) for m in w.told(0x2D, mark) if m[0] == 2]
-    assert {p for p, _ in said} == {0, 1} and all(names[p] == item for p, item in said), said
+    assert {p for p, _ in said} == {0, 1} and all(item in (names[p], [0, 1 + p]) for p, item in said), said
     assert not [m for m in w.box.sent[mark:] if m.name == "REQUEST"]
     assert not [m for t, side, m, _ in w.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
                 and m.data[0] in (0x2E, 0x66)]
@@ -396,6 +421,62 @@ def test_a_sequenced_voice_track_is_heard(w):
     out = w.pi.heard(0, at)
     assert max(map(abs, out[5])) > 1 << 24                        # SD's way into the Rytm
     assert not any(max(map(abs, c)) for n, c in enumerate(out) if n != 5)
+
+
+FM, LIVE_REC = 40, 2
+CHORD_WORDS = [64] * 8 + [0] * 4                                  # P8, P1..P7; the sample words before the chord's
+
+
+def third(c):
+    """how strong note 64 is in c (Goertzel): C E G has it, and the patch on a single C (which sounds a G too) does not"""
+    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((64 - 69) / 12) / 48000)
+    a = b = 0.0
+    for v in c:
+        a, b = v + k * a - b, a
+    return math.sqrt(max(a * a + b * b - k * a * b, 0)) / len(c)
+
+
+def test_a_chord_on_the_pads_is_recorded_and_the_rytms_trig_plays_it(w):
+    """Three pads on 6-OP FM while the Rytm records live: Play's chord goes into the step, and the step's own trig, which
+    does not pass Play, sounds as all three"""
+    edit = (ctypes.c_uint8 * 0x162A).from_address(ctypes.cast(w.lib.sc_edit_locks, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    data = (ctypes.c_uint8 * 0x395).from_address(ctypes.cast(w.lib.sc_edit_data, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+
+    def trig(note, seq, chord=(0, 0, 0, 0)):
+        w.lib.fc_seq_trig(seq)
+        w.lib.fc_voice(SD_VOICE, SD, 1, 100, 0, blk(*(v << 8 for v in CHORD_WORDS + list(chord))), note)
+
+    def sound(ms=400):
+        at = len(w.pi.heard(0)[0])
+        w.sim.run(ms)
+        return w.pi.heard(0, at)[4 + SD_VOICE][9600:]
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.sc_set_machine(SD, FM)
+    w.lib.sc_edit_start(71, 0)
+    w.sim.run(3000)
+    trig(60, 1)
+    one = third(sound())
+    w.lib.sc_mode(LIVE_REC, 1)
+    w.lib.fc_play(1)
+    w.sim.run(300)
+    for note in (60, 64, 67):
+        trig(note, 0)
+        assert not w.lib.pl_live_rec(SD, note, 100, 6)
+        w.sim.run(4)
+    hand = third(sound())
+    w.lib.fc_voice(SD_VOICE, SD, 0, 0, 1, blk(*(v << 8 for v in CHORD_WORDS + [0] * 4)), 67)
+    w.sim.run(300)
+    assert w.told(0x28), why(w)
+    sent = w.said(0x28)[-1][2:]
+    assert w.lib.sc_edit(0) == 1 and sent[:2] == [SD, data[0x86]], (sent, why(w))
+    chord = [edit[88 * 6 + 42 + 2 * k] for k in range(4)]
+    assert chord == sent[2:6] and chord[0] > 0
+    w.lib.sc_mode(LIVE_REC, 0)
+    w.sim.run(3000)
+    trig(data[0x86], 1, chord)
+    step = third(sound())
+    assert hand > 4 * one and step > 4 * one, (one, hand, step)
 
 
 def test_a_song_take_is_a_file(s):
@@ -550,6 +631,52 @@ def test_an_insert_set_on_its_page_is_heard(w):
     assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
 
 
+def test_sends_and_levels_are_moved_and_heard(w):
+    """the real Modulation, BOX RETURN, TRACK OUT and INSERT BUS, box/buses.c: a voice's level into bus 3 is heard on PRE through
+    bus 3's chain, and an LFO opens a track's send to FX1 and its level into bus 1 where both stand at 0"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.lib.fc_word(SD, 0, 0)                                       # neither SEND FX
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    voice = 2                                                     # upstream's V3
+
+    def say(*b):
+        assert w.lib.sc_md_send(bytes(b), len(b))
+        w.sim.run(100)
+
+    def pre():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return max(max(map(abs, w.pi.heard(0, at)[c])) for c in (2, 3))
+    assert pre() == 0
+    level = [ord("I"), ord("S"), 14, 3 * voice + 2]
+    say(*level, 127)
+    w.sim.run(1500)
+    assert w.lib.sc_bus() == NONE14 and pre() == 0                # nothing on bus 3 yet
+    say(ord("I"), ord("S"), 10, 0, 1)                             # FILTER
+    w.sim.run(2500)
+    assert w.lib.sc_bus() != NONE14 and pre() > 1 << 20, chr(10).join(map(str, why(w)))
+    say(*level, 0)
+    w.sim.run(1500)
+    assert pre() == 0
+
+    w.lib.sc_field_set(0, 1)                                      # FX1's TYPE
+    w.sim.run(2500)
+    w.pi.input(0, 3, 200, 1 << 28)                                # what comes back of the Rytm's SD: its stem
+    assert w.lib.sc_sfx(0, 0) != NONE14 and pre() == 0
+    for target in (3 << 11 | SD << 5, 5 << 11 | voice << 5):      # S2:F1, X3:B1
+        for field, v in ((0, 4), (1, 64), (4, 63)):               # SQR, several a second; DEPTH
+            say(ord("L"), ord("S"), 0, field, v)
+        say(ord("L"), ord("T"), 0, target & 255, target >> 8)
+        assert pre() > 1 << 16, (hex(target), why(w))
+        say(ord("L"), ord("T"), 0, 0, 0)
+        w.sim.run(12_000)                                         # its tail
+        assert pre() < 1 << 12, hex(target)
+
+
 def test_an_amp_set_on_its_page_plays_its_capture(w):
     """the real Modulation and INSERT AMP, box/inserts.c, captures on the card: TYPE to AMP brings the other file,
     MODL another capture's sound, GAIN the level; with another TYPE again the track keeps the file"""
@@ -665,3 +792,45 @@ def test_a_scene_locked_from_the_rytms_page_is_heard(w):
         assert w.lib.sc_key(KEYS[name], 0) == 1
     got = moved(1500)
     assert list(got) == [(0, 30)] and 19.9 < got[0, 30] <= 20.1, got
+
+
+def test_a_pattern_change_writes_no_file_and_a_reload_brings_back_the_steps_from_before_the_edit(s):
+    """after a pattern change the Rytm's copy for RELOAD PATTERN names the pattern's item too: the Pi copies the pattern's
+    records when one is edited, not before, and the copy keeps them as they were"""
+    def files():
+        return {p.name: p.read_bytes()[16:] for p in s.card.rglob("p*/*.rec")}
+    s.sim.run(3000)
+    before = files()
+    assert list(before) == ["500110200.rec"]                      # SD on the pattern with item 1
+    for p in (1, 0, 1, 0):
+        s.lib.fc_share(200 + p, 1)
+        s.lib.sc_patterns(p, p, p)
+        s.lib.fc_live(p, p, 1)
+        s.sim.run(3000)
+    assert files() == before
+    s.tap("T9")
+    s.sim.run(4000)
+    after = files()
+    assert sorted(after) == ["500110200.rec", "506510200.rec"]    # the copy's item is 101
+    assert after["506510200.rec"] == before["500110200.rec"] != after["500110200.rec"]
+    s.tap("T13")                                                  # no second copy for a second edit
+    s.sim.run(4000)
+    assert sorted(files()) == sorted(after) and files()["506510200.rec"] == before["500110200.rec"]
+    s.lib.fc_set_handle(200, 101)                                 # RELOAD PATTERN: the pattern from its copy
+    s.sim.run(1000)
+    for _ in range(20):
+        block(s)
+    assert steps(s, 14) == [0, 4]
+
+
+def test_a_track_saved_and_reloaded_on_the_rytm_has_its_steps(s):
+    """stock's copy for RELOAD has an item of its own once a step was edited after a pattern change"""
+    kept = 328                                                    # sidecar_host.c PL_KEPT: the stand-in's item
+    s.lib.fc_set_handle(kept, 9)
+    s.lib.sc_clip(0, 1, 5, SD, 0xFF)                              # CLIP_TRACK, CLIP_SAVE
+    s.sim.run(1000)
+    s.tap("T9")
+    s.sim.run(1000)
+    s.lib.sc_clip(0, 1, 4, SD, 0xFF)                              # CLIP_RELOAD
+    s.sim.run(1000)
+    assert steps(s, 14) == [0, 4]
