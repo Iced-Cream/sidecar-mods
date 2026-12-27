@@ -8,6 +8,8 @@ parameters, the load of full scenes).
     check.py --refs DIR [--build ../../services/build] [--qemu qemu-aarch64-static]
     check.py --refs DIR --record TRACE        TRACE: trace_053 built from a sidecar-firmware ace19d7 checkout:
         cp trace_053.cpp <checkout>/core/tests/test_modtrace.cpp && make -C <checkout>/core engines build/test_modtrace
+        with, before make: sed -e /core_port.h/d -e 's|"insfx_pi.h"|"../../pi/engine/insfx_pi.h"|' \
+            <checkout>/pi/engine/insfx_pi.cpp > <checkout>/core/tests/insfx_pi.inc
         (on Linux with the host patch of the reference renders, sidecar-0.5.3-refs/README.md)
 
 A value may be 1/64 of a parameter step off (2 of 16384): 0.5.3 writes a value once it has moved by 1/256 of a step, the
@@ -328,6 +330,36 @@ def scenarios():
     s.at(1700).rytm(0, *stock[:6], 3, 127, *stock[8:]).line("scene=sel:1").line("scene=clear:1").line("scene=lock:1:RT8:VM1:4").line("scene=lock:1:RT2:MUL:4")
     s.line("scene=lock:1:RT1:VM4:4").line("scene=lock:1:RT7:SYN8:4").mwant(0).at(1800).mview().line("scene=ab:0:0").at(1900)
 
+    # the touchscreen's INSERTS and MASTER pages: every TYPE in every place, every line their keys say, and an LFO on a knob
+    # (the first two buses' HPF and LPF never cross: the Rytm's kit has them as BASE and WIDTH, which cannot say that)
+    s = out["fx_pages"] = S(22)
+    voice = "OFF FILTER CRUSH DRIVE EQ COMP DELAY TREMOLO RINGMOD AMP SAT".split()
+    sends = "CHORUS COMB SPACE RINGS CLOUD HALO".split()
+    effects(s.at(1), lambda: s.r.randrange(128)).fwant().at(400).fview()
+    for n in range(12):
+        t = 500 + 600 * n
+        for v in range(1, 9):                         # (a TYPE brings a slot's knobs: a millisecond each, to every member of a voice)
+            s.at(t + 5 * v).fxline(f"ins=V{v}:{'AB'[(n + v) % 2]}:type:{voice[(n + v) % 11]}")
+        for b in (1, 2, 3):
+            s.at(t + 40 + 5 * b).fxline(f"ins=B{b}:{'AB'[n % 2]}:type:{(voice[:9] + voice[10:])[(n + b) % 10]}")
+        for i, c in enumerate([f"V{v}" for v in range(1, 9)] + ["B1", "B2", "B3"]):
+            s.at(t + 60 + 5 * i)
+            for k in range(3):
+                s.fxline(f"ins={c}:{s.r.choice('AB')}:p{s.r.randrange(1, 5)}:{s.r.choice([0, 127, 64, s.r.randrange(128)])}")
+        s.at(t + 120).fxline(f"ins=V{1 + n % 8}:eq:{('hpf', 'lpf', 'low', 'high')[n % 4]}:{s.r.randrange(128)}")
+        s.fxline(f"ins=B{1 + n % 3}:eq:{('hpf', 'lpf', 'low', 'high')[n % 4]}:{s.r.randrange(1, 50)}").fxline(f"ins=B3:route:{('post', 'pre')[n % 2]}")
+        s.fxline(f"mfx={1 + n % 4}:type:{(sends + voice)[n]}").fxline(f"mfx={1 + (n + 1) % 4}:type:{(voice + sends)[n + 3]}")
+        for i in range(1, 5):
+            s.fxline(f"mfx={i}:p{s.r.randrange(1, 5)}:{s.r.randrange(128)}").fxline(f"mfx={i}:mix:{s.r.randrange(128)}")
+        s.at(t + 140).fxline(f"mfx=lev:{s.r.randrange(128)}").fxline(f"mfx=byp:{n % 3 // 2}").fxline(f"mfx=src:{('ret', 'mix')[n % 2]}")
+        s.fxline(f"mfx=eq:{('hpf', 'lpf', 'low', 'high')[n % 4]}:{s.r.randrange(128)}").fxline(f"mfx={1 + n % 4}:pair:{n % 2}")
+        if n == 6:
+            s.lfo(0, tid(INS, 2, 1), SQR, 0, 20).lfo(1, tid(MFX, 0, 0), SQR, 0, -30).lfo(2, tid(INS, 11, 0), SQR, 0, 25)
+        s.at(t + 550).fview()
+    s.at(8000).fxline("ins=V1:A:off").fxline("ins=V2:eq:off").fxline("mfx=eq:off").fxline("mfx=2:off")
+    s.fxline("ins=B1:A:type:SPACE").fxline("ins=B1:A:mix:99").fxline("ins=B2:B:type:AMP").fxline("ins=V3:A:type:HALO")
+    s.at(8600).fview().at(8700)
+
     # the pad's slots go with the kit; a finger on it when the kit changes is let go, and ignored until it lifts
     s = out["xy_kits"] = S(17)
     s.at(1).rep(0).rep(1).kit(2).at(5).lock(0, tid(V, 1, 4), 500).lock(1, tid(V, 1, 4), 16000).ab(0, 1).fader(1000, 1)
@@ -475,7 +507,7 @@ def compare_effects(scenario, ref, got):
             for k, (u, v) in enumerate(zip(x, y)):
                 near += abs(u - v) == 1
                 if abs(u - v) > 1:
-                    beside = [a[m][key][k] for m in (ms - 1, ms + 1) if m < scenario.t]
+                    beside = [a[m].get(key, x)[k] for m in (ms - 1, ms + 1) if m < scenario.t]
                     edges += min(abs(v - w) for w in beside) <= 1
                     if min(abs(v - w) for w in beside) > 1:
                         far.append((ms, key, k, u, v))
@@ -498,7 +530,7 @@ def compare_words(ref, got):
                 out[-1] += x.split(" ", 2)[2][5:]
             elif x.startswith("rytm "):
                 out.append(in_order(x))
-            elif x.startswith(("line ", "view ", "mview ")):
+            elif x.startswith(("line ", "view ", "mview ", "iview ", "fview ")):
                 out.append(x)
     n = max(len(a), len(b))
     return [(x, y) for x, y in zip(a + ["nothing"] * (n - len(a)), b + ["nothing"] * (n - len(b))) if x != y]
@@ -545,7 +577,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "rytm ", "fx ", "ins ", "mfx "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "iview ", "fview ", "rytm ", "fx ", "ins ", "mfx "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")

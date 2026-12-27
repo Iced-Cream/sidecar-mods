@@ -7,7 +7,7 @@ import pytest
 from test_client import GAIN_UNITY, KEYS, NONE14, on, w  # noqa: F401
 from test_modulation import m, says, to_modulation, want  # noqa: F401
 from test_pages import STACK, tap
-from test_trackout import DRY_GAIN, OUT, PRE, TRK, UNIT, params, put, routes
+from test_trackout import DRY_GAIN, LEV, OUT, PAN, POST, PRE, TRK, UNIT, params, put, routes, values
 
 INS, OUT_ST = 34, 25
 INS_OUT, SM, KEY = 171, 207, 351                                  # the routes out of the INSERTs, and the sidechains'
@@ -272,6 +272,22 @@ def test_the_kits_base_and_width_go_to_the_page_and_back(m):  # noqa: F811
     m.sim.run(300)
     assert (m.lib.sc_field(8 + BASE), m.lib.sc_field(8 + WID)) == (44, 90) and m.lib.sc_edited() == edits + 1
     assert not to_modulation(m, b"IB", mark)
+
+
+def test_the_touchscreens_out_row_sets_the_kit(m):  # noqa: F811
+    """'I' 'V' voice field value: the voice as upstream numbers them (SD is 2 there and the box's 1, CH/OH 4 and 6)"""
+    def touch(*what):
+        says(m, *b"IV", *what)
+        m.sim.run(300)
+    on(m, 1, 0)
+    mark, edits = len(m.box.sent), m.lib.sc_edited()
+    for what in ((2, OUT, POST), (2, LEV, 80), (2, PAN, 0), (4, 3, 127)):
+        touch(*what)
+    assert [m.lib.sc_out(f, 1) for f in (OUT, LEV, PAN)] == [POST, 80, 0] and m.lib.sc_out(3, 6) == 127
+    assert m.lib.sc_edited() == edits + 4 and params(m, m.lib.sc_trk(1, 0), mark)[-1] == (0, values(POST, 80, 0))
+    for what in ((2, LEV, 80), (2, OUT, 3), (2, LEV, 128), (2, 4, 1), (8, LEV, 1)):       # as it is, or no such thing
+        touch(*what)
+    assert m.lib.sc_edited() == edits + 4
 
 
 # --- the pages ---------------------------------------------------------------------------------------------------------------------

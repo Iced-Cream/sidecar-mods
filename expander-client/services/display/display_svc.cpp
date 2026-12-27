@@ -27,6 +27,7 @@ constexpr int kMod = -1, kSelf = req::kDisplay;
 struct Route { const char* name; int8_t to; };
 constexpr Route kRoutes[] = {
     {"seq", req::kPlay},         {"seqed", req::kPlay},      {"song", req::kPlay},
+    {"ins", req::kModulation},   {"mfx", req::kModulation},  {"out", req::kModulation},
     {"scene", req::kModulation}, {"xy", req::kModulation},   {"pool", req::kLibrary},
     {"browse", req::kLibrary},   {"preset", req::kLibrary},  {"bundle", req::kLibrary},
     {"chop", req::kLibrary},     {"sedit", req::kLibrary},   {"rec", req::kLibrary},

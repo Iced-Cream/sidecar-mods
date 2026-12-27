@@ -3,7 +3,7 @@
 // service to be held against. It is built inside a sidecar-firmware checkout, as one of its core tests (check.py --help).
 //   trace_053 SCENARIO    "MS VOICE p0 .. p15" (a value x 128) for each voice whose values changed, right after a
 //                         report and after each millisecond's tick; first "list VOICE MASK", the list knobs; "line MS TEXT"
-//                         what the console answers, "view MS ..." what the XY page shows, "mview MS ..." the MORPH page, "rytm MS HEX" what goes to the
+//                         what the console answers, "view MS ..." what the XY page shows, "mview MS ..." the MORPH page, "iview MS ..." and "fview MS ..." INSERTS and MASTER, "rytm MS HEX" what goes to the
 //                         Rytm for its own parameters, scene and macros (5A 01 02 .. 0A); once the scenario has set one
 //                         of the effects, "fx MS I P2..P5", "ins MS CHAIN A1..A4 B1..B4 E1..E4 S1..S6" and
 //                         "mfx MS 0 LEV MIX1..B3B", what they play
@@ -30,6 +30,7 @@
 
 #include "../../pi/engine/morph_pi.cpp"           // (what the touchscreen's MORPH and XY pages show)
 #include "../../pi/engine/xypad_pi.cpp"
+#include "insfx_pi.inc"                           // (its INSERTS and MASTER pages: insfx_pi.cpp without the Pi's core_port.h)
 
 using namespace core;
 
@@ -115,6 +116,28 @@ static void show_morph(int ms, const sidecar_morph_view_t* v) {
   for (int k = 0; k < v->nrows; ++k)
     printf(" | %s=%s %s %d %d..%d%s", v->row[k].name, v->row[k].label, v->row[k].value, v->row[k].v, v->row[k].lo, v->row[k].hi, v->row[k].stale ? " gone" : "");
   printf("\n");
+}
+static void show_fx(int ms, const sidecar_insfx_view_t* v, const sidecar_mfx_view_t* m) {
+  for (int c = 0; c < SIF_CHAINS; ++c)
+    for (int s = 0; s < 2; ++s) {
+      const sidecar_insfx_slot_t* x = &v->slot[c][s];
+      printf("iview %d %d%c %d %s", ms, c, 'A' + s, x->type, x->name);
+      for (int k = 0; k < 4; ++k) printf(" | %s %d %d %d %s", x->label[k], x->v[k], x->base[k], x->def[k], x->val[k]);
+      printf(" ; %s\n", v->peq[c]);
+    }
+  for (int i = 0; i < SIF_VOICES; ++i) {
+    printf("iview %d out %d %d", ms, i, v->out_route[i]);
+    for (int k = 0; k < 3; ++k) printf(" | %d %d %d %s", v->out_v[i][k], v->out_base[i][k], v->out_def[k], v->out_val[i][k]);
+    printf("\n");
+  }
+  printf("iview %d valid %d buses %s %d %s %d %d\n", ms, v->valid, v->bus_fx[0], v->bus_post[0], v->bus_fx[1], v->bus_post[1], v->bus_post[2]);
+  printf("fview %d valid %d on %d byp %d mix %d lev %d %d ; %s\n", ms, m->valid, m->on, m->byp, m->mix, m->lev, m->lev_def, m->peq);
+  for (int i = 0; i < SMF_SLOTS; ++i) {
+    const sidecar_mfx_slot_t* x = &m->slot[i];
+    printf("fview %d %d %d %s > %s send %d mix %d %d amp %d pair %d", ms, i, x->type, x->name, x->next, x->send, x->mix, x->mixdef, x->amp, x->pair);
+    for (int k = 0; k < 4; ++k) printf(" | %s %d %d %d %s", x->label[k], x->v[k], x->base[k], x->def[k], x->val[k]);
+    printf("\n");
+  }
 }
 static int g_now = 0, g_top = 0;
 static void out(const uint8_t* m, int n) {
@@ -240,6 +263,17 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "mview")) {
       sidecar_morph_view_t x;
       morph_pi::FillView(&x, g_top), show_morph(ms, &x);
+    } else if (!strcmp(w, "fwant")) {
+    } else if (!strcmp(w, "fview")) {
+      sidecar_insfx_view_t x;
+      sidecar_mfx_view_t y;
+      insfx_pi::Fill(&x, nullptr), insfx_pi::FillMaster(&y), show_fx(ms, &x, &y);
+    } else if (!strcmp(w, "fxline")) {               // a line of those pages' keys, the answer not said
+      std::string l(q);
+      while (!l.empty() && l.back() == '\n') l.pop_back();
+      char o[4000];
+      effects();
+      CHECK(ins::command(l.c_str(), o, sizeof o) || master::command(l.c_str(), o, sizeof o));
     } else if (!strcmp(w, "line")) {                 // the console's: "line MS ANSWER"
       std::string l(q);
       while (!l.empty() && l.back() == '\n') l.pop_back();

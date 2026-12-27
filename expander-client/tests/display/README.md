@@ -41,7 +41,8 @@ displays of other sizes.
 
 The real Play, Modulation and Display on the same runtime: a finger sets a note on the SEQ page and takes it back, the play head moves,
 SONG's ARM arms a take, TRK + TRIG on the Rytm turns the page, and a Display made again gets everything again;
-scenes, their locks and the fader on the MORPH page, the pad on XY.
+scenes, their locks and the fader on the MORPH page, the pad on XY; the keys of INSERTS and MASTER, and their meters with a note
+through TRACK OUT and MASTER.
 
 ## With the Library (`test_library_touch.py`)
 

@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "exb_desc.h"
+#include "meters.h"
 
 namespace {
 
@@ -38,6 +39,7 @@ constexpr float kSmoothMs = 3.0f;                           // out.h
 constexpr float kHitMs = 0.25f;                             // a hit's: there in 1 ms (98 %)
 constexpr float kFadeMs = 5.0f, kHitFadeMs = 1.0f;          // OUT's, linear: upstream's gate, and a hit's
 constexpr float kLimit = 0.25f, kKnee = 0.7f;               // main_out.h: -12 dBFS, linear to 70 % of it
+constexpr float kLimitPre = 0.5f, kLimitPost = 0.25f;       // out.h: the box return's ceilings
 constexpr uint32_t kTail = 4800;                            // silent this long: asleep
 
 struct Inst {
@@ -52,6 +54,7 @@ struct Inst {
   bool moved, pair;          // a new target is due; the voice is a real stereo pair
   bool worst;                // stress(): every path every sample
   uint32_t quiet;
+  meters::Peaks peaks;       // of the pair as it goes to the box return, each side of its ceiling there
   uint64_t next;             // the stream frame after the last block
 };
 
@@ -130,6 +133,8 @@ int process(void* inst, const exb_block* b) {
       out(x, e.b);
     } else if (e.type == EXB_EV_PARAM && e.a == P_HIT && e.b) {
       hit(x);
+    } else if (e.type == EXB_EV_MSG) {
+      x.peaks.asked(e);
     } else if (e.type == EXB_EV_RESET) {
       x.set = x.pair = false, x.moved = true;
     }
@@ -179,6 +184,10 @@ int process(void* inst, const exb_block* b) {
     trk[i] *= x.g[G_TRK];
     ol[i] *= pre, orr[i] *= pre, pl[i] *= post, pr[i] *= post;
     feed[i] *= pair < 1.0f ? pair : 1.0f;                  // PRE to POST leaves the send FX's feed as it is
+  }
+  if (x.peaks.on()) {
+    for (int k = 0; k < 2; ++k) x.peaks.add(k, b->out[1 + k], n, kLimitPre), x.peaks.add(k, b->out[4 + k], n, kLimitPost);
+    x.peaks.block(n);
   }
   x.open = !x.gating && x.g[G_TRK] == 1.0f && x.g[G_PRE] == 1.0f && x.g[G_POST] == 1.0f;
   x.quiet = sounds ? 0 : x.quiet < kTail ? x.quiet + n : x.quiet;

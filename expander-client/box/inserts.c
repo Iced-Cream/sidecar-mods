@@ -10,6 +10,7 @@
  *                    does something, bit 1 it has a TYPE of the send FX, bit 2 an AMP; key its sidechain's source + 1, 0 none; flags bit 1 the
  *                    master's SRC is MIX
  *   'I' 'B' bus base width   bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WID
+ *   'I' 'V' voice field value   the touchscreen's INSERTS page set the kit's OUT, LEV, PAN or WID (TRK_OUT ..) of a voice
  *   'I' 'O'          the INSERT page's YES: the INSERT OUT page
  *
  * and hears
@@ -234,6 +235,9 @@ static int ins_msg(const uint8_t *b, int n) {
     core_project_edited();
     ins.told[b[2]][2] = b[3] & 127;                     /* it knows */
     ins.told[b[2]][3] = b[4] & 127;
+  } else if (b[1] == 'V' && n >= 5 && b[3] < TRK_FIELDS && b[4] < (b[3] == TRK_OUT ? OUT_COUNT : 128) && kit) {
+    for (k = 0; k < XR_TRACKS && ins_voice(k) != b[2]; k++) {}
+    if (k < XR_TRACKS && trk_value(kit, trk_voice[k], b[3]) != b[4]) trk_set(kit, trk_voice[k], b[3], b[4]);
   } else if (b[1] == 'O') xb_page_open(&trk_page);
   return 1;
 }

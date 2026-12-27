@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "machines.h"
+#include "../common/send_names.h"
 #include "slots_page.h"
 #include "ui/widgets.h"
 
@@ -13,7 +14,7 @@ using namespace core;
 namespace {
 constexpr int kFromMod = 0x3FFF;
 constexpr int kYes = 0x44;
-constexpr int kFx = 2, kFirstUser = 64;
+constexpr int kFx = 2, kFirstUser = send_names::kFirstUser;
 constexpr uint8_t kNoMachine = 0x7F, kMidi = 0x01, kSampler = 0x21;
 constexpr uint32_t kSay = 2 + kVoices + 2 * kFx + 5;
 
@@ -30,11 +31,8 @@ recorder::Recorder* rec_;
 const char* machine(uint8_t m) {
   return m == kNoMachine ? "-" : machine_short(m == kMidi ? kMidiMachine : m == kSampler ? kSmplMachine : m);
 }
-// A TYPE's name: upstream core/fx/send_fx.cpp's kBuiltins
 const char* type_name(int t, char* b, int cap) {
-  static const char* const kNames[] = {"OFF",       "CHORUS", "COMB",  "DELAY", "PINGPONG", "SPACE",   "RINGS",  "S4 RESO", "CLOUDSEED", "PLASMA",
-                                       "PLATE",     "HALL",   "SHIMMER", "FLANGER", "PHASER", "STUTTER", "CRUSH", "RINGMOD", "HALO"};
-  if (t >= 0 && t < (int)(sizeof kNames / sizeof kNames[0])) return kNames[t];
+  if (const char* n = send_names::builtin(t)) return n;
   if (t < kFirstUser || t >= kFirstUser + user::kFx) return "?";
   char nm[16];
   if (slots_page::shown(user::kU + t - kFirstUser, nm, sizeof nm)[0]) sniprintf(b, cap, "%.12s", nm);
