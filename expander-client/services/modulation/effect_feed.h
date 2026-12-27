@@ -4,7 +4,8 @@
 // mod has to know to ask for the effects and to route them. In place of what sidecar-firmware ace19d7's render cores read out
 // of ins::control and master::control, and of core/fx/sidechain.h's trig counters.
 //
-//   to the mod:   'I' 'N' need[13] key[13] flags   a chain each: bit 0 it does something, bit 1 it has a send TYPE, bit 2 an AMP; its
+//   to the mod:   'I' 'N' need[13] key[13] flags   a chain each: bit 0 it does something, bit 1 it has a send TYPE, bit 2 an AMP, and of
+//                          a voice bits 3 to 5 it has a level into bus 1 to 3 (its knob's, or an LFO or MORPH moves it); its
 //                          SIDECHAIN's source + 1 (chains.h), 0 none; bit 0 bus 3 returns POST, bit 1 the master takes the
 //                          Rytm's stems in (SRC MIX). On a change, and again when the mod asks
 //                 'I' 'B' bus base width           bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WIDTH
@@ -21,17 +22,19 @@
 #include "captures.h"
 #include "chains.h"
 #include "effects.h"
+#include "fx/insert.h"
 
 namespace modsvc {
 
 constexpr int kSends = 48;                      // parameters sent in one step; the rest goes on in the next
 
 struct Feed {
-  static constexpr int kSfx = req::kTracks, kBus3 = kSfx + 2, kMst = kBus3 + 1, kInsts = kMst + 1, kMost = 54;
+  static constexpr int kSfx = req::kTracks, kBus3 = kSfx + 2, kMst = kBus3 + 1, kOuts = kMst + 1, kInsts = kOuts + req::kTracks, kMost = 54;
   static constexpr uint8_t kNew = 255;
   struct Has { int inst; uint8_t serial, v[kMost]; } has[kInsts];   // the instance, and what it was sent
   uint8_t told[2 * chains::kChains + 1], filters;    // the mod's; the buses it is to be told of, a bit each
   uint16_t eq;                                  // the chains whose POST EQ was moved, as last told
+  uint32_t sends;                               // the voices' levels into the buses that were, a bit each
   bool dirty, owed, tell_all;                   // owed: the mod may have to be told; tell_all: whatever it was told
 
   void init() {
@@ -42,7 +45,7 @@ struct Feed {
   void anew(Has& h, int inst) { h.inst = inst, ++h.serial, memset(h.v, kNew, sizeof h.v), dirty = true; }
   void look(const Effects& e) {
     for (int i = 0; i < kInsts; ++i) {
-      const int inst = i < kSfx ? e.insert[i] : i < kBus3 ? e.fx[i - kSfx] : i == kBus3 ? e.bus3 : e.master;
+      const int inst = i < kSfx ? e.insert[i] : i < kBus3 ? e.fx[i - kSfx] : i == kBus3 ? e.bus3 : i == kMst ? e.master : e.out[i - kOuts];
       if (inst != has[i].inst) anew(has[i], inst);
     }
   }
@@ -50,11 +53,12 @@ struct Feed {
     const int i = request >= req::kInsert && request < req::kInsertBus ? request - req::kInsert
                   : request == req::kInsertBus                         ? kBus3
                   : request == req::kMaster                            ? kMst
+                  : request >= req::kTrackOut && request < req::kTrackOut + req::kTracks ? kOuts + request - req::kTrackOut
                   : request == req::kSendFx || request == req::kSendFx + 1 ? kSfx + request - req::kSendFx
                                                                            : -1;
     if (i >= 0) anew(has[i], -1);
   }
-  // Parameter q of effect i (../fx/chain.h, ../sendfx, ../master), -1 one that is the mod's
+  // Parameter q of effect i (../fx/chain.h, ../sendfx, ../master, ../trackout), -1 one that is the mod's
   template <class V>
   static int value(int i, int q, const V& voice_of) {
     using chains::knob;
@@ -66,7 +70,8 @@ struct Feed {
              : q >= kFxScAt - 2 && q < kFxScAt + 7             ? knob(c, chains::kScAt + q - (kFxScAt - 2))
                                                                : -1;
     }
-    if (i == kBus3) return q < chains::kKnobs ? knob(10, q) : -1;
+    if (i == kBus3) return q < chains::kKnobs ? knob(10, q) : q == chains::kKnobs ? 1 + knob(chains::kGlobal, 8) : -1;   // (LIMIT)
+    if (i >= kOuts) return q >= kOutBus && q < kOutBus + 3 ? core::ins::send_knob(voice_of[i - kOuts], q - kOutBus) : -1;
     if (q < 28) return q % 7 == 6 ? knob(chains::kGlobal, 4 + q / 7) : knob(11 + q / 14, q / 7 % 2 * 6 + q % 7);
     if (q < 32) return knob(12, chains::kEqAt + q - 28);
     if (q < 50) return knob(11 + (q - 32) / 9, chains::kScAt + (q - 32) % 9);
@@ -88,15 +93,19 @@ struct Feed {
     }
     dirty = false;
   }
-  // eq_moved: the chains whose POST EQ an LFO or MORPH moves, a bit each: they play with every knob of it flat
+  // eq_moved: the chains whose POST EQ an LFO or MORPH moves, a bit each: they play with every knob of it flat. sends_moved:
+  // the same of the voices' levels into the buses, voice x 3 + bus
   template <class T>
-  void tell_mod(uint32_t eq_moved, T tell) {
+  void tell_mod(uint32_t eq_moved, uint32_t sends_moved, T tell) {
     using namespace chains;
     if (eq_moved != eq) eq = (uint16_t)eq_moved, owed = true;
+    if (sends_moved != sends) sends = sends_moved, owed = true;
     if (owed) {
       uint8_t m[2 + sizeof told] = {'I', 'N'};
       for (int c = 0; c < kChains; ++c) {
         m[2 + c] = (uint8_t)((on(c) || eq >> c & 1) | has_send(c) << 1 | has_amp(c) << 2);
+        for (int b = 0; c < 8 && b < 3; ++b)
+          if (core::ins::send_knob(c, b) || sends >> (3 * c + b) & 1) m[2 + c] |= (uint8_t)(8 << b);
         m[2 + kChains + c] = (uint8_t)(knob(c, kScAt) ? knob(c, kScAt + 1) + 1 : 0);
       }
       m[2 + 2 * kChains] = (uint8_t)((knob(kGlobal, 8) != 0) | (knob(kGlobal, 1) != 0) << 1);

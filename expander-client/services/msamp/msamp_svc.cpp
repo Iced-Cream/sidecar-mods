@@ -166,6 +166,7 @@ struct Multi {
   int stolen;                             // chunks until another note may lose its reads
   bool pend;
   uint8_t pend_note, pend_vel;
+  chord::Chord pend_chord;          // the trig's: CHD may have changed by the time its instrument is there
   uint32_t pend_frames;
   chord::Head head;
 
@@ -190,8 +191,8 @@ struct Multi {
     p[0] = (float)((r - 1) % 127 + 1) + (float)((r - 1) / 127 * 16) / 128.0f;
     select();
     pend = false;
-    if (cur >= 0) trig(key, vel);
-    else pend = ask = true, pend_note = (uint8_t)key, pend_vel = (uint8_t)vel, pend_frames = 0;
+    if (cur >= 0) trig(key, vel, chord::of(p));
+    else pend = ask = true, pend_note = (uint8_t)key, pend_vel = (uint8_t)vel, pend_chord = chord::of(p), pend_frames = 0;
   }
   void leave() {
     if (!guest) return;
@@ -425,11 +426,11 @@ struct Multi {
     if (!rtrig || cur < 0) return;
     for (int j = 0; j < nk; ++j) play_key(keys[j], key_vel[keys[j]], kTrigRelease);
   }
-  void trig(int key, int vel) {
+  void trig(int key, int vel, const chord::Chord& c) {
     inst[cur].used = ++use_n;
     release_voice(false);   // the earlier notes: their tails go on (no release regions for a retrig)
     uint8_t ks[chord::kMaxNotes];
-    int nk = chord::expand(key, chord::of(p), ks);
+    int nk = chord::expand(key, c, ks);
     for (int i = 0; i < nk; ++i) key_vel[ks[i]] = (uint8_t)vel, play_key(ks[i], vel, kTrigAttack);
   }
   void event(const svc::Ev& e) {
@@ -441,8 +442,8 @@ struct Multi {
         trig_seen = true;
         leave();
         select();
-        if (cur >= 0) trig(e.a & 127, (int)e.b);
-        else if (row) pend = ask = true, pend_note = (uint8_t)(e.a & 127), pend_vel = (uint8_t)e.b, pend_frames = 0;
+        if (cur >= 0) trig(e.a & 127, (int)e.b, chord::of(p));
+        else if (row) pend = ask = true, pend_note = (uint8_t)(e.a & 127), pend_vel = (uint8_t)e.b, pend_chord = chord::of(p), pend_frames = 0;
         break;
       case EXB_EV_RELEASE:
         if (guest) break;
@@ -670,7 +671,7 @@ struct Multi {
   }
   bool render(int16_t* l, int16_t* r, bool st) {
     if (pend) {
-      if (cur >= 0) pend = false, trig(pend_note, pend_vel);
+      if (cur >= 0) pend = false, trig(pend_note, pend_vel, pend_chord);
       else if ((pend_frames += kN) > kLate && !guest) pend = false;
     }
     tell();

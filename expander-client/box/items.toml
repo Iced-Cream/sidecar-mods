@@ -59,6 +59,8 @@ file = "insertamp.exb"
 [[item]]
 file = "masteramp.exb"
 [[item]]
+file = "insertbus.exb"
+[[item]]
 hash = "0000000000000000000000000000000000000000000000000000000000000000"
 label = "U1"
 version = 1
