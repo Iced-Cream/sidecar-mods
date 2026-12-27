@@ -156,6 +156,15 @@ static int sfx_step_of(const struct sfx_type *t, int p, int v) {
 #define SFX_AUDIO_KIT() core_kit_item((int)*(const volatile uint32_t *)0x800067b8u)
 #endif
 
+/* names.c's: BASE and WID of both. What plays and what Modulation shows follow the kit by themselves */
+static void sfx_carry(void *kit, uint8_t *v, int set) {
+  int k;
+  for (k = 0; k < 2 * SFX_SLOTS; k++) {
+    unsigned f = sfx_field[k >> 1][k & 1 ? F_WID : F_BASE];
+    if (set) SFX_SET(f, kit, v[k] & 127);
+    else v[k] = (uint8_t)SFX_GET(f, kit);
+  }
+}
 static int sfx_kit_type(void *kit, int s) { return sfx_id((int)SFX_GET(sfx_field[s][F_TYPE], kit)); }
 /* what slot s plays: STUTTER is one slot at a time, FX 1's first (upstream's rule) */
 static int sfx_plays(void *kit, int s) {

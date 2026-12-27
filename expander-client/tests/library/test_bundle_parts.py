@@ -11,7 +11,7 @@ import zlib
 
 import pytest
 
-from lib_world import NONE, PLAY, PROJECTS, SIDECAR, Lib, needs_c
+from lib_world import KIT, NONE, PLAY, PROJECTS, SIDECAR, Lib, needs_c
 from test_bundles import EPOCH, FIRMWARE, bring_in, export, look, made, needs_053, old, own, post, read, refused, until
 from test_library import sound
 
@@ -43,7 +43,16 @@ SCENE = b"#sidecar scene 2\nAB 1 12\nF 9000\nS 3\nL 1 V1:P5 100\nL 1 FX1:P2 1638
 XY = b"#sidecar xy 1\nH 1\nX 1 V2:P3 50\nY 2 MORPH -100\n"
 TRACKS = b"quant=1\npin=0x805\npinseq=0\npoly=2:4,1,2,64,127,1,-1,1\npoly=12:0,0,0,0,0,4,0,0\n"
 SONG = json.dumps({"format": "sidecar-song", "project": "ONE", "events": [[0, "play", {}]] * 900}).encode()
-KITS = {"project/lfo.txt": lfos(T1A="V1 4 1 64 0 0 32 64"), "project/lfo/k001.txt": lfos(T3B="B1 17 5 18 1 2 -64 64", FXA="MFX 10 7 127 0 1 63 64"),
+INS_HEAD = ("# Sidecar inserts: CHAIN SLOT TYPE P1 P2 P3 P4 / PEQ CHAIN HPF LPF LOW HIGH / AMP CHAIN SLOT FILE / SEND Vn B1 B2 B3 / "
+            "ROUTE B3 PRE|POST / OUT Vn TRK|PRE|POST LEV PAN WID DEC\n")
+FX = ("V1 A FILTER 80 20 0 0\nV3 B AMP 12 64 64 100\nAMP V3 B Plexi Crunch.namb\nB2 A SPACE 50 0 80 60 40\nM1 A SAT 30 64 0 127\nPEQ V2 20 0 64 70\n"
+      "PEQ B1 30 10 64 64\nSC V1 PUMP BD 90 0 20 60 40 50\nSCK V4 DUCK SD 50 70 10 50 33 20\nROUTE B3 POST\n")
+OUTS = "OUT V2 PRE 90 64 64 0\nOUT V7 POST 100 0 127 0\n"
+MFX = "MFX 0 MIX 101 1 2 3 4 5 -12\n"
+INS = (INS_HEAD + FX + OUTS + MFX).encode()
+BOX_INS = bytes([0, 100, 64, 64, 1, 90, 64, 64] + [0, 100, 64, 64] * 4 + [2, 100, 0, 127, 0, 100, 64, 64, 30, 87, 0, 127])   # what of INS is the Rytm's
+KITS = {"project/ins.txt": (INS_HEAD + "V8 A TREMOLO 1 2 3 4\n").encode(), "project/ins/k001.txt": INS, "project/ins/k077.txt": (INS_HEAD + OUTS).encode(),
+        "project/lfo.txt": lfos(T1A="V1 4 1 64 0 0 32 64"), "project/lfo/k001.txt": lfos(T3B="B1 17 5 18 1 2 -64 64", FXA="MFX 10 7 127 0 1 63 64"),
         "project/lfo/k128.txt": lfos(), "project/scene/k001.txt": SCENE, "project/scene/k040.txt": SCENE.replace(b"9000", b"1"), "project/xy/k009.txt": XY}
 
 
@@ -57,7 +66,7 @@ def everything():
 
 
 def of_project(data):
-    return {n: d for n, d in data.items() if n.startswith(("project/seq/", "project/lfo", "project/scene", "project/xy", "project/songs/"))}
+    return {n: d for n, d in data.items() if n.startswith(("project/seq/", "project/ins", "project/lfo", "project/scene", "project/xy", "project/songs/"))}
 
 
 def lay(x, bundle, name="b.sidecar.zip"):
@@ -91,9 +100,10 @@ def test_everything_goes_in_and_comes_out_the_same(tmp_path, beside):
     x.w.box.send("LIVE", kit=7, pattern=9, sounds=0, sound=[])
     x.items.update({(0, 0): 9, (1, 0): 7})                        # the ones on the screen have theirs already
     plan, s = bring_in(x, lay(x, made(everything(), rytm="ONE")))
-    assert plan["parts"] == {"patterns": 3, "kits": 5, "songs": 2, "sequencer": True}
-    assert plan["not_yet"] == {"inserts": 0, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
-    assert sorted(x.items) == [(0, 0), (0, 5), (0, 127), (1, 0), (1, 8), (1, 39), (1, 127)]
+    assert plan["parts"] == {"patterns": 3, "kits": 6, "songs": 2, "sequencer": True}
+    assert plan["not_yet"] == {"sends": 0, "decays": 0, "outs": False, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
+    assert sorted(x.items) == [(0, 0), (0, 5), (0, 127), (1, 0), (1, 8), (1, 39), (1, 76), (1, 127)]
+    assert x.kits == {0: BOX_INS, 76: BOX_INS[:32] + KIT[32:]}
     assert songs(x) == {"take-001.json": SONG, "My Song.json": SONG[:-9]} and not own(x).exists()
     m, data = read(export(x)[0])
     here = of_project(data)
@@ -107,6 +117,7 @@ def test_a_reload_takes_the_records_back_and_a_save_keeps_them(tmp_path):
     x.w.box.set_project(PROJECTS["ONE"], "ONE", count=1, why=4)
     x.w.run(500)
     bring_in(x, lay(x, made(everything(), rytm="ONE")))
+    x.kits.clear()                                                # the kits themselves are the project's too
     x.project("ONE", count=1, why=2)
     assert set(of_project(read(export(x)[0])[1])) == {"project/songs/take-001.json", "project/songs/My Song.json"}
     bring_in(x, "b.sidecar.zip")                                  # the songs are there: not a second time
@@ -144,9 +155,52 @@ def test_what_does_not_go_in_is_counted(tmp_path):
                ("project/songs/sub/a.json", "song", b"{}", None, {}), ("project/later.txt", "project", b"?", None, {}),
                ("project/xy/k002.txt", "project", XY, None, {})]
     plan, _ = bring_in(x, lay(x, made(entries)))
-    assert plan["not_yet"] == {"inserts": 2, "copies": 2, "unread": 6, "old_lists": 0, "rytm": 0, "packages": 0}
+    assert plan["not_yet"] == {"sends": 0, "decays": 0, "outs": False, "copies": 2, "unread": 8, "old_lists": 0, "rytm": 0, "packages": 0}
     assert plan["parts"] == {"patterns": 0, "kits": 1, "songs": 0, "sequencer": False}
     assert of_project(read(export(x)[0])[1]) == {"project/xy/k002.txt": XY}
+
+
+def test_insert_settings_the_port_has_no_place_for_are_counted(tmp_path):
+    x = lib(tmp_path / "a")
+    ins = lambda s: (INS_HEAD + s).encode()
+    plan, _ = bring_in(x, lay(x, made([("project/ins.txt", "project", ins("V1 A SAT 1 2 3 4\nOUT V1 POST 100 64 64 9\n"), None, {}),
+                                       ("project/ins/k001.txt", "project", ins("SEND V1 0 0 90\nSEND V8 1 2 3\nPEQ B1 100 90 64 64\n"), None, {}),
+                                       ("project/ins/k002.txt", "project", ins("SEND V1 0 5 0\nOUT V3 TRK 100 64 64 20\n"), None, {}),
+                                       ("project/ins/k003.txt", "project", ins("SEND V1 0 0 0\n"), None, {})])))
+    assert plan["parts"]["kits"] == 4
+    assert plan["not_yet"] == {"sends": 2, "decays": 2, "outs": True, "copies": 0, "unread": 0, "old_lists": 0, "rytm": 0, "packages": 0}
+    here = of_project(read(export(x)[0])[1])
+    assert here["project/ins.txt"] == ins("V1 A SAT 1 2 3 4\n")
+    assert here["project/ins/k001.txt"] == ins("PEQ B1 100 27 64 64\n")   # an LPF that crosses the HPF opens as far as it takes
+    assert here["project/ins/k002.txt"] == here["project/ins/k003.txt"] == ins("")
+
+
+def test_what_only_the_rytms_kit_has_goes_out(tmp_path):
+    """OUT and the buses' filters are the kit's own: one that has them and no record is written with the project's inserts, as it plays."""
+    x = lib(tmp_path / "a")
+    x.items.update({(1, 0): 21, (1, 4): 22, (1, 5): 23})
+    x.kits.update({0: BOX_INS, 5: KIT[:32] + bytes([0, 127, 9, 100])})
+    ins = lambda s: (INS_HEAD + s).encode()
+    assert of_project(read(export(x)[0])[1]) == {"project/ins/k001.txt": ins("PEQ B1 30 10 64 64\n" + OUTS), "project/ins/k006.txt": ins("PEQ B2 9 18 64 64\n")}
+    default = "V8 A TREMOLO 1 2 3 4\n"
+    bring_in(x, lay(x, made([("project/ins.txt", "project", ins(default), None, {})])))
+    assert of_project(read(export(x)[0])[1]) == {"project/ins.txt": ins(default), "project/ins/k001.txt": ins(default + "PEQ B1 30 10 64 64\n" + OUTS),
+                                                 "project/ins/k006.txt": ins(default + "PEQ B2 9 18 64 64\n")}
+
+
+@pytest.mark.parametrize("job", ["export", "import"])
+def test_a_box_that_does_not_say_what_a_kit_has(tmp_path, job):
+    x = lib(tmp_path / "a")
+    x.items[1, 0], x.names_kits = 21, False
+    if job == "import":
+        look(x, lay(x, made([("project/ins/k001.txt", "project", INS, None, {})])))
+    assert post(x, job, **({"epoch": 0} if job == "export" else {}))["ok"]
+    for _ in range(300):
+        s = x.get("/bundle/status")[1]
+        if s["phase"] == "FAILED":
+            break
+        x.w.run(100)
+    assert "did not answer for a kit's OUT settings" in s["msg"]
 
 
 def test_a_newer_sidecars_records_stay_as_they_are(tmp_path):

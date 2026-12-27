@@ -49,6 +49,9 @@ bool on(int c);                                 // something in it changes the s
 bool has_send(int c);                           // a slot has one of the send FX's TYPEs
 bool has_amp(int c);
 
+const char* file(int c, int s);                 // an AMP slot's capture, "" none or not known
+void set_file(int c, int s, const char* name);  // (nothing where the slot is not AMP)
+
 void name_captures();                           // captures.h's list is about to be another: each AMP slot's file by its MODL
 void find_captures();                           // ... and is: each one's MODL by its file
 }  // namespace chains

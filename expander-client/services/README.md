@@ -344,9 +344,16 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 | `POST import`, `POST cancel` | the import as planned, or not |
 
 - **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
-  instruments' own samples. Then the patterns, each kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes, and the
-  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which Modulation keeps
-  with each kit but a bundle does not carry yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
+  instruments' own samples. Then the patterns, each kit's LFOs, scenes, XY pad and INSERT settings, the sequencer's settings, the song takes, and the
+  sampler's takes that nothing names (`takes=0` leaves those out). What an import leaves out of a
+  bundle, the plan says (`not_yet`).
+- **The INSERT settings** (`ins_text.h`; 0.5.3's `ins.txt` and `ins/kNNN.txt`) are the inserts, the buses' and the master's chains, their POST EQs and
+  sidechains, AMP's captures by name, MFX, and each voice's OUT. Most of that is Modulation's record of the kit. OUT with LEV, PAN and WID, and the
+  HPF and LPF of buses 1 and 2, are in the Rytm's own kit, so Library asks the client mod for them, a kit at a time, and has it write
+  them (`'I' 'K'`). A kit with only these goes out with the project's inserts, which it plays.
+  **No place here yet**: the voices' levels into the buses (`SEND`), and OUT's DEC. The plan counts the kits that have them. An LPF of bus 1 or 2 that
+  crosses its HPF opens as far as BASE and WID allow. The project's default settings carry no OUT and no filters of bus 1 and 2, because a new kit
+  on the Rytm has its own. An AMP names its capture, but the file does not come with the bundle, as in 0.5.3.
 - **Which record is whose** only the client mod knows: Library asks it for the items of eight patterns or kits at a time
   (`'I' 'G'`, `'I' 'N'`, `../box/names.c`), and an import has it name those that have none yet. Without its answer the job
   waits, says so, and can be cancelled.
@@ -358,7 +365,7 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
   the loaded project's records: saved on the Rytm it stays, and loading the project again without saving takes it back. The
   files it wrote stay on the card.
 - **A list the bundle has replaces the project's**, one it does not have leaves it as it is. Refused while the Rytm plays, or while
-  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes and pad. Another project ends the job; the same one loaded again starts the lists' part over.
+  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes, pad and INSERT settings. Another project ends the job; the same one loaded again starts the lists' part over.
 - **Where a file goes**, as in 0.5.3: its own place when that is free or has the same contents, else the file with the same contents that the
   card's index knows, else `/Samples/Projects/<project>/...`. An instrument moves together with the samples it names from
   where it is, and one that names a file from the root on is changed to name its new place. Nothing on the card is written over.

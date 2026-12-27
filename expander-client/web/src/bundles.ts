@@ -9,12 +9,12 @@ export interface Plan {
   files: { all: number; write: number; reuse: number; relocated: number; left_out: number };
   lists: [name: string, rows: number, now: number][];
   parts: { patterns: number; kits: number; songs: number; sequencer: boolean };
-  not_yet: { inserts: number; copies: number; unread: number; old_lists: number; rytm: number; packages: number };
+  not_yet: { sends: number; decays: number; outs: boolean; copies: number; unread: number; old_lists: number; rytm: number; packages: number };
   slots: [slot: string, id: string, version: string, installed: boolean][]; slots_now: number;
   n_missing: number; missing: string[];
 }
 
-export const NOT_YET = "Not in a bundle: the INSERT settings, and the Rytm's own sounds, kits and patterns.";
+export const NOT_YET = "Not in a bundle: the Rytm's own sounds, kits and patterns.";
 export const SUFFIX = ".sidecar.zip";
 const OVER: Phase[] = ["IDLE", "READY", "DONE", "FAILED", "CANCELLED"];
 export const running = (j: Job | null) => !!j && !OVER.includes(j.phase);
@@ -41,12 +41,13 @@ export function planLines(p: Plan, size: (n: number) => string): { text: string;
   if (p.lists.length) out.push({ text: `Lists: ${and(p.lists.map(([n, rows]) => `${n} (${rows})`))}.` });
   if (full.length) out.push({ text: `This replaces ${and(full.map(([n, , now]) => `the ${count(now, "row")} of ${n}`))} in ${p.into}.`, warn: true });
   const b = p.parts, parts = [
-    b.patterns && count(b.patterns, "pattern"), b.kits && `the LFOs, scenes and XY pad of ${count(b.kits, "kit")}`, b.sequencer && "the sequencer's settings", b.songs && count(b.songs, "song"),
+    b.patterns && count(b.patterns, "pattern"), b.kits && `the LFOs, scenes, XY pad and INSERT settings of ${count(b.kits, "kit")}`, b.sequencer && "the sequencer's settings", b.songs && count(b.songs, "song"),
   ].filter((s): s is string => !!s);
   if (parts.length) out.push({ text: `Also: ${and(parts)}.` });
   if (b.patterns || b.kits || b.sequencer) out.push({ text: `They replace what ${p.into} has at the same patterns and kits. The others stay as they are${b.songs ? ", and no song is written over" : ""}.`, warn: true });
   const n = p.not_yet, left = [
-    n.inserts && "INSERT settings", n.copies && "saved copies of patterns and kits", n.unread && count(n.unread, "file this Sidecar cannot read", "files this Sidecar cannot read"),
+    n.sends && `the send levels into the buses of ${count(n.sends, "kit")}`, n.decays && `OUT's DEC of ${count(n.decays, "kit")}`, n.outs && "OUT and the bus filters of the project's default INSERT settings",
+    n.copies && "saved copies of patterns and kits", n.unread && count(n.unread, "file this Sidecar cannot read", "files this Sidecar cannot read"),
     n.old_lists && count(n.old_lists, "list of an older Sidecar", "lists of an older Sidecar"), n.rytm && "the Rytm's own project file",
   ].filter((s): s is string => !!s);
   if (left.length) out.push({ text: `In the bundle, but not brought in: ${and(left)}.`, warn: true });

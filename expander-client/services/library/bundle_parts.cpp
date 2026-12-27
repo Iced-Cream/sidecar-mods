@@ -4,6 +4,7 @@
 // and writes the same records, and tells both to look again after an import.
 #include "../common/requests.h"
 #include "bundles.h"
+#include "ins_text.h"
 #include "sampler.h"
 #include "seq_engine.h"
 
@@ -16,6 +17,7 @@ constexpr uint32_t kAskUs = 500000, kSettleUs = 50000;
 constexpr int kAskMost = 20, kSettleMost = 100, kRefusedMost = 60, kFolderDepth = 4, kSongName = 36;   // (upstream's kTakeDepth; song.cpp's takes)
 constexpr uint32_t kSongBite = kIo;
 uint8_t rec[kit_texts::kRecord];
+static_assert(ins_text::kKitBytes == 36, "bundles.h's 'I' 'K' and kit_in_");
 
 const char* tail(const char* s, const char* with) { return txt::starts(s, with) ? s + strlen(with) : nullptr; }
 // "p005.sqp" for ('p', 5, ".sqp"): the number, -1 another name
@@ -33,6 +35,11 @@ int part(int req) {                                   // a control service of th
 // ---- what the others say
 bool Bundles::msg(bool mod, const uint8_t* d, int n) {
   if (n == 3 && d[0] == 'B' && d[1] == 'S' && !mod) return said_ = (uint8_t)(d[2] + 1), true;
+  if (n == 3 + ins_text::kKitBytes && d[0] == 'I' && d[1] == 'K' && mod) {
+    if ((st_ != kKits && st_ != kPartsIn) || !asked_ || d[2] != kit_asked_) return true;   // (asked twice)
+    for (int k = 0; k < ins_text::kKitBytes; ++k) reinterpret_cast<uint8_t*>(&ins_text::kit)[k] = d[3 + k] & 127;
+    return asked_ = false, kit_said_ = true;
+  }
   if (n != 20 || d[0] != 'I' || d[1] != 'N' || !mod) return false;
   if ((st_ != kItems && st_ != kItemsIn) || !asked_ || d[2] != at_ / 16 || d[3] != at_ % 16 * 8) return true;   // (asked twice)
   for (int k = 0; k < 8; ++k) item_[d[2]][d[3] + k] = (uint16_t)((d[4 + 2 * k] & 127) | (d[5 + 2 * k] & 127) << 7);
@@ -54,7 +61,7 @@ void Bundles::settle(uint64_t now) {
   said_ = 0, asked_ = exb_send(play, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0, asked_at_ = now;
 }
 void Bundles::items(uint64_t now) {
-  if (!at_ && !asks_n_) memset(item_, 0xFF, sizeof item_);
+  if (!at_ && !asks_n_) memset(item_, 0xFF, sizeof item_), kit_asked_ = -1;
   for (; at_ < 32 && st_ == kItemsIn && !make_[at_ / 16][at_ % 16]; ++at_) {}
   if (at_ == 32) {
     for (auto& kind : item_)
@@ -68,6 +75,16 @@ void Bundles::items(uint64_t now) {
   const uint8_t make = st_ == kItemsIn ? make_[at_ / 16][at_ % 16] : 0;
   const uint8_t m[6] = {'I', 'G', (uint8_t)(at_ / 16), (uint8_t)(at_ % 16 * 8), (uint8_t)(make & 15), (uint8_t)(make >> 4)};
   asked_ = exb_tell(m, sizeof m) == 0, asked_at_ = now;
+}
+bool Bundles::box_kit(int k, const uint8_t* set, uint64_t now) {
+  if (kit_asked_ != k) kit_asked_ = k, asked_ = kit_said_ = false, asks_n_ = 0;
+  if (kit_said_) return kit_asked_ = -1, asks_n_ = 0, true;
+  waits_ = "the Rytm";
+  if (asked_ && now - asked_at_ < kAskUs) return false;
+  if (++asks_n_ > kAskMost) return fail("the Rytm did not answer for a kit's OUT settings: try again"), false;
+  uint8_t m[3 + ins_text::kKitBytes] = {'I', 'K', (uint8_t)k};
+  if (set) memcpy(m + 3, set, ins_text::kKitBytes);
+  return asked_ = exb_tell(m, set ? (int)sizeof m : 3) == 0, asked_at_ = now, false;
 }
 
 // ---- export: each as the file 0.5.3 has, gathered in io_ and put onto the end of kExtra
@@ -97,10 +114,18 @@ void Bundles::kits_out(uint64_t now) {                // at_ -1: the project's, 
   if (!room(kit_texts::kText, now)) return;
   const auto w = (kit_texts::What)sub_;
   const int key = kit_texts::key(w);
-  const int n = at_ < 0 ? exb_rec_get(0, key, rec, sizeof rec) : exb_rec_item_get(kKitScope, item(kKitKind, at_), key, rec, sizeof rec);
+  if (w == kit_texts::kInserts && at_ < 0) ins_text::kit_clear();
+  if (w == kit_texts::kInserts && at_ >= 0 && !box_kit(at_, nullptr, now)) return;
+  int n = at_ < 0 ? exb_rec_get(0, key, rec, sizeof rec) : exb_rec_item_get(kKitScope, item(kKitKind, at_), key, rec, sizeof rec);
+  if (n <= 0 && n != -2 && w == kit_texts::kInserts && !ins_text::kit_plain()) {   // the Rytm has some of its own: beside the project's
+    n = exb_rec_get(0, key, rec, sizeof rec);
+    if (n < 0 && n != -2) n = 0;
+  } else if (!n) {
+    n = -1;
+  }
   if (n == -2) return (void)(waits_ = "the project is being read");
   ++sub_;
-  if (n <= 0) return;
+  if (n < 0) return;
   const int len = n > (int)sizeof rec ? 0 : kit_texts::text(w, rec, n, (char*)io_ + in_, kit_texts::kText);
   if (!len) return warn("settings of a kit are a newer Sidecar's and not in the bundle");
   char name[40];
@@ -215,7 +240,6 @@ Bundles::Part Bundles::part_of(const Entry& x, int* what, int* k) {
     return *k >= 0 && *k < 128 ? pPattern : pUnread;
   }
   if (tail(s, "kits/")) return pCopy;
-  if (tail(s, "ins/") || txt::same(s, "ins.txt")) return pInsert;
   for (int w = 0; w < kit_texts::kKitTexts; ++w) {
     const char* q = tail(s, kit_texts::kName[w]);
     if (!q) continue;
@@ -237,7 +261,7 @@ bool Bundles::part_text(int e, uint64_t now) {
 }
 void Bundles::look_parts(uint64_t now) {
   if (!at_ && !back_ && !got_) {
-    n_patterns_ = n_kits_ = n_songs_ = n_inserts_ = n_copies_ = n_unread_ = 0, tracks_in_ = false;
+    n_patterns_ = n_kits_ = n_songs_ = n_sends_ = n_decays_ = n_copies_ = n_unread_ = 0, tracks_in_ = outs_left_ = false;
     memset(make_, 0, sizeof make_), memset(part_, pNone, sizeof part_), memset(kits_seen_, 0, sizeof kits_seen_);
   }
   for (int n = 0; n < 32; ++n, ++at_, got_ = false) {
@@ -254,6 +278,10 @@ void Bundles::look_parts(uint64_t now) {
         if (!part_text(at_, now)) return;
         if (p == pPattern) seq_engine::begin(k, -1);
         if (p == pPattern ? !seq_engine::unpack(io_, (int)x.size) : !kit_texts::record((kit_texts::What)w, (const char*)io_, x.size, rec)) p = pUnread;
+        if (p == pKit && w == kit_texts::kInserts) {
+          n_sends_ += (ins_text::left & ins_text::kSends) != 0, n_decays_ += (ins_text::left & ins_text::kDecays) != 0;
+          outs_left_ |= k < 0 && !ins_text::kit_plain();
+        }
       }
     } else {
       some = false;
@@ -262,7 +290,7 @@ void Bundles::look_parts(uint64_t now) {
     if (p == pPattern) ++n_patterns_, make_[kPatternKind][k / 8] |= (uint8_t)(1u << k % 8);
     if (p == pKit && k >= 0) make_[kKitKind][k / 8] |= (uint8_t)(1u << k % 8);
     if (const int bit = k < 0 ? 128 : k; p == pKit && !(kits_seen_[bit / 8] >> bit % 8 & 1)) ++n_kits_, kits_seen_[bit / 8] |= (uint8_t)(1u << bit % 8);
-    n_songs_ += p == pSong, n_inserts_ += p == pInsert, n_copies_ += p == pCopy, n_unread_ += p == pUnread, tracks_in_ |= p == pTracks;
+    n_songs_ += p == pSong, n_copies_ += p == pCopy, n_unread_ += p == pUnread, tracks_in_ |= p == pTracks;
     if (some) return got_ = false, ++at_, void();
   }
 }
@@ -284,10 +312,16 @@ void Bundles::parts_in(uint64_t now) {
   if (p == pSong) return song_in(at_, now);
   if (p == pPattern) return pattern_in(at_, k, now);
   if (p == pKit && k >= 0 && item(kKitKind, k) == kNoItem) return ++n_unnamed_, ++at_, void();
+  if (sub_) {                                         // its record is written: the Rytm's part of its INSERT settings
+    if (!box_kit(k, kit_in_, now)) return;
+    return got_ = false, sub_ = 0, ++at_, void();
+  }
   if (!part_text(at_, now)) return;
   const int len = kit_texts::record((kit_texts::What)w, (const char*)io_, x.size, rec), key = kit_texts::key((kit_texts::What)w);
   if (len && (k < 0 ? exb_rec_put(0, key, rec, len) : exb_rec_item_put(kKitScope, item(kKitKind, k), key, rec, len))) return refused(now);
-  got_ = false, ++at_, asks_n_ = 0;
+  asks_n_ = 0;
+  if (w == kit_texts::kInserts && k >= 0) return memcpy(kit_in_, &ins_text::kit, sizeof kit_in_), sub_ = 1, void();
+  got_ = false, ++at_;
 }
 void Bundles::pattern_in(int e, int k, uint64_t now) {   // over what the project has there: only the records that differ are written
   if (item(kPatternKind, k) == kNoItem) return ++n_unnamed_, ++at_, void();

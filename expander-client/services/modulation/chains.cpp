@@ -434,6 +434,10 @@ bool on(int c) {
   return ins::control.type[c][0] || ins::control.type[c][1] || g_mode[c] || ins::eq_on(c);
 }
 bool has_amp(int c) { return ins::control.type[c][0] == ins::kAmp || ins::control.type[c][1] == ins::kAmp; }
+const char* file(int c, int s) { return valid(c, s) && ins::control.type[c][s] == ins::kAmp ? g_file[c][s] : ""; }
+void set_file(int c, int s, const char* name) {
+  if (valid(c, s) && ins::control.type[c][s] == ins::kAmp) sniprintf(g_file[c][s], captures::kNameMax, "%s", name), changed();
+}
 void name_captures() {
   for (int c = 0; c < kChains; ++c)
     for (int s = 0; s < ins::kSlots; ++s)

@@ -74,7 +74,7 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
-  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/seq_engine.cpp \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp library/seq_engine.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
@@ -146,7 +146,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
 build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp page_samp.cpp page_auto.cpp page_chop.cpp) ../upstream/core/seq/pattern.cpp play/store.cpp $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp, samp_engine.cpp and seq_engine.cpp include them)
-build/aarch64/library.elf build/host/library.elf: build/gen/table_looks.h $(wildcard ../upstream/pi/ui/*.h)
+build/aarch64/library.elf build/host/library.elf: build/gen/table_looks.h $(wildcard ../upstream/pi/ui/*.h modulation/*.h modulation/shim/fx/*.h)
 build/gen/table_looks.h: library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp ../upstream/core/wavetable/tables.h
 	@mkdir -p build/gen
 	$(HOST_CXX) -O2 -Ilibrary/shim -o build/gen/table_looks library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp -lm

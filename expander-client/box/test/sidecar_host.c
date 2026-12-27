@@ -76,6 +76,7 @@ static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_ATK_0 0x54321u
 #define PL_WORDS(t) sc_words[t]
 /* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
+#define NM_KIT_DATA(k) TRK_KIT(k)
 #define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
 #define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
 #define PL_KEPT() ((void *)((char *)core_pattern_item(0) + 128))   /* item 328 of the stand-in's */

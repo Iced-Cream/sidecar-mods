@@ -6,9 +6,10 @@
 //   project  the one that is loaded on the Rytm, for both: its records are the only ones a service reaches (decided
 //            2026-12-23). An import fills it in, and loading it again without a save takes that back.
 //   carried  the pool lists with their files, the JUNO and FM presets, which plugin each user slot plays, the patterns, every
-//            kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes and the sampler's takes that nothing
-//            names. Not the INSERT settings, which the port does not keep yet: an import says how many files of them it
-//            left out. Nor the saved and the previous copy 0.5.3 has of a pattern or a kit: the runtime keeps those itself.
+//            kit's LFOs, scenes, XY pad and INSERT settings (ins_text.h: with the buses, the master and Track OUT), the
+//            sequencer's settings, the song takes and the sampler's takes that nothing names. Not the saved and the previous
+//            copy 0.5.3 has of a pattern or a kit: the runtime keeps those itself. Of the INSERT settings the voices' levels
+//            into the buses and OUT's DEC have no place here yet: an import says how many kits have them.
 //   items    a pattern's and a kit's records are known by the item the box has for each, which only the client mod can say:
 //            'I' 'G' and 'I' 'N' below. An import has it name those that have none.
 //   plugins  themselves are not in it: 0.5.3's packages cannot run here, and a service cannot read the card's library. The
@@ -30,7 +31,10 @@
 // Messages (7-bit bytes; an item is two, low first, 0x3FFF none):
 //   to the mod    'I' 'G' kind, from, make low, make high     the items of eight patterns (kind 0) or kits (1), from .. from + 7.
 //                 make: those that are to have one, a bit each (four and four)
+//                 'I' 'K' kit                               what the Rytm's own kit has of its INSERT settings
+//                 'I' 'K' kit, 36 values                    ... and is to have (ins_text.h's struct Kit as it stands)
 //   from the mod  'I' 'N' kind, from, eight items             once the runtime has been told of those it made
+//                 'I' 'K' kit, 36 values                    as they are now: the answer to both
 //   to Play       'B' 'S'      -> 'B' 'S' bits: 1 edits are not in the records yet (they go there now), 2 a song take is recorded
 //   to Play and Modulation     'B' 'R': an import is over, read the records and the takes again
 #pragma once
@@ -90,7 +94,7 @@ struct Bundles {
   // Where an entry's bytes come from in an export: text_, the shared folder, kExtra, the project's folder of song takes
   enum Source : uint8_t { kInText = 0, kOnCard, kInExtra, kSongFile };
   // ... and what an entry is to an import, beside the lists and the files
-  enum Part : uint8_t { pNone = 0, pKit, pTracks, pPattern, pSong, pInsert, pCopy, pUnread };
+  enum Part : uint8_t { pNone = 0, pKit, pTracks, pPattern, pSong, pCopy, pUnread };
   enum Act : uint8_t { kReuse = 0, kPut, kLeft };
   static constexpr int kKept = 9;                     // the texts an import reads: three lists, the used rows, JUNO, FM, the user slots' three
   struct Ask { web::Msg m; What what; uint32_t epoch; bool takes; char path[card::kPath]; };
@@ -137,6 +141,7 @@ struct Bundles {
   // the patterns, the kits and the songs (bundle_parts.cpp)
   void settle(uint64_t now);
   void items(uint64_t now);
+  bool box_kit(int k, const uint8_t* set, uint64_t now);   // true: the mod answered; what it has is in ins_text::kit
   int item(int kind, int k) const { return item_[kind][k]; }
   bool room(uint32_t n, uint64_t now);                // io_ has n bytes free; what is in it goes to kExtra first
   bool extra(const char* name, int kind, const char* format, int ver, uint32_t n);   // n bytes at io_ + in_ are an entry
@@ -239,14 +244,17 @@ struct Bundles {
   // the parts
   uint16_t item_[2][128];                             // the box's item of each pattern and kit, kNoItem none
   uint8_t make_[2][16], src_[kEntries], part_[kEntries];
+  int kit_asked_;                                     // of 'I' 'K', -1 none
+  bool kit_said_;
+  uint8_t kit_in_[36];                                // what an import has for it
   bool asked_, takes_, others_;                       // others_: the takes too that nothing names
   uint8_t said_;                                      // Play's 'B' 'S' + 1, 0 not yet
   int asks_n_;
   uint64_t asked_at_;
   uint8_t kits_seen_[17];                             // that the bundle has something of, a bit each; 128 the project's
   uint32_t extra_n_;                                  // kExtra's bytes
-  int n_patterns_, n_kits_, n_songs_, n_inserts_, n_copies_, n_unread_, n_unnamed_, n_locked_;
-  bool tracks_in_;
+  int n_patterns_, n_kits_, n_songs_, n_sends_, n_decays_, n_copies_, n_unread_, n_unnamed_, n_locked_;
+  bool tracks_in_, outs_left_;                        // outs_left_: the project's INSERT settings name an OUT, which only a kit has here
   int song_no_;                                       // the number a song's take is tried by, 0 its own name
 
   struct exb_file page_[16];

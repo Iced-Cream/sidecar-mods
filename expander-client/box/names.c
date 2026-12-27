@@ -7,17 +7,29 @@
  *   'I' 'N' kind, from, 8 times u14     the handles, low 7 bits first, 0x3FFF for one that has none
  * One made here is told to the runtime by the box layer first (a GIVEN, or a SPLIT of one it shared), so the answer waits
  * for that: what is written under a handle before its GIVEN would be dropped. Eight at once is half of what the link holds
- * of those. */
+ * of those.
+ *   'I' 'K' kit                         what the kit itself has of 0.5.3's INSERT settings, which a bundle carries as one file
+ *   'I' 'K' kit, 36 values              ... and what it is to have
+ *   'I' 'K' kit, 36 values              the answer to both, as the kit has them now: OUT LEV PAN WID of V1..V8 in upstream's order
+ *                                       (ins_voice), then BASE and WID of bus 1 and 2. The rest is in Modulation's records */
 
 #define NM_EACH 8
 #define NM_WAIT 3                                       /* ticks from a make to the answer, as play.c's name_wait */
 #ifndef NM_KIT
 #define NM_KIT(k) core_kit_item(k)
 #endif
+#ifndef NM_KIT_DATA
+#define NM_KIT_DATA(k) core_kit_item(k)
+#endif
 
 static struct {
   uint8_t due, kind, from, make, wait;
+  uint8_t kit;                                          /* 'I' 'K' to answer: the kit's number + 1 */
 } nm;
+static void trk_carry(void *kit, uint8_t *v, int set);  /* trackout.c */
+static void sfx_carry(void *kit, uint8_t *v, int set);  /* sendfx.c */
+#define NM_OUTS 32
+#define NM_VALUES (NM_OUTS + 4)
 
 static void nm_msg(const uint8_t *b, int n) {           /* Library's message, unpacked */
   if (n != 6 || b[2] > 1 || b[3] > 128 - NM_EACH) return;
@@ -26,6 +38,25 @@ static void nm_msg(const uint8_t *b, int n) {           /* Library's message, un
   nm.kind = b[2];
   nm.from = b[3];
   nm.make = (uint8_t)((b[4] & 15) | (b[5] & 15) << 4);
+}
+static void nm_kit_msg(uint8_t *b, int n) {
+  void *kit = b[2] < 128 ? NM_KIT_DATA(b[2]) : 0;
+  if (!kit || (n != 3 && n != 3 + NM_VALUES)) return;
+  if (n > 3) {
+    trk_carry(kit, b + 3, 1);
+    sfx_carry(kit, b + 3 + NM_OUTS, 1);
+    core_project_edited();
+  }
+  nm.kit = (uint8_t)(b[2] + 1);
+}
+static void nm_kit_tick(void) {
+  uint8_t m[3 + NM_VALUES];
+  void *kit = nm.kit ? NM_KIT_DATA(nm.kit - 1) : 0;
+  if (!kit) return;
+  m[0] = 'I', m[1] = 'K', m[2] = (uint8_t)(nm.kit - 1);
+  trk_carry(kit, m + 3, 0);
+  sfx_carry(kit, m + 3 + NM_OUTS, 0);
+  if (usr_send(m, sizeof m)) nm.kit = 0;
 }
 /* The pattern and the kit on the screen are the box layer's to name (LIVE): made by it, and told before it says them */
 static int nm_shown(int i) { return i == (nm.kind ? core_current_kit() : core_current_pattern()); }
@@ -36,6 +67,7 @@ static unsigned nm_handle(int i, int make) {
 static void nm_tick(void) {
   uint8_t m[4 + 2 * NM_EACH];
   int k;
+  nm_kit_tick();
   if (!nm.due) return;
   if (nm.make) {
     for (k = 0; k < NM_EACH; k++) {
