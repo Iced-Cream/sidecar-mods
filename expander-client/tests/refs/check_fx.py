@@ -92,7 +92,13 @@ def render(a, c, d, inputs, more):
                        capture_output=True, text=True)
     if r.returncode:
         return None, f"run_service {r.returncode}: {r.stderr.strip()}"
-    return floats(d / "o"), ""
+    out = floats(d / "o")
+    if c.service == "trackout":                   # its last three are the sends to the buses, silent in these cases
+        ports = c.nout + 3
+        if any(any(out[k::ports]) for k in range(c.nout, ports)):
+            return None, "it plays into a bus"
+        out = array.array("f", (x for k in range(0, len(out), ports) for x in out[k:k + c.nout]))
+    return out, ""
 
 
 def eight(a, c, d):

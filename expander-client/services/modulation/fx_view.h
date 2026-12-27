@@ -62,7 +62,7 @@ bool Mod::meter(int from, const uint8_t* d, int n) {
   for (int c = 0; c < 2; ++c) {
     if (from == fx.master) mfx_peak[c] = d[2 + c];
     for (int t = 0; t < kTracks; ++t)
-      if (uint8_t& p = out_peak[kTrackVoice[t]][c]; from == out[t] && d[2 + c] > p) p = d[2 + c];
+      if (uint8_t& p = out_peak[kTrackVoice[t]][c]; from == fx.out[t] && d[2 + c] > p) p = d[2 + c];
   }
   return true;
 }
@@ -98,7 +98,7 @@ bool Mod::compose_ins() {
   for (int i = 0; i < SIF_VOICES; ++i) {
     int inst = -1;
     for (int t = 0; inst < 0 && t < kTracks; ++t)
-      if (kTrackVoice[t] == i) inst = out[t];
+      if (kTrackVoice[t] == i) inst = fx.out[t];
     v.out_route[i] = (unsigned char)core::ui::out_route(i);
     for (int k = 0; k < kOutKnobs; ++k) {
       const int x = inst < 0 ? -1 : exb_param_value(inst, k), set = x < 0 ? kOutDef[k] : x >> 7, y = at[tid(kOut, i, k)];
@@ -113,7 +113,7 @@ bool Mod::compose_ins() {
   }
   memset(out_peak, 0, sizeof out_peak);
   for (int t = 0; t < kTracks; ++t)
-    if (v.out_route[kTrackVoice[t]]) ask_meters(out[t]);
+    if (v.out_route[kTrackVoice[t]]) ask_meters(fx.out[t]);
   v.gen = hash(&v, offsetof(sidecar_insfx_view_t, gen));
   return true;
 }
@@ -223,7 +223,7 @@ bool Mod::out_line(const SceneLine& x, Text& o) {
   while (w < 6 && !x.is(1, kWord[w])) ++w;
   if (c == SIF_VOICES || w == 6 || (w >= 3 && !x.dec(2, 0, 127, &v))) return false;
   bool there = false;
-  for (int t = 0; t < kTracks; ++t) there |= kTrackVoice[t] == c && out[t] >= 0;
+  for (int t = 0; t < kTracks; ++t) there |= kTrackVoice[t] == c && fx.out[t] >= 0;
   const uint8_t m[5] = {'I', 'V', (uint8_t)c, (uint8_t)(w < 3 ? 0 : w - 2), (uint8_t)(w < 3 ? w : v)};
   o.s("out: ").s(core::ins::chain_name(c)).c(' ');
   if (!there) return o.s("plays no machine of Sidecar's"), true;

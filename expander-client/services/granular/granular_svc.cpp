@@ -206,6 +206,7 @@ struct Gran {
   uint32_t order_n, rnd, pan_rnd;
   bool pend;                        // a trig waits for its sample
   uint8_t pend_note, pend_vel;
+  chord::Chord pend_chord;          // the trig's: CHD may have changed by the time its sample is there
   uint32_t pend_frames;
   uint32_t ring_w;
   int ring_src;
@@ -302,11 +303,11 @@ struct Gran {
       n.held = false;
     }
   }
-  void trig(int key, int vel) {
+  void trig(int key, int vel, const chord::Chord& c) {
     release_all();
     if (silent(k.src)) return;
     uint8_t ks[chord::kMaxNotes];
-    int nk = chord::expand(key, chord::of(p), ks);
+    int nk = chord::expand(key, c, ks);
     for (int i = 0; i < nk; ++i) start_note(ks[i], vel);
   }
   void event(const svc::Ev& e) {
@@ -318,8 +319,8 @@ struct Gran {
       case EXB_EV_TRIG:
         trig_seen = seen = rs.ask = true;   // (LIBRARY: used now)
         set_knobs();
-        if (!select() && !silent(k.src)) pend = true, pend_note = (uint8_t)e.a, pend_vel = (uint8_t)e.b, pend_frames = 0;
-        else trig(e.a, (int)e.b);
+        if (!select() && !silent(k.src)) pend = true, pend_note = (uint8_t)e.a, pend_vel = (uint8_t)e.b, pend_chord = chord::of(p), pend_frames = 0;
+        else trig(e.a, (int)e.b, chord::of(p));
         break;
       case EXB_EV_RELEASE:
         pend = false;
@@ -498,7 +499,7 @@ struct Gran {
     if (seen && !stressing) {
       const bool here = select();
       if (pend) {
-        if (here) pend = false, trig(pend_note, pend_vel);
+        if (here) pend = false, trig(pend_note, pend_vel, pend_chord);
         else if ((pend_frames += kN) > kLate) pend = false;
       }
     }
