@@ -50,6 +50,12 @@ class Pages(Page):
         self.w.run(400)
         return self.rows(0, 64)
 
+    def board(self, **figures):
+        """The runtime's figures (exb_board), new once a second while the box's sound runs."""
+        for blocks in (1, 2):
+            self.w.pi.board(blocks=blocks, **figures)
+            self.w.run(1000)
+
     def told(self, head):
         return [bytes(m) for _, m in self.mod.msgs if bytes(m[:len(head)]) == head]
 
@@ -94,18 +100,24 @@ def slots(x):
     x.w.run(100)
 
 
-def test_system_is_0_5_3s_page_less_what_no_service_is_told(x):
+def test_system_is_0_5_3s_page(x):
     slots(x)
     x.rytm(ip=192 << 24 | 168 << 16 | 1 << 8 | 20)
     x.press("RIGHT")
-    figures = [(60, 128, 37, 42)]                                 # underruns ("UND -") and the card's test
-    same(x.picture(), "system", (0, 55), figures)
-    assert x.rows(*FOOT) != GOLDEN["system"][16 * FOOT[0]:]       # "NET UP ..": by cable or Wi-Fi is not known
+    figures = [(86, 128, 37, 42)]                                 # the card's test
+    said = dict(net=2, via=1, underruns=3, load=(-1, 120, 640, 55))
+    x.board(**said)
+    same(x.picture(), "system", but=figures)
+    x.w.run(3000)
+    assert x.rows(37, 42) != GOLDEN["system"][16 * 37:16 * 42]    # OB STOP: its blocks stand still
+    x.board(**{**said, "via": 0})
+    assert x.rows(*FOOT) != GOLDEN["system"][16 * FOOT[0]:]       # ETH UP
+    x.board(**said)
     foot = x.rows(*FOOT)
-    x.rytm()
+    x.rytm(), x.board()
     assert x.picture()[16 * FOOT[0]:] != foot
     x.open(REC), x.press("YES")                                   # a take
-    x.w.run(500)
+    x.board(**said)
     x.open(SIDECAR_CODE), x.press("RIGHT")
     same(x.picture(), "recording", (0, 28), figures), same(x.picture(), "recording", (28, 34), [(82, 128, 28, 34)])   # less its time
 
@@ -170,7 +182,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 15                                             # SAMPLE AUTO SONG REC LFO MORPH MASTER PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+    assert rows == 16                                             # SAMPLE AUTO SONG REC LFO MORPH MASTER SAMPLE EDIT PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -178,18 +190,18 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        others = {2: 6, 4: 33, 5: 14, 6: 36, 11: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
+        others = {2: 6, 4: 33, 5: 14, 6: 36, 12: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
         if n in others:
             assert x.told(b"PO")[before:] == [bytes([*b"PO", others[n]])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 8:
+            if n != 9:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 10 and shown[4] == first
+    assert len(set(shown)) == 11 and shown[5] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -225,7 +237,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 13, "YES")
+    x.press("YES", *["DOWN"] * 14, "YES")
 
 
 def font():

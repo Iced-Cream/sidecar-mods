@@ -74,21 +74,22 @@ chop_FLAGS := -ffunction-sections -fdata-sections -Wl,--gc-sections
 msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
-  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/seq_engine.cpp \
+  library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp library/seq_engine.cpp \
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
-  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp \
+  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
+  library/make_table.cpp library/sedit_engine.cpp library/sedit_io.cpp library/sedit_live.cpp library/sedit_page.cpp \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
-library_FLAGS := -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+library_FLAGS := -Ilibrary/shim/samp -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
   seq/xcmd.cpp seq/lockfill.cpp seq/filltargets.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp \
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp ../upstream/pi/ui/rytm_pattern.c \
   $(ENG)/Plaits/plaits/resources.cc
 # (of Plaits' tables only the FM presets' banks are reached: what is not is left out)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I../upstream/pi/ui -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \
@@ -146,7 +147,7 @@ build/host/$(1).elf: $$($(1)_SRC) $$($(1)_HOBJ) $(COMMON_SRC) $(OV)/stamp $(wild
 endef
 $(foreach s,$(SERVICES),$(eval $(call service,$(s))))
 build/aarch64/library.elf build/host/library.elf: $(addprefix ../upstream/core/ui/,page_menu.cpp page_pool.cpp page_project.cpp page_samp.cpp page_auto.cpp page_chop.cpp) ../upstream/core/seq/pattern.cpp play/store.cpp $(wildcard ../upstream/core/msamp/* ../upstream/core/chop/* ../upstream/core/rec/* ../upstream/core/samp/* ../upstream/teensy/libraries/RytmPlugins/src/*)   # (sfz_engine.cpp, slicefile.cpp, slots_engine.cpp, rec_engine.cpp, samp_engine.cpp and seq_engine.cpp include them)
-build/aarch64/library.elf build/host/library.elf: build/gen/table_looks.h $(wildcard ../upstream/pi/ui/*.h)
+build/aarch64/library.elf build/host/library.elf: build/gen/table_looks.h $(wildcard ../upstream/pi/ui/*.h modulation/*.h modulation/shim/fx/*.h)
 build/gen/table_looks.h: library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp ../upstream/core/wavetable/tables.h
 	@mkdir -p build/gen
 	$(HOST_CXX) -O2 -Ilibrary/shim -o build/gen/table_looks library/table_looks_gen.cpp ../upstream/core/wavetable/tables.cpp -lm
@@ -277,14 +278,14 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) bui
 SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
 TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
   FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
-test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) $(foreach s,play modulation library chop granular wavetable msamp recorder,build/host/$(s).exb)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) $(foreach s,play modulation library chop granular wavetable msamp fm daisy recorder,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	+$(TWIN) fetch
 	+$(TWIN) OUT=$(abspath build/host/twin)
 	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
 	DISPLAY_EXB=$(abspath build/host/display.exb) CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
-	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=128 PYTHONPATH=$(RT)/tests:$(RT) \
+	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=256 PYTHONPATH=$(RT)/tests:$(RT) \
 	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py
 
 .PHONY: all sizes test test-play test-modulation test-display
@@ -299,7 +300,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop,build/host/$(s).exb)
+test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop dsps sampler wavetable,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
@@ -317,6 +318,14 @@ build/host/levels_check: ../tests/library/levels_check.cpp library/levels.cpp li
 	  ../upstream/core/wavetable/tables.cpp -lm
 check-levels: build/host/levels_check
 	build/host/levels_check time
+
+# and MAKE WT, in pieces, against upstream's (../tests/library/make_check.cpp)
+build/host/make_check: ../tests/library/make_check.cpp library/make_table.cpp library/make_table.h library/levels.cpp library/levels.h $(wildcard ../upstream/core/wavetable/*) $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/make_check.cpp library/make_table.cpp library/levels.cpp \
+	  ../upstream/core/wavetable/tables.cpp -lm
+check-make: build/host/make_check
+	build/host/make_check time
 
 # and CHOP's slice maps, in pieces, against upstream's code (../tests/library/slices_check.cpp)
 build/host/slices_check: ../tests/library/slices_check.cpp $(wildcard library/slicef*) $(OV)/stamp
@@ -340,4 +349,4 @@ build/host/bundle_check: ../tests/library/bundle_check.cpp ../tests/library/bund
 check-bundles: build/host/bundle_check
 	build/host/bundle_check time
 
-.PHONY: pooltest test-library check-levels check-slices check-samp check-bundles
+.PHONY: pooltest test-library check-make check-levels check-slices check-samp check-bundles

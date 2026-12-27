@@ -3,14 +3,16 @@
 #include "kit_texts.h"
 
 #include "../modulation/kit_records.h"
+#include "../modulation/chains.h"
 #include "../play/settings_rec.h"
+#include "ins_text.h"
 #include "text.h"
 
 namespace kit_texts {
 namespace {
 using namespace modsvc;
 namespace sr = settings_rec;
-static_assert(kSceneBytes <= kRecord && kLfoBytes <= kRecord && sr::kBytes <= kRecord);
+static_assert(kSceneBytes <= kRecord && kLfoBytes <= kRecord && sr::kBytes <= kRecord && chains::kFxMost <= kRecord);
 
 constexpr int kLine = 96;
 Scenes scenes;                                        // of one call (3 KB: not on the stack)
@@ -315,11 +317,11 @@ void tracks_line(const char* b, uint8_t* rec) {       // (upstream passes over w
 }
 }  // namespace
 
-int key(What w) { return w == kLfo ? KEY_LFO : w == kScene ? KEY_SCENE : w == kXy ? KEY_XY : sr::kKey; }
+int key(What w) { return w == kLfo ? KEY_LFO : w == kScene ? KEY_SCENE : w == kXy ? KEY_XY : w == kInserts ? chains::KEY_FX : sr::kKey; }
 
 int text(What w, const uint8_t* rec, int n, char* out, int cap) {
   txt::Out o(out, cap);
-  const int k = w == kLfo ? lfo_text(rec, n, &o) : w == kScene ? scene_text(rec, n, &o) : w == kXy ? xy_text(rec, n, &o) : tracks_text(rec, n, &o);
+  const int k = w == kLfo ? lfo_text(rec, n, &o) : w == kScene ? scene_text(rec, n, &o) : w == kXy ? xy_text(rec, n, &o) : w == kInserts ? ins_text::text(rec, n, &o) : tracks_text(rec, n, &o);
   return o.full ? 0 : k;
 }
 int record(What w, const char* text, uint32_t n, uint8_t rec[kRecord]) {
@@ -331,12 +333,14 @@ int record(What w, const char* text, uint32_t n, uint8_t rec[kRecord]) {
   if (w == kLfo)
     for (LfoSet& x : lfos) Lfos::defaults(&x);
   if (w == kScene) scenes.init();
+  if (w == kInserts) ins_text::begin();
   if (w == kTracks) memset(rec, 0, sr::kBytes), rec[0] = sr::kVersion, rec[2] = 1;
   while (l.next()) {
     if (w == kLfo ? !lfo_line(l.b) : w == kScene ? !scene_line(l.b) : w == kXy && *skip(l.b) && *skip(l.b) != '#' && !xy_line(l.b, s, &hold)) return 0;
+    if (w == kInserts && !ins_text::line(l.b)) return 0;
     if (w == kTracks) tracks_line(l.b, rec);
   }
-  return w == kLfo ? put_lfos(lfos, rec) : w == kScene ? put_scenes(scenes, rec) : w == kXy ? put_pad(s, hold, rec) : sr::kBytes;
+  return w == kLfo ? put_lfos(lfos, rec) : w == kScene ? put_scenes(scenes, rec) : w == kXy ? put_pad(s, hold, rec) : w == kInserts ? ins_text::end(rec) : sr::kBytes;
 }
 
 }  // namespace kit_texts

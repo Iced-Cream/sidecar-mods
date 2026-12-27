@@ -38,6 +38,8 @@ static_assert(kSources == rec::kSources && kAutoPort == kSidePort + rec::kSideFr
 constexpr uint32_t kHold = 4096;          // frames held until the streams are there
 constexpr uint32_t kSay = 4800, kAsk = 480;   // frames between two words of it; while it waits for the streams
 constexpr uint32_t kMeters = 96000, kMeter = 3168;   // how long 'R' 'M' lasts; between two messages (66 ms)
+constexpr uint32_t kWave = 1584;          // between two messages of the scope's at most, with a column to say (33 ms)
+constexpr int kWaveKeep = 64;             // its columns that wait at most
 constexpr uint32_t kFade = 480;           // rec_play.h: 10 ms
 constexpr uint32_t kAhead = 2048, kKeep = 960;   // frames of the playback read ahead: enough to fade out on
 constexpr uint32_t kCueFrames = 4800;     // the stream's ring fills this long before the sound starts
@@ -71,6 +73,13 @@ struct Inst {
   // the REC page's meters
   uint32_t meters, metered;               // frames they still run; since the last message
   float box_peak[kBoxPorts];
+  // the touchscreen's scope
+  uint32_t wave, waved;                   // frames it still runs; since the last message
+  uint8_t wtag, wleft, wright;
+  uint32_t weach, wframes;                // frames in a column; gathered of the one under way
+  float wlo, whi;
+  int wn;                                 // columns that wait to go out
+  int16_t wcol[kWaveKeep][2];
   // the sampler
   Arm arm;
   uint8_t sphase;
@@ -184,6 +193,10 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
   } else if (d[1] == 'M') {
     if (!x.meters) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
     x.meters = kMeters;
+  } else if (d[1] == 'X' && n >= 6) {
+    if (d[3] >= kPorts || d[4] >= kPorts || d[5] >= kWaveShifts) return;
+    if (!x.wave || d[2] != x.wtag) x.wn = 0, x.wframes = x.waved = 0;
+    x.wave = kMeters, x.wtag = d[2], x.wleft = d[3], x.wright = d[4], x.weach = (uint32_t)kWaveFrames << d[5];
   } else if (d[1] == 'T' && n >= 4) {
     sample_arm(x, d, n);
   } else if (d[1] == '?') {
@@ -464,6 +477,30 @@ void meters(Inst& x, const exb_block* b) {
   if (!exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, m, sizeof m, 0)) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
 }
 
+void wave(Inst& x, const exb_block* b) {  // upstream's tap_in: the columns go on whatever becomes of the messages
+  const float *l = b->in[x.wleft], *r = b->in[x.wright];
+  const auto whole = [](float v) { return (int16_t)(v >= 1.0f ? 32767 : v <= -1.0f ? -32768 : (int)(v * 32767.0f)); };
+  for (uint32_t i = 0; i < b->frames; ++i) {
+    const float v = 0.5f * (l[i] + r[i]);
+    if (!x.wframes) x.wlo = x.whi = v;
+    x.wlo = v < x.wlo ? v : x.wlo, x.whi = v > x.whi ? v : x.whi;
+    if (++x.wframes < x.weach) continue;
+    x.wframes = 0;
+    if (x.wn < kWaveKeep) x.wcol[x.wn][0] = whole(x.wlo), x.wcol[x.wn][1] = whole(x.whi), ++x.wn;
+  }
+  if (x.worst) return void(x.wn = 0);
+  x.wave -= b->frames < x.wave ? b->frames : x.wave, x.waved += b->frames;
+  int gone = 0;
+  while (x.wn - gone >= kWaveCols || (x.wn > gone && x.waved >= kWave)) {
+    const int k = x.wn - gone < kWaveCols ? x.wn - gone : kWaveCols;
+    uint8_t m[4 + 4 * kWaveCols] = {'R', 'W', x.wtag, (uint8_t)k};
+    memcpy(m + 4, x.wcol + gone, (size_t)k * sizeof x.wcol[0]);
+    if (exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, m, 4 + 4 * k, 0)) break;
+    gone += k, x.waved = 0;
+  }
+  if (gone) memmove(x.wcol, x.wcol + gone, (size_t)(x.wn - gone) * sizeof x.wcol[0]), x.wn -= gone;
+}
+
 // ---- the service
 
 void* make(const exb_make*) {
@@ -488,12 +525,13 @@ int process(void* inst, const exb_block* b) {
   if (x.play == kCue) cue(x, b->frames);
   else if (x.play == kPlays || x.play == kFades) mix(x, b);
   if (x.meters) meters(x, b);
+  if (x.wave) wave(x, b);
   const Moves m = moves(x, b);
   if (x.sphase == kWaits || x.sphase == kTakes) sample(x, b, m);
   if (x.sphase == kTakes || x.sphase == kEnding) sample_out(x, b->frames);
   say(x, b->frames);
   sample_say(x, b->frames);
-  return working(x) || x.say || x.meters || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
+  return working(x) || x.say || x.meters || x.wave || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
 }
 
 // The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, a stereo file
@@ -504,6 +542,7 @@ void stress(void* inst) {
   x.phase = kTakes, x.mask = (1u << kSources) - 1, x.stereo = 0xFF;
   lanes_of(x);
   x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f, x.meters = 1;
+  x.wave = 1, x.wleft = 0, x.wright = 1, x.weach = kWaveFrames;
   x.arm = {'R', 'T', 0, kSampleArm, kSidePort, kSidePort + rec::kSideR, kFromVoice | kWithFx, 0, 0, 0, 0, ~0u, 0.0f, 1200};
   x.sphase = kTakes, x.sheld = kRing / 2, x.swant = ~0u;
 }

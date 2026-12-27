@@ -255,7 +255,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
@@ -273,7 +273,7 @@ static void sc_page_want(uint16_t inst, int open) {     /* a service's own page:
   st_wanted(inst, open);
 }
 static const struct xn_page sc_pages[] = { TRK_PAGE, ST_PAGE };
-static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, ST_SHORTCUTS, MD_SHORTCUTS };
+static const struct xn_key sc_keys[] = { TRK_SHORTCUT(0), PL_SHORTCUTS, ST_SHORTCUTS, MD_SHORTCUTS, DSP_SHORTCUTS };
 struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS_COUNT, .payload = SC_PAYLOAD,
                            .page_want = sc_page_want,
                            .samples = 1,                /* Library's rows and the sample machines: the core's box sample pool */

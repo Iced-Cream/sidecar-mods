@@ -18,13 +18,13 @@ CHOP, GRANULAR = 10, 8
 INSERT = 35                                                  # services/common/page_codes.h
 PRESS, REPEAT, RELEASE = 1, 9, 0x10
 NONE = 0x7F
-PLAITS, SAMPLER_AT, WAVETABLE = 0, 7, 5                      # items.toml's order
+PLAITS, DSPS_AT, SAMPLER_AT, WAVETABLE = 0, 6, 7, 5                      # items.toml's order
 DOWN_TO = {"YES": 10, "T10": 10, "T7": 7, "T11": 11, "T12": 12, "T13": 13}
 
 
 def said(w):  # noqa: F811
     m = to_library(w, b"PT")[-1]
-    ip = sum(b << 7 * k for k, b in enumerate(m[12:]))
+    ip = sum(b << 7 * k for k, b in enumerate(m[12:17]))
     return m[:8], m[8:12], ".".join(str(ip >> s & 255) for s in (24, 16, 8, 0))
 
 
@@ -62,6 +62,13 @@ def test_library_hears_each_voices_machine(r):  # noqa: F811
     n = len(to_library(w, b"PT"))
     w.sim.run(3000)
     assert len(to_library(w, b"PT")) == n                    # only what is new
+
+
+def test_and_each_tracks(r):  # noqa: F811
+    on(r, 0, PLAITS), on(r, 3, SAMPLER_AT), on(r, 11, WAVETABLE)
+    assert to_library(r, b"PT")[-1][17:] == [0x00, NONE, NONE, 0x21, *[NONE] * 7, 0x28]
+    on(r, 2, PLAITS)                                         # CP's voice is RS's now, and CP has its own yet
+    assert to_library(r, b"PT")[-1][17:21] == [0x00, NONE, 0x00, 0x21]
 
 
 def test_and_the_send_fx_and_the_network(r):  # noqa: F811
@@ -183,7 +190,7 @@ def test_seq_mode_leaves_the_shortcuts_alone(play_answers):  # noqa: F811
         assert to_library(w, b"PO", mark) == [[code]] and not told(w, mark, 0x31)
 
 
-# --- CHOP's slice editor ----------------------------------------------------------------------------------------------------
+# --- CHOP's slice editor, SAMPLE EDIT ----------------------------------------------------------------------------------------------------
 
 def src(w, track, machine):  # noqa: F811
     w.lib.sc_set_machine(track, SLOTS[machine])
@@ -206,6 +213,21 @@ def test_a_push_on_chops_src_page_opens_its_editor(r, track):  # noqa: F811
     assert r.lib.sc_push(300, 0, 3, PRESS) == 0              # another page's knob
     for held in (1, 2, 3):                                   # a trig, a scene's or performance's pad held: stock clears the lock
         assert not r.lib.sc_push_held(r.lib.sc_src_id(49, 3), 3, held)
+    assert to_library(r, b"PO", mark) == []
+
+
+@pytest.mark.parametrize("track", (0, 7))
+@pytest.mark.parametrize("machine", (DSPS_AT, SAMPLER_AT, WAVETABLE))
+def test_a_push_of_b_on_a_samples_src_page_opens_sample_edit(r, machine, track):  # noqa: F811
+    src(r, track, machine)
+    r.lib.fc_select(track)
+    mark = len(r.box.sent)
+    assert push(r, 1, machine=SLOTS[machine]) == [1, 1, 1] and to_library(r, b"PO", mark) == [[37, track]]
+    mark = len(r.box.sent)
+    for knob in (0, 2, 3, 4):                                # the Rytm's
+        assert push(r, knob, machine=SLOTS[machine]) == [0, 0, 0]
+    assert not r.lib.sc_push_held(r.lib.sc_src_id(SLOTS[machine], 1), 1, 1)
+    assert r.lib.sc_push(300, 0, 1, PRESS) == 0              # the SMPL page's B
     assert to_library(r, b"PO", mark) == []
 
 
@@ -242,11 +264,17 @@ def test_a_row_picked_on_the_touchscreen_is_the_knobs(r):  # noqa: F811
     assert r.lib.fc_sets() == n + 1 and r.lib.fc_last_set(0) == 3 and r.lib.fc_last_set(2) == (5 << 7 | 1 << 4) << 1
 
 
-def test_rset_turns_the_knob_of_a_chop_track_only(r):  # noqa: F811
+def test_library_turns_the_knobs_of_sidecars_tracks_only(r):  # noqa: F811
     src(r, 2, CHOP), src(r, 3, GRANULAR)
+    r.lib.sc_set_machine(4, MIDI)
+    r.sim.run(500)
     n = r.lib.fc_sets()
-    lib(r, *b"PW", 3, 4, 0, 5), lib(r, *b"PW", 12, 4, 0, 5), lib(r, *b"PW", 2, 16, 0, 5)
+    for track in (1, 4, 12):                                      # the Rytm's own, MIDI, no track
+        lib(r, *b"PW", track, 4, 0, 5)
+    lib(r, *b"PW", 2, 16, 0, 5)
     assert r.lib.fc_sets() == n
-    lib(r, *b"PW", 2, 4, 3, 5)
-    assert r.lib.fc_sets() == n + 1
-    assert [r.lib.fc_last_set(k) for k in range(3)] == [2, 9 + 5, (5 << 7 | 3) << 1]      # P5: the first of the eight words is P8's
+    for track, machine_word in ((2, 9 + 5), (3, None)):
+        lib(r, *b"PW", track, 4, 3, 5)
+        n += 1
+        assert r.lib.fc_sets() == n and r.lib.fc_last_set(0) == track and r.lib.fc_last_set(2) == (5 << 7 | 3) << 1
+        assert machine_word in (None, r.lib.fc_last_set(1))       # P5: the first of the eight words is P8's

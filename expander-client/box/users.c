@@ -99,6 +99,7 @@ static int usr_msg(uint16_t inst, const uint8_t *packed, int len) {
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (n >= 2 && b[0] == 'I' && b[1] == 'G') { nm_msg(b, n); return 1; }
+  if (n >= 3 && b[0] == 'I' && b[1] == 'K') { nm_kit_msg(b, n); return 1; }
   if (n < 42 || b[0] != 'U' || b[1] != 'S' || (k = b[2]) >= USR_SLOTS || b[3] > USR_MISSING) return 1;
   ln = b[40];
   if (ln > (int)sizeof usr[k].label.s || 42 + ln > n) return 1;
@@ -418,7 +419,7 @@ static void usr_grant(void) {
   lib.inst = inst;
   usr_again();
 }
-static void usr_closed(int fresh) { nm.due = 0; if (fresh) lib.inst = XW_NONE14; }
+static void usr_closed(int fresh) { nm.due = nm.kit = 0; if (fresh) lib.inst = XW_NONE14; }
 
 /* core-ar2's skips that change neither the sound nor the screen (its SKIPS.md): the sample player's work for silent voices, the
    delay's and the sends' while nothing feeds them, and the UI's repeated casts. On from the first tick, and again as each

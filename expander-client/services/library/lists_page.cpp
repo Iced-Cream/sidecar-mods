@@ -124,7 +124,7 @@ const char* project() {
 const Entry& at(int l, int c) {
   static Entry e;
   const ::pools::Entry& x = entry(l, c);
-  e = {x.type, x.st, x.ch, x.name, {x.size}};
+  e = {x.type, x.st, x.ch, x.name, x.path, {x.size}};
   if (!x.size && has_file(e)) {
     const int i = idx->find(x.path);
     if (i >= 0 && idx->f[i].size != ~0ull) e.ref.size = idx->f[i].size;
@@ -148,12 +148,16 @@ bool playing() {
   return c.state == EXB_PLAY;
 }
 namespace {
+static_assert(100 + ::pools::kErrFull == kErrFull && 100 + ::pools::kErrPath == kErrPath, "the shim's");
 int result(int r) { return r == ::pools::kPending ? (int)kPending : r == ::pools::kOk ? (int)kOk : r == ::pools::kExisting ? (int)kExisting : 100 + r; }
 }  // namespace
 const char* result_text(int r) { return ::pools::result_text(r >= 100 ? r - 100 : r == kPending ? (int)::pools::kPending : r); }
 int unload(int l, int c, int confirm) { return result(lists->unload(l, c, confirm, playing())); }
 int set_file(int l, int c, const char* path, int* out, int confirm) { return result(lists->set_file(l, c, path, out, confirm, playing())); }
 int set_special(int l, int c, int type, int id, int confirm) { return result(lists->set_special(l, c, type, id, confirm, playing())); }
+int add_file(int l, int bank, const char* path, int* out) { return result(lists->add_file(l, bank, path, out, playing())); }
+int add_take(int l, const char* path, int* out) { return result(lists->add_take(l, path, out, playing())); }
+void row_text(int c, char out[5]) { ::pools::row_text(c, out); }
 bool undo(int l) { return lists->undo(l); }
 int select_unused(int l, int16_t* out, int max) {
   int n = 0;
@@ -210,11 +214,7 @@ bool special(int k, const char* path, int* type, int* id) {
 
 namespace ui {
 namespace {
-void no_edit() {                             // (EDIT is the last of the actions)
-  if (P.act == kEdit) P.act = kUndo;
-}
-void enc(int e, int delta, bool f) { pool_enc(e, delta, f), no_edit(); }
-const ExtraPage kPort = {"POOL", pool_shown, pool_draw, enc, pool_key, 0x0F, false, nullptr, nullptr, nullptr, false, nullptr, nullptr, true};
+const ExtraPage kPort = {"POOL", pool_shown, pool_draw, pool_enc, pool_key, 0x0F, false, nullptr, nullptr, nullptr, false, nullptr, nullptr, true};
 }  // namespace
 }  // namespace ui
 }  // namespace core

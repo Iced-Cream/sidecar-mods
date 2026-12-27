@@ -26,18 +26,25 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 | from | pages |
 |---|---|
 | Display itself | the header's tempo and transport, Settings > Display |
-| Play (12) | SEQ, SONG |
-| Modulation (13) | MORPH, XY |
-| Library (14) | the machine lists, POOL, PRESETS, CHOP, SAMPLE EDIT, REC, LOOP, PROJECT |
-| the mod | VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS, the machines' names on HOME |
+| Play (12) | SEQ, SONG, PAT and the pattern's locks on VOICE |
+| Modulation (13) | INSERTS, MASTER, MORPH, XY |
+| Library (14) | VOICE, SCOPE, STATUS, the names on HOME, the machine lists, POOL, PRESETS, CHOP, SAMPLE EDIT, REC, LOOP, PROJECT |
 
-**Not sent yet:** SAMPLE EDIT's view (the port has no sample editor) and the looper's, which says OFF (it is not in the port).
+SAMPLE EDIT opens by itself while there is an edit, wherever it was opened, and goes when it is closed.
+
+**Not sent:** the looper's view, which says OFF: 0.5.3's own build leaves it out (`SIDECAR_LOOPER 0`).
 On the machine lists, GRANULAR has no outline and no grains, WAVETABLE's frame is the POS knob's and not the moving one, and
-MULTISAMPLE's keyboard does not show the keys that sound: the voices do not tell the Library these. REC and PROJECT show no
-free space, which the runtime does not say.
+MULTISAMPLE's keyboard does not show the keys that sound: the voices do not tell the Library these.
+On STATUS a voice has no load, and is never MUTED: the runtime keeps those figures to itself. LIVE IN has no level there and a voice no
+count of the sequencer's instances. FIFO, USB-C, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
+asked for, LIBRARY counts no duplicates or missing files, and its percentage is of files, not of bytes.
 
-The client mod (`box/display.c`) starts Display on an expander that has a display, and sends none of its own pages' views yet:
-those pages draw as upstream's do with no data.
+A MULTISAMPLE's keyboard on VOICE shows no sounding keys either. HOME's tile of a voice that plays
+the Rytm's own machine reads "-".
+
+The client mod (`box/display.c`) starts Display on an expander that has a display, turns its pages by UP + T1 to T10 and T12 to T14,
+goes to the page of the selected track's machine, and tells the Library what VOICE needs of the Rytm (`'P' 'K'`, `../library/touch.h`).
+Upstream says "TOUCH:" and the page's name on the Rytm's screen at those keys; expander-core has no such note, so nothing shows there.
 
 A line for a service that is not there goes to the mod.
 

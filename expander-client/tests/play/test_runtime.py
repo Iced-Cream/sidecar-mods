@@ -13,7 +13,7 @@ from test_blobs_run import running
 from test_screen import RYTM, Glass
 from world import CODEC
 
-os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
+os.environ.setdefault("PLAT_HOST_MEMORY", "256")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 BLOB = Path(os.environ["PLAY_EXB"])
 NONE = CODEC.const["NONE14"]
 CLOCK, RECORDS, STREAMS, FILES, SAMPLES, SCREEN, WEB, NOTES = 1, 2, 3, 4, 5, 6, 8, 10

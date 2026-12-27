@@ -16,14 +16,15 @@ import world
 from sim.box import Mod, ModReq
 from world import CODEC
 
-os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
+os.environ.setdefault("PLAT_HOST_MEMORY", "256")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 needs_c = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_RUNTIME=c")
 SERVICES, CORE = Path(os.environ["SERVICES_BUILD"]), Path(os.environ["CORE_SERVICES_BUILD"])
 NONE, K = CODEC.const["NONE14"], CODEC.kind
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 PLAY, LIBRARY, RECORDER, SPARE, MODULATION = 12, 14, 30, 33, 13             # services/common/requests.h
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
-BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "CHOP": "chop", "JUNO": "juno", "6-OP FM": "fm"}
+BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "CHOP": "chop", "JUNO": "juno", "6-OP FM": "fm",
+        "DSP SAMPLE": "dsps", "SAMPLER": "sampler", "WAVETABLE": "wavetable"}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
 # the keys a page may take, by the names the Rytm's profile gives them; here a key's code is its place in the list
@@ -32,6 +33,9 @@ KEYS = [f"T{n}" for n in range(1, 17)] + "FUNC NO YES UP DOWN LEFT RIGHT PAGE TR
 
 def PORT_GAIN(p):
     return world.UNITY * (p + 8) // 64
+
+
+KIT = bytes([0, 100, 64, 64] * 8 + [0, 127] * 2)                 # OUT LEV PAN WID of V1..V8, BASE WID of bus 1 and 2: a new kit
 
 
 def u14(v):
@@ -45,13 +49,18 @@ def code(row):
 class Heard(list):
     """The mod's messages, as they come in: the box's side of a project bundle (box/names.c) answers 'I' 'G' at once with
     `lib.items`, {(0 a pattern or 1 a kit, its number): its item}; one that is to have an item gets the next one, and the
-    runtime hears of it first."""
+    runtime hears of it first. 'I' 'K' it answers with `lib.kits`, {a kit's number: the 36 values its own data has}, which a
+    longer one sets."""
     def __init__(self, lib):
         self.lib = lib
 
     def append(self, m):
         super().append(m)
         d, x = m[1], self.lib
+        if d[:2] == b"IK" and x.names_kits:
+            if len(d) > 3:
+                x.kits[d[2]] = bytes(d[3:])
+            x.w.box.send("MSG", inst=x.library, stamp=NONE, data=b"IK" + d[2:3] + x.kits.get(d[2], KIT))
         if d[:2] != b"IG" or not x.names_items:
             return
         for k in range(8):
@@ -106,6 +115,7 @@ class Lib(test_pages.Pages):
         self.dir, self.pi, self.mod, self.slot = card, self.w.pi, self.w.box.mods[1], 0
         self.library = self.mod.grants[LIBRARY].control
         self.items, self.names_items, self.most_items = {}, True, 256
+        self.kits, self.names_kits = {}, True
         self.mod.msgs = Heard(self)
         self.voice = self.mod.grants[0].handles(0)[0]
         assert self.library != NONE

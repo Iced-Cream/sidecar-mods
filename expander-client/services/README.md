@@ -344,9 +344,16 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
 | `POST import`, `POST cancel` | the import as planned, or not |
 
 - **In it**: the three lists, the rows seen playing, the JUNO and FM presets, which plugin each user slot plays, and every sample and instrument they name, with the
-  instruments' own samples. Then the patterns, each kit's LFOs, scenes and XY pad, the sequencer's settings, the song takes, and the
-  sampler's takes that nothing names (`takes=0` leaves those out). **Not in it**: the INSERT settings, which Modulation keeps
-  with each kit but a bundle does not carry yet. The page says so, and an import says what else of the bundle it left out (`not_yet` in `plan`).
+  instruments' own samples. Then the patterns, each kit's LFOs, scenes, XY pad and INSERT settings, the sequencer's settings, the song takes, and the
+  sampler's takes that nothing names (`takes=0` leaves those out). What an import leaves out of a
+  bundle, the plan says (`not_yet`).
+- **The INSERT settings** (`ins_text.h`; 0.5.3's `ins.txt` and `ins/kNNN.txt`) are the inserts, the buses' and the master's chains, their POST EQs and
+  sidechains, AMP's captures by name, MFX, and each voice's OUT and levels into the buses. Most of that is Modulation's record of the kit. OUT with LEV, PAN and WID, and the
+  HPF and LPF of buses 1 and 2, are in the Rytm's own kit, so Library asks the client mod for them, a kit at a time, and has it write
+  them (`'I' 'K'`). A kit with only these goes out with the project's inserts, which it plays.
+  **No place here yet**: OUT's DEC. The plan counts the kits that have one. An LPF of bus 1 or 2 that
+  crosses its HPF opens as far as BASE and WID allow. The project's default settings carry no OUT and no filters of bus 1 and 2, because a new kit
+  on the Rytm has its own. An AMP names its capture, but the file does not come with the bundle, as in 0.5.3.
 - **Which record is whose** only the client mod knows: Library asks it for the items of eight patterns or kits at a time
   (`'I' 'G'`, `'I' 'N'`, `../box/names.c`), and an import has it name those that have none yet. Without its answer the job
   waits, says so, and can be cancelled.
@@ -358,7 +365,7 @@ for them. With no list of the project's own, PAT picks the built-ins. Upstream's
   the loaded project's records: saved on the Rytm it stays, and loading the project again without saving takes it back. The
   files it wrote stay on the card.
 - **A list the bundle has replaces the project's**, one it does not have leaves it as it is. Refused while the Rytm plays, or while
-  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes and pad. Another project ends the job; the same one loaded again starts the lists' part over.
+  a list is locked. The same goes for patterns, and for a kit's LFOs, scenes, pad and INSERT settings. Another project ends the job; the same one loaded again starts the lists' part over.
 - **Where a file goes**, as in 0.5.3: its own place when that is free or has the same contents, else the file with the same contents that the
   card's index knows, else `/Samples/Projects/<project>/...`. An instrument moves together with the samples it names from
   where it is, and one that names a file from the root on is changed to name its new place. Nothing on the card is written over.
@@ -471,6 +478,29 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
   file is another (CHANGED), and instruments, wavetables and slice maps made from it are read again. An edited slice map stays,
   cut to the new length. The row in the list says CHANGED, as in 0.5.3.
 
+**The sample editor** (`sedit_live.h`, `sedit_engine.cpp`, `sedit_io.cpp`; upstream's `core/samp/sedit.cpp`, unchanged but for the size of its
+pieces): one sample or table at a time, opened from a track or a row, edited in memory with one undo, and saved as a new file with a row of
+its own, `kick-ed1.wav`. The original is never written. MAKE WT makes a table for WAVETABLE of the region.
+
+| Words | |
+|---|---|
+| `sedit=open:track:T`, `open:code:C`, `open:wt:T`, `open:wtv:V`, `open:file:PATH`, `close` | what a track plays, a row of SAMPLES, a WAVETABLE track's (or voice's) table A, a file |
+| `sedit=start:F`, `end:F`, `region:A:B`, `nudge:S:N[:c]`, `jump:E:N`, `zoom:L`, `pan:N[:c]`, `window:A:B` | the region and what of the sample shows |
+| `sedit=fn:NAME`, `apply[:NAME]`, `undo` | CROP, NORMALISE, TRIM, FADE IN, FADE OUT, REVERSE, GAIN +3, GAIN -3 |
+| `sedit=save`, `save:use`, `makewt`, `wtn:N`, `wtvoice:V`, `preview` | `use`: the track plays the new row |
+
+- **As 0.5.3's to the bit**: each edit, each file and each answer of a script of 50 lines (`../tests/library/test_sedit.py`), and 84 tables
+  (`make check-make`).
+- **The edit is heard before it is saved.** DSP SAMPLE and SAMPLER play the row that is open from the edit, out of LIBRARY's own memory
+  (`exb_pool_also`, expander-runtime PR 138), from the next trig on. A note goes on with what it began with. As in 0.5.3 there are two copies that take
+  turns, so the editor is busy if a note still has the other one. GRANULAR and CHOP play the file, as there.
+- **The memory** is part of the service's sample block, 101 MB of it for 87 s of stereo, the longest there may be. The block is granted whole or not
+  at all, with the memory for the wavetables and the bundles: without room for it the editor says NO RAM, and card tables and bundles are off too.
+- **Which track a voice is**: CH and OH, MT and HT, CY and CB, RS and CP share a voice in 0.5.3's numbers. The editor goes by the track it was opened
+  from, then the one selected on the Rytm, then the first with such a machine.
+- **Step times** on a PC with 87 s of stereo: 5 to 20 us a piece; the service begins no other piece in a step after 25 us. Times three, that is 85 us
+  at most for a Pi 4. Not measured on a Pi.
+
 **The auto sampler** (`autosamp.h`, `loopfind.h`; upstream's `core/samp/autosamp.cpp`): notes played on a source, recorded, and made into an
 instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, which gets a row of the INSTRUMENTS list.
 
@@ -515,6 +545,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | MENU | the port's |
 | CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
+| SAMPLE EDIT (`sedit_page.h`) | a push of B on the SRC page of DSP SAMPLE, SAMPLER or WAVETABLE; POOL's EDIT; MENU | upstream's `page_sedit.cpp`, unchanged |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
 **The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
@@ -522,7 +553,13 @@ as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what chang
 web page's, and its answer goes to the log. A row picked for a machine goes to the mod (`'P' 'W'`, row low bits first), which
 sets the knob. `'L' 'K' <track>` from the mod is the track selected on the Rytm. The touchscreen browses the card's folders and
 asks CHOP for its outline for itself, apart from the Rytm's pages. WAVETABLE's built-in tables are drawn from pictures made at
-the build (`table_looks_gen.cpp`). The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+the build (`table_looks_gen.cpp`).
+VOICE (`touch_voice.cpp`, `fm_panel.cpp`) is upstream's `voice_pi.cpp`: a machine's values are its service's own, the Rytm's come from
+the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. SCOPE and VOICE's scope (`touch_scope.cpp`) are drawn
+from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
+860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
+and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
+PR 137 or later) and the card's index. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -545,12 +582,15 @@ Rytm's, whose screen covers the page until it closes.
 - **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
   stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
-- **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
-  tells a service none of them.
-- **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
+- **SYSTEM** has the runtime's figures of the last second (`exb_board`): the cores' load, the underruns, and OB OK while the box's sound
+  runs. It has no card test's verdict, and says USB for a network over the computer's cable.
+- **SAMPLE EDIT** gives the same pictures as 0.5.3's for the same keys and turns, pixel by pixel (`../tests/library/test_sedit_page.py`). It goes back to
+  the page it was opened over (`pages::Page::leaves`): POOL, SIDECAR from the MENU, else the Rytm's own screen. On a WAVETABLE track whose table is
+  built in it asks for a sample in POOL first. The editor behind it is the touchscreen's too, so both show the same edit.
+- **POOL differs from 0.5.3**: the
   browser of REPLACE shows what the card's index has, so a folder's files come once the card has been read.
 - **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
-  goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
+  goes into that project. Its size is that of the files its lists name. There are no USB sticks, and
   nothing asks about a renamed project, whose records go with it.
 
 **The card in the Rytm's own browser** (`box_browser.h`; upstream's `list_folder`, `send_listing` and `pool_add` in `core/pool/pool.cpp`): the
@@ -777,7 +817,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   (`5A 01 ..`, at the top of `rytm.h`), which `box/params.c` plays: MIDI learn and the pad as offsets, MORPH as the two scenes'
   values with the fader alone moving between them. The LFOs move none of it, as in 0.5.3, which took that out because it made the Rytm
   slow. The mod says which kit it plays and each track's own machine (`5A 01 20`): under a Sidecar machine words 9..24 are P1..P16 and
-  are left alone, and the names of P1..P8 are that machine's (`machine_labels.h`). At another kit nothing goes out until the new
+  are left alone, and the names of P1..P8 are that machine's (`stock_machines.h`). At another kit nothing goes out until the new
   kit's settings have played for a millisecond, at most 100 ms. Not carried over: the ways to do without the mod's part (CCs).
 - **The effects' settings** are this service's (`chains.h`, decided 2026-12-26): it keeps them with each kit, draws 0.5.3's INSERT and MASTER pages
   and sends each INSERT, SEND FX and MASTER its parameters (`effect_feed.h`), all of them to a new instance and the changed ones after that. It
@@ -796,6 +836,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
   commands of its `scene.cpp`. An answer longer than a message goes on in the next.
+- **The touchscreen's INSERTS and MASTER pages** (feeds 5 and 6, `fx_view.h`): upstream's `insfx_pi.cpp` ten times a second while one is
+  shown, made a few chains a step, and the lines of their keys: `ins=`, `mfx=` and `out=Vn:`. OUT, LEV, PAN and WID are the Rytm's
+  kit's, so such a line is told to the client mod (`'I' 'V'`), and the page shows what the voice's TRACK OUT has; TRK for a voice on no machine of
+  Sidecar's. The meters are asked of TRACK OUT and MASTER with each view (`'K' 'P'`, `common/meters.h`), which measure only for half a
+  second after they were asked. HPF past LPF on buses 1 and 2 is not kept: their kit fields are BASE and WIDTH.
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
   its first frame. An effect's knob or a send under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
@@ -824,9 +869,9 @@ offsets, the messages, the record keys and where each target is are at the top o
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 27 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 28 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
-what the XY and MORPH pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
+what the XY, MORPH, INSERTS and MASTER pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes, and AMP plays the captures of the card (`test_captures.py`).
 
 ## Open points

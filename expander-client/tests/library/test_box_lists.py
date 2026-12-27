@@ -120,13 +120,15 @@ def test_replace_browses_the_card(pool):
     assert x.foot() == "D: REPLACE YES: DO"
 
 
-def test_an_input_from_the_browser_and_edit_is_not_offered(pool):
+def test_an_input_from_the_browser_is_nothing_to_edit(pool):
     x = pool
     x.press("DOWN", "DOWN")
     x.act(REPLACE), x.press("YES", "YES", "DOWN", "YES")
     assert [r[3] for r in x.bank("smp", "A")["rows"] if r[0] == 3] or x.row(2)[1:10] == "A003 MAIN"
     x.act(UNDO + 1)
-    assert x.foot() == "D: UNDO YES: DO"
+    assert x.foot() == "D: EDIT YES: DO"
+    x.press("YES")
+    assert x.foot() == "NO SAMPLE IN THE ROW"                     # (a file's: test_sedit_page.py)
 
 
 def test_a_file_that_comes_while_the_browser_shows(pool):

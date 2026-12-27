@@ -40,6 +40,10 @@ box pool, is checked by sound in `../pool`.
   Its INSERT and MASTER pages the same way: `golden/fx_pages.script`, 71 pictures (`golden/fx_pages.txt`), and with captures on the card
   `golden/amp_pages.script`, 15 (`golden/amp_pages.txt`). Left out are H of a voice's view, which reads `-` here,
   and the footer of `sc_duck`.
+- `test_sedit.py` has the sample editor: the lines of `golden/sedit.script`, whose answers and files are 0.5.3's own (`golden/sedit.txt`, from
+  `sedit_oracle.cpp`), 87 s of stereo, a Library without the memory, another project. `make check-make` compares MAKE WT with 0.5.3's.
+- `test_sedit_page.py` has its page on the Rytm's screen: the keys and turns of `golden/sedit_page*.script`, 28 pictures compared pixel by pixel with
+  those 0.5.3's own code draws for them (`golden/sedit_page.txt`, from `sedit_page_oracle.cpp`), and the ways to the page and back.
 - `test_chop_page.py` has CHOP's slice editor with a real CHOP: the keys and turns of `golden/chop_page.script`, 39 pictures compared pixel by
   pixel with those 0.5.3's own code draws for them (`golden/chop_page.txt`, from `chop_page_oracle.cpp`; LAZY's running playhead and the mark of
   an unsaved map are left out), and the maps that come of it, auditions, LAZY's taps, RESAMPLE's question and RSET.
@@ -65,7 +69,7 @@ box pool, is checked by sound in `../pool`.
 - `test_bundle_parts.py` has the bundles' patterns, kits, songs and unused takes, with Play and Modulation running and the test as
   the client mod. With `SIDECAR_FIRMWARE` and `BUNDLE_ORACLE` as above, 0.5.3's bundle job also imports a bundle from here and
   exports the same patterns, settings and songs again.
-- `check_texts` (built below) reads and writes random LFO, scene, XY pad and sequencer settings files, damaged ones too, with
+- `check_texts` (built below) reads and writes random LFO, scene, XY pad, INSERT and sequencer settings files, damaged ones too, with
   0.5.3's code and with the Library's (`kit_texts.h`), and compares what comes out: `check_texts 9000`.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.
@@ -93,6 +97,8 @@ The pages' pictures:
     <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
     mkdir -p /tmp/card/Samples && PYTHONPATH=../modulation python3 -c 'import nam_files; nam_files.card("/tmp/card/NAM")'
     <sidecar-firmware>/core/build/mod_pages_oracle /tmp/card < golden/amp_pages.script > golden/amp_pages.txt
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/sedit_oracle CXX=g++ CC=gcc
+    python3 test_sedit.py <sidecar-firmware>/core/build/sedit_oracle          # golden/sedit.txt; with build/sedit_page_oracle after it, golden/sedit_page.txt too
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/chop_page_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/chop_page_oracle < golden/chop_page.script > golden/chop_page.txt
 

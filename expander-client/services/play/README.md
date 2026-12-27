@@ -30,7 +30,7 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `fill_page.cpp`, `fill_draw.cpp` | the FILL page: upstream's page code in the step (keys, targets, jobs), and its picture in `draw()` |
 | `pool_rows.cpp`, `fill_names.cpp` | the names FILL shows: the pool's rows, as Library sends them, and the built-in models and presets |
 | `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
-| `touch.cpp`, `song_lanes.h` | the touchscreen's SEQ and SONG pages: upstream's `seqed_pi.cpp` and `song_pi.cpp`, what the two views hold, when they go and `seqed=`'s commands; and SONG's lanes, built in pieces |
+| `touch.cpp`, `song_lanes.h` | the touchscreen's SEQ, SONG and PAT pages: upstream's `seqed_pi.cpp`, `song_pi.cpp` and `rytmpat_pi.cpp`, what the two views hold, when they go and `seqed=`'s commands; and SONG's lanes, built in pieces |
 | `../../upstream/pi/ui/seq_touch.*` | upstream's undo and redo of a pattern's edits, which its page on the Rytm and the touchscreen share |
 | `labels.cpp` | the names of P1..P16 on the lock pages, a machine at a time |
 | `chords.cpp` | `core/poly.cpp`'s chord tables and names |
@@ -173,6 +173,8 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   - Opened before Library has sent the pool's rows, it sets its targets again once they are there.
   - The note under a job's result may go up to one picture earlier than upstream's: upstream counts its 2.5 seconds from
     the next picture, Play from the job's end.
+- **The Rytm's own pattern** (PAT, and the locks on VOICE) is asked for only while one of the two pages shows, as often as upstream
+  asks (`rytm_dump`): the Rytm is slow while it makes a dump, so an edit is read once it settles, and while it plays once in 4 s.
 - **The touchscreen's views** (SEQ, SONG and the play head) go to Display in pieces, 1000 bytes a step at most. A view is read
   and compared a track or a stretch of a take a step, so a take of 65536 events takes some 30 steps where upstream does it
   in one go. The open page of the pattern (`edit_page`) is always the current one; upstream sends it with the next edit.

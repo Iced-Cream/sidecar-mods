@@ -151,7 +151,7 @@ def test_seq_mode_gives_play_the_steps_keys(s):
     mark = len(s.box.sent)
     assert tap(s, "FUNC", "PAGE") == [STOCK, STOCK]                       # SCALE
     assert keys(s, mark) == [("FUNC", 1), ("FUNC", 0)]
-    assert tap(s, "UP", "T3") == [STOCK, MOD]                             # a page of upstream's, not a step
+    assert tap(s, "UP", "T3") == [STOCK, STACK]                           # the touchscreen's PAT, not a step
     assert keys(s, mark) == [("FUNC", 1), ("FUNC", 0)]
 
 

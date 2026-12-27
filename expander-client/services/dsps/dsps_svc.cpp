@@ -21,6 +21,10 @@
 // common/row_slots.h: it tells LIBRARY the row it has and the slot it plays, keeps every answer, so a row it had before
 // plays at once, and asks again when a slot it was told no longer holds that sample (gone, or of another length).
 //
+// The sample editor (library/sedit_live.cpp): the row it has open plays its buffer instead, from the next trig on, out of
+// LIBRARY's own block (exb_pool_also). A note goes on with the buffer it began with, which LIBRARY leaves alone until this voice
+// says that it plays another slot. Upstream's dsps_override and dsps_preview.
+//
 // Parameters, as the Rytm's page: P1..P8 ENG STR BRI DMP MIX FB TUN LEV (the resonator; SAMPLER reads none of them),
 // P9..P16 TUN FIN SMP MOD STA END LOP LEV (SAMPLER: PLAY for MOD, LOOP for LOP). OUT ST (16), and DEC (17): the
 // OUT page's decay for a PRE / POST pair (0 OFF, 1..127), upstream's out::control.dec.
@@ -120,6 +124,15 @@ struct Dsps {
   float r_env_g;
   bool r_env_rel;
 
+  // The sample editor's: which row's trigs play its slot, the frames there, and whether that is all of STA..END
+  struct Edit {
+    int row, slot;            // slot kNoSlot: none
+    uint32_t frames;
+    bool whole;
+  } edit;
+  bool pv, pv_next;           // the note that plays is a preview; the trig in hand is one
+  uint32_t pv_a, pv_b;
+
   // The stream (upstream's streams[vi], prepared, want_prep, prep_pending, prep_deferred, trig_pending, pending_note)
   StreamVoice stream;
   core::PoolFile src;       // the file it reads
@@ -150,6 +163,7 @@ struct Dsps {
     eng.Init(1);   // (voice 0's seed: voices_init's i + 1)
     memset(pluck, 0, sizeof pluck);
     eng.AttachPluck(pluck);
+    edit = Edit{0, kNoSlot, 0, false}, pv = pv_next = false, pv_a = pv_b = 0;
     src_row = src_gen = 0;
     prep_row = kNotPrepared, prep_sta = 0, want_row = want_sta = 0;
     prep_pending = prep_deferred = trig_pending = pend_off = false;
@@ -172,6 +186,10 @@ struct Dsps {
     const float a = pl.swap ? p[13] : p[12], b = pl.swap ? p[12] : p[13];
     want_row = rows::row_of(p[10]), want_sta = (int)a + (kSampler && b < a ? kRevKey : 0);
     prep_deferred = false;
+    if (edit.slot != kNoSlot && edit.row == want_row) {   // the editor's buffer plays it
+      prep_pending = false, prep_deferred = true;
+      return;
+    }
     if (want_row < 1) {
       if (prep_row != kNotPrepared) stream.clear();
       prep_row = kNotPrepared;
@@ -246,9 +264,46 @@ struct Dsps {
     if (from_ram) eng.Stop();
     from_ram = false;
   }
+  // P9..P16 as the engine reads them; a preview's are ONE's without a loop
+  const float* params(float* t) const {
+    if (!pv) return sample_params(p, t);
+    memcpy(t, p + 8, 8 * sizeof *t);
+    return t[3] = 0, t[6] = 0, t;
+  }
+  bool trigger_edit(int n, bool preview) {   // false: the buffer cannot be read
+    rows::Pcm in;
+    if (!rows::RowSlots::slot_pcm(edit.slot, edit.frames, &in)) return false;
+    wait_on = false;
+    stream.stop(), trig_pending = false;
+    from_ram = true, slot = rs.held = (uint16_t)edit.slot, slot_frames = in.frames;
+    pv = preview, trig_note = (float)n;
+    eng.Set(in.data, in.frames, in.rate, in.ch);
+    if (pv) eng.SetFrames((int32_t)pv_a, (int32_t)pv_b);
+    else eng.SetFrames(edit.whole ? 0 : -1, edit.whole ? (int32_t)edit.frames : -1);
+    eng.SetSnap(false);
+    float gp[8];
+    eng.SetSpray(0.25f);
+    eng.SetLoop(pv ? 0.0f : play_of(p).lpt);
+    eng.Trigger((float)n, params(gp));
+    return true;
+  }
+  // 'S' 'E' and 'S' 'H'
+  void edited(const uint8_t* d, int n) {
+    if (n == 12 && d[1] == 'E') {
+      edit = Edit{(int)rows::get14(d + 2), (int)rows::get14(d + 4), rows::get5(d + 6), d[11] != 0};
+      prepare();
+    } else if (n == 12 && d[1] == 'H' && edit.slot != kNoSlot) {
+      pv_a = rows::get5(d + 2), pv_b = rows::get5(d + 7);
+      pv_next = live = true, ++env_trig;
+      trigger(60);
+    }
+  }
   // trigger_stream: true when it played (or nothing will, or the stream starts it), false when its sample is not in yet
   bool trigger(int n) {
     int s = rows::row_of(p[10]);
+    const bool preview = pv_next;
+    pv = pv_next = false;
+    if (edit.slot != kNoSlot && (edit.row == s || preview) && trigger_edit(n, preview)) return true;
     if (s < 1 && kSampler) {   // SAMPLER's SMP OFF: nothing plays, nothing waits
       eng.Stop(), from_ram = false, rs.held = kNoSlot;
       stream.stop(), trig_pending = false;
@@ -348,6 +403,10 @@ struct Dsps {
     trig_seen = false;
   }
   void msg(int, const uint8_t* d, int n) {   // LIBRARY: where a row is
+    if (n >= 2 && d[0] == 'S') {
+      if (d[1] == 'N') edit.slot = kNoSlot;
+      edited(d, n);
+    }
     const int row = rs.msg(d, n);
     if (row && rs.file_of[row] == kNoSlot) file_gone(row);
   }
@@ -371,8 +430,9 @@ struct Dsps {
       if (pcm && info.head_frames == slot_frames) eng.Set(pcm, info.head_frames, info.rate, (int)info.channels);
       else eng.Stop();
       float gp[8];
-      eng.SetLoop(pl.lpt);
-      eng.Render(sample_params(p, gp), in, svc::kBlock, rr);
+      eng.SetLoop(pv ? 0.0f : pl.lpt);
+      eng.Render(params(gp), in, svc::kBlock, rr);
+      if (slot >= EXB_POOL_SLOTS && !eng.playing()) rs.held = kNoSlot;   // LIBRARY may write there again
     } else {
       const float semis = (p[8] - 64) + (p[9] - 64) / 64.0f + (trig_note - 60);
       const bool loop = kSampler ? pl.loop : p[14] >= 1 || mode_of(p[11]) == SampleModes::kLoop;

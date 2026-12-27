@@ -190,6 +190,7 @@ void link_lost() {                       // the box starts over: what it says ne
 }
 
 void tick(uint32_t ms) {
+  rytm_dump::tick(ms);                    // (asks only while the touchscreen shows the pattern)
   patwrite::tick(ms);
   if (out_ready) send();
   poll();

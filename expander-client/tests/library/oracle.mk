@@ -22,8 +22,19 @@ $(B)/mod_pages_oracle: $(POOLS_TESTS)mod_pages_oracle.cpp $(CORE_OBJ) $(B)/liben
 # and CHOP's editor's (test_chop_page.py):  ... build/chop_page_oracle
 $(B)/chop_page_oracle: $(POOLS_TESTS)chop_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
-# and the check of a bundle's texts (check_texts.cpp), which reads four of its sources in:  SERVICES=...  build/check_texts
-TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o seq/seq.o),$(CORE_OBJ))
-$(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(wildcard $(SERVICES)/library/kit_texts.*) $(TEXTS_OBJ) $(B)/libengines.a
-	$(CXX) -std=c++17 -O1 -g -fsanitize=address -I$(SERVICES)/common -I. -c -o $(B)/kit_texts.o $(SERVICES)/library/kit_texts.cpp
-	$(CXX) $(CXXFLAGS) -w -fsanitize=address -o $@ $< $(B)/kit_texts.o $(TEXTS_OBJ) $(B)/libengines.a
+# and the check of a bundle's texts (check_texts.cpp), which reads five of its sources in; the port's chains.cpp has upstream's names, so its namespace gets another:  SERVICES=...  build/check_texts
+TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o seq/seq.o fx/insert_card.o),$(CORE_OBJ))
+TEXTS_SRC := library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp
+TEXTS_PORT := $(patsubst %.cpp,$(B)/texts/%.o,$(TEXTS_SRC))
+$(B)/texts/%.o: $(SERVICES)/%.cpp $(wildcard $(SERVICES)/library/*_text*.h $(SERVICES)/modulation/*.h)
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++17 -O1 -g -w -fsanitize=address -Dcore=port_core -Dsniprintf=snprintf -I$(SERVICES)/library/shim -I$(SERVICES)/common -I$(SERVICES)/shim \
+	  -I$(SERVICES)/../upstream/core -c -o $@ $<
+$(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(TEXTS_PORT) $(TEXTS_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -w -fsanitize=address -o $@ $< $(TEXTS_PORT) $(TEXTS_OBJ) $(B)/libengines.a
+# and its sample editor (test_sedit.py):  ... build/sedit_oracle
+$(B)/sedit_oracle: $(POOLS_TESTS)sedit_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and its SAMPLE EDIT page's (test_sedit_page.py):  ... build/sedit_page_oracle
+$(B)/sedit_page_oracle: $(POOLS_TESTS)sedit_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

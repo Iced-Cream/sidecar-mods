@@ -30,7 +30,7 @@ CORE=(
   md/md.h md/md.cpp
   engines/stream_voice.h
   simd.h
-  wavetable/tables.h wavetable/tables.cpp wavetable/wav_read.h
+  wavetable/tables.h wavetable/tables.cpp wavetable/wav_read.h wavetable/wt_make.h wavetable/wt_make.cpp
   seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
   seq/lockfill.h seq/lockfill.cpp seq/filltargets.h seq/filltargets.cpp lib/srclib.h seq/patwrite.h seq/patwrite.cpp seq/rytm_dump.h seq/rytm_dump.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
@@ -39,12 +39,12 @@ CORE=(
   mod/target.h
   presets/md5.h
   rec/rec_names.h rec/rec_names.cpp rec/rec_wav.h
-  samp/dsp.h samp/dsp.cpp samp/sampler.h samp/autosamp.h
+  samp/dsp.h samp/dsp.cpp samp/sampler.h samp/autosamp.h samp/sedit.h samp/sedit.cpp samp/sedit_dsp.h samp/sedit_dsp.cpp
   bundle/json.h bundle/json.cpp lib/sha256.h lib/sha256.cpp
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h
   sidecar_features.h ui/ui.h ui/canvas.cpp ui/widgets.h ui/widgets.cpp ui/page.h ui/page_keys.h ui/page_seq.cpp ui/page_song.cpp
-  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp ui/page_lfo.cpp ui/page_morph.cpp ui/page_samp.cpp ui/page_auto.cpp ui/page_pool.cpp ui/page_project.cpp ui/page_chop.cpp ui/page_ins.cpp ui/page_mfx.cpp
+  ui/page_fill.cpp ui/page_rec.cpp ui/page_menu.cpp ui/page_slots.cpp ui/page_lfo.cpp ui/page_morph.cpp ui/page_samp.cpp ui/page_auto.cpp ui/page_pool.cpp ui/page_project.cpp ui/page_chop.cpp ui/page_sedit.cpp ui/page_ins.cpp ui/page_mfx.cpp
   ui/fonts/font3x5.h ui/fonts/font5x7.h ui/fonts/LICENSE
   fx/insert.h fx/sat_fx.h fx/send_fx.h fx/cloudseed_fx.h fx/rings_fx.h fx/tape_fx.h fx/halo_fx.h fx/stutter_fx.h
   fx/knob_labels.h fx/limiter.h fx/THIRD_PARTY_LICENSES.txt

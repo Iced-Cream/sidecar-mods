@@ -19,7 +19,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
+| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit, and carries the kit's own part of the INSERT settings: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, INSERT BUS 46, MASTER 47 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -33,7 +33,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
-| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages; those with the mod's own data (VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS) stay empty for now. Library is told the selected track (`'L' 'K'`, `recorder.c`), whose machine the lists show, and may set the knob that picks a row (`'P' 'W'`) |
+| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`) |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | core-ar2's skips | `users.c` (`usr_skip`) | The mod switches on the three that change neither the sound nor the screen: the sample player's work for a voice that plays no sample (0.5.3's 0021 has its own), the delay's and the send mixer's while nothing feeds them (until the delay is first used), and stock's repeated class casts in the UI. Written at the mod's first tick and again as each project opens, after analoghealth, whose settings SAMPLE SKIP, FX SKIP and UI SKIP would otherwise switch them off there: those rows can read off while the skips run, and unticking one by hand holds until the next project. The voice skip and the reverb's and delay's clears change the sound a little and stay off |
@@ -162,7 +162,7 @@ and mutes.
 ## Library's pages (`status.c`)
 
 Library draws them (`services/README.md`, "The pages"); this mod opens them and tells Library what it can't know: each voice's
-machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/status_page.h`).
+and each track's machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/status_page.h`).
 
 | Keys | Page |
 | --- | --- |
@@ -175,7 +175,11 @@ machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/st
 A page a shortcut puts up is the only one of Sidecar's: NO leaves it for the Rytm's screen at once, whatever it was opened over, as in 0.5.3. This goes for
 Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR. INSERT OUT goes back to INSERT where that page's YES opened it.
 
-The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T7 and T10 to T14 still open pages and set no step.
+The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T1 to T14 still open pages and set no step.
+
+While the expander has a display, UP + T6, T7, T10 (its STATUS), T12 and T13 bring their page up there instead of on the Rytm's screen (UP + YES still opens SIDECAR here), UP + T14 on both,
+and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX, T8 SET and T9 SCOPE are the touchscreen's alone, as in 0.5.3. Without one those seven do nothing (0.5.3 has SCOPE on the
+Rytm's screen then).
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
 
@@ -483,7 +487,8 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   its track changes nothing: the push opens the editor, as on 0.5.3. The voice is told SRC before its first trig too (`smp_src` in
   `samples.c`), so the editor has the sample on a track that has not played yet. Library draws it, and with it goes everything the
   editor does, RESAMPLE's question too (`services/README.md`, "CHOP's slice editor"). Without Library the push shows stock's knob name.
-  RSET, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
+- **SAMPLE EDIT** opens in the same way with a push of B on the SRC page of a DSP SAMPLE, SAMPLER or WAVETABLE track (`'P' 'O' 37`).
+- **CHOP's RSET**, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
 - The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes
@@ -497,6 +502,11 @@ The runtime keeps a pattern's and a kit's records under core's handle for it. Li
 project bundle is written or read (`'I' 'G'`, eight at a time, answered with `'I' 'N'`). For an import it also has the mod make
 the handles that are missing. The runtime is told of those first, so the answer waits three ticks. The pattern and the kit on
 the screen are never made here: the box layer names them.
+
+A bundle's INSERT settings (0.5.3's `ins/kNNN.txt`) are partly in the Rytm's kit here: Track OUT's OUT, LEV, PAN and WID, and
+BASE and WID of the send FX. `'I' 'K' kit` asks for a kit's 36 values, and the same with 36 values behind it writes them. Both are
+answered with what the kit has now, OUT to WID of V1 to V8 in upstream's order of the voices, then the two of bus 1 and of bus 2.
+A kit written this way is edited as by its pages: the project then has something to save, and a kit that plays is heard so at once.
 
 ## The user slots (`users.c`)
 

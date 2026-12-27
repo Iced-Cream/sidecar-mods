@@ -15,6 +15,8 @@
 #include "status_page.h"
 #include "table_looks.h"
 #include "touch.h"
+#include "touch_zones.h"
+#include "wavetable/wavetable.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);   // ../play/libc.cpp
 
@@ -238,26 +240,6 @@ bool table(sidecar_wg_view_t* o, int c) {
   }
   return frame(o->pos, o->cur), true;
 }
-bool zones(sidecar_wg_view_t* o, int c) {
-  constexpr int kBite = 64;
-  if (!at) o->ms_nz = 0;
-  const int s = c > 0 ? x.ins->set_of(c) : -1;
-  o->ms_ready = s >= 0 && x.ins->set[s].st == inst::Set::kReady;
-  if (!o->ms_ready) return o->ms_nz = 0, true;
-  const inst::Set& q = x.ins->set[s];
-  for (const int to = at + kBite; at < q.nregions && at < to; ++at) {
-    const uint8_t lo = q.region[at][2], hi = q.region[at][3], root = q.region[at][4];   // (instruments.cpp encode())
-    if (lo > hi || hi > 127) continue;
-    int z = 0;
-    while (z < o->ms_nz && !(o->ms_lo[z] == lo && o->ms_hi[z] == hi)) ++z;
-    if (z == o->ms_nz) {
-      if (z >= WGV_ZONES) continue;
-      o->ms_lo[z] = lo, o->ms_hi[z] = hi, o->ms_root[z] = root > 127 ? lo : root, o->ms_vel[z] = 0, ++o->ms_nz;
-    }
-    if (o->ms_vel[z] < 255) ++o->ms_vel[z];
-  }
-  return at >= q.nregions;
-}
 void grains(sidecar_wg_view_t* o, int c) {   // without the outline and the grains themselves
   static const char* const kCycle[8] = {"8BAR", "4BAR", "2BAR", "1BAR", "1/2", "1/4", "1/8", "1/16"};
   constexpr int kFreeze = 120;               // upstream's kHoldFreeze
@@ -320,8 +302,9 @@ bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing) {
     default: break;
   }
   const int c = o->kind == WGV_NONE ? -1 : row_picked(0);
+  o->tbl_file = o->kind == WGV_WAVETABLE && *core::wt::entry_path(c);   // (its EDIT opens the file in SAMPLE EDIT)
   if (o->kind == WGV_WAVETABLE && !table(o, c)) return false;
-  if (o->kind == WGV_MULTISAMPLE && !zones(o, c)) return false;
+  if (o->kind == WGV_MULTISAMPLE && !touch::zones(*x.ins, o, c, &at)) return false;
   if (o->kind == WGV_GRANULAR) grains(o, c);
   // the rest of the list, and what the voice plays of it
   o->list = l, o->bank = of.bank < 0 || of.bank > 7 ? 0 : of.bank;

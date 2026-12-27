@@ -13,12 +13,15 @@
 //     'R' 'L' level            0..127
 //     'R' '?'                  say how it is
 //     'R' 'M'                  say the box's peaks for two seconds from now: the REC page shows
+//     'R' 'X' tag, left, right, shift     for two seconds from now, the wave of these two inputs (the same one twice: that one, else
+//                              their mean) as 'R' 'W', a column the least and the most of 8 << shift frames. Another tag: from the start
 //     'R' 'T' seq, what, ..    the sampler's take: 0 drop it, 1 it ends now, 2 Arm below (said again: nothing new)
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something
 //     'R' 'S' State             below
 //     'R' 'K' first, n, n times u16     the sources' peaks since the last, per mille of full scale
 //     'R' 'I' 12 times u16     while asked for by 'R' 'M', every 66 ms: the peaks since the last of the box's channels, IN 0..11,
 //                              32767 full scale
+//     'R' 'W' tag, n, n times i16 least, i16 most     while asked for by 'R' 'X': the next columns, n 1 to 7, 32767 full scale
 //     'R' 'U' Sampled          the sampler's take, when it changes and every 100 ms while it waits or runs
 #pragma once
 #include <stdint.h>
@@ -30,6 +33,7 @@ constexpr int kAutoPort = 36;                  // then what the auto sampler pla
 constexpr int kSidePort = 12;
 constexpr int kPeaks = 13;                     // in one message
 constexpr int kBoxPorts = 12;                  // the box's channels
+constexpr int kWaveCols = 7, kWaveFrames = 8, kWaveShifts = 7;   // columns in one message; frames in a column of shift 0
 enum Want : uint8_t { kEnd = 0, kArm, kArmAgain, kNow, kDrop };
 enum Phase : uint8_t { kIdle = 0, kWaits, kTakes, kEnding, kEnded };   // kEnding: writing what it still holds
 enum Play : uint8_t { kNothing = 0, kCue, kPlays, kFades, kPaused, kOver };

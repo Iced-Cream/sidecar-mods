@@ -11,12 +11,13 @@ import pytest
 import test_loop
 import test_runtime
 from sim.box import Mod, ModReq
+from test_blobs_run import NAME, UNITY, item
 from test_runtime import CODEC, DISPLAY, LINE, SHOW, K, colours, lib
 
 BUILD = Path(os.environ["DISPLAY_EXB"]).parent
 PLAY, MODULATION = 12, 13
 NAMES = {PLAY: "PLAY", MODULATION: "MODULATION", DISPLAY: "DISPLAY"}
-SEQ, SONG, MORPH, XY = 4, 10, 20, 22
+SEQ, PAT, INSERTS, SONG, MASTER, MORPH, XY = 4, 5, 9, 10, 19, 20, 22
 
 
 class Bench(test_runtime.Bench):
@@ -25,6 +26,8 @@ class Bench(test_runtime.Bench):
     def others(self):
         """More of the mod's: (items, requests, invites), and the mods before it."""
         return [], [], None, []
+
+    routes = None                                               # and their sound's way
 
     def __init__(self, card, voices=(0x48,)):
         self.size = (800, 480)
@@ -35,7 +38,7 @@ class Bench(test_runtime.Bench):
         self.pi.attach(link)
         blobs = [(K.BLOB, n, (BUILD / f"{n.lower()}.exb").read_bytes(), 1) for n in self.names.values()]
         items, requests, invites, before = self.others()
-        self.mods = [Mod(4, items=blobs + items, requests=[ModReq(r, [], control=n) for r, n in self.names.items()] + requests, invites=invites)]
+        self.mods = [Mod(4, items=blobs + items, requests=[ModReq(r, [], control=n) for r, n in self.names.items()] + requests, invites=invites, routes=self.routes)]
         self.box = test_loop.Box(self.sim, CODEC, link, box_id=0x2000, profile=self.profile(None),
                                  mods=[test_loop.thru_mod()] + before + self.mods, seed=20)
         self.box.boot()
@@ -115,6 +118,43 @@ def test_the_play_head_moves_and_a_take_is_armed_with_a_finger(bench):
     assert b.picture() != idle and "arming take-001" in b.ask(PLAY, "song")
 
 
+def pattern(number, trigs):
+    """The Rytm's stock dump of a pattern: {track: steps}, a record of 13101 bytes packed in sevens with its sum."""
+    rec = bytearray(13101)
+    rec[3] = 5
+    for t in range(13):
+        at = 4 + 641 * t
+        bits = sum(1 << (895 - 14 * (s - 1) - 13) for s in trigs.get(t + 1, ()))
+        rec[at:at + 112] = bits.to_bytes(112, "big")
+        rec[at + 0x70:at + 0x130] = b"\xff" * 192
+        rec[at + 0x235], rec[at + 0x277] = 16, 2
+    for k in range(72):
+        rec[0x2091 + 66 * k:0x2093 + 66 * k] = b"\xff\xff"
+    packed = bytearray()
+    for i in range(0, len(rec), 7):
+        seven = rec[i:i + 7]
+        packed += bytes([sum((b >> 7) << (6 - k) for k, b in enumerate(seven))]) + bytes(b & 127 for b in seven)
+    size = 10 + len(packed) + 5
+    return (bytes([0xF0, 0, 0x20, 0x3C, 7, 0, 0x54, 1, 1, number]) + packed +
+            bytes([sum(packed) >> 7 & 127, sum(packed) & 127, size - 10 >> 7, size - 10 & 127, 0xF7]))
+
+
+def test_the_rytm_s_own_pattern_is_asked_for_and_shown(bench):
+    b = bench()
+    b.tell(PLAY, 0x2D, 1, 2, 3, 127, 0, 3, 127, 127)            # pattern 4 plays
+    assert not b.pi.own
+    waits = b.page(PAT, 300)
+    assert [m for _, m in b.pi.own] == [bytes([0xF0, 0, 0x20, 0x3C, 7, 0, 0x64, 1, 1, 3, 0, 0, 0, 5, 0xF7])]
+    dump = pattern(3, {1: (1, 5, 9, 13), 3: (5, 13)})
+    assert len(dump) == 14988
+    for at in range(0, len(dump), 600):
+        lib().plat_host_link_put(0, dump[at:at + 600], len(dump[at:at + 600]))
+        b.sim.run(1)
+    b.sim.run(1500)
+    shown = b.picture()
+    assert sum(x != y for x, y in zip(waits, shown)) > 2000 and len(b.pi.own) == 1
+
+
 def test_the_rytm_s_track_and_trig_turns_the_display_to_seq(bench):
     b = bench()
     b.ask(PLAY, "seq=track:1:on")
@@ -168,3 +208,82 @@ def test_the_pad_follows_a_finger(bench):
     b.tap(200, 250), b.sim.run(500)
     said = b.ask(MODULATION, "xy")
     assert "idle 0 0" not in said and "X1 V1:P2 +100" in said
+
+
+class Sound(Bench):
+    """With a sine on the Rytm's track SD, through its TRACK OUT and the MASTER."""
+    def others(self):
+        def blob(name, file, version):
+            return K.BLOB, name, (BUILD / f"{file}.exb").read_bytes(), version
+        return ([item("sine"), blob("TRACK OUT", "trackout", 3), blob("MASTER", "master", 1)],
+                [ModReq(1, [[NAME["sine"], 1, 1]]), ModReq(19, [["TRACK OUT", 1, 1]]), ModReq(47, [["MASTER", 1, 1]])], None, [])
+
+    @staticmethod
+    def routes(g):
+        if not all(r in g and sum(g[r].counts) for r in (1, 19, 47)):
+            return {}
+        v, out, mst = (g[r].handles(0)[0] for r in (1, 19, 47))
+        return {**{c: ((1, v, c), (1, out, c), UNITY) for c in (0, 1)}, **{2 + c: ((1, out, 1 + c), (1, mst, c), UNITY) for c in (0, 1)},
+                **{4 + c: ((1, mst, c), (0, c, 0), UNITY) for c in (0, 1)}}
+
+    def note(self):
+        self.box.send("TRIG", inst=self.mods[0].grants[1].handles(0)[0], stamp=CODEC.const["NONE14"], note=69, velocity=100, n=0, param=[], value=[])
+
+    def out(self, route):
+        self.box.send("PARAM", inst=self.mods[0].grants[19].handles(0)[0], stamp=CODEC.const["NONE14"], first=0, n=4,
+                      value=[100 << 7, 64 << 7, 64 << 7, 1 + route])
+        self.sim.run(300)
+
+
+def test_inserts_with_a_finger(bench):
+    b = bench()
+    page = b.page(INSERTS, 800)
+    said = b.lines()
+    b.tap(200, 138), b.sim.run(800)                                           # A's TYPE of voice 1: the next one
+    assert b.lines() == said                                                  # the line went to Modulation, none to the mod
+    assert "V1 FILTER/OFF" in b.ask(MODULATION, "ins=V1:B:off")
+    one = b.picture()
+    assert one != page
+    b.ask(MODULATION, "ins=V1:A:p1:3"), b.sim.run(500)
+    assert b.picture() != one                                                 # what another changes shows too
+    assert "not for a voice" in b.ask(MODULATION, "ins=V1:A:type:HALO")
+    n = len(b.mods[0].msgs)
+    b.tap(94, 403), b.sim.run(300)                                            # OUT: no machine of Sidecar's there
+    assert not [m for _, m in b.mods[0].msgs[n:] if bytes(m[:2]) == b"IV"]
+
+
+def test_master_with_a_finger(bench):
+    b = bench()
+    page = b.page(MASTER, 800)
+    b.tap(100, 140), b.sim.run(800)                                           # slot 1's TYPE
+    assert "1 FILTER" in b.ask(MODULATION, "mfx=src:ret")
+    one = b.picture()
+    assert one != page
+    b.tap(100, 88), b.sim.run(800)                                            # ON
+    assert "BYPASS" in b.ask(MODULATION, "mfx=src:ret") and b.picture() != one
+
+
+def test_the_meters_move_with_the_sound_and_out_is_told_to_the_mod(tmp_path):
+    lib().rt_test_machine()
+    b = Sound(tmp_path)
+    try:
+        grants = b.mods[0].grants
+        assert b.sim.until(lambda: all(r in grants and sum(grants[r].counts) for r in (1, 19, 47)), 5000), [i.code for i in b.mods[0].items]
+        b.tell(MODULATION, *b"IG", 19), b.tell(MODULATION, *b"IG", 47)            # what the mod says of what it was granted
+        b.out(1)                                                              # PRE
+        b.tell(MODULATION, *b"LK", 1), b.page(INSERTS, 1000)                     # SD's voice
+        b.ask(MODULATION, "mfx=1:type:SAT")                                  # (a master with no effect has no meters)
+        for page in (INSERTS, MASTER):
+            still = b.page(page, 1000)
+            b.sim.run(500)
+            assert b.picture() == still
+            b.note(), b.sim.run(250)
+            assert b.picture() != still
+            b.sim.run(4000)
+            assert b.picture() == still
+        b.page(INSERTS, 1000)
+        n = len(b.mods[0].msgs)
+        b.tap(94, 403), b.sim.run(300)                                        # OUT: PRE to POST
+        assert [bytes(m) for _, m in b.mods[0].msgs[n:] if bytes(m[:2]) == b"IV"] == [bytes([*b"IV", 2, 0, 2])]
+    finally:
+        b.pi.close(), lib().rt_test_loop_display(0, 0, 0), lib().rt_test_loop_full(0)

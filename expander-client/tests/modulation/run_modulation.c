@@ -8,7 +8,7 @@
 //   run_modulation map    "KIND INDEX PARAM REQUEST NUMBER": where the effects' targets are taken to be (test_runtime.py)
 // More lines than trace_053's: list VOICE MASK (the stepped parameters), say HEX (a message, its answer printed),
 // want PICKING (Display, as instance 400, wants the XY page from here on; "view" prints what it has of it), mwant TOP
-// (the MORPH page, -1 no longer; "mview" prints it),
+// (the MORPH page, -1 no longer; "mview" prints it), fwant (INSERTS and MASTER; "fview" prints them),
 // regrant TRACK (its instances made anew on the same handles, which the client mod says of an effect's), play TRACK PARAM BASE (Play's parameter; "play MS ..."
 // lines say what it plays), project (another one). regrant 12 makes the effects anew that are no track's.
 // The effects are there from the first of effect, chain, bw or mfx on; chain and mfx are settings the service keeps and sends (send FX, inserts, bus 3's chain, the master and a
@@ -27,6 +27,8 @@
 #include "exb_load.h"
 #include "plat.h"
 #include "sidecar_morph.h"
+#include "sidecar_insfx.h"
+#include "sidecar_mfx.h"
 #include "sidecar_xy.h"
 #include "plat_math.h"
 
@@ -110,6 +112,7 @@ static int my_trigs(int on) { return asked = on, 0; }
 static uint64_t my_now(void) { return now_us; }
 static int deaf;                                           // the box takes nothing
 static int at_ms;                                          // the scenario's time, for what is printed
+static void set_effect(int h, int p, int v);
 static int my_tell(const void* d, int n) {
   if (n > 2 && !memcmp(d, "\x5A\x01", 2)) {
     if (deaf) return -1;
@@ -117,7 +120,14 @@ static int my_tell(const void* d, int n) {
     for (int k = 0; k < n; ++k) printf("%02x", ((const uint8_t*)d)[k]);
     return printf("\n"), 0;
   }
-  if (n > 2 && !memcmp(d, "\x60\x01", 2)) return printf("line %d %.*s\n", at_ms, n - 2, (const char*)d + 2), 0;
+  if (n > 2 && !memcmp(d, "\x60\x01", 2)) {
+    const char* t = (const char*)d + 2;             // (what fxline says is not compared)
+    return printf("%s %d %.*s\n", !strncmp(t, "ins", 3) || !strncmp(t, "mfx", 3) ? "answer" : "line", at_ms, n - 2, t), 0;
+  }
+  if (n == 5 && !memcmp(d, "IB", 2)) {                     // BASE and WIDTH are the kit's: the mod gives them to the send FX
+    const uint8_t* b = d;
+    set_effect(FX + b[2], 6, b[3]), set_effect(FX + b[2], 7, b[4]);
+  }
   if (n > 2 && *(const uint8_t*)d == 'I') printf("effects %d ", at_ms);   // what the client mod is told of the effects (effect_feed.h)
   else printf("tell");
   for (int k = 0; k < n; ++k) printf(" %02x", ((const uint8_t*)d)[k]);
@@ -142,7 +152,31 @@ static void show_morph(int ms, const sidecar_morph_view_t* v) {
     printf(" | %s=%s %s %d %d..%d%s", v->row[k].name, v->row[k].label, v->row[k].value, v->row[k].v, v->row[k].lo, v->row[k].hi, v->row[k].stale ? " gone" : "");
   printf("\n");
 }
-static uint8_t view[sizeof(sidecar_xy_view_t)], morph[sizeof(sidecar_morph_view_t)];
+static void show_fx(int ms, const sidecar_insfx_view_t* v, const sidecar_mfx_view_t* m) {
+  for (int c = 0; c < SIF_CHAINS; ++c)
+    for (int s = 0; s < 2; ++s) {
+      const sidecar_insfx_slot_t* x = &v->slot[c][s];
+      printf("iview %d %d%c %d %s", ms, c, 'A' + s, x->type, x->name);
+      for (int k = 0; k < 4; ++k) printf(" | %s %d %d %d %s", x->label[k], x->v[k], x->base[k], x->def[k], x->val[k]);
+      printf(" ; %s\n", v->peq[c]);
+    }
+  for (int i = 0; i < SIF_VOICES; ++i) {
+    printf("iview %d out %d %d", ms, i, v->out_route[i]);
+    for (int k = 0; k < 3; ++k) printf(" | %d %d %d %s", v->out_v[i][k], v->out_base[i][k], v->out_def[k], v->out_val[i][k]);
+    printf("\n");
+  }
+  printf("iview %d valid %d buses %s %d %s %d %d\n", ms, v->valid, v->bus_fx[0], v->bus_post[0], v->bus_fx[1], v->bus_post[1], v->bus_post[2]);
+  printf("fview %d valid %d on %d byp %d mix %d lev %d %d ; %s\n", ms, m->valid, m->on, m->byp, m->mix, m->lev, m->lev_def, m->peq);
+  for (int i = 0; i < SMF_SLOTS; ++i) {
+    const sidecar_mfx_slot_t* x = &m->slot[i];
+    printf("fview %d %d %d %s > %s send %d mix %d %d amp %d pair %d", ms, i, x->type, x->name, x->next, x->send, x->mix, x->mixdef, x->amp, x->pair);
+    for (int k = 0; k < 4; ++k) printf(" | %s %d %d %d %s", x->label[k], x->v[k], x->base[k], x->def[k], x->val[k]);
+    printf("\n");
+  }
+}
+static uint8_t view[sizeof(sidecar_xy_view_t)], morph[sizeof(sidecar_morph_view_t)], insfx[sizeof(sidecar_insfx_view_t)], mfx[sizeof(sidecar_mfx_view_t)];
+static sidecar_insfx_view_t shown_ins;
+static sidecar_mfx_view_t shown_mfx;
 static sidecar_xy_view_t shown;
 static sidecar_morph_view_t shown_morph;
 static int view_bytes, most_view_bytes, views;
@@ -159,6 +193,8 @@ static int my_send(int inst, int type, int a, int b, const void* d, int n, int d
   const uint8_t* m = d;
   if (inst == DISPLAY && n >= 6 && m[0] == 0x70 && m[1] == 1) {
     if (m[2] == 9) return piece(m, n, view, sizeof view, &shown);
+    if (m[2] == 5) return piece(m, n, insfx, sizeof insfx, &shown_ins);
+    if (m[2] == 6) return piece(m, n, mfx, sizeof mfx, &shown_mfx);
     if (m[2] == 7) return piece(m, n, morph, sizeof morph, &shown_morph);
   }
   if (type == EXB_EV_PARAM) {                                  // the kit's settings of the effects
@@ -548,6 +584,7 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "bw") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
       set_effect(FX + a, 6, b), set_effect(FX + a, 7, k);
+      MSG('I', 'B', (uint8_t)a, 0, 0, (uint8_t)b, (uint8_t)k);
     } else if (!strcmp(w, "mfx") && sscanf(q, "%d %d", &a, &b) == 2) {
       if (!effects) fresh_effects();
       if (!a) setting(13, 2, b);
@@ -565,11 +602,15 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "mwant") && sscanf(q, "%d", &a) == 1) {
       wanted[2 + 4] = a < 0 ? 0 : 1 << 7, wanted[2 + 20] = (uint8_t)a, wanted[2 + 21] = (uint8_t)(a >> 8);
       msg(wanted, sizeof wanted), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "fwant")) {
+      wanted[2 + 4] = 1 << 5 | 1 << 6, msg(wanted, sizeof wanted), evs[nev - 1].a = DISPLAY;
+    } else if (!strcmp(w, "fview")) {
+      show_fx(now, &shown_ins, &shown_mfx);
     } else if (!strcmp(w, "mview")) {
       show_morph(now, &shown_morph);
     } else if (!strcmp(w, "view")) {
       show(now, &shown);
-    } else if (!strcmp(w, "line")) {
+    } else if (!strcmp(w, "line") || !strcmp(w, "fxline")) {
       uint8_t m[64] = {0x60, 1};
       int i = (int)strcspn(q, "\n");
       if (i > 62) DIE("a long line: %s", line);

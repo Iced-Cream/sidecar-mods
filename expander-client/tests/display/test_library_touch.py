@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The touchscreen's pages that the Library fills, as test_services.py has Play's and Modulation's: beside a CHOP, a GRANULAR,
-a WAVETABLE and a MULTISAMPLE on tracks 1 to 4 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+a WAVETABLE, a MULTISAMPLE, a 6-OP FM and a DAISYSP on tracks 1 to 6 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+import ctypes
 import math
 import os
 import struct
@@ -10,14 +11,16 @@ import pytest
 
 import test_services
 from sim.box import Mod, ModReq
-from test_runtime import CODEC, DISPLAY, K, lib
+from test_blobs_run import UNITY
+from test_runtime import CODEC, DISPLAY, DOWN, K, MOVE, UP, WANTS, lib
 
 CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-MACH, REC, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 11, 14, 15, 17, 18, 25
-TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30))
+MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, SEDIT, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 21, 25
+TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
+          ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
 
 def wav(pcm, rate=48000):
@@ -55,7 +58,7 @@ class Bench(test_services.Bench):
         self.mods[0].msgs = Heard(self)
         assert self.sim.until(lambda: all(t in self.mods[0].grants for t in (*range(len(TRACKS)), RECORDER)), 20_000)
         self.box.set_project(0x11, "ONE", count=0, why=0)
-        self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x30, *[0x7F] * 4, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x48, 0x10, *[0x7F] * 3, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         assert self.sim.until(lambda: self.said("lib").startswith("lib: READY"), 20_000), self.said("lib")
         self.sim.run(500)
 
@@ -65,6 +68,17 @@ class Bench(test_services.Bench):
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
         return (items, [ModReq(t, [[n, 1, 1]], plays=1) for t, (n, _, _) in enumerate(TRACKS)] + [ModReq(RECORDER, [["RECORDER", 1, 1]])],
                 lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {}, [core])
+
+    @staticmethod
+    def routes(g):
+        """What clicks() puts on the box's channel 0 is on each of the RECORDER's first inputs, each quieter than the one before."""
+        if RECORDER not in g or not sum(g[RECORDER].counts):
+            return {}
+        return {10 + p: ((0, 0, 0), (1, g[RECORDER].handles(0)[0], p), UNITY * (24 - p) // 24) for p in range(12)}
+
+    def clicks(self, period, amp=0.8, ms=500):
+        self.pi.input(0, 0, period, int(amp * 2147483647))
+        self.sim.run(ms)
 
     def said(self, line, ms=100):
         """The Library's answer to a line from the mod."""
@@ -92,6 +106,9 @@ class Bench(test_services.Bench):
         self.sim.run(ms)
         return self.picture()
 
+    def wants_page(self):
+        return [m[2] for _, m in self.mods[0].msgs if m[0] == WANTS][-1]
+
     def slices(self):
         """How many slices CHOP's map has, and where the first begins."""
         said = self.said("chop=map:0")
@@ -100,7 +117,7 @@ class Bench(test_services.Bench):
 
 @pytest.fixture
 def b(tmp_path):
-    os.environ["PLAT_HOST_MEMORY"] = "128"
+    os.environ["PLAT_HOST_MEMORY"] = "256"
     made = Bench(tmp_path)
     for line in ("smp:set:A001:/Samples/hits.wav", "smp:set:A002:/Samples/kick.wav", "wt:set:A007:/Samples/snare.wav", "inst:set:A001:/MULTISAMPLE/two/two.sfz"):
         assert made.said("pool=" + line).split(": ")[-1] in ("SET", "READING")
@@ -207,3 +224,185 @@ def test_a_display_made_again_gets_every_page_again(b):
     assert b.sim.until(lambda: DISPLAY in b.mods[0].grants, 20_000)
     b.page(0, 500)
     assert [n for n, was in pages.items() if b.page(n, 3000) != was] == []
+
+
+ANALOG, MIDI_FLAG = 0x7F, 0x01
+KNOB = [(42 + 88 * k, 137) for k in range(8)]
+
+
+def word(b, track, flag, machine=0, values=(0,) * 8, ms=1200):
+    """The mod's on the selected track, while VOICE shows."""
+    b.select(track)
+    b.tell(LIBRARY, *b"PK", track, flag, machine, *values, ms=ms)
+    return b.picture()
+
+
+def drag(b, k, up=40):
+    x, y = KNOB[k]
+    b.finger(DOWN, x, y)
+    for d in range(10, up + 1, 10):
+        b.finger(MOVE, x, y - d)
+    b.finger(UP, x, y - up, ms=500)
+
+
+def test_voice_shows_the_selected_track(b):
+    b.page(VOICE, 1500)
+    seen = [word(b, t, flag) for t, (_, _, flag) in enumerate(TRACKS)]
+    assert len(set(map(tuple, seen))) == len(TRACKS)
+    assert word(b, 4, TRACKS[4][2]) == seen[4]
+    b.knob(4, 1, 100 << 7), b.sim.run(500)                      # 6-OP FM's TIM: the service has it, the mod says nothing
+    assert b.picture() != seen[4]
+
+
+def test_voice_shows_the_rytms_own_machine_as_the_mod_tells_it(b):
+    b.page(VOICE, 1500)
+    values = [100, 64, 30, 12, 50, 60, 70, 80]
+    plastic = word(b, 7, ANALOG, 21, values)
+    assert word(b, 7, ANALOG, 20, values) != plastic            # its name and labels
+    assert word(b, 7, ANALOG, 21, [99, *values[1:]]) != plastic
+    assert word(b, 7, ANALOG, 21, values) == plastic
+    assert word(b, 7, MIDI_FLAG, 0, values) != plastic
+    b.told(b"PW"), drag(b, 1)
+    assert not b.told(b"PW")                                    # neither takes a finger
+
+
+def test_a_knob_turned_with_a_finger_is_the_mods_to_set(b):
+    b.page(VOICE, 1500)
+    word(b, 4, TRACKS[4][2])
+    b.told(b"PW"), drag(b, 1)
+    wrote = b.told(b"PW")
+    assert len(wrote) > 1 and all(m[:5] == bytes([*b"PW", 4, 1, 0]) for m in wrote)      # its P2; the value is the high half
+    assert wrote[-1][5] > 64
+    drag(b, 0)                                                  # PAT is a list
+    assert not b.told(b"PW")
+
+
+def test_a_home_tile_opens_its_voice(b):
+    b.page(VOICE, 1500)
+    fm = word(b, 4, TRACKS[4][2])
+    b.page(0, 1500)
+    b.tap(305, 300, 1500)                                       # BT, while the Rytm has it selected
+    assert b.picture() == fm
+    b.page(0, 1500)
+    b.tap(130, 300, 1500)                                       # SD: GRANULAR has a page of its own
+    assert b.wants_page() == MACH
+    word(b, 0, TRACKS[0][2]), b.page(0, 1500)
+    b.tap(305, 300, 1500)                                       # BT, while the Rytm has BD: seen, not to be turned
+    assert b.picture() == fm
+    b.told(b"PW"), drag(b, 1)
+    assert not b.told(b"PW")
+
+
+def test_home_names_the_machines_and_the_project(b):
+    b.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x48, 0x10, *[0x7F] * 3, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    home = b.page(0, 1500)
+    b.tell(LIBRARY, *b"PT", *[0x7F] * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ms=1500)
+    bare = b.picture()
+    assert bare != home
+    b.box.set_project(0x12, "TWO", count=0, why=0)
+    b.sim.run(1500)
+    assert b.picture() != bare
+
+
+def trace(picture):
+    """SCOPE's trace: the places on the line above its middle where it stands up, a group each."""
+    at = [x for x in range(8, 690) if picture[800 * 150 + x] >> 11 > 28]
+    return [x for k, x in enumerate(at) if not k or x - at[k - 1] > 8]
+
+
+def test_the_scope_of_the_selected_track(b):
+    b.select(4)
+    silent = b.page(SCOPE, 1000)
+    assert not trace(silent)
+    b.clicks(480)
+    page = b.picture()                                          # 85 ms a screen, a click every 10
+    assert len(trace(page)) in (8, 9) and page != silent
+    faster = b.tap(222, 445)
+    assert len(trace(faster)) in (4, 5)                         # 43 ms
+    b.clicks(960)
+    assert len(trace(b.picture())) in (2, 3)
+    b.tap(443, 445), b.tap(443, 445), b.tap(443, 445)
+    b.clicks(4800, ms=1500)                                     # 340 ms: a sweep
+    assert len(trace(b.picture())) in (3, 4)
+
+
+def test_the_scope_of_another_channel(b):
+    b.select(4), b.clicks(480)
+    b.page(SCOPE, 1000)
+    track = [p for p in b.picture()[800 * 80:800 * 310]]
+    b.tap(25, 375)                                              # MAIN's meter
+    assert b.picture()[800 * 80:800 * 310] != track
+    b.clicks(0)
+    assert not trace(b.picture())
+
+
+def test_voice_has_the_tracks_scope_and_level(b):
+    b.page(VOICE, 1500)
+    silent = word(b, 4, ANALOG, 20)
+    b.clicks(480)
+    level = [silent[800 * y + 697] != b.picture()[800 * y + 697] for y in range(225, 390)]
+    assert any(level) and b.picture()[800 * 225:800 * 390] != silent[800 * 225:800 * 390]
+    b.clicks(0, ms=3000)
+    assert b.picture() == silent
+    b.clicks(480), b.page(0, 3000)                              # neither page: RECORDER is asked no more
+    b.page(VOICE, 1500)
+    assert b.picture() != silent
+
+
+def board(b, net=2, via=1, hot=0, temp=55, mhz=1800, low=0):
+    """What the Pi's kernel says of itself (expander-runtime loop.h loop_board)."""
+    lib().loop_board.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib().loop_board(b.pi.l, struct.pack("<4B8hh3H7I", 0, net, via, hot, *[0] * 8, temp, mhz, low, *[0] * 8))
+    b.sim.run(3000)
+    return b.picture()
+
+
+def differ(one, two):
+    """The first and the last line that are not the same, None: they are."""
+    off = [y for y in range(480) if one[800 * y:800 * (y + 1)] != two[800 * y:800 * (y + 1)]]
+    return (off[0], off[-1]) if off else None
+
+
+def test_status_shows_how_the_expander_does(b):
+    b.page(STATUS, 2500)
+    cool = board(b)
+    assert differ(board(b, temp=61), cool) and not differ(board(b), cool)
+    hot = board(b, hot=1, temp=82, mhz=600, low=600)
+    assert differ(hot, cool)
+    down = board(b, net=1)
+    wired = board(b, via=0)
+    assert differ(down, cool) and differ(wired, cool) and differ(wired, down)
+    b.tell(LIBRARY, *b"PT", *[0x7F] * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ms=2500)
+    assert differ(b.picture(), wired)
+
+
+def test_a_sample_is_edited_with_a_finger(b):
+    """The page opens as there is an edit, whoever opened it, and goes when it is closed."""
+    before = b.page(POOL, 1500)
+    b.said("sedit=open:code:1", ms=1500)
+    assert b.wants_page() == SEDIT
+    whole = b.picture()
+    assert whole != before
+    status = lambda: b.said("sedit")
+    size = int(status().split("frames=")[1].split()[0])
+    b.finger(DOWN, 4, 105), b.finger(MOVE, 90, 105), b.finger(MOVE, 180, 105), b.finger(UP, 180, 105), b.sim.run(800)
+    start = int(status().split(" a=")[1].split()[0])                          # the start's marker follows the finger
+    assert abs(start / size - 176 / 694) < 0.02 and b.picture() != whole
+    b.tap(38, 458)                                                            # CROP
+    assert f"frames={size - start} " in status()
+    b.tap(302, 408)                                                           # UNDO
+    assert f"frames={size} " in status()
+    b.tap(478, 458)                                                           # REV
+    b.tap(390, 408), b.tap(350, 344, 2000)                                    # SAVE, and SAVE again to its question
+    assert "SAVED" in status() and (b.card / "Expander/shared/Samples/hits-ed1.wav").exists()
+    b.tap(654, 408, 1500)                                                     # CLOSE
+    assert "st=closed" in status() and b.wants_page() == POOL
+
+
+def test_edit_on_a_wavetable_opens_its_file(b):
+    b.knob(2, 0, 7 << 7)                                                      # A007, a file
+    b.select(2), b.page(MACH, 2500)
+    b.said("sedit=open:wt:2", ms=1500)
+    assert "name=snare.wav" in b.said("sedit") and b.wants_page() == SEDIT
+    b.said("sedit=close", ms=1000)
+    assert b.wants_page() == MACH
