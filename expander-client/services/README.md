@@ -722,7 +722,7 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 tracks up and applies the box return's trim and limit) and 9 new ones, 22 of 22 within upstream's rounding (2 steps of 32768
 for one track; half a step a track, times its gain, for the sums). EXB 3 KB, image 64 KB, instance under 1 KB, latency 0.
 `check_trackout.py` checks OUT and HIT, which upstream has nothing for, and the levels into the buses and bus 3's limit against upstream's formulas.
-`stress()` runs the limiter's knee on every sample with the matrix gliding and OUT under way: 1.5 times the costliest candidate, whose
+`stress()` runs the limiter's knee on every sample with the matrix gliding, OUT under way and all three buses open: 2.3 times the costliest candidate, whose
 sound seldom reaches the knee.
 
 ## Coupling: where upstream's shared state went
