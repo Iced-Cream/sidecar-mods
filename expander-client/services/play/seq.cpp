@@ -8,8 +8,9 @@
 //     are worked out from them (mark). `latency` is CLOCK's lead.
 //   - frames() runs ahead of the stream (play_svc.cpp): an event is sent with the frames left until it is due, so a step
 //     that comes late moves nothing.
-//   - Patterns are records of the mod (store.cpp). Pattern and track copies, pastes, clears, saves and reloads are the
-//     runtime's own on those records (port plan Q46): Play reads the pattern again when the mod says so.
+//   - Patterns are records of the mod (store.cpp). Pattern copies, pastes, clears, saves and reloads are the runtime's own
+//     on those records (port plan Q46): Play reads the pattern again when the mod says so. A track's are done here (on_edit):
+//     the Rytm moves a track inside a pattern, whose item stays the same, so the runtime hears of nothing.
 //   - The SEQ page, NOTE EDIT and the LEDs are in seq_page.h, included at the end; the page_ calls here tell it what it
 //     has to know. The calibration clicks and the Rytm's dumps are not here (README.md).
 #include "seq/seq.h"
@@ -171,6 +172,10 @@ int lset_w = 0;
 Step clip_g[kStepsPerPage];     // a page (COPY PAGE)
 bool clip_g_valid = false;
 Step undo_g[kStepsPerPage];
+Track clip_t, undo_t;           // a track (COPY TRACK, and what a paste or clear replaced)
+bool clip_t_valid = false;
+int undo_t_kind = 0, undo_t_track = -1, undo_t_pat = -1;
+Track kept_t;                   // RELOAD TRACK's, as it is read
 int undo_g_kind = 0, undo_g_track = -1, undo_g_pat = -1, undo_g_page = -1;
 uint32_t undo_g_edits = 0;      // seq mode's own page paste / clear: undone by the same gesture with no edit between
 Step clip_r[kStepsPerPage];     // trigs (COPY TRIGS): the held steps in order
@@ -447,6 +452,7 @@ void slide_tick() {
 void remask(bool rel = false);
 void disarm_undo(int index) {   // the undos of pattern index (-1 all) forgotten
   if (index < 0 || undo_g_pat == index) undo_g_pat = -1, undo_g_kind = 0, undo_g_track = -1;
+  if (index < 0 || undo_t_pat == index) undo_t_pat = -1, undo_t_kind = 0, undo_t_track = -1;
   if (index < 0 || undo_r_pat == index) undo_r_pat = -1, undo_r_kind = 0, undo_r_track = -1;
 }
 void mark_dirty() {
@@ -473,8 +479,8 @@ void swap_in(Pattern*& p, store::Meta*& m, Pattern*& q, store::Meta*& n) {
   p = q, m = n, q = a, n = b;
 }
 // Every record of a pattern now. One that is not taken (no room: st.fails) ends it, or a step would never return
-void save_all(const Pattern& p, store::Meta& m, store::Pos at, int but = -1) {
-  for (store::Pos was; was = at, !store::save(p, m, at, but);)
+void save_all(const Pattern& p, store::Meta& m, store::Pos at) {
+  for (store::Pos was; was = at, !store::save(p, m, at);)
     if (at.track == was.track && at.page == was.page) {
       log("play: pattern item %d not saved: no room for its records", m.item);
       return;
@@ -506,13 +512,8 @@ void install(int index, int item) {
   if (job && ld->index == index && mld->item == item) job = kJobCur;
   else read_begin(kJobCur, index, item);
 }
-// The current pattern's records changed under it (a paste, a reload, a project): read again, played on meanwhile. r: only
-// that track's did, so the other tracks' edits not saved yet go out first.
-void read_again(int item, int r = -1) {
-  if (r >= 0 && (dirty || cur_saving)) {
-    store::Pos at = {-1, 0};
-    save_all(*cur, *mcur, at, r);
-  }
+// The current pattern's records changed under it (a paste, a reload, a project): read again, played on meanwhile.
+void read_again(int item) {
   dirty = cur_saving = false;
   read_begin(kJobCur, pat_now, item);
 }
@@ -1227,22 +1228,77 @@ void remask(bool rel) {
   mask = m;
   page_remask(gone);
 }
-// 2D 0A EDIT. The page and trig edits change the steps here. A pattern's or a track's are the runtime's, on the records
-// (Q46): before a copy or a save what is not saved yet goes out at once, after the others the pattern is read again.
+// 2D 0A EDIT. The page, trig and track edits change the steps here. A pattern's are the runtime's, on the records (Q46):
+// before a copy or a save what is not saved yet goes out at once, after the others the pattern is read again. SAVE TRACK
+// and RELOAD TRACK go to and from the item the Rytm keeps the pattern's saved state under, which the mod says as arg: 0
+// while that is this pattern's own (nothing was edited since a pattern change or a save), so there is nothing to move.
 // a: <op> <pattern> <track> <ok> <src> <arg x3> <page, the one the Rytm shows>
+void copy_track(Track& d, const Track& s) {   // steps, length, defaults, swing; d keeps its Rytm track
+  int8_t r = d.rytm;
+  d = s;
+  d.rytm = r;
+}
+void on_track_kept(int op, int r, int item) {
+  if (r < 0 || !item || item == item_now || mcur->locked) return;
+  if (op == kTSave) {
+    if (!store::put_track(track_of(*cur, r), item, r)) log("play: track %d not saved for RELOAD TRACK", r + 1);
+    return;
+  }
+  if (!store::get_track(kept_t, item, r)) return log("play: track %d not reloaded: its saved steps do not read", r + 1);
+  Track* t = kept_t.on || used_steps(kept_t) ? slot_for(r) : track_of(*cur, r, false);
+  ++st.reloads;
+  if (!t) return;
+  copy_track(*t, kept_t);
+  if (undo_t_track == r) undo_t_track = -1, undo_t_kind = 0;
+  replan(r);
+  mark_dirty();
+}
 void on_edit(const uint8_t* a, int n) {
   int op = a[0], r = a[2] < kRytmTracks ? a[2] : -1, ok = a[3], src = a[4], pg = n > 8 && a[8] < kMaxPages ? a[8] : 0;
   uint32_t arg = (uint32_t)a[5] | (uint32_t)a[6] << 7 | (uint32_t)a[7] << 14;
   ++st.edits_rytm;
   if (reading() || a[1] != pat_now) return;
   switch (op) {
-    case kPCopy: case kTCopy: case kPSave: case kTSave:
+    case kPCopy: case kPSave:
       if (dirty || cur_saving) save_now = true;
       return;
-    case kPPaste: case kPClear: case kPUndo: case kPReload: case kTPaste: case kTClear: case kTUndo: case kTReload:
-      if (op == kPReload || op == kTReload) ++st.reloads;
-      if (ok || op == kPReload || op == kTReload) disarm_undo(cur->index), read_again(item_now, op == kTPaste || op == kTClear || op == kTUndo || op == kTReload ? r : -1);
+    case kPPaste: case kPClear: case kPUndo: case kPReload:
+      if (op == kPReload) ++st.reloads;
+      if (ok || op == kPReload) disarm_undo(cur->index), read_again(item_now);
       return;
+    case kTSave: case kTReload:
+      on_track_kept(op, r, (int)arg);
+      return;
+    case kTCopy: {
+      if (!ok || r < 0) return;
+      const Track* t = track_of(*cur, r);
+      if (t) clip_t = *t;
+      else track_init(clip_t, r);
+      clip_t_valid = true;
+      return;
+    }
+    case kTPaste:
+    case kTClear: {
+      if (!ok || r < 0 || (op == kTPaste && !clip_t_valid)) return;
+      Track* t = op == kTPaste && used_steps(clip_t) ? slot_for(r) : track_of(*cur, r, false);
+      if (!t) return;   // nothing here and nothing to paste
+      undo_t = *t, undo_t_kind = op == kTPaste ? 2 : 1, undo_t_track = r, undo_t_pat = cur->index;
+      if (op == kTPaste) copy_track(*t, clip_t);
+      else clear_steps(*t, 0, kMaxSteps);
+      replan(r);
+      mark_dirty();
+      return;
+    }
+    case kTUndo: {
+      if (!ok || r < 0 || undo_t_track != r || undo_t_pat != cur->index || (int)arg != undo_t_kind) return;
+      Track* t = slot_for(r);
+      if (t) copy_track(*t, undo_t);
+      undo_t_track = -1, undo_t_kind = 0;
+      ++st.undos;
+      replan(r);
+      mark_dirty();
+      return;
+    }
     case kGCopy: {
       if (!ok || r < 0) return;
       const Track* t = track_of(*cur, r);
@@ -1436,7 +1492,7 @@ void reset() {
   }
   mcur->ready = true;
   job = kNoJob, sav_pending = cur_saving = hold = false;
-  clip_g_valid = false, clip_r_n = 0;
+  clip_g_valid = clip_t_valid = false, clip_r_n = 0;
   disarm_undo(-1);
   for (int r = 0; r < kRytmTracks; ++r) {
     sc_len[r] = sc_spd[r] = -1, heard_ms[r] = 0, pred_abs[r] = -1, pred_planned[r] = 0, restart_skip[r] = 0;
@@ -1627,7 +1683,7 @@ void project() {
   dirty = cur_saving = sav_pending = false;   // the old project's: its records are gone
   nxt->index = -1, mnxt->ready = false;
   if (job == kJobNext) job = kNoJob;
-  disarm_undo(-1), clip_g_valid = false, clip_r_n = 0;
+  disarm_undo(-1), clip_g_valid = clip_t_valid = false, clip_r_n = 0;
   page_project();
   release(-1);
   load_settings();

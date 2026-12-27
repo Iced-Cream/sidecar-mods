@@ -11,7 +11,7 @@ from test_client import NONE14, PLAY_REQ, SLOTS, blk, on, w  # noqa: F401
 STEP, HELLO = 0x2D, 0x35
 PATTERN_2, GRID, LIVE = 5, 1, 2
 CLIP_PATTERN, CLIP_TRACK, CLIP_PAGE, CLIP_TRIGS = 0, 1, 3, 4
-COPY, PASTE, CLEAR, UNDO = 0, 1, 2, 3
+COPY, PASTE, CLEAR, UNDO, RELOAD, SAVE = 0, 1, 2, 3, 4, 5
 
 
 def two(v):
@@ -352,6 +352,31 @@ def test_the_clipboards_edits_carry_upstreams_numbers(p):
     p.lib.sc_clip(0, CLIP_PAGE, CLEAR, 6, 0xFF)
     p.sim.run(300)
     assert len(told(p, mark, STEP, 0x0A)) == 1                    # one page: that one
+
+
+KEPT = 328                                                        # sidecar_host.c PL_KEPT: the stand-in's item
+
+
+def test_a_tracks_save_and_reload_name_the_item_of_the_saved_state(p):
+    def edit(op):
+        mark = len(p.box.sent)
+        p.lib.sc_clip(0, CLIP_TRACK, op, 6, 0xFF)
+        p.sim.run(300)
+        (b,) = told(p, mark, STEP, 0x0A)
+        return b[0], b[2], b[5] | b[6] << 7
+    p.lib.fc_set_handle(200, 7)
+    p.lib.fc_set_handle(KEPT, 7)                                  # nothing edited since the pattern change: one item
+    assert (edit(SAVE), edit(RELOAD)) == ((19, 6, 0), (18, 6, 0))
+    p.lib.fc_set_handle(KEPT, 200)
+    assert (edit(SAVE), edit(RELOAD)) == ((19, 6, 200), (18, 6, 200))
+    p.lib.fc_share(KEPT, 1)                                       # another pattern has that item too, by a paste
+    assert edit(RELOAD) == (18, 6, 200)
+    mark = len(p.box.sent)
+    p.lib.sc_clip(0, CLIP_TRACK, SAVE, 6, 0xFF)
+    p.lib.fc_tick()
+    assert not told(p, mark, STEP, 0x0A)                          # the new item is told first
+    p.sim.run(300)
+    assert told(p, mark, STEP, 0x0A)[0][5:7] == [300 & 127, 300 >> 7]
 
 
 def test_a_page_edit_of_a_long_track_is_not_guessed(p):

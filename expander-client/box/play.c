@@ -46,6 +46,8 @@
    the LFO adds to them. Not core_track_words: those are the smoother's targets, where a value stays until the next trig */
 #define PL_WORDS(t) ((volatile uint16_t *)(0x8000f7a8u + 84u * (uint32_t)(t)))
 #define PL_DATA(item) ((const volatile uint8_t *)(item))
+#define PL_KEPT() ((void *)((char *)core_pattern_item(0) - 85760))   /* stock's copy of the pattern in hand, which RELOAD takes
+                                                                        back: a pattern's size ahead of the 128 */
 #define PL_ARP(snd) core_store_get(STORE(sc_arp), (snd), 0)
 #define PL_ARP_SET(snd, v) core_store_set(STORE(sc_arp), (snd), 0, (v))
 STORE_FIELD(sc_arp);
@@ -72,6 +74,7 @@ static struct {
   uint8_t grid, live, kit, fill;
   int name_due;                         /* the pattern Play wants named + 1, and the ticks until it is said */
   uint8_t name_wait;
+  uint8_t edit_wait;                    /* ticks until the trig edits go on: an item was just made for one of them */
   /* the pattern change: written by stock a step before it sounds */
   int pat;                              /* the clock's last */
   volatile uint16_t from;               /* 0x100 | the pattern still sounding, 0 none under way */
@@ -378,6 +381,16 @@ int32_t pl_clip(uint32_t pre, const struct core_clip *c) {
   e[6] = 1;                             /* core tells of those that acted */
   for (k = 7; k < 11; k++) e[k] = 0;
   if (c->op == CLIP_UNDO) e[8] = c->undo == CLIP_CLEAR ? 1 : 2;
+  if (c->kind == CLIP_TRACK && c->op >= CLIP_RELOAD) {   /* Play moves the track's steps: the saved copy's item, if it has its own */
+    void *kept = PL_KEPT();
+    unsigned h = core_ext_handle(STORE_PATTERN, kept, 0);
+    if (h == pl_handle(p)) h = 0;
+    else if (h && c->op == CLIP_SAVE && core_ext_shared(STORE_PATTERN, kept)) {   /* a pasted pattern's too: not that one's steps */
+      h = core_ext_handle(STORE_PATTERN, kept, 1);
+      pl.edit_wait = 3;                 /* its SPLIT goes out before the edit names it */
+    }
+    if (h < XW_NONE14) { e[8] = pl_lo(h); e[9] = pl_hi(h); }
+  }
   pl_eh++;
   return 0;
 }
@@ -583,6 +596,7 @@ void pl_tick(void *ctrl) {
     if (!pl_say(pl_was.fill, m, 4)) return;
   }
   if (!pl_say_scale(p)) return;
+  if (pl.edit_wait && --pl.edit_wait) return;
   for (; pl_et != pl_eh; pl_et++)
     if (!pl_send(pl_eq[pl_et & 7], 11)) return;
   t = core_current_pattern();

@@ -718,3 +718,16 @@ def test_a_pattern_change_writes_no_file_and_a_reload_brings_back_the_steps_from
     for _ in range(20):
         block(s)
     assert steps(s, 14) == [0, 4]
+
+
+def test_a_track_saved_and_reloaded_on_the_rytm_has_its_steps(s):
+    """stock's copy for RELOAD has an item of its own once a step was edited after a pattern change"""
+    kept = 328                                                    # sidecar_host.c PL_KEPT: the stand-in's item
+    s.lib.fc_set_handle(kept, 9)
+    s.lib.sc_clip(0, 1, 5, SD, 0xFF)                              # CLIP_TRACK, CLIP_SAVE
+    s.sim.run(1000)
+    s.tap("T9")
+    s.sim.run(1000)
+    s.lib.sc_clip(0, 1, 4, SD, 0xFF)                              # CLIP_RELOAD
+    s.sim.run(1000)
+    assert steps(s, 14) == [0, 4]

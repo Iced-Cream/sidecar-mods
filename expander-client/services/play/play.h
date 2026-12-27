@@ -60,8 +60,11 @@ struct Pos {
 };
 // One record a call. true: the last one is done.
 bool load(seq::Pattern& p, Meta& m, Pos& at);
-bool save(const seq::Pattern& p, Meta& m, Pos& at, int but = -1);   // but: that track left alone
+bool save(const seq::Pattern& p, Meta& m, Pos& at);
 void begin(seq::Pattern& p, Meta& m, Pos& at, int index, int item);
+// Track r of another pattern item (what the Rytm keeps for RELOAD), all its records at once.
+bool get_track(seq::Track& t, int item, int r);   // false: not to be had (one of its records is locked, or they are not read yet)
+bool put_track(const seq::Track* t, int item, int r);   // t null: none. false: nothing written over a locked one, or no room
 struct Stats {
   uint32_t loads, saves, fails, locked, dropped;
 };

@@ -113,7 +113,57 @@ bool load(Pattern& p, Meta& m, Pos& at) {
   return m.ready = true;
 }
 
-bool save(const Pattern& p, Meta& m, Pos& at, int but) {
+// What page pg of a track packs to, in buf: its length, 0 none
+int pack_page(const Track& t, int pg) {
+  tmp_empty();
+  Track& d = tmp.t[0];
+  head_copy(d, t);
+  memcpy(&d.step[pg * kStepsPerPage], &t.step[pg * kStepsPerPage], kStepsPerPage * sizeof(Step));
+  int n = pack(tmp, buf, kBytes);
+  memset(&d.step[pg * kStepsPerPage], 0, kStepsPerPage * sizeof(Step));
+  track_init(d, -1);
+  if (!n) ++st.fails;
+  return n;
+}
+
+bool get_track(Track& t, int item, int r) {
+  Meta m;
+  memset(&m, 0, sizeof m);
+  m.item = item;
+  track_init(t, r);
+  for (int pg = 0; pg < kMaxPages; ++pg) {
+    int n = get(m, kTrackScope, item * 16 + r, kKey + pg);
+    if (n == -2 || m.locked) return false;
+    const Track* s = n ? track_of(tmp, r, false) : nullptr;
+    if (!s && pg == 0) return true;                          // no page 0: the track holds nothing
+    if (!s) continue;
+    if (pg == 0) head_copy(t, *s);
+    memcpy(&t.step[pg * kStepsPerPage], &s->step[pg * kStepsPerPage], kStepsPerPage * sizeof(Step));
+  }
+  return true;
+}
+
+bool put_track(const Track* t, int item, int r) {
+  Meta m;
+  bool there[kMaxPages];
+  memset(&m, 0, sizeof m);
+  m.item = item;
+  for (int pg = 0; pg < kMaxPages; ++pg) {
+    int n = get(m, kTrackScope, item * 16 + r, kKey + pg);
+    if (n == -2 || m.locked) return false;
+    there[pg] = n > 0;
+  }
+  for (int pg = 0; pg < kMaxPages; ++pg) {
+    bool want = t && (pg == 0 ? t->on || used_steps(*t) || there[0] : page_used(*t, pg));
+    uint32_t sum;
+    if (!want && !there[pg]) continue;
+    int n = want ? pack_page(*t, pg) : 0;
+    if ((want && !n) || !put(kTrackScope, item * 16 + r, kKey + pg, n, &sum)) return false;
+  }
+  return true;
+}
+
+bool save(const Pattern& p, Meta& m, Pos& at) {
   if (m.item < 0) return true;
   if (m.locked) return ++st.locked, true;
   if (at.track < 0) {
@@ -132,7 +182,6 @@ bool save(const Pattern& p, Meta& m, Pos& at, int but) {
   }
   int r = at.track;
   const Track* t = track_of(p, r);
-  if (r == but) at.page = kMaxPages;
   for (; at.page < kMaxPages; ++at.page) {                   // to the next page to write
     int pg = at.page;
     uint32_t& sum = m.page[r][pg];
@@ -140,14 +189,7 @@ bool save(const Pattern& p, Meta& m, Pos& at, int but) {
     if (!want && !sum) continue;
     int n = 0;
     if (want) {
-      tmp_empty();
-      Track& d = tmp.t[0];
-      head_copy(d, *t);
-      memcpy(&d.step[pg * kStepsPerPage], &t->step[pg * kStepsPerPage], kStepsPerPage * sizeof(Step));
-      n = pack(tmp, buf, kBytes);
-      memset(&d.step[pg * kStepsPerPage], 0, kStepsPerPage * sizeof(Step));
-      track_init(d, -1);
-      if (!n) ++st.fails;
+      n = pack_page(*t, pg);
       if (!n || sum_of(buf) == sum) continue;
     }
     if (!put(kTrackScope, m.item * 16 + r, kKey + pg, n, &sum)) return false;
