@@ -34,7 +34,6 @@
 #define PL_P_TRIG 21                    /* the same keys in the profile's codes (expander-core box/ar2/profile.toml) */
 #define PL_P_T6 5
 #define PL_P_UP 29
-#define PL_UP_TRIGS (0x3fffu & ~(1u << 8))   /* UP + T1 to T8, T10 to T14: pages (status.c, modulation.c, display.c) */
 #define PL_CODE_SONG 6                  /* 49 01 */
 #define PL_CODE_FILL 16
 #define PL_FONT_FIRST 0x20
@@ -193,10 +192,7 @@ static int32_t pp_press(unsigned code, int func) {
   }
   if (code == PL_K_UP) return pp.trigs ? pp_eat(code) : 0;
   if (code == PL_K_PAGE && func) return 0;                       /* SCALE */
-  if (pp.up && !pp.trigs) {
-    if (code == PL_K_TRIG || (code < 14 && PL_UP_TRIGS >> code & 1)) return 0;   /* the shortcuts: the core's to take */
-    if (code < 14) return pp_eat(code);                          /* a page of upstream's: never a step */
-  }
+  if (pp.up && !pp.trigs && (code == PL_K_TRIG || code < 14)) return 0;   /* the shortcuts: the core's to take */
   /* The steps' keys are said here with the page open too, not left to its key mask, which comes some time after the page:
      a trig key in between would set a trig of the Rytm's */
   if (code < 16 || code == PL_K_PAGE || code == PL_K_TRIG) return pp_own(code);

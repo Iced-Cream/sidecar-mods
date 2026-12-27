@@ -82,8 +82,8 @@ def test_library_is_told_the_selected_track(w):  # noqa: F811
 # --- the Rytm's keys that turn its pages ---------------------------------------------------------------------------------------
 
 HOME, SET, FX, SEQ, PAT, MACHINE, VOICE = 0, 1, 2, 4, 5, 7, 8
-SONG, REC, PROJECT, POOL, CHOP, MORPH = 10, 11, 14, 15, 17, 20
-ALONE = {"T1": HOME, "T2": SEQ, "T3": PAT, "T4": VOICE, "T5": FX, "T8": SET}
+SONG, REC, SCOPE, PROJECT, POOL, CHOP, MORPH = 10, 11, 12, 14, 15, 17, 20
+ALONE = {"T1": HOME, "T2": SEQ, "T3": PAT, "T4": VOICE, "T5": FX, "T8": SET, "T9": SCOPE}
 SHARED = {"T6": SONG, "T7": REC, "T12": PROJECT, "T13": POOL}
 
 

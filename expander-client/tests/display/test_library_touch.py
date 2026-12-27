@@ -10,13 +10,14 @@ import pytest
 
 import test_services
 from sim.box import Mod, ModReq
+from test_blobs_run import UNITY
 from test_runtime import CODEC, DISPLAY, DOWN, K, MOVE, UP, WANTS, lib
 
 CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-MACH, VOICE, REC, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 14, 15, 17, 18, 25
+MACH, VOICE, REC, SCOPE, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 12, 14, 15, 17, 18, 25
 TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
           ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
@@ -66,6 +67,17 @@ class Bench(test_services.Bench):
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
         return (items, [ModReq(t, [[n, 1, 1]], plays=1) for t, (n, _, _) in enumerate(TRACKS)] + [ModReq(RECORDER, [["RECORDER", 1, 1]])],
                 lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {}, [core])
+
+    @staticmethod
+    def routes(g):
+        """What clicks() puts on the box's channel 0 is on each of the RECORDER's first inputs, each quieter than the one before."""
+        if RECORDER not in g or not sum(g[RECORDER].counts):
+            return {}
+        return {10 + p: ((0, 0, 0), (1, g[RECORDER].handles(0)[0], p), UNITY * (24 - p) // 24) for p in range(12)}
+
+    def clicks(self, period, amp=0.8, ms=500):
+        self.pi.input(0, 0, period, int(amp * 2147483647))
+        self.sim.run(ms)
 
     def said(self, line, ms=100):
         """The Library's answer to a line from the mod."""
@@ -289,3 +301,48 @@ def test_home_names_the_machines_and_the_project(b):
     b.box.set_project(0x12, "TWO", count=0, why=0)
     b.sim.run(1500)
     assert b.picture() != bare
+
+
+def trace(picture):
+    """SCOPE's trace: the places on the line above its middle where it stands up, a group each."""
+    at = [x for x in range(8, 690) if picture[800 * 150 + x] >> 11 > 28]
+    return [x for k, x in enumerate(at) if not k or x - at[k - 1] > 8]
+
+
+def test_the_scope_of_the_selected_track(b):
+    b.select(4)
+    silent = b.page(SCOPE, 1000)
+    assert not trace(silent)
+    b.clicks(480)
+    page = b.picture()                                          # 85 ms a screen, a click every 10
+    assert len(trace(page)) in (8, 9) and page != silent
+    faster = b.tap(222, 445)
+    assert len(trace(faster)) in (4, 5)                         # 43 ms
+    b.clicks(960)
+    assert len(trace(b.picture())) in (2, 3)
+    b.tap(443, 445), b.tap(443, 445), b.tap(443, 445)
+    b.clicks(4800, ms=1500)                                     # 340 ms: a sweep
+    assert len(trace(b.picture())) in (3, 4)
+
+
+def test_the_scope_of_another_channel(b):
+    b.select(4), b.clicks(480)
+    b.page(SCOPE, 1000)
+    track = [p for p in b.picture()[800 * 80:800 * 310]]
+    b.tap(25, 375)                                              # MAIN's meter
+    assert b.picture()[800 * 80:800 * 310] != track
+    b.clicks(0)
+    assert not trace(b.picture())
+
+
+def test_voice_has_the_tracks_scope_and_level(b):
+    b.page(VOICE, 1500)
+    silent = word(b, 4, ANALOG, 20)
+    b.clicks(480)
+    level = [silent[800 * y + 697] != b.picture()[800 * y + 697] for y in range(225, 390)]
+    assert any(level) and b.picture()[800 * 225:800 * 390] != silent[800 * 225:800 * 390]
+    b.clicks(0, ms=3000)
+    assert b.picture() == silent
+    b.clicks(480), b.page(0, 3000)                              # neither page: RECORDER is asked no more
+    b.page(VOICE, 1500)
+    assert b.picture() != silent
