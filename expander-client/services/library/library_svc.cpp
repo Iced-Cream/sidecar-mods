@@ -324,12 +324,8 @@ struct Library {
   bool lib(txt::Out* o) {
     if (!txt::starts(line, "lib") || (line[3] && line[3] != '=')) return false;
     if (txt::same(line + 3, "=rescan")) idx.rescan(exb_now()), pre.card.changed("/shared", exb_now()), o->raw("lib: reading the card again");
-    else if (!line[3] || txt::same(line + 3, "=status")) {
-      idx.status(o);
-      if (vs.silent) vs.late_card(&o->raw("; samples: "));
-    } else {
-      o->raw("lib=status|rescan");
-    }
+    else if (!line[3] || txt::same(line + 3, "=status")) idx.status(o), vs.late_card(&o->raw("; samples: "));
+    else o->raw("lib=status|rescan");
     return true;
   }
   // The mod is on the card: its files can be read. EXB_EV_PROJECT says it, but only to who is there: a Library that starts

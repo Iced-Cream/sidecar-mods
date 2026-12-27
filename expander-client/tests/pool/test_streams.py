@@ -157,7 +157,7 @@ def test_library_counts_the_silence_a_late_card_makes(tmp_path):
         return [bytes(m[2:]).decode() for _, m in x.mod.msgs[before:] if bytes(m[:2]) == b"PA"][0]
     x.trig("sampler")
     x.w.run(5500)                                                # to its end
-    assert "silence" not in lib()
+    assert lib().endswith("; samples: 0 ms of silence from a late card")
     x.set(sta=50, tun=112)
     x.w.run(500)
     start = x.mark()
@@ -166,7 +166,7 @@ def test_library_counts_the_silence_a_late_card_makes(tmp_path):
     got = x.heard_rows(start)[1][0]
     got = got[:max(i for i, v in enumerate(got) if v) + 1]
     silent = sum(not any(got[k:k + 4]) for k in range(0, len(got), 4)) * 4   # (a zero by itself is sound)
-    said = re.search(r"; samples: the card was late, (\d+) ms of silence in all$", lib())
+    said = re.search(r"; samples: (\d+) ms of silence from a late card$", lib())
     assert silent > 4800 and abs(int(said[1]) - silent / 48) < 5, (said, silent / 48)
     x.sound()
 

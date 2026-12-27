@@ -318,7 +318,7 @@ struct Voices {
     if (w.st == kNone || w.st == kPart) want(r);   // (kPart: there was no room for the whole, perhaps there is now)
   }
   txt::Out& late_card(txt::Out* o) const {
-    return o->raw("the card was late, ").num((uint32_t)(silent / 48)).raw(" ms of silence in all");
+    return o->num((uint32_t)(silent / 48)).raw(" ms of silence from a late card");
   }
   // a voice's or the pool's; false: neither
   bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
