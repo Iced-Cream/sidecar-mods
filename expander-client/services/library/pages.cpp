@@ -16,6 +16,7 @@
 #include "project_page.h"
 #include "rec_page.h"
 #include "samp_page.h"
+#include "sedit_page.h"
 #include "slots_page.h"
 #include "status_page.h"
 #include "ui/page_keys.h"
@@ -32,7 +33,7 @@ using pages::Page;
 // In upstream's order, which LEFT and RIGHT go through. NO goes to the first
 const Page* const kPages[] = {&status_page::kSidecar, &status_page::kSystem, &rec_page::kPage, &samp_page::kSample, &samp_page::kAuto,
                               &slots_page::kPage, &lists_page::kPage, &project_page::kPage, &menu_page::kMenu, &menu_page::kKeys,
-                              &pair_page::kPage, &midi_page::kPage, &chop_page::kPage};
+                              &pair_page::kPage, &midi_page::kPage, &chop_page::kPage, &sedit_page::kPage};
 constexpr int kCount = sizeof kPages / sizeof kPages[0];
 
 // Play's and Modulation's pages, which the MENU has a row for
@@ -50,6 +51,8 @@ constexpr uint32_t kSoonest = 25000;         // between two pictures, whatever i
 box_keys::Table keys;
 uint64_t step_us;
 bool open_, func, shortcut;                  // shortcut: a key put the page up, and NO closes it
+int over;                                    // the page that one with `leaves` was opened over, -1 none
+bool over_shortcut;                          // and its `shortcut`
 bool letting_go;                             // the keys held are let go because the page goes
 bool leaving;                                // the box was asked to close it: the next time SIDECAR, unless another is asked for
 int at;                                      // the page, shown or to be when the box opens it
@@ -111,6 +114,16 @@ void go(int i, bool by_key) {
   at = i, fresh = open_;
   if (open_ && kPages[at]->opened) kPages[at]->opened();
 }
+void out() {                                  // NO's way
+  if (shortcut || at == 0) ui::remote_request(false);
+  else go(0, false);
+}
+bool back_over() {                           // to the page this one was opened over
+  const int i = over;
+  over = -1;
+  if (!kPages[at]->leaves || i < 0 || !here(i)) return false;
+  return go(i, over_shortcut), true;
+}
 void ring(int dir) {
   int i = at;
   do i = (i + dir + kCount) % kCount;
@@ -153,6 +166,7 @@ void press(int code) {
   const ui::ExtraPage& x = now_x();
   if (x.key && x.key(code)) {
     if (at != was || !open_) return;
+    if (kPages[at]->leaves && !here(at)) return back_over() ? (void)0 : out();
     if (x.key_up) held[code >> 3] |= (uint8_t)(1u << (code & 7));
     const bool arrow = code == box_keys::kUp || code == box_keys::kUp + 1;
     if (code == box_keys::kRight || code == box_keys::kRight - 1 || (arrow && x.updown && !x.key_up)) rep_code = code, rep_since = step_us, rep_next = step_us + kRepeatFirst;
@@ -162,15 +176,14 @@ void press(int code) {
   if (next || code == box_keys::kRight - 1) {
     if (!alone(x)) ring(next ? 1 : -1);
   } else if (code == box_keys::kNo) {
-    if (shortcut || at == 0) ui::remote_request(false);
-    else go(0, false);
+    if (!back_over()) out();
   }
 }
 void key(int code, bool down) {
   if (code == box_keys::kFunc) func = down;
   touched = true;
   if (code == rep_code || down) rep_code = -1;
-  if (down) return code == box_keys::kFunc ? (void)0 : press(code);
+  if (down) return press(code);
   if (held[code >> 3] >> (code & 7) & 1) {
     held[code >> 3] &= (uint8_t)~(1u << (code & 7));
     if (now_x().key_up) now_x().key_up(code);
@@ -211,6 +224,8 @@ void remote_show_page(const char* title) {
     if (!strcmp(kPlays[k].title, title)) go(0, false), touched = true, exb_tell(m, sizeof m);
   }
   if (i < 0) return;
+  if (!open_) over = -1;
+  else if (i != at && kPages[i]->leaves) over = sc_streq(now_x().title, "MENU") ? -1 : at, over_shortcut = shortcut;
   go(i, i != 0 && !(open_ && sc_streq(now_x().title, "MENU")) && !sc_streq(title, "MENU"));   // (from the MENU, NO goes to SIDECAR)
   touched = true;
   remote_request(true);
@@ -233,7 +248,7 @@ void changed() { touched = true; }
 
 void begin() {
   open_ = func = shortcut = leaving = letting_go = owed = fresh = drawn = touched = lit_on = any = false;
-  at = 0, masked = rep_code = -1, step_us = exb_now();
+  at = 0, masked = rep_code = over = -1, step_us = exb_now();
   memset(held, 0, sizeof held);
   keys.reset();
 }
@@ -248,7 +263,7 @@ bool event(const struct exb_event& e) {
       if (!e.b && open_) {                   // covered or closed: what is held is let go
         release(), leds(false);
         if (kPages[at]->left) kPages[at]->left();
-        open_ = func = false;
+        open_ = func = false, over = -1;
         if (leaving) at = 0, shortcut = leaving = false;
       }
       return true;
@@ -288,6 +303,7 @@ void step(uint64_t now) {
   else mask();
   if (!open_) return;
   repeat();
+  if (kPages[at]->leaves && kPages[at]->leaves()) back_over() ? (void)0 : out();
   const Page& p = *kPages[at];
   if (p.step) p.step(now);
   if (!open_ || &p != kPages[at]) return;    // (the next step has the other one)

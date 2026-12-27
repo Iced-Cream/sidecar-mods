@@ -214,11 +214,7 @@ bool special(int k, const char* path, int* type, int* id) {
 
 namespace ui {
 namespace {
-void no_edit() {                             // (EDIT is the last of the actions)
-  if (P.act == kEdit) P.act = kUndo;
-}
-void enc(int e, int delta, bool f) { pool_enc(e, delta, f), no_edit(); }
-const ExtraPage kPort = {"POOL", pool_shown, pool_draw, enc, pool_key, 0x0F, false, nullptr, nullptr, nullptr, false, nullptr, nullptr, true};
+const ExtraPage kPort = {"POOL", pool_shown, pool_draw, pool_enc, pool_key, 0x0F, false, nullptr, nullptr, nullptr, false, nullptr, nullptr, true};
 }  // namespace
 }  // namespace ui
 }  // namespace core

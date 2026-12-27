@@ -89,8 +89,9 @@ int inst_of(int t, int machine) {            // a track keeps the machines it pl
 }
 int machine_of(int t, int* inst) {           // -1: not one of Sidecar's
   *inst = -1;
-  const bool sure = told.track == t;         // else the voice's word, which two tracks may share
-  const uint8_t flag = sure ? told.flag : status_page::machine_of(chop_page::output_of(t));
+  uint8_t flag = told.flag;
+  const bool sure = told.track == t || status_page::machine_on(t, &flag);
+  if (!sure) flag = status_page::machine_of(chop_page::output_of(t));   // the voice's, which two tracks may share
   if (flag == kAnalog) return -1;
   const int m = status_page::code_of(flag);
   if (m == core::kMidiMachine) return m;

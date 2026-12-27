@@ -9,7 +9,9 @@
  *
  *   to Library:  'P' 'O' code                    a page, by upstream's number
  *                'P' 'O' 34 track             CHOP's slice editor, for a push of B..H on its SRC page (0.5.3's 49 01 34)
- *                'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address      services/library/status_page.h
+ *                'P' 'O' 37 track             SAMPLE EDIT with the track's sample, for a push of B on the SRC page of DSP SAMPLE,
+ *                                             SAMPLER and WAVETABLE
+ *                'P' 'T' m1..m8, fx1, post1, fx2, post2, n5 address, t1..t12      services/library/status_page.h
  *
  * All of this runs in the UI task.
  */
@@ -20,8 +22,9 @@
 #define ST_CODE_PROJECT 12
 #define ST_CODE_POOL 13
 #define ST_CODE_CHOP 34
+#define ST_CODE_SEDIT 37                /* 0.5.3's push of B on DSP SAMPLE, SAMPLER and WAVETABLE */
 #define ST_VOICES (TRK_VOICES)
-#define ST_N (2 + ST_VOICES + 2 * SFX_SLOTS + 5)
+#define ST_N (2 + ST_VOICES + 2 * SFX_SLOTS + 5 + XR_TRACKS)
 #define ST_MIDI 0x01                    /* the machines without a flag of their own */
 #define ST_SAMPLER 0x21
 
@@ -65,7 +68,8 @@ static void st_page(uint8_t code) {
 #define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_open }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
                      ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
 
-/* CHOP's editor: a push of B..H on the SRC page of a track that has it. A keeps stock's push (its list, SRC's rows), and with a
+/* CHOP's editor: a push of B..H on the SRC page of a track that has it; SAMPLE EDIT: of B on a track whose sample or table it
+   can take. A keeps stock's push (its list, SRC's rows), and with a
    trig or a scene's or performance's pad held a push is stock's too (it clears the knob's lock there); a pad that only plays its
    track holds nothing back, as on 0.5.3. ev_knob_key, after sl_push: a scene's side comes first */
 int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, uint32_t held);
@@ -73,7 +77,7 @@ int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, u
   static uint8_t pushed;                /* these presses were ours: their repeats and releases are too */
   unsigned bit = 1u << (knob & 7);
   uint8_t m[4] = { 'P', 'O', ST_CODE_CHOP, 0 };
-  int t = core_current_track();
+  int t = core_current_track(), mach;
   (void)view; (void)key;
   if (!(flags & KEY_PRESS) || (flags & KEY_REPEAT)) {
     int mine = (pushed & bit) != 0;
@@ -82,7 +86,12 @@ int st_push(void *view, int32_t id, int32_t knob, int32_t key, uint32_t flags, u
   }
   pushed &= (uint8_t)~bit;
   if (held || knob < 1 || knob > 7 || t < 0 || t >= XR_TRACKS) return 0;
-  if (sm_machine(sm_sound(t)) != SM_CHOP || id != SM_SRC_IDS(SM_CHOP)[knob]) return 0;
+  mach = sm_machine(sm_sound(t));
+  if (mach != SM_CHOP) {
+    if (knob != 1 || (!sm_slot(mach) && mach != SC_SLOT(SC_WAVETABLE))) return 0;
+    m[2] = ST_CODE_SEDIT;
+  }
+  if (id != SM_SRC_IDS(mach)[knob]) return 0;
   m[3] = (uint8_t)t;
   if (!usr_send(m, 4)) return 0;        /* no Library: stock's, the knob's name */
   pushed |= (uint8_t)bit;
@@ -111,7 +120,7 @@ static void st_say(int again) {
   m[0] = 'P'; m[1] = 'T';
   for (k = 0; k < ST_VOICES; k++) m[2 + k] = PL_NONE;
   for (t = XR_TRACKS - 1; t >= 0; t--)  /* of two tracks on a voice the first with a machine of Sidecar's */
-    if ((k = st_machine(t)) != PL_NONE) m[2 + trk_voice[t]] = (uint8_t)k;
+    if ((m[ST_N - XR_TRACKS + t] = st_machine(t)) != PL_NONE) m[2 + trk_voice[t]] = m[ST_N - XR_TRACKS + t];
   for (k = 0; k < SFX_SLOTS; k++) {
     m[n++] = (uint8_t)(kit ? sfx_kit_type(kit, k) & 0x7f : 0);
     m[n++] = kit && SFX_GET(sfx_field[k][F_ROUT], kit) ? 1 : 0;

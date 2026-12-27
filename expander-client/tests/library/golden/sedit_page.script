@@ -1,0 +1,91 @@
+# What test_sedit_page.py and sedit_page_oracle.cpp both do on SAMPLE EDIT, with the files test_sedit.py makes. BD plays DSP
+# SAMPLE with `dsps ROW`. After every line but `show` the editor is let finish. A message stays 2 s
+pool=smp:set:A001:/Samples/hit.wav
+pool=smp:set:A002:/Samples/saw.wav
+pool=smp:set:A005:/Samples/silent.wav
+dsps 1
+open 0
+wait 2500
+show from-track
+down FUNC
+show func
+up FUNC
+turn 0 5
+show turn-start
+wait 2500
+show start
+turn 1 -9
+show turn-end
+turn 2 1
+show turn-zoom
+turn 2 1
+turn 2 1
+wait 2500
+show zoomed
+turn 3 -3
+show turn-view
+down FUNC
+turn 3 -1
+turn 0 1
+up FUNC
+wait 2500
+show transient
+down FUNC
+turn 0 1
+turn 0 1
+show no-transient
+up FUNC
+wait 2500
+turn 2 -3
+turn 2 -3
+turn 2 -3
+turn 4 2
+show turn-func
+press DOWN
+turn 4 -9
+press YES
+wait 2500
+show cropped
+turn 4 6
+press YES
+press YES
+press YES
+wait 2500
+show loud
+press NO
+wait 2500
+press NO
+show ask-discard
+press NO
+show kept
+down FUNC
+press YES
+up FUNC
+show save
+turn 0 1
+show save-pick
+turn 0 1
+turn 1 1
+show save-table
+press NO
+wait 2500
+show edited
+press NO
+press YES
+row 5
+wait 2500
+show silent
+turn 4 -9
+turn 4 1
+press YES
+show silent-normalise
+wait 2500
+down FUNC
+press YES
+up FUNC
+show save-pool
+turn 0 1
+press YES
+wait 2500
+show no-table
+press NO
