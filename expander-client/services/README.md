@@ -621,7 +621,7 @@ kit that uses them asks for the build that has them (D1 e).
 |---|---|---|
 | INSERT | one a track with an insert (D1 g) | slots A and B, SIDECHAIN, POST EQ, upstream's soft limiter; mono, or stereo with OUT ST |
 | INSERT AMP | instead, where a slot is AMP | the same with AMP |
-| INSERT BUS | bus B3's chain | stereo, with the send TYPEs (CHORUS .. HALO) and their MIX, no AMP, no limiter |
+| INSERT BUS | bus B3's chain | stereo, with the send TYPEs (CHORUS .. HALO) and their MIX, no AMP; LIMIT is upstream's, by the pair it returns to |
 | SEND FX | one a send FX slot | the nine send FX, ROUTE, BASE / WIDTH, and the return's own insert slots and sidechain (bus B1 / B2) |
 | SEND FX INS | instead, where the return has a send TYPE | the same with the send TYPEs on those slots |
 | MASTER | the master FX | four slots, two sidechains, POST EQ, LEV, bypass, PRE moved onto POST, SRC MIX (the stems), the limiter |
@@ -640,12 +640,12 @@ Ports and parameters are listed at the head of each source. The pieces that matt
 - **Send FX on PRE** stay in phase: SEND FX adds no delay and keeps the polarity, as 0.5.3.
 - **Latency**: 0, but MASTER's limiter delays POST by its 48 frames while the chain or SRC MIX is in (the header says 48).
   Upstream's master also waits 96 frames for another core; that is gone.
-- **Limits**: each SEND FX limits its own return, where upstream limits the two together. The PRE and POST limits after the
+- **Limits**: each SEND FX and bus 3 limits its own return, where upstream limits those on a pair together. The PRE and POST limits after the
   mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
 - **All Sound Off** is the one-byte message `01`.
 - **User send FX** (TYPE 64 to 67): the plugin is an instance of its own; its return comes in by SEND FX's inputs USER L and R and
   takes the TYPE fade, the return's chain, BASE, WIDTH, ROUTE and the limit (`../tests/refs/check_user_fx.py`).
-- Not here: the voices' sends (the box return's parameters).
+- **The sends**: a track's into FX1 and FX2 are levels of the box return, a voice's into buses 1 to 3 are TRACK OUT's.
 
 `make test` checks them against upstream 0.5.3 (`../tests/refs/README.md`):
 
@@ -689,6 +689,7 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 | out 1, 2 | PRE L, PRE R | OUT = PRE: to the box return's PRE pair, which trims and limits the sum |
 | out 4, 5 | POST L, POST R | OUT = POST: the same signal, to its POST pair |
 | out 3 | FEED | on PRE and POST: to the box return's STEM input of this track, in the place of the Rytm's silent stem. The half sum x LEV |
+| out 6..8 | BUS 1..3 | to the insert buses, whatever OUT and LEV are: as upstream's `voice_sends`, from the voice after its chain |
 
 | parameter | default | value | plays |
 |---|---|---|---|
@@ -697,6 +698,7 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 | 2 WID | 8192 | 0..127 x 128 | 0 mono, 64 as rendered, 127 twice the side |
 | 3 OUT | 0 | 0..4 | which outputs play: 0 all, 1 TRK, 2 PRE, 3 POST, 4 none |
 | 4 HIT | 0 | 0, 1 | 1, last in a PARAM: a note starts with the values in it |
+| 5..7 BUS 1..3 | 0 | 0..127 | the voice's levels into the insert buses, squared as upstream's |
 
 - **OUT is a parameter** (version 2): route the outputs a track may come to once, and a change crossfades over 5 ms in here (upstream:
   8 ms). So it needs no answer of the runtime's and can go ahead of a note. FEED holds from PRE to POST. The machine's and
@@ -719,8 +721,8 @@ between its chain and the Rytm: the voice gain, LEV, PAN and WID, and the limit 
 `make test` checks it against 0.5.3: WP0.1's 13 renders that hold a track output (sums of up to eight voices; the check adds the
 tracks up and applies the box return's trim and limit) and 9 new ones, 22 of 22 within upstream's rounding (2 steps of 32768
 for one track; half a step a track, times its gain, for the sums). EXB 3 KB, image 64 KB, instance under 1 KB, latency 0.
-`check_trackout.py` checks OUT and HIT, which upstream has nothing for.
-`stress()` runs the limiter's knee on every sample with the matrix gliding and OUT under way: 1.5 times the costliest candidate, whose
+`check_trackout.py` checks OUT and HIT, which upstream has nothing for, and the levels into the buses and bus 3's limit against upstream's formulas.
+`stress()` runs the limiter's knee on every sample with the matrix gliding, OUT under way and all three buses open: 2.3 times the costliest candidate, whose
 sound seldom reaches the knee.
 
 ## Coupling: where upstream's shared state went
@@ -763,12 +765,12 @@ offsets, the messages, the record keys and where each target is are at the top o
   steps between two whole values play there too, where 0.5.3 rounds them. The sequencer's and arpeggiator's settings are
   kept in a kit and move nothing, as in 0.5.3, which names them as targets and never writes them (left so until the port matches 0.5.3, decided
   2026-12-21). The service would move them if the Play service declared them as parameters of its control instance
-  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none. The sends
-  (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of expander-core's BOX RETURN and gains, no parameters of this mod's.
+  (track x 16 + 0..7 and + 8..12, value x 128; request 12); it declares none.
+- **The sends**: S1..S12 are the levels of expander-core's BOX RETURN (version 3, a level a track), which it opens to every mod (decided 2026-12-27): this
+  service finds it by name with `exb_open` and moves it with `exb_mod_scale`. X1..X8 are the voices' levels into buses 1 to 3, parameters of each
+  track's TRACK OUT. Those are kept with the kit's effects (record 0x23, version 3 once one is not 0) and set by H SEND on the INSERT page.
 - **The effects** (`effects.h`): FX1 and FX2's P2..P5, a user plugin's in their place too; the send FX's return chains (B1, B2); the
-  voices' inserts (I1..I8, each on its tracks' chains), bus 3's (B3), the master's (M1, M2) and MFX. Those of the send FX
-  the voices' inserts (requests 34..45) and the master (47) are heard now. Bus 3's chain is moved as soon as the client asks for it (46, set
-  aside in `common/requests.h`), which it does not yet. TGT leaves out what the box does not have at the time. Their services count in whole steps, so what moves
+  voices' inserts (I1..I8, each on its tracks' chains), bus 3's (B3), the master's (M1, M2) and MFX. TGT leaves out what the box does not have at the time. Their services count in whole steps, so what moves
   them is rounded as 0.5.3 rounds it. The box has BASE and WIDTH for a return's two filters where B1:E1 and B1:E2 are the filters themselves, so SEND FX
   takes those two movements as parameters of their own (31 and 32, 127 nothing).
 - **The Rytm's own sound** (RT1..RT12, RFX), its scene and its PERF macros go to the client mod as 0.5.3's messages
@@ -798,11 +800,10 @@ offsets, the messages, the record keys and where each target is are at the top o
   shown, made a few chains a step, and the lines of their keys: `ins=`, `mfx=` and `out=Vn:`. OUT, LEV, PAN and WID are the Rytm's
   kit's, so such a line is told to the client mod (`'I' 'V'`), and the page shows what the voice's TRACK OUT has; TRK for a voice on no machine of
   Sidecar's. The meters are asked of TRACK OUT and MASTER with each view (`'K' 'P'`, `common/meters.h`), which measure only for half a
-  second after they were asked. The sends show 0, as on the Rytm's INSERT page, until the voices' levels into the buses play something.
-  HPF past LPF on buses 1 and 2 is not kept: their kit fields are BASE and WIDTH.
+  second after they were asked. HPF past LPF on buses 1 and 2 is not kept: their kit fields are BASE and WIDTH.
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
-  its first frame. An effect's knob under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
+  its first frame. An effect's knob or a send under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
 - **An LFO set to TRIG** starts again with its voice's note, whoever sent it: the runtime tells the service of each trig
   (`exb_trigs`, decided 2026-12-21). It does so at its next step after the note, about a millisecond, as 0.5.3. The FX
   LFOs start again with a note of any track: for the Rytm's own machines the client mod sends it (message `N`), while this service says
@@ -814,12 +815,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
 - **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
   MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
-- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices and their OUT, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`); and an effect's parameters
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices, their OUT and levels, the tracks' sends, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`); and an effect's parameters
   go by number.
 - **The INSERT and MASTER pages** (`ins_page.cpp`, `mfx_page.cpp`: upstream's `page_ins.cpp` and `page_mfx.cpp`, unedited, over `shim/fx/`). UP + FX
   opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
-  SIDECHAIN. They differ from 0.5.3 in this: H SEND reads `-`, because the voices' levels into the buses play nothing here yet; so bus 3, which has
-  no other input, says that nothing sends to it; HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages.
+  SIDECHAIN. They differ from 0.5.3 in this: HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages.
   MASTER opens from the MENU: 0.5.3 has it only among the pages one turns through.
 - **AMP's captures** (`captures.h`, `nam_file.h`) are the `.namb` and `.nam` files in the card's `Expander/shared/NAM`, in 0.5.3 `/NAM`; ones already there
   have to be moved by hand. 48 kHz and NAM A2-Lite only, as in 0.5.3, whose texts MODL has: LOADING, NO NAM, NOTLITE, BADFILE, NOT 48K. The folder is
@@ -829,7 +829,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 26 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 27 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
 what the XY, MORPH, INSERTS and MASTER pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes, and AMP plays the captures of the card (`test_captures.py`).

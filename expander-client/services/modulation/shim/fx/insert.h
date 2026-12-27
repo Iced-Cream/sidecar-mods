@@ -55,9 +55,9 @@ void sc_mon_off_all();
 bool sc_status(int c, char* why, int cap);
 bool any_on();
 
-// The voices' levels into the buses: no service has them yet (../../ins_page.cpp shows none)
-inline int send_knob(int, int) { return 0; }
-inline void set_send(int, int, int) {}
+// Voice v's level into bus b
+int send_knob(int v, int b);
+void set_send(int v, int b, int x);
 
 }  // namespace ins
 }  // namespace core

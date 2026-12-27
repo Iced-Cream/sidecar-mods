@@ -26,6 +26,8 @@ uint8_t g_knob[kChains][kSlots][kParams];
 uint8_t g_eq[kChains][kEqParams];
 uint8_t g_mode[kChains], g_src[kChains], g_scp[kChains][sc::kParams], g_mon[kChains];
 uint8_t g_pair[master::kSlots];
+uint8_t g_send[kVoices][kBuses];               // the voices' levels into the buses
+static_assert(sizeof g_send == chains::kSendBytes, "the record's");
 char g_file[kChains][kSlots][captures::kNameMax];   // an AMP slot's capture, "" not known: MODL says which
 struct Filter { uint8_t base, width; bool turned; } g_filter[kFiltered];
 bool g_edited, g_changed;
@@ -277,6 +279,10 @@ bool sc_mon(int c) { return valid(c) && g_mon[c]; }
 void sc_mon_off_all() {
   for (int c = 0; c < kChains; ++c) g_changed |= g_mon[c] != 0, g_mon[c] = 0;
 }
+int send_knob(int v, int b) { return v >= 0 && v < kVoices && b >= 0 && b < kBuses ? g_send[v][b] : 0; }
+void set_send(int v, int b, int x) {
+  if (v >= 0 && v < kVoices && b >= 0 && b < kBuses) g_send[v][b] = u7(x), changed();
+}
 bool any_on() {
   for (int c = 0; c < kChains; ++c)
     if (chains::on(c)) return true;
@@ -359,6 +365,7 @@ void set(int c, int j, int v) {
     else if (j == 8) ins::set_route3(v);
     return;
   }
+  if (c == kLevels) return ins::set_send(j / ins::kBuses, j % ins::kBuses, v);
   if (!valid(c) || j >= kKnobs) return;
   const int s = j / 6, k = j % 6;
   if (j == kMonAt) ins::set_sc_mon(c, v != 0);
@@ -375,6 +382,7 @@ void clear() {
   memset(&ins::control, 0, sizeof ins::control), memset(&master::control, 0, sizeof master::control);
   memset(g_knob, 0, sizeof g_knob), memset(g_mode, 0, sizeof g_mode), memset(g_src, 0, sizeof g_src);
   memset(g_file, 0, sizeof g_file), memset(g_scp, 0, sizeof g_scp), memset(g_mon, 0, sizeof g_mon), memset(g_pair, 0, sizeof g_pair);
+  memset(g_send, 0, sizeof g_send);
   for (auto& e : g_eq)
     for (int k = 0; k < ins::kEqParams; ++k) e[k] = ins::kEqFlat(k);
   master::control.lev = master::kLevUnity, master::control.trim = master::kTrimDef;
@@ -389,10 +397,14 @@ int put(uint8_t* rec) {
   for (int c = 0; c < kChains; ++c)
     for (int j = 0; j < kMonAt; ++j) *p++ = filtered(c, j - kEqAt) && j >= kEqAt ? 0 : (uint8_t)knob(c, j);
   for (int j = 0; j < kGlobals; ++j) *p++ = (uint8_t)knob(kGlobal, j);
+  bool sends = false;                           // (a kit without one is still read by a build from before them)
+  for (const auto& v : g_send)
+    for (uint8_t x : v) sends |= x != 0;
+  if (sends) rec[0] = 3, memcpy(p, g_send, sizeof g_send), p += sizeof g_send;
   name_captures();
   for (int k = 0; k < 2 * kChains; ++k)
     if (const char* f = g_file[k >> 1][k & 1]; has_amp(k >> 1) && *f) {
-      rec[0] = kFxVersion, *p++ = (uint8_t)k;
+      rec[0] = sends ? 3 : 2, *p++ = (uint8_t)k;
       do *p++ = (uint8_t)*f;
       while (*f++);
     }
@@ -406,6 +418,8 @@ bool take(const uint8_t* rec, int n) {
     for (int j = 0; j < kMonAt; ++j, ++p)
       if (!(j >= kEqAt && filtered(c, j - kEqAt))) set(c, j, *p);   // (a TYPE and a MODE come before their knobs)
   for (int j = 0; j < kGlobals; ++j) set(kGlobal, j, *p++);
+  if (rec[0] > 2 && n >= kFxBytes + kSendBytes)
+    for (int k = 0; k < kSendBytes; ++k) ins::set_send(k / ins::kBuses, k % ins::kBuses, *p++);
   for (const uint8_t* end = rec + n; rec[0] > 1 && p + 1 < end;) {
     const int k = *p++;
     int m = 0;

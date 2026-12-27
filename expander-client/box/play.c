@@ -14,7 +14,8 @@
  *   - trigs, pads and releases of Play's tracks, from the audio interrupt (pl_trig).
  *
  * From Play, taken as they come in (pl_msg_now): the tracks it plays and their pins (2E), their silence (46), locks of
- * the Rytm's own sound words (62) and MIDI OUT (4F). The rest at the next pass (pl_msg).
+ * the Rytm's own sound words (62) and MIDI OUT (4F). The rest at the next pass (pl_msg), a played chord for the step it was
+ * recorded on (28) among them.
  *
  * Its pages, with their keys and LEDs, are play_pages.c.
  *
@@ -24,6 +25,8 @@
 #include <analog-rytm-mk2/ui.h>
 #include <analog-rytm-mk2/load.h>
 #include <analog-rytm-mk2/keys.h>
+#include <analog-rytm-mk2/lock.h>
+#include <analog-rytm-mk2/track.h>
 #include <std1.h>
 
 #define PL_REQ 12
@@ -34,6 +37,7 @@
 #define SC_VOICES 0x66
 #define PL_FILL_KEY 0xb2                /* FILL (0026's K_FILL, measured) */
 #define PL_BLOCK 32                     /* frames */
+#define PL_CHORD_BLOCKS 1500            /* a chord comes within a second of its last pad, as upstream */
 
 /* Stock's own, RAM and tables of OS 1.74 (0026's addresses of 1.73 through re/os/1.74.toml) */
 #ifndef SC_HOST
@@ -169,11 +173,23 @@ static int pl_trig(int t, const struct xr_trig *g) {
   return XR_TRIG_TAKEN;
 }
 
+/* A chord on the pads while the Rytm records live. Stock records one note a step, the last pad's; Play makes a chord of them
+   all and sends it (28), and pl_chord writes it into that step. */
+static struct { volatile uint8_t have, step, pat; volatile uint32_t at; } pl_rec[12];
+
 /* ev_live_rec: a track Play sequences records in Play, and stock writes nothing */
 int32_t pl_live_rec(int32_t track, int32_t note, int32_t vel, int32_t step);
 int32_t pl_live_rec(int32_t track, int32_t note, int32_t vel, int32_t step) {
-  (void)note; (void)vel; (void)step;
-  return hot.on && track >= 0 && track < 12 && (pl.mask >> track & 1);
+  int p;
+  (void)note; (void)vel;
+  if (track < 0 || track > 11) return 0;
+  if (hot.on && (pl.mask >> track & 1)) return 1;
+  p = core_current_pattern();
+  pl_rec[track].step = (uint8_t)(step < 0 ? 0 : step > 63 ? 63 : step);   /* stock's own clamp */
+  pl_rec[track].pat = (uint8_t)p;
+  pl_rec[track].at = core_block;
+  pl_rec[track].have = p >= 0;
+  return 0;
 }
 
 /* --- the Rytm's own words (62) ---------------------------------------------------------------------------------------
@@ -651,6 +667,46 @@ static int pl_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
     return 0;
   }
 }
+/* A played chord into the step its last pad was recorded on (upstream 0026's pc_apply): <track> <root> <CHD> <INV> <SPR> <VOI>.
+   The step's note becomes the root, and its locks of the sample words 21..24 the chord. Velocity, micro timing and length stay
+   as stock recorded them. All four locks fit in the pattern's lock rows or nothing is written. Play is told how it went:
+   0 written, 1 no step recorded in the last second, 2 no room, 3 not recording or no chord on this machine. */
+#define PL_CHORD_LEV 46                 /* stock's record of the last of them, LEV: a lock of it takes one row */
+#define PL_CHORD_WORD 21                /* a lock's code is its word's number */
+static int pl_chord_write(const uint8_t *b, uint8_t *step) {
+  struct core_track_edit e;
+  void *pat = core_current_pattern_item();
+  const uint8_t *snd;
+  int t = b[0], m, k, s, room, need = 0, has[4];
+  if (t > 11 || !pl.live) return 3;
+  snd = pat ? core_pattern_sound(pat, t) : 0;
+  m = snd ? snd[SC_LIVE_MACHINE] : -1;
+  if (m != SC_SLOT(SC_FM) && m != SC_SLOT(SC_GRANULAR) && m != SC_SLOT(SC_MSAMP)) return 3;
+  if (!pl_rec[t].have || core_block - pl_rec[t].at > PL_CHORD_BLOCKS || pl_rec[t].pat != core_current_pattern()) return 1;
+  *step = pl_rec[t].step;
+  room = core_lock_room(t, PL_CHORD_LEV, 0);   /* less LEV's row, if the track has none yet */
+  if (room <= -1000 || core_track_edit(t, &e)) return 3;
+  for (k = 0; k < 4; k++) {
+    const uint8_t *w = e.locks + 2 * (PL_CHORD_WORD + k);
+    for (s = has[k] = 0; s < 64 && !has[k]; s++) has[k] = !(w[88 * s] & 0x80);
+    if (!has[k]) { e.locks[0x1600 + PL_CHORD_WORD + k] = 0; need++; }   /* whole values: a row each, not stock's two for STA and END */
+  }
+  if (!has[3]) room++;
+  if (need > room) { core_track_edit_done(&e, 0); return 2; }
+  e.data[0x80 + *step] = b[1];
+  for (k = 0; k < 4; k++) {
+    uint8_t *w = e.locks + 88 * *step + 2 * (PL_CHORD_WORD + k);
+    w[0] = b[2 + k];
+    w[1] = 0;
+  }
+  return core_track_edit_done(&e, 1) ? 1 : 0;           /* -1: another pattern since */
+}
+static void pl_chord(const uint8_t *b) {
+  uint8_t m[5] = { 0x28, 2, b[0], PL_NONE, 0 };
+  m[4] = (uint8_t)pl_chord_write(b, &m[3]);
+  pl_send(m, 5);
+}
+
 static int pl_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[48];
   int n, k;
@@ -663,6 +719,9 @@ static int pl_msg(uint16_t inst, const uint8_t *packed, int len) {
       void *pat = core_current_pattern_item(), *snd = pat ? core_pattern_sound(pat, b[2]) : 0;
       if (snd) PL_ARP_SET(snd, (unsigned)(b[3] | b[4] << 7) & 0x3ff);
     }
+    break;
+  case 0x28:
+    if (n >= 8) pl_chord(b + 2);
     break;
   case 0x61:                            /* a pattern with edits has no item */
     if (n >= 3 && b[2] < 128 && !pl.name_due) { pl.name_due = b[2] + 1; pl.name_wait = 0; }
