@@ -44,7 +44,16 @@ static uint8_t *sc_out_at(void *kit, unsigned field, int voice) {
       for (v = 0; v < 8; v++) { sc_outs[k][trk_lev][v] = 100; sc_outs[k][trk_pan][v] = sc_outs[k][trk_wid][v] = 64; }
   return &sc_outs[at < SC_KITS ? (int)at : sc_ui][field & 0xff][voice];
 }
-#define TRK_GET(field, kit, v) ((unsigned)*sc_out_at((kit), (field), (v)))
+/* BOX RETURN gone from one moment to the next, as the audio interrupt sees it when the runtime takes it back */
+#include "ar2/xr.h"
+static int sc_return_gone;
+static uint16_t sc_return(void) { return sc_return_gone ? XW_NONE14 : xr_return(); }
+#define xr_return sc_return
+static unsigned sc_out_reads;
+#define TRK_GET(field, kit, v) (sc_out_reads++, (unsigned)*sc_out_at((kit), (field), (v)))
+/* a kit's record: another one whenever the kit gets other contents, as the core's copy at a write */
+static unsigned sc_out_handle[SC_KITS], sc_out_next;
+#define TRK_HANDLE(kit) sc_out_handle[(char *)(kit) - sc_kits]
 #define TRK_SET(field, kit, v, x) ((void)(*sc_out_at((kit), (field), (v)) = (uint8_t)(x)))
 static int sc_edits;
 void core_project_edited(void) { sc_edits++; }
@@ -661,8 +670,14 @@ int sc_rec_page(void) { return rec_page.in ? xb_page_on_top(&rec_page) ? 2 : 1 :
 
 /* --- trackout.c ----------------------------------------------------------------------------------------------------- */
 int sc_out(int f, int voice) { return *sc_out_at(0, (unsigned)f, voice); }
-void sc_out_set(int f, int voice, int v) { *sc_out_at(0, (unsigned)f, voice) = (uint8_t)v; }
-void sc_out_kit(int kit, int f, int voice, int v) { *sc_out_at(&sc_kits[kit], (unsigned)f, voice) = (uint8_t)v; }
+void sc_out_set(int f, int voice, int v) { *sc_out_at(0, (unsigned)f, voice) = (uint8_t)v; sc_out_handle[sc_ui] = ++sc_out_next; }
+void sc_out_kit(int kit, int f, int voice, int v) { *sc_out_at(&sc_kits[kit], (unsigned)f, voice) = (uint8_t)v; sc_out_handle[kit] = ++sc_out_next; }
+/* inside its record, with nobody told: what a project's load leaves where a handle comes to mean another record */
+void sc_out_inside(int kit, int f, int voice, int v) { *sc_out_at(&sc_kits[kit], (unsigned)f, voice) = (uint8_t)v; }
+/* a bundle's 32 values of a kit, taken as Library's message has them */
+void sc_out_carry(int kit, uint8_t *v, int set) { trk_carry(&sc_kits[kit], v, set); }
+unsigned sc_out_nreads(void) { return sc_out_reads; }
+void sc_return_goes(int gone) { sc_return_gone = gone; }
 void sc_ui_kit(int kit) { sc_ui = kit; }
 int sc_edited(void) { return sc_edits; }
 int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint16_t)trk[t].member : what == 2 ? trk[t].group : trk[t].out; }

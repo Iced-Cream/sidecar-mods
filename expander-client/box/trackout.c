@@ -63,6 +63,7 @@ static int trk_value(void *kit, int voice, int f) {
 #define TRK_AUDIO_KIT() (*(const volatile int32_t *)0x800067b8)   /* the kit the audio side plays */
 #define TRK_KIT(k) core_kit_item(k)
 #define TRK_HEARD(kit) ((kit) == TRK_KIT(TRK_AUDIO_KIT()))
+#define TRK_HANDLE(kit) core_ext_handle(STORE_KIT, (kit), 0)      /* the kit's record of these fields */
 #endif
 #define TRK_KITS 128
 #ifndef SC_HOST
@@ -87,9 +88,15 @@ static struct {
   uint8_t shut, late;                                   /* the track left Sidecar's machines, or is silent; the kit was new at the last block too */
   int16_t kit;                                          /* the kit whose values it has, -1 none yet */
   uint16_t sent[TRK_NVALUES];
+  volatile uint8_t news;                                /* a value may have changed inside its record: read them again */
+  volatile uint8_t check;                               /* its turn to be read without news: a look does, a note does not */
+  uint8_t ret;                                          /* BOX RETURN was there when they were read */
+  int16_t knows;                                        /* `sent` is what this kit holds, TRK_UNKNOWN for not so ... */
+  uint16_t handle;                                      /* ... while its record is this one (trk_current) */
   struct { uint16_t first; uint8_t n, st; } told[SC_NMACH];   /* the machine instances that know OUT ST; n 0: free */
   uint8_t told_at;
-} trk[XR_TRACKS] = { [0 ... XR_TRACKS - 1] = { .inst = XW_NONE14 } };   /* 0 is an instance: another's */
+#define TRK_UNKNOWN (-2)
+} trk[XR_TRACKS] = { [0 ... XR_TRACKS - 1] = { .inst = XW_NONE14, .knows = TRK_UNKNOWN } };   /* 0 is an instance: another's */
 
 static struct xl_part trk_part[XR_TRACKS] = {
   { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 }, { SC_ITEMS_TRACK_OUT, 1, 1 },
@@ -205,21 +212,40 @@ static int trk_stereo(int t, uint16_t first, uint8_t n, uint8_t st) {
   trk[t].told[k].first = first; trk[t].told[k].n = n; trk[t].told[k].st = st;
   return 1;
 }
+/* 1: the service has trk[t].kit's values, without reading them, which costs a hit's block 4 % of its time. The core shares
+   records and copies one before a write to it, so whatever gives a kit other contents (LOAD, RELOAD KIT, a paste, an undo, a
+   SysEx kit) gives it another record in the same moment, ahead of ev_kit's tick; this mod's own writes set `news`; and a
+   project's load, where a handle comes to mean another record, has trk_loads. Nothing locks or modulates these fields. */
+#define TRK_LOADS 40                                    /* 2 s of ticks past the last item handed over (sc_adopt) */
+static volatile uint8_t trk_loads;                      /* ticks for which a load may still be under way */
+static int trk_current(int t, void *kit) {
+  return trk[t].knows == trk[t].kit && !(trk[t].news | trk[t].due | trk[t].shut | trk_loads) &&
+         trk[t].ret == (xr_return() != XW_NONE14) && TRK_HANDLE(kit) == trk[t].handle;
+}
 /* The values of trk[t].kit, when the service has others. 0: a send was refused. */
 static int trk_send(int t, int hit) {
   uint16_t w[TRK_NPARAM], inst = trk[t].inst;
   void *kit = trk[t].kit >= 0 ? TRK_KIT(trk[t].kit) : 0;
   int v = trk_voice[t], k, change = trk[t].due;
+  if (kit && inst != XW_NONE14 && (hit || !trk[t].check) && trk_current(t, kit)) return 1;
+  trk[t].news = trk[t].check = 0;
+  trk[t].knows = TRK_UNKNOWN;                           /* until they are sent */
   trk[t].out = (uint8_t)(xr_return() == XW_NONE14 || inst == XW_NONE14 ? OUT_TRK : trk_value(kit, v, TRK_OUT));
   if (inst == XW_NONE14) return 1;
   for (k = 0; k < TRK_V_OUT; k++) w[k] = (uint16_t)(trk_value(kit, v, TRK_LEV + k) << 7);
   w[TRK_V_OUT] = (uint16_t)(1 + trk[t].out);
   w[TRK_NVALUES] = 1;
   for (k = 0; k < TRK_NVALUES; k++) change |= w[k] != trk[t].sent[k];
-  if (!change) return 1;
-  if (!trk_param(inst, 0, hit ? TRK_NPARAM : TRK_NVALUES, w)) return 0;
-  for (k = 0; k < TRK_NVALUES; k++) trk[t].sent[k] = w[k];
-  trk[t].due = 0;
+  if (change) {
+    if (!trk_param(inst, 0, hit ? TRK_NPARAM : TRK_NVALUES, w)) return 0;
+    for (k = 0; k < TRK_NVALUES; k++) trk[t].sent[k] = w[k];
+    trk[t].due = 0;
+  }
+  if (kit) {
+    trk[t].handle = (uint16_t)TRK_HANDLE(kit);
+    trk[t].ret = xr_return() != XW_NONE14;
+    trk[t].knows = trk[t].kit;
+  }
   return 1;
 }
 /* No port plays, until trk_adopt opens it with every value. 0: the send was refused. */
@@ -483,6 +509,7 @@ static void trk_enc(int32_t e, int32_t delta, int32_t func) {
   core_project_edited();
   for (t = 0; t < XR_TRACKS; t++)
     if (trk_voice[t] == voice) {
+      trk[t].news = 1;
       if (TRK_HEARD(kit)) trk[t].adopt = 1;     /* a knob turned is heard, first note or not */
       trk_track(t);
     }
@@ -498,6 +525,7 @@ static void trk_carry(void *kit, uint8_t *v, int set) {
   }
   if (!set) return;
   xb_page_redraw(&trk_page);
+  for (t = 0; t < XR_TRACKS; t++) trk[t].news = 1;
   for (t = 0; TRK_HEARD(kit) && t < XR_TRACKS; t++) {
     trk[t].adopt = 1;
     trk_track(t);
@@ -547,7 +575,9 @@ void trk_tick(void *ctrl) {
     for (k = 0; k < TRK_FIELDS; k++) now = now << 7 | (uint32_t)trk_value(core_current_kit_item(), trk_voice[trk_pg.track], k);
     if (now != trk_pg.shown) { trk_pg.shown = now; xb_page_redraw(&trk_page); }
   }
+  if (trk_loads) trk_loads--;
   if (!sc_decl.on) return;
+  trk[trk_scan % XR_TRACKS].check = 1;                  /* and every track in turn, should a write ever be missed */
   trk_look_through();
   for (t = 0; t < XR_TRACKS; t++) trk_track(t);
   ins_room(trk_has);

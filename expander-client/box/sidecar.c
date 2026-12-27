@@ -584,6 +584,7 @@ void sc_adopt(unsigned scope, void *live, const unsigned char *src, unsigned id)
   uint8_t *snd = (uint8_t *)live;
   uint16_t w[8];
   int k;
+  trk_loads = TRK_LOADS;
   if (!live) return;
   if (scope == STORE_KIT) {
     sfx_adopt_kit(live, src, id);
