@@ -215,7 +215,7 @@ class Sound(Bench):
     def others(self):
         def blob(name, file, version):
             return K.BLOB, name, (BUILD / f"{file}.exb").read_bytes(), version
-        return ([item("sine"), blob("TRACK OUT", "trackout", 2), blob("MASTER", "master", 1)],
+        return ([item("sine"), blob("TRACK OUT", "trackout", 3), blob("MASTER", "master", 1)],
                 [ModReq(1, [[NAME["sine"], 1, 1]]), ModReq(19, [["TRACK OUT", 1, 1]]), ModReq(47, [["MASTER", 1, 1]])], None, [])
 
     @staticmethod
