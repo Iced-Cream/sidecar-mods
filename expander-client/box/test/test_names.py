@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Which of core's records belong to which pattern and kit (box/names.c), as Library asks for them when a project bundle is
 written or read. The stand-in core's handles are 1000 + 200 + a pattern's number, 1000 + 1 + a kit's, once one was made."""
-from test_client import NONE14, w  # noqa: F401
+import ctypes
+
+from test_client import NONE14, on, w  # noqa: F401
+from test_sendfx import BASE, WID
 from test_users import lib
 
 PATTERNS, KITS = 0, 1
@@ -60,3 +63,62 @@ def test_a_question_does_not_outlive_the_link(w):
     w.pi.restart()
     w.sim.run(20_000)
     assert w.lib.sc_library() != NONE14 and said(w, since) == []
+
+
+# ---- 'I' 'K': the kit's own part of 0.5.3's INSERT settings
+OUT, LEV, PAN, TWID = range(4)
+RYTM = [0, 3, 1, 4, 6, 5, 7, 2]                                   # BD BT SD LT CH/OH MT/HT CY/CB RS/CP, V1..V8 as upstream has them, in the Rytm's order
+
+
+def kit_said(w, since=0):
+    return [(d[2], list(d[3:])) for m in w.box.sent[since:] if m.name == "MSG" and m.inst == w.lib.sc_library() and (d := bytes(m.data))[:2] == b"IK"]
+
+
+def kit_ask(w, kit, *values, run=300):
+    since = len(w.box.sent)
+    lib(w, *b"IK", kit, *values, run=run)
+    return kit_said(w, since)
+
+
+def test_a_kits_own_values_go_out_in_upstreams_order(w):
+    for v in range(8):
+        for f, x in ((OUT, v % 3), (LEV, 100 + v), (PAN, 10 + v), (TWID, 120 - v)):
+            w.lib.sc_out_kit(77, f, RYTM[v], x)
+    for f, x in ((BASE, 11), (WID, 90), (8 + BASE, 0), (8 + WID, 127)):
+        w.lib.sc_field_set(f, x)
+    edits = w.lib.sc_edited()
+    assert kit_ask(w, 77) == [(77, [x for v in range(8) for x in (v % 3, 100 + v, 10 + v, 120 - v)] + [11, 90, 0, 127])]
+    assert w.lib.sc_edited() == edits                              # asking changes nothing
+
+
+def test_a_bundles_values_go_into_the_kit_and_no_other(w):
+    before = kit_ask(w, 76)
+    values = [x for v in range(8) for x in ((v + 1) % 3, 20 + v, 30 + v, 40 + v)] + [5, 100, 6, 101]
+    edits = w.lib.sc_edited()
+    assert kit_ask(w, 77, *values) == [(77, values)] == kit_ask(w, 77)
+    assert w.lib.sc_edited() > edits                               # the project has something to save
+    assert [w.lib.sc_field(f) for f in (BASE, WID, 8 + BASE, 8 + WID)] == [5, 100, 6, 101]
+    assert [x[:32] for _, x in kit_ask(w, 76)] == [x[:32] for _, x in before]
+    assert kit_ask(w, 77, 3, *values[1:]) == [(77, [0] + values[1:])]   # an OUT there is not: TRK
+
+
+def test_the_kit_that_plays_is_heard_with_a_bundles_values(w):
+    on(w, 0, 0)
+    kit = ctypes.c_int.in_dll(w.lib, "fc_audio_kit").value
+    values = [2, 33, 64, 64] + [0, 100, 64, 64] * 7 + [0, 127] * 2
+    since = len(w.box.sent)
+    assert kit_ask(w, kit, *values) == [(kit, values)]
+    w.sim.run(300)
+    heard = [list(m.value) for m in w.box.sent[since:] if m.name == "PARAM" and m.inst == w.lib.sc_trk(0, 0)]
+    assert heard[-1] == [33 << 7, 64 << 7, 64 << 7, 1 + 2]         # TRACK OUT's LEV PAN WID, and POST
+
+
+def test_a_kits_values_that_are_no_message_or_have_no_link(w):
+    since = len(w.box.sent)
+    lib(w, *b"IK", 1, *range(35))
+    assert kit_said(w, since) == []
+    lib(w, *b"IK", 1, run=20)
+    since = len(w.box.sent)
+    w.pi.restart()
+    w.sim.run(20_000)
+    assert w.lib.sc_library() != NONE14 and kit_said(w, since) == []
