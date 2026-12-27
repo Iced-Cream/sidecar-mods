@@ -92,6 +92,19 @@ def test_a_level_gone_keeps_its_way_for_the_glide(m):  # noqa: F811
     assert ways(m) == out(m, 2)
 
 
+def test_master_leaves_only_once_bus_3_plays_straight_out(m):  # noqa: F811
+    on(m, 0, 0)
+    need(m, {0: [2]}, [B3, M1], flags=POST)
+    assert not out(m, 0).items() <= ways(m).items()               # into MASTER
+    need(m, {0: [2]}, [B3], flags=POST, ms=0)
+    mark = len(m.box.sent)
+    m.sim.run(33_000)
+    sent = [(x.name, x.req if x.name == "RELEASE" else x.route) for x in m.box.sent[mark:] if x.name in ("RELEASE", "ROUTE")]
+    at = sent.index(("RELEASE", 47))
+    assert {("ROUTE", OUT), ("ROUTE", OUT + 1)} <= set(sent[:at])
+    assert out(m, 0).items() <= ways(m).items() and bus3(m, 0).items() <= ways(m).items()
+
+
 def test_bus_3_stays_half_a_minute_after_the_last_kit_with_one(m):  # noqa: F811
     on(m, 0, 0)
     need(m, {0: [2]}, [B3])

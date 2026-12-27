@@ -519,17 +519,27 @@ static void trk_shown(int32_t on) {
  * pads, pad modes, TRK, FUNC and the transport stay stock's. Bits are the Rytm profile's codes. */
 #define TRK_K(c) (1u << ((c) & 31))
 #define TRK_KEY_YES 31
+#define TRK_KEY_NO 32
 #define TRK_CODE_INSERT 35                              /* services/common/page_codes.h */
-static const uint32_t trk_keys[4] = {
+static uint32_t trk_keys[4] = {
   TRK_K(16) | 0x3Fu << 21 | TRK_K(27) | TRK_K(28) | TRK_K(29) | TRK_K(30) | TRK_K(31),   /* FX, TRIG..LFO, the arrows, YES */
   0xFFu << (36 - 32) | TRK_K(46) | TRK_K(47) | TRK_K(49),   /* PUSH A..H, SONG, CHAIN, PAGE */
   TRK_K(64) | TRK_K(65) | TRK_K(68) | TRK_K(69),            /* GLOBAL, QPER, SAMPLER, PLAYMODE (without FUNC: stock's) */
 };
 static void md_shortcut(uint8_t code);                  /* modulation.c */
-static void trk_key(uint32_t code, uint32_t down) {     /* YES: the INSERT page, as in 0.5.3 */
-  if (code == TRK_KEY_YES && down) md_shortcut(TRK_CODE_INSERT);
+static int md_there(void);
+/* YES: the INSERT page, as in 0.5.3. NO too where that page opened this one: the core's navigation did not, and closes only its own */
+static void trk_key(uint32_t code, uint32_t down) {
+  if (!down || (code != TRK_KEY_YES && code != TRK_KEY_NO)) return;
+  if (code == TRK_KEY_NO && !md_there()) xb_page_close(&trk_page);   /* no INSERT page to go back to */
+  else md_shortcut(TRK_CODE_INSERT);
 }
-static struct xb_page trk_page = { .draw = trk_draw, .key = trk_key, .enc = trk_enc, .shown = trk_shown, .keys = trk_keys, .encs = 0xff };
+static void trk_closed(void) { trk_keys[1] &= ~TRK_K(TRK_KEY_NO); }
+static struct xb_page trk_page = { .draw = trk_draw, .key = trk_key, .enc = trk_enc, .shown = trk_shown, .closed = trk_closed, .keys = trk_keys, .encs = 0xff };
+static void trk_page_from_insert(void) {                /* the INSERT page's YES (inserts.c) */
+  trk_keys[1] |= TRK_K(TRK_KEY_NO);
+  xb_page_open(&trk_page);
+}
 
 /* sidecar.c's page and shortcut lists point here. Keys are the Rytm profile's codes (expander-core box/ar2/profile.toml). */
 #define TRK_KEY_UP 29

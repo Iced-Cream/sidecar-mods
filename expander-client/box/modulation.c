@@ -149,6 +149,7 @@ static void md_ask(uint8_t code) {
   uint8_t m[3] = { 'P', 'O', code };
   md_send(m, 3);
 }
+static int md_there(void) { return md.inst != XW_NONE14; }
 static int dsp_page(uint8_t code);
 static void md_shortcut(uint8_t code) {                 /* MORPH: on the touchscreen too, as 0.5.3's */
   if (code == MD_CODE_MORPH) dsp_page(code);

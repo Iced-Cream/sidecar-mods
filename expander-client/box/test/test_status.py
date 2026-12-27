@@ -5,6 +5,7 @@ import pytest
 
 from test_client import NONE14, SLOTS, on, w  # noqa: F401
 from test_midi import MIDI
+from test_modulation import says, to_modulation
 from test_pages import GRID, ON_TOP, OUT, STACK, STOCK, pi, tap
 from test_play import p as play_answers  # noqa: F401
 from test_play import told, tracks
@@ -14,6 +15,7 @@ from test_sendfx import put as put_fx
 from test_users import lib
 
 CHOP, GRANULAR = 10, 8
+INSERT = 35                                                  # services/common/page_codes.h
 PRESS, REPEAT, RELEASE = 1, 9, 0x10
 NONE = 0x7F
 PLAITS, DSPS_AT, SAMPLER_AT, WAVETABLE = 0, 6, 7, 5                      # items.toml's order
@@ -136,6 +138,28 @@ def test_a_shortcuts_page_has_none_of_sidecars_under_it(play_answers, under, ove
         asked(w, PAGES[over][1](w), 0)
     else:
         tap(w, "NO")
+    w.sim.run(100)
+    assert w.lib.xb_screen_state() == 0
+
+
+def test_no_goes_back_from_insert_out_to_the_insert_page_that_opened_it(play_answers):  # noqa: F811
+    w = play_answers  # noqa: F811
+    w.sim.run(4000)
+    asked(w, w.lib.sc_md())                                       # the INSERT page
+    says(w, *b"IO")                                               # its YES
+    w.sim.run(100)
+    assert w.lib.sc_page_top() == 1 and w.lib.sc_md_page() != ON_TOP
+    mark = len(w.box.sent)
+    tap(w, "NO")
+    assert to_modulation(w, b"PO", mark) == [[INSERT]]
+    asked(w, w.lib.sc_md())
+    assert w.lib.sc_md_page() == ON_TOP and not w.lib.sc_page_top()
+    asked(w, w.lib.sc_md(), 0)
+    assert w.lib.xb_screen_state() == 0
+    tap(w, "UP", "AMP")                                           # opened by its shortcut NO closes it, as before
+    w.sim.run(100)
+    assert w.lib.sc_page_top()
+    tap(w, "NO")
     w.sim.run(100)
     assert w.lib.xb_screen_state() == 0
 

@@ -243,7 +243,7 @@ static int ins_msg(const uint8_t *b, int n) {
   } else if (b[1] == 'V' && n >= 5 && b[3] < TRK_FIELDS && b[4] < (b[3] == TRK_OUT ? OUT_COUNT : 128) && kit) {
     for (k = 0; k < XR_TRACKS && ins_voice(k) != b[2]; k++) {}
     if (k < XR_TRACKS && trk_value(kit, trk_voice[k], b[3]) != b[4]) trk_set(kit, trk_voice[k], b[3], b[4]);
-  } else if (b[1] == 'O') xb_page_open(&trk_page);
+  } else if (b[1] == 'O') trk_page_from_insert();
   return 1;
 }
 /* From md_tick, its instance there */
