@@ -35,3 +35,6 @@ $(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(TEXTS_PORT) $(TEXTS_OBJ) $(B)/
 # and its sample editor (test_sedit.py):  ... build/sedit_oracle
 $(B)/sedit_oracle: $(POOLS_TESTS)sedit_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and its SAMPLE EDIT page's (test_sedit_page.py):  ... build/sedit_page_oracle
+$(B)/sedit_page_oracle: $(POOLS_TESTS)sedit_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

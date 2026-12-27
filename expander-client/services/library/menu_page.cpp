@@ -16,7 +16,7 @@ bool begins(const char* s, const char* with) { return !strncmp(s, with, strlen(w
 // Upstream's rows that name a page or a list the port does not have yet. As one comes, its row goes from here
 bool missing(const sc_combo_t& c) {
   static const char* const kIds[] = {"srclist", "arp", "gen", "poly"};
-  static const char* const kKeys[] = {"SRC: PUSH B", "LIST:", "FILE:", "SEDIT:"};
+  static const char* const kKeys[] = {"LIST:", "FILE:"};
   for (const char* i : kIds)
     if (sc_streq(c.id, i)) return true;
   for (const char* k : kKeys)
@@ -26,17 +26,17 @@ bool missing(const sc_combo_t& c) {
 const sc_keymap_t* port_keymap() { return &keymap; }
 }  // namespace
 
-// Upstream's file, with the port's table of keys. CORE_POLY: with a row for FILL
+// Upstream's file, with the port's table of keys. CORE_POLY: with a row for FILL; CORE_MSAMP: for SAMPLE EDIT
 #define CORE_POLY 1
+#define CORE_MSAMP 1
 #define sc_keymap port_keymap
 #include "../../upstream/core/ui/page_menu.cpp"
 #undef sc_keymap
 
 namespace core {
 namespace ui {
-// (their rows are not in the MENU: extra_for_box)
+// (its row is not in the MENU: extra_for_box)
 void poly_page_open(int, bool) {}
-void sedit_page_open(int, int) {}
 }  // namespace ui
 }  // namespace core
 

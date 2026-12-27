@@ -3,7 +3,8 @@
 answer and every file they wrote compared with upstream's (golden/sedit.txt, sedit_oracle.cpp); and what is the port's own: a
 card that is late, a place taken meanwhile, another project, a Library without the memory. Live play: ../pool/test_sedit.py.
 
-    python3 test_sedit.py <sedit_oracle>      writes golden/sedit.txt again"""
+    python3 test_sedit.py <sedit_oracle>      writes golden/sedit.txt again
+    python3 test_sedit.py <sedit_oracle> <sedit_page_oracle>      ... and golden/sedit_page.txt (test_sedit_page.py)"""
 import hashlib
 import os
 import shutil
@@ -61,6 +62,13 @@ if __name__ == "__main__":
         samples(card), (card / ".rytm").mkdir()
         got = subprocess.run([sys.argv[1], d], input="\n".join(SCRIPT) + "\n", capture_output=True, text=True, check=True).stdout
         (GOLDEN / "sedit.txt").write_text("\n".join([ln for ln in got.splitlines() if ln.startswith(("sedit", "pool:"))] + written(card)) + "\n")
+    pages = ""
+    for script in sorted(GOLDEN.glob("sedit_page*.script")) if sys.argv[2:] else []:
+        with tempfile.TemporaryDirectory() as d:
+            samples(Path(d)), (Path(d) / ".rytm").mkdir()
+            pages += subprocess.run([sys.argv[2], d], input=script.read_text(), capture_output=True, text=True, check=True).stdout
+    if pages:
+        (GOLDEN / "sedit_page.txt").write_text(pages)
     sys.exit()
 
 os.environ["PLAT_HOST_MEMORY"] = "256"                            # MB: the longest edit there may be, beside the pool

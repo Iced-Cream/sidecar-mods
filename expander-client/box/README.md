@@ -162,7 +162,7 @@ and mutes.
 ## Library's pages (`status.c`)
 
 Library draws them (`services/README.md`, "The pages"); this mod opens them and tells Library what it can't know: each voice's
-machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/status_page.h`).
+and each track's machine, the send FX and the Expander's address (`'P' 'T'`, `services/library/status_page.h`).
 
 | Keys | Page |
 | --- | --- |
@@ -487,7 +487,8 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   its track changes nothing: the push opens the editor, as on 0.5.3. The voice is told SRC before its first trig too (`smp_src` in
   `samples.c`), so the editor has the sample on a track that has not played yet. Library draws it, and with it goes everything the
   editor does, RESAMPLE's question too (`services/README.md`, "CHOP's slice editor"). Without Library the push shows stock's knob name.
-  RSET, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
+- **SAMPLE EDIT** opens in the same way with a push of B on the SRC page of a DSP SAMPLE, SAMPLER or WAVETABLE track (`'P' 'O' 37`).
+- **CHOP's RSET**, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
 - The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes

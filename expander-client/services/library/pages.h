@@ -18,6 +18,8 @@
 //
 // MODULATION's pages are shown by this code too, with a table of its own (../modulation/mod_pages.h).
 //
+// SAMPLE EDIT closes itself and goes back to where it was opened from: Page::leaves.
+//
 // A new page: its ExtraPage and a Page of its own file, and a line in pages.cpp's kPages. The pages' state is in the blob's
 // globals: both services are loaded once a box and have one instance.
 #pragma once
@@ -36,6 +38,8 @@ struct Page {
   void (*opened)();                          // it shows now, and did not
   void (*left)();                            // and no longer
   void (*step)(uint64_t now);                // each step while it shows, after the events
+  bool (*leaves)();                          // asked each step while it shows. true: it closes. A page that has this goes back to
+                                             // the one it was opened over, also at NO and when a key left it with nothing to show
 };
 
 void begin();                                // the instance's first step

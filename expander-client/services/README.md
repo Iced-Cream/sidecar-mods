@@ -545,6 +545,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | MENU | the port's |
 | CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
+| SAMPLE EDIT (`sedit_page.h`) | a push of B on the SRC page of DSP SAMPLE, SAMPLER or WAVETABLE; POOL's EDIT; MENU | upstream's `page_sedit.cpp`, unchanged |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
 **The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
@@ -583,7 +584,10 @@ Rytm's, whose screen covers the page until it closes.
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
 - **SYSTEM** has the runtime's figures of the last second (`exb_board`): the cores' load, the underruns, and OB OK while the box's sound
   runs. It has no card test's verdict, and says USB for a network over the computer's cable.
-- **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
+- **SAMPLE EDIT** gives the same pictures as 0.5.3's for the same keys and turns, pixel by pixel (`../tests/library/test_sedit_page.py`). It goes back to
+  the page it was opened over (`pages::Page::leaves`): POOL, SIDECAR from the MENU, else the Rytm's own screen. On a WAVETABLE track whose table is
+  built in it asks for a sample in POOL first. The editor behind it is the touchscreen's too, so both show the same edit.
+- **POOL differs from 0.5.3**: the
   browser of REPLACE shows what the card's index has, so a folder's files come once the card has been read.
 - **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
   goes into that project. Its size is that of the files its lists name. There are no USB sticks, and

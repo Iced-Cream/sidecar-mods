@@ -20,6 +20,8 @@ constexpr uint32_t kSay = 2 + kVoices + 2 * kFx + 5;
 
 struct Told {
   uint8_t machine[kVoices];
+  uint8_t track[req::kTracks];
+  bool tracks;                               // it said those too
   struct Fx {
     uint8_t type, post;
   } fx[kFx];
@@ -142,6 +144,8 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   const uint8_t* a = d + 2 + kVoices + 2 * kFx;
   now_.ip = 0, pages::changed();
   for (int k = 0; k < 5; ++k) now_.ip |= (uint32_t)(a[k] & 127) << (7 * k);
+  now_.tracks = n >= kSay + req::kTracks;
+  if (now_.tracks) memcpy(now_.track, d + kSay, req::kTracks);
   return true;
 }
 struct exb_board board() {
@@ -152,6 +156,10 @@ struct exb_board board() {
   return b;
 }
 uint8_t machine_of(int voice) { return now_.machine[voice & 7]; }
+bool machine_on(int track, uint8_t* flag) {
+  if (now_.tracks) *flag = now_.track[track];
+  return now_.tracks;
+}
 int code_of(uint8_t flag) { return flag == kMidi ? kMidiMachine : flag == kSampler ? kSmplMachine : flag; }
 void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp UiStatus
   static const uint8_t kOutput[kVoices] = {0, 3, 1, 4, 6, 5, 7, 2};   // of its voices BD BT SD LT CH/OH MT/HT CY/CB RS/CP

@@ -1,0 +1,18 @@
+# As sedit_page.script, on a BD that plays WAVETABLE
+pool=smp:set:A001:/Samples/hit.wav
+pool=wt:set:A007:/Samples/saw.wav
+wave 7
+open 0
+wait 2500
+show from-table
+down FUNC
+press YES
+up FUNC
+show make
+turn 1 1
+show make-128
+press YES
+show made
+wait 3000
+open 5
+show refused

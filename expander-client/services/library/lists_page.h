@@ -3,7 +3,7 @@
 // unchanged) over the project's lists (pools.h), and the browser REPLACE opens (upstream's core/lib/srclib.cpp).
 //
 // The browser's folders and files come from the card's index (index.h), a bite of it a step: no folder is read from the card.
-// Upstream's EDIT, a row in SAMPLE EDIT, is left out until the port has that page.
+// EDIT opens a row's sample in SAMPLE EDIT (sedit_page.h).
 #pragma once
 #include "instruments.h"
 #include "pages.h"

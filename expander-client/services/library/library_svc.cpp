@@ -55,6 +55,7 @@
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
+//     'P' 'O' 37 track             SAMPLE EDIT with that track's sample: sedit_page.h
 //   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
 //   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
@@ -158,6 +159,7 @@
 #include "samp_page.h"
 #include "sampler.h"
 #include "sedit_live.h"
+#include "sedit_page.h"
 #include "slices.h"
 #include "slots_page.h"
 #include "status_page.h"
@@ -219,7 +221,7 @@ struct Library {
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (n >= 3 && d[0] == dpy::kLine && d[1] == 1 && who != kFromMod) return touched(d + 2, n - 2);
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
-    if (touch::msg(who, d, n) || chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (touch::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')

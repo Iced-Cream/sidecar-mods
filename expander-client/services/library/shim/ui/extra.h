@@ -94,6 +94,11 @@ constexpr int kDrawChop = 0;
 struct LiveKey { uint32_t get(uint32_t id, uint32_t live, uint32_t now); };
 const char* src_value_name(const Page& p, int param, const Source& s);
 
+// SAMPLE EDIT (../../sedit_page.cpp). True once, when a table made for a voice has closed the editor
+extern const ExtraPage kSeditPage;
+bool sedit_page_leaves();
+void pool_page_pick_sample();            // POOL, to pick a sample to make a table of (../../lists_page.cpp)
+
 // The sampler's pages (../../samp_page.cpp): a source's level, in kSampPage's file
 extern const ExtraPage kSampPage, kAutoPage;
 int tap_channel_of_voice(int vi);        // a Sidecar voice's, by upstream's number of it
