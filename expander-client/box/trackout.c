@@ -64,6 +64,7 @@ static int trk_value(void *kit, int voice, int f) {
 #define TRK_KIT(k) core_kit_item(k)
 #define TRK_HEARD(kit) ((kit) == TRK_KIT(TRK_AUDIO_KIT()))
 #define TRK_HANDLE(kit) core_ext_handle(STORE_KIT, (kit), 0)      /* the kit's record of these fields */
+#define MD_TRIG(t) (((const volatile int32_t *)0x8000e508u)[t] == 1)   /* track t trigs this block (expander-core's XR_TRIG) */
 #endif
 #define TRK_KITS 128
 #ifndef SC_HOST
@@ -284,10 +285,16 @@ static int trk_hit(int t, int on, uint16_t first, uint8_t n) {
 }
 
 /* ev_param_block, before the voices' engines: what is not a hit's. At most one track is looked at a block. */
+#define TRK_PUT_OFF 8                                   /* blocks, 5 ms */
+static int trk_any_trig(void) {
+  int t, any = 0;
+  for (t = 0; t < XR_TRACKS; t++) any |= MD_TRIG(t);
+  return any;
+}
 #define TRK_STOPPED 1500                                /* a second of blocks */
 void trk_block(uint32_t pre);
 __attribute__((noinline)) void trk_block(uint32_t pre) {
-  static uint8_t at;
+  static uint8_t at, put_off;
   static uint32_t since;
   int32_t kit = TRK_AUDIO_KIT();
   int k, t, settled, rest = 1;
@@ -313,6 +320,9 @@ __attribute__((noinline)) void trk_block(uint32_t pre) {
       rest = 0;
       continue;
     }
+    /* a look that is not a new kit's can wait for a block without a trig, which has the voices' starts to do */
+    if (!fresh && !trk[t].adopt && !trk[t].due && put_off < TRK_PUT_OFF && trk_any_trig()) { put_off++; at = (uint8_t)t; return; }
+    put_off = 0;
     trk[t].look = 0;
     m = trk[t].member;
     if (!trk_adopt(t, 0, (uint16_t)m, (uint8_t)(m >> 16))) trk[t].look = 1;

@@ -40,7 +40,6 @@
 #define MD_QP_POS (*(const volatile uint32_t *)0x42f9210cu)     /* 0..255, never cleared; 0 until the panel first sends */
 #define MD_QP_STAMP (*(const volatile uint32_t *)0x42f92110u)   /* its last message's time */
 #define MD_QP_MUTED (*(const volatile uint32_t *)0x8000ed74u)   /* the kit's, copied each block */
-#define MD_TRIG(t) (((const volatile int32_t *)0x8000e508u)[t] == 1)   /* track t trigs this block (expander-core's XR_TRIG) */
 #endif
 extern struct xb_decl sc_decl;
 static struct xl_req sc_reqs[];

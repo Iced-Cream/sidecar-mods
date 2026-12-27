@@ -291,9 +291,10 @@ def test_a_note_knows_when_box_return_went_and_came_back(two):
         assert out_of(w, mark, stage) == [("PARAM", 0, values(out, 100, 10) + [1])]
 
 
-def test_a_note_leaves_a_track_whose_turn_it_is_to_a_look(two):
+def test_a_look_waits_for_a_block_without_a_trig_and_a_note_leaves_it(two):
     w = two
     settle(w)
+    trigs = (ctypes.c_int32 * 12).in_dll(w.lib, "fc_trig_state")
     for _ in range(40):
         w.lib.trk_block(1)
     for _ in range(12):
@@ -301,11 +302,30 @@ def test_a_note_leaves_a_track_whose_turn_it_is_to_a_look(two):
     reads = w.lib.sc_out_nreads()
     w.lib.fc_copy_kit(0, 0)
     w.lib.fc_audio_machine(0, SLOTS[0])
-    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)
+    trigs[3] = 1
+    w.lib.trk_block(1)                                            # a trig's block
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)              # and a note
     assert w.lib.sc_out_nreads() == reads
+    trigs[3] = 0
     for _ in range(12):
         w.lib.trk_block(1)
     assert w.lib.sc_out_nreads() > reads                          # the next blocks do it
+
+
+def test_a_trig_in_every_block_does_not_hold_a_look_for_ever(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    trigs = (ctypes.c_int32 * 12).in_dll(w.lib, "fc_trig_state")
+    mark = len(w.box.sent)
+    w.lib.sc_out_inside(0, LEV, 0, 77)
+    trigs[3] = 1
+    for _ in range(12):
+        w.lib.trk_tick(None)
+        for _ in range(130):
+            w.lib.trk_block(1)
+    trigs[3] = 0
+    assert out_of(w, mark, stage) == [("PARAM", 0, values(PRE, 77, 10))]
 
 
 def test_there_and_back_between_two_kits_reads_each(two):
