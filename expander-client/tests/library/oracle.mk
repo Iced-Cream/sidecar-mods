@@ -27,3 +27,6 @@ TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o se
 $(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(wildcard $(SERVICES)/library/kit_texts.*) $(TEXTS_OBJ) $(B)/libengines.a
 	$(CXX) -std=c++17 -O1 -g -fsanitize=address -I$(SERVICES)/common -I. -c -o $(B)/kit_texts.o $(SERVICES)/library/kit_texts.cpp
 	$(CXX) $(CXXFLAGS) -w -fsanitize=address -o $@ $< $(B)/kit_texts.o $(TEXTS_OBJ) $(B)/libengines.a
+# and its sample editor (test_sedit.py):  ... build/sedit_oracle
+$(B)/sedit_oracle: $(POOLS_TESTS)sedit_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

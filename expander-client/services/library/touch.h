@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/library/touch.h - the touchscreen's pages that show what LIBRARY has: the machine lists and POOL, PRESETS, CHOP, REC,
+// services/library/touch.h - the touchscreen's pages that show what LIBRARY has: the machine lists and POOL, PRESETS, CHOP, SAMPLE EDIT, REC,
 // LOOP, PROJECT, VOICE, SCOPE and STATUS, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
 // After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle,voice,scope}_pi.cpp.
 //
@@ -17,7 +17,7 @@
 // What a view does not have, because no control service can know it: GRANULAR's outline, its grains and a live source's ring,
 // WAVETABLE's place in its table as its envelope and LFOs move it (the knob's is shown), the keys that sound on a MULTISAMPLE. A
 // take's meters are the box's channels while none is made, and all its sources while one is.
-// The port has no SAMPLE EDIT and no looper: LOOP says so, and their lines do nothing.
+// The port has no looper: LOOP says so, and its lines do nothing.
 #pragma once
 #include "instruments.h"
 #include "pools.h"
@@ -46,6 +46,7 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n);   // Wants, and the select
 // A line of Display's: false: it is done, or nobody's here. true: the Library's, to be run as it is now: CHOP's have upstream's
 // voice, 0..7, where slices.h has a track
 bool line(char* l, uint32_t cap);
+int selected_track();                        // on the Rytm, -1 not known
 void refused(const char* line, const char* why);   // it was not done: for the page that shows it
 bool done(const struct exb_event& e);        // EXB_EV_DONE: false: not its job
 void step(uint64_t now, bool playing);
@@ -75,6 +76,9 @@ namespace touch_voice {
 void begin(const touch::Parts& p);
 void select(int track);
 void word(const uint8_t* d, uint32_t n);     // 'P' 'K', from its track on
+int machine_at(int inst);                    // upstream's number (machines.h) of the machine a voice is, -1 a plugin
+int inst_of(int track, int machine);         // the instance that plays it there, -1
+int machine_of(int track, int* inst);        // what the track plays now, -1 none of Sidecar's
 bool fill(sidecar_voice_view_t* v);          // a part of it; true: it is whole
 bool line(const char* line);                 // "vparam=T:K:V[:0]", "voicepick=T": false: another
 void fm_panel(const uint8_t* patch, sidecar_voice_view_t* v);   // fm_panel.cpp: a packed DX7 voice, null none

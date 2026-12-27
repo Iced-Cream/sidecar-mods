@@ -471,6 +471,29 @@ normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORD
   file is another (CHANGED), and instruments, wavetables and slice maps made from it are read again. An edited slice map stays,
   cut to the new length. The row in the list says CHANGED, as in 0.5.3.
 
+**The sample editor** (`sedit_live.h`, `sedit_engine.cpp`, `sedit_io.cpp`; upstream's `core/samp/sedit.cpp`, unchanged but for the size of its
+pieces): one sample or table at a time, opened from a track or a row, edited in memory with one undo, and saved as a new file with a row of
+its own, `kick-ed1.wav`. The original is never written. MAKE WT makes a table for WAVETABLE of the region.
+
+| Words | |
+|---|---|
+| `sedit=open:track:T`, `open:code:C`, `open:wt:T`, `open:wtv:V`, `open:file:PATH`, `close` | what a track plays, a row of SAMPLES, a WAVETABLE track's (or voice's) table A, a file |
+| `sedit=start:F`, `end:F`, `region:A:B`, `nudge:S:N[:c]`, `jump:E:N`, `zoom:L`, `pan:N[:c]`, `window:A:B` | the region and what of the sample shows |
+| `sedit=fn:NAME`, `apply[:NAME]`, `undo` | CROP, NORMALISE, TRIM, FADE IN, FADE OUT, REVERSE, GAIN +3, GAIN -3 |
+| `sedit=save`, `save:use`, `makewt`, `wtn:N`, `wtvoice:V`, `preview` | `use`: the track plays the new row |
+
+- **As 0.5.3's to the bit**: each edit, each file and each answer of a script of 50 lines (`../tests/library/test_sedit.py`), and 84 tables
+  (`make check-make`).
+- **The edit is heard before it is saved.** DSP SAMPLE and SAMPLER play the row that is open from the edit, out of LIBRARY's own memory
+  (`exb_pool_also`, expander-runtime PR 138), from the next trig on. A note goes on with what it began with. As in 0.5.3 there are two copies that take
+  turns, so the editor is busy if a note still has the other one. GRANULAR and CHOP play the file, as there.
+- **The memory** is part of the service's sample block, 101 MB of it for 87 s of stereo, the longest there may be. The block is granted whole or not
+  at all, with the memory for the wavetables and the bundles: without room for it the editor says NO RAM, and card tables and bundles are off too.
+- **Which track a voice is**: CH and OH, MT and HT, CY and CB, RS and CP share a voice in 0.5.3's numbers. The editor goes by the track it was opened
+  from, then the one selected on the Rytm, then the first with such a machine.
+- **Step times** on a PC with 87 s of stereo: 5 to 20 us a piece; the service begins no other piece in a step after 25 us. Times three, that is 85 us
+  at most for a Pi 4. Not measured on a Pi.
+
 **The auto sampler** (`autosamp.h`, `loopfind.h`; upstream's `core/samp/autosamp.cpp`): notes played on a source, recorded, and made into an
 instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, which gets a row of the INSTRUMENTS list.
 

@@ -30,7 +30,7 @@ CORE=(
   md/md.h md/md.cpp
   engines/stream_voice.h
   simd.h
-  wavetable/tables.h wavetable/tables.cpp wavetable/wav_read.h
+  wavetable/tables.h wavetable/tables.cpp wavetable/wav_read.h wavetable/wt_make.h wavetable/wt_make.cpp
   seq/seq.h seq/clock.cpp seq/music.cpp seq/pattern.cpp seq/rng.h seq/xcmd.cpp
   seq/lockfill.h seq/lockfill.cpp seq/filltargets.h seq/filltargets.cpp lib/srclib.h seq/patwrite.h seq/patwrite.cpp seq/rytm_dump.h seq/rytm_dump.cpp
   arp/arp.h arp/arp.cpp poly.h inst_alloc.h inst_alloc.cpp
@@ -39,7 +39,7 @@ CORE=(
   mod/target.h
   presets/md5.h
   rec/rec_names.h rec/rec_names.cpp rec/rec_wav.h
-  samp/dsp.h samp/dsp.cpp samp/sampler.h samp/autosamp.h
+  samp/dsp.h samp/dsp.cpp samp/sampler.h samp/autosamp.h samp/sedit.h samp/sedit.cpp samp/sedit_dsp.h samp/sedit_dsp.cpp
   bundle/json.h bundle/json.cpp lib/sha256.h lib/sha256.cpp
   chop/slicemap.h chop/slicemap.cpp chop/chop.h chop/chop.cpp
   msamp/sfz.h msamp/sfz.cpp msamp/elmulti.h msamp/elmulti.cpp msamp/text.h

@@ -16,6 +16,7 @@
 #include "table_looks.h"
 #include "touch.h"
 #include "touch_zones.h"
+#include "wavetable/wavetable.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);   // ../play/libc.cpp
 
@@ -301,6 +302,7 @@ bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing) {
     default: break;
   }
   const int c = o->kind == WGV_NONE ? -1 : row_picked(0);
+  o->tbl_file = o->kind == WGV_WAVETABLE && *core::wt::entry_path(c);   // (its EDIT opens the file in SAMPLE EDIT)
   if (o->kind == WGV_WAVETABLE && !table(o, c)) return false;
   if (o->kind == WGV_MULTISAMPLE && !touch::zones(*x.ins, o, c, &at)) return false;
   if (o->kind == WGV_GRANULAR) grains(o, c);
