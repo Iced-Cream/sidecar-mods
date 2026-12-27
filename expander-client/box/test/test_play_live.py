@@ -385,6 +385,42 @@ def test_a_jump_keeps_the_beat(s, at, first, lands):
 
 
 @pytest.mark.parametrize("w", [False], indirect=True)
+@pytest.mark.parametrize("to", [1, 2], ids=["the pattern that comes anyway", "another"])
+def test_a_jump_while_a_change_is_under_way_keeps_the_beat(s, to):
+    """A02 is to follow A01 and is under way when DIRECT START takes A02 or A03, in A01's last step"""
+    for n in range(3):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 1 + 2 * n) or (not n and k not in (1, 5)):   # A02 is silent on step 3, A03 on step 5
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(600)
+    t0 = s.sim.now
+    s.lib.fc_play(1)
+    for k in range(38 * 24):
+        s.lib.fc_seq_ticks(1)
+        jump = k == 15 * 24 + 20
+        if k == 14 * 24 + 20:
+            s.lib.sc_patterns(1, 1, 0)
+        if jump:
+            s.lib.sc_patterns(to, to, 0)
+        if k == 17 * 24:
+            s.lib.sc_patterns(to, to, to)
+        s.lib.sc_clock(0x1FFF if jump or not k % 24 else 0, 0 if jump else k // 24 % 16)
+        s.sim.run(STEP * (k % 24 + 1) // 24 - STEP * (k % 24) // 24)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    at = [(t - on[1]) / STEP + 1 for t in on[1:]]
+    assert max(abs(x - round(x)) for x in at) <= 0.1, at
+    assert [round(x) for x in at if x < 37.5] == [n for n in range(1, 38) if n < 16 or n % 16 != 2 * to], at
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
 def test_a_chain_of_patterns_with_different_tempos_keeps_the_beat(s):
     """120.1 and 120.0 BPM, a change every bar: how long a sixteenth is, measured over the bars, is not the mean of both"""
     for n in range(2):

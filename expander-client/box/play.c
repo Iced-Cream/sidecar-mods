@@ -82,8 +82,8 @@ static struct {
   /* the pattern change: written by stock a step before it sounds */
   int pat;                              /* the clock's last */
   volatile uint16_t from;               /* 0x100 | the pattern still sounding, 0 none under way */
-  uint16_t from_ticks;
-  volatile uint32_t due;                /* the sixteenth since PLAY the new one is due at */
+  uint32_t due_tick;                    /* the tick since PLAY the new one is due at, */
+  volatile uint32_t due;                /* and its sixteenth */
   volatile uint16_t due_pos;            /* and its own sixteenth it starts at: 0 unless it keeps the position */
   volatile uint8_t jump;                /* 1: it is a jump (DIRECT START, DIRECT JUMP, TEMP JUMP) */
   uint8_t after, after_step;            /* the track that led in the jump's first step + 1, and that step of its */
@@ -361,20 +361,18 @@ void pl_step(uint32_t steps, uint32_t trigs) {
     if (!pl.from && to == pl.pat && !core_track_step(t) && pl.after_step + 1 != core_track_length(t)) { pl_sounds(to, 0); return; }
   }
   if (!pl.from && to == pl.pat) return;
+  /* before a change is due: a fast track of the old pattern's, or a jump to the pattern that comes anyway */
+  if (pl.from && to == pl.pat && pl.tick < pl.due_tick) return;
   for (t = 0; t < 12; t++) {            /* a short track is round again: the one furthest on has the position */
     if (!(steps >> t & 1)) continue;
     if (lead < 0 || pl_pos(t) > pos) { lead = t; pos = pl_pos(t); }
     zero |= !core_track_step(t);
   }
   if (lead < 0) return;
-  if (!pl.from) { pl.jump = 1; pl.due_pos = (uint16_t)pos; return; }   /* pl_clock, next in this tick, has the rest */
+  if (to != pl.pat) { pl.jump = 1; pl.due_pos = (uint16_t)pos; return; }   /* pl_clock, next in this tick, has the rest */
   if (pl.jump) {
-    if (pl.from_ticks < 3) return;
     pl.after = (uint8_t)(lead + 1); pl.after_step = (uint8_t)core_track_step(lead);
-  } else {
-    if (!zero && pl.from_ticks < 24) return;
-    if (zero) pos = 0;
-  }
+  } else if (zero) pos = 0;
   pl_sounds(to, pos);
 }
 static const volatile uint8_t *pl_data(int p);
@@ -382,8 +380,10 @@ static const volatile uint8_t *pl_data(int p);
    late with it: they wait for LIVE, and stock's kit change goes before. */
 static void pl_way(int from, int to) {
   const volatile uint8_t *d = pl_data(from);
-  unsigned a = pl_known(from), b = pl_known(to), s;
-  s = (pl.tick - 1 + (pl.jump ? 4 : pl_ticks[d && d[85690] < 7 ? d[85690] : 2]) + 12) / 24;
+  unsigned a = pl_known(from), b = pl_known(to), s, len = pl_ticks[d && d[85690] < 7 ? d[85690] : 2], grid = len == 12 ? 12 : 8;
+  /* a change at the end comes 3 or 4 ticks before the last step does; steps start on every 8th tick, at 2x on every 12th */
+  pl.due_tick = pl.jump ? pl.tick + 3 : (pl.tick + 1 + len + grid / 2) / grid * grid;
+  s = (pl.due_tick + 12) / 24;
   pl.due = s;
   pl.way[0] = 0x2d; pl.way[1] = 1; pl.way[2] = 2; pl.way[3] = (uint8_t)from; pl.way[4] = (uint8_t)to;
   pl.way[5] = pl_hi(a); pl.way[6] = pl_lo(a); pl.way[7] = pl_hi(b); pl.way[8] = pl_lo(b);
@@ -394,14 +394,17 @@ static void pl_way(int from, int to) {
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
-  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 11))) { pl.sw_due = pl.way_due = 0; pl.from = 0; pl.jump = 0; }
-  if (pl.from_ticks < 0xffff) pl.from_ticks++;
+  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 11))) {
+    pl.sw_due = pl.way_due = 0; pl.from = 0;
+    if (now == pl.pat) pl.jump = 0;     /* else it is this tick's */
+  }
   pl.tick = play ? pl.tick + 1 : 0;
   if (now != pl.pat && now >= 0) {
-    if (play && pl.pat >= 0 && !pl.from) {
+    if (play && pl.pat >= 0 && (!pl.from || pl.jump)) {   /* a jump takes the place of a change under way */
+      int from = pl.from ? pl.from & 0x7f : pl.pat;
       if (!pl.jump) pl.due_pos = 0;
-      pl_way(pl.pat, now);
-      pl.from = (uint16_t)(0x100 | pl.pat); pl.from_ticks = 0;
+      pl_way(from, now);
+      pl.from = (uint16_t)(0x100 | from);
     }
     pl.pat = now;
   }
