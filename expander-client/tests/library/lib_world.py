@@ -16,7 +16,7 @@ import world
 from sim.box import Mod, ModReq
 from world import CODEC
 
-os.environ.setdefault("PLAT_HOST_MEMORY", "128")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
+os.environ.setdefault("PLAT_HOST_MEMORY", "256")                  # MB, the simulated expander's: LIBRARY asks for more than a test's usual 16
 needs_c = pytest.mark.skipif(world.Pi is not crt.CPi, reason="run with EXPANDER_RUNTIME=c")
 SERVICES, CORE = Path(os.environ["SERVICES_BUILD"]), Path(os.environ["CORE_SERVICES_BUILD"])
 NONE, K = CODEC.const["NONE14"], CODEC.kind

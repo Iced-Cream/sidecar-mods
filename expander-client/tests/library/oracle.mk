@@ -32,3 +32,6 @@ $(B)/texts/%.o: $(SERVICES)/%.cpp $(wildcard $(SERVICES)/library/*_text*.h $(SER
 	  -I$(SERVICES)/../upstream/core -c -o $@ $<
 $(B)/check_texts: $(POOLS_TESTS)check_texts.cpp $(TEXTS_PORT) $(TEXTS_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -w -fsanitize=address -o $@ $< $(TEXTS_PORT) $(TEXTS_OBJ) $(B)/libengines.a
+# and its sample editor (test_sedit.py):  ... build/sedit_oracle
+$(B)/sedit_oracle: $(POOLS_TESTS)sedit_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

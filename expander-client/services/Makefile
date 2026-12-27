@@ -80,9 +80,10 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
   library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
+  library/make_table.cpp library/sedit_engine.cpp library/sedit_io.cpp library/sedit_live.cpp \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
-library_FLAGS := -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
+library_FLAGS := -Ilibrary/shim/samp -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # Play: upstream's sequencer model, arpeggiator and allocator, unchanged, under the port's planner. Its shims stand
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
@@ -284,7 +285,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 	+$(TWIN) OUT=$(abspath build/aarch64/twin) CROSS=$(AARCH64_CC:gcc=)
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
 	DISPLAY_EXB=$(abspath build/host/display.exb) CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
-	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=128 PYTHONPATH=$(RT)/tests:$(RT) \
+	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=256 PYTHONPATH=$(RT)/tests:$(RT) \
 	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py
 
 .PHONY: all sizes test test-play test-modulation test-display
@@ -318,6 +319,14 @@ build/host/levels_check: ../tests/library/levels_check.cpp library/levels.cpp li
 check-levels: build/host/levels_check
 	build/host/levels_check time
 
+# and MAKE WT, in pieces, against upstream's (../tests/library/make_check.cpp)
+build/host/make_check: ../tests/library/make_check.cpp library/make_table.cpp library/make_table.h library/levels.cpp library/levels.h $(wildcard ../upstream/core/wavetable/*) $(OV)/stamp
+	@mkdir -p build/host
+	$(HOST_CXX) $(CXXFLAGS) $(INC) -o $@ ../tests/library/make_check.cpp library/make_table.cpp library/levels.cpp \
+	  ../upstream/core/wavetable/tables.cpp -lm
+check-make: build/host/make_check
+	build/host/make_check time
+
 # and CHOP's slice maps, in pieces, against upstream's code (../tests/library/slices_check.cpp)
 build/host/slices_check: ../tests/library/slices_check.cpp $(wildcard library/slicef*) $(OV)/stamp
 	@mkdir -p build/host
@@ -340,4 +349,4 @@ build/host/bundle_check: ../tests/library/bundle_check.cpp ../tests/library/bund
 check-bundles: build/host/bundle_check
 	build/host/bundle_check time
 
-.PHONY: pooltest test-library check-levels check-slices check-samp check-bundles
+.PHONY: pooltest test-library check-make check-levels check-slices check-samp check-bundles

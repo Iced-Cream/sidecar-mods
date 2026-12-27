@@ -57,7 +57,10 @@ const Face* face_of(int machine) {
 }
 int knob_of(int machine, int e) { return machine == core::kSmplMachine ? kSamplerKnob[e] : e; }
 
+}  // namespace
+
 // ---- which machine, and where it runs
+namespace touch_voice {
 // The machine a service is, by the names of its knobs; a plugin of a user slot has any
 int machine_at(int inst) {
   static const struct { char a[6], b[6]; int machine; } kNames[] = {
@@ -94,6 +97,11 @@ int machine_of(int t, int* inst) {           // -1: not one of Sidecar's
   *inst = inst_of(t, m);
   return *inst < 0 && !sure ? -1 : m;
 }
+}  // namespace touch_voice
+
+namespace {
+using touch_voice::inst_of;
+using touch_voice::machine_of;
 int value(int inst, int p) {                 // 0..127, as the box holds it
   const int v = inst < 0 ? -1 : exb_param_value(inst, p);
   return v < 0 ? 0 : v >> 7;

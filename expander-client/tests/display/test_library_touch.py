@@ -18,7 +18,7 @@ CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 25
+MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, SEDIT, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 21, 25
 TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
           ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
@@ -117,7 +117,7 @@ class Bench(test_services.Bench):
 
 @pytest.fixture
 def b(tmp_path):
-    os.environ["PLAT_HOST_MEMORY"] = "128"
+    os.environ["PLAT_HOST_MEMORY"] = "256"
     made = Bench(tmp_path)
     for line in ("smp:set:A001:/Samples/hits.wav", "smp:set:A002:/Samples/kick.wav", "wt:set:A007:/Samples/snare.wav", "inst:set:A001:/MULTISAMPLE/two/two.sfz"):
         assert made.said("pool=" + line).split(": ")[-1] in ("SET", "READING")
@@ -374,3 +374,35 @@ def test_status_shows_how_the_expander_does(b):
     assert differ(down, cool) and differ(wired, cool) and differ(wired, down)
     b.tell(LIBRARY, *b"PT", *[0x7F] * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ms=2500)
     assert differ(b.picture(), wired)
+
+
+def test_a_sample_is_edited_with_a_finger(b):
+    """The page opens as there is an edit, whoever opened it, and goes when it is closed."""
+    before = b.page(POOL, 1500)
+    b.said("sedit=open:code:1", ms=1500)
+    assert b.wants_page() == SEDIT
+    whole = b.picture()
+    assert whole != before
+    status = lambda: b.said("sedit")
+    size = int(status().split("frames=")[1].split()[0])
+    b.finger(DOWN, 4, 105), b.finger(MOVE, 90, 105), b.finger(MOVE, 180, 105), b.finger(UP, 180, 105), b.sim.run(800)
+    start = int(status().split(" a=")[1].split()[0])                          # the start's marker follows the finger
+    assert abs(start / size - 176 / 694) < 0.02 and b.picture() != whole
+    b.tap(38, 458)                                                            # CROP
+    assert f"frames={size - start} " in status()
+    b.tap(302, 408)                                                           # UNDO
+    assert f"frames={size} " in status()
+    b.tap(478, 458)                                                           # REV
+    b.tap(390, 408), b.tap(350, 344, 2000)                                    # SAVE, and SAVE again to its question
+    assert "SAVED" in status() and (b.card / "Expander/shared/Samples/hits-ed1.wav").exists()
+    b.tap(654, 408, 1500)                                                     # CLOSE
+    assert "st=closed" in status() and b.wants_page() == POOL
+
+
+def test_edit_on_a_wavetable_opens_its_file(b):
+    b.knob(2, 0, 7 << 7)                                                      # A007, a file
+    b.select(2), b.page(MACH, 2500)
+    b.said("sedit=open:wt:2", ms=1500)
+    assert "name=snare.wav" in b.said("sedit") and b.wants_page() == SEDIT
+    b.said("sedit=close", ms=1000)
+    assert b.wants_page() == MACH

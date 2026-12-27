@@ -44,6 +44,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/msamp-read-steps.patch` (`core/msamp/`): the .sfz and .elmulti readers read a few hundred characters a call in
   memory the caller gives, so the Library reads one inside its control steps; a sample's path is looked for by a hash
   first. Same regions (compared with the unpatched code on random files: `../tests/library/check_sfz.py`).
+- `patches/sedit-pieces.patch` (`core/samp/sedit.h`): SAMPLE EDIT goes 2048 frames a step instead of 65536, so the Library edits inside its
+  control steps. Same samples (compared with the unpatched code: `../tests/library/test_sedit.py`).
 - `patches/rec-names.patch` (`core/rec/`): whether AUDIO IN has the FX return is said with each call instead of kept in a global, which
   a service may not have, and the includes are relative. Same names.
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's

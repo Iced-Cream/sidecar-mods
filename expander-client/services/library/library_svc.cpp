@@ -14,6 +14,7 @@
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
+// The sample editor, its live play and MAKE WT: sedit_live.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
 // The card in the Rytm's own sample browser, and LOAD TO PROJ there: box_browser.h.
@@ -75,6 +76,7 @@
 //                                  start of a long sample so far, which plays on from the card (exb_pool_fetch); the
 //                                  whole one follows in another slot. whole 1 with more length than frames: a sample
 //                                  longer than the pool holds (2^22 frames)
+//     'S' 'E', 'S' 'H'             DSP SAMPLE, SAMPLER: the sample editor's buffer in place of a row, and its preview (sedit_live.h)
 //     'G' 'K' u14 row, u8 kind     what the row is, before 'S' 'S' and when it changes, unless it is what the template
 //                                  has there: 0 a file, 1..10 a live source, 11 PAD, 12 BELLS, 13 nothing
 //   MULTISAMPLE's (the row little endian; the bytes: ../msamp/msamp_svc.cpp):
@@ -127,6 +129,7 @@
 //                                command's result too
 //   the commands "samp=..."      the sampler; the same
 //   POST /time                   the browser's clock, for the takes' names: the Expander has none
+//   the commands "sedit=..."      the sample editor; upstream's words, the answer in the log
 //   60 01 <text>             from Display: a console line, as a command above; the views it wants go to it (touch.h)
 //   the page's status, unasked   its members "rec", "play" and "samp", twice a second at most
 #include "exb_desc.h"
@@ -154,6 +157,7 @@
 #include "recorder.h"
 #include "samp_page.h"
 #include "sampler.h"
+#include "sedit_live.h"
 #include "slices.h"
 #include "slots_page.h"
 #include "status_page.h"
@@ -194,6 +198,7 @@ struct Library {
   uint32_t untold;                 // the lists that changed since Play was told
   bool adopted;                    // it was asked for since this instance started
   bool ready;                      // the lists were, at the last step
+  uint32_t sample_bytes;           // the sample block's
   bool stepped;                    // since this instance started; the page's globals are its own from then on
   web::Page web;
   pool_page::PoolPage pool;
@@ -216,6 +221,7 @@ struct Library {
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (touch::msg(who, d, n) || chop_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
+    sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
@@ -224,7 +230,7 @@ struct Library {
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists_page::command(line, playing(), &o) || lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o))) r = 1;
+      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o) || sedit_live::command(line, &o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -251,7 +257,8 @@ struct Library {
     if (!r) r = cut.command(line, 0, true, o);
     if (!r) r = um.command(line, o);
     if (!r) r = rec.command(line, o);
-    return r ? r : sampled(o);
+    if (!r) r = sampled(o);
+    return r ? r : sedit_live::command(line, o);
   }
   void log(txt::Out* o) {                    // cut in the middle: the page looks at both ends
     if (o->n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o->n - 56, 57);
@@ -362,6 +369,7 @@ struct Library {
       pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
+      sedit_live::begin({&lists, &idx, &vs, take_file, this, sample_bytes});
     }
     vs.start();
     bool wake = false;
@@ -384,9 +392,10 @@ struct Library {
         lists.reload();
         pre.reload();
         um.reload();
+        sedit_live::project_changed();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -411,6 +420,7 @@ struct Library {
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
     touch::step(now, playing());
+    sedit_live::step(exb_now());
     samp.step(now, playing());
     asamp.step(now, s->frame, playing());
     if (samp.take_changed() | asamp.take_changed()) rec.refresh();
@@ -440,6 +450,8 @@ struct Library {
     if (q < at) at = q;
     const uint32_t w = samp.due(now);
     if (w < at) at = w;
+    const uint32_t o = sedit_live::due();
+    if (o < at) at = o;
     const uint32_t y = asamp.due();
     if (y < at) at = y;
     const uint32_t v = pages::due(now);
@@ -488,7 +500,7 @@ struct Library {
   }
 };
 
-void* make(const struct exb_make*) {
+void* make(const struct exb_make* m) {
   Library* x = (Library*)exb_alloc(sizeof(Library));
   if (!x) return nullptr;
   x->bun = (bundle::Bundles*)exb_alloc(sizeof(bundle::Bundles));
@@ -515,6 +527,7 @@ void* make(const struct exb_make*) {
   x->files.moved = Library::file_moved, x->files.ctx = x;
   x->web.init(req::kLibrary, pool_page::kHello);
   x->pool.init();
+  x->sample_bytes = m->sample_bytes;
   x->adopt = -1, x->adopted = x->ready = x->stepped = false, x->untold = 0;
   return x;
 }
@@ -532,7 +545,7 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr}
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
             .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + sizeof(loopfind::Finder) + 192,
-            .sample_bytes = 64, .sample_want = tables::kBlock, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
+            .sample_bytes = 64, .sample_want = tables::kBlock + 64 + sedit_live::kMemory, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }

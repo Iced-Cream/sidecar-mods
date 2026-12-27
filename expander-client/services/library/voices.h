@@ -151,7 +151,7 @@ struct Voices {
   void pins(int k) {
     Voice& x = v[k];
     const Row& w = row[x.sel];
-    move_pin(&x.pin_play, x.on ? x.play : kNoSlot);
+    move_pin(&x.pin_play, x.on && x.play < EXB_POOL_SLOTS ? x.play : kNoSlot);   // (past them: the sample editor's, sedit_live.h)
     move_pin(&x.pin_sel, x.on && x.sel && w.st >= kPart ? w.slot : kNoSlot);
   }
   void all_pins() {
@@ -200,7 +200,10 @@ struct Voices {
           (o.kinds & (EXB_OPEN_READ | EXB_OPEN_BYTES)) == (EXB_OPEN_READ | EXB_OPEN_BYTES)) now = o.first;
     if (now != pool) {
       pool = now;
-      for (int k = 0; k < kVoices; ++k) v[k].pin_sel = v[k].pin_play = v[k].play = kNoSlot;
+      for (Voice& x : v) {
+        x.pin_sel = x.pin_play = kNoSlot;
+        if (x.play < EXB_POOL_SLOTS) x.play = kNoSlot;   // (the sample editor's slots are not BOX POOL's)
+      }
       for (int r = 1; r <= kRows; ++r)
         if (row[r].st != kNone) drop(r);
     }

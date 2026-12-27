@@ -1,0 +1,67 @@
+pool: smp A001 /Samples/hit.wav: SET
+pool: smp A002 /Samples/saw.wav: SET
+pool: smp A003 /Samples/wide.wav: SET
+pool: smp A004 /Samples/float.wav: SET
+pool: smp A005 /Samples/silent.wav: SET
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=48000 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=29983 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=29983 wa=26983 wb=32983 fn=CROP undo=0 dirty=0 track=-1 msg= outline=3ae8df70
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=29983 wa=47990 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=d5674776
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=29983 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=0 b=29983 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=24000 ch=2 bits=24 rate=48000 a=0 b=24000 wa=0 wb=24000 fn=CROP undo=1 dirty=1 track=-1 msg= outline=d2c0f86a
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg= outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=CROP undo=0 dirty=0 track=-1 msg=NOTHING TO UNDO outline=7549b635
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=NORMALISE undo=1 dirty=1 track=-1 msg= outline=bf09ec65
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=FADE IN undo=1 dirty=1 track=-1 msg= outline=1a3314c2
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=FADE OUT undo=1 dirty=1 track=-1 msg= outline=435a6b0d
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=REVERSE undo=1 dirty=1 track=-1 msg= outline=b937412a
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=GAIN +3 undo=1 dirty=1 track=-1 msg= outline=4da6c4af
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=GAIN +3 undo=1 dirty=1 track=-1 msg= outline=f59c7403
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=12000 b=36000 wa=0 wb=48000 fn=GAIN +3 undo=0 dirty=1 track=-1 msg= outline=4da6c4af
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=13875 b=36000 wa=0 wb=48000 fn=GAIN +3 undo=0 dirty=1 track=-1 msg= outline=4da6c4af
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=13875 b=30000 wa=0 wb=48000 fn=GAIN +3 undo=0 dirty=1 track=-1 msg= outline=4da6c4af
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=13875 b=30000 wa=0 wb=48000 fn=GAIN +3 undo=0 dirty=1 track=-1 msg=NO MORE TRANSIENTS outline=4da6c4af
+sedit: st=ready name=hit.wav frames=48000 ch=2 bits=24 rate=48000 a=13875 b=30000 wa=0 wb=48000 fn=GAIN +3 undo=0 dirty=1 track=-1 msg=NO MORE TRANSIENTS outline=4da6c4af
+sedit: st=ready name=hit-ed1.wav frames=16125 ch=2 bits=24 rate=48000 a=0 b=16125 wa=0 wb=16125 fn=GAIN +3 undo=0 dirty=0 track=-1 msg=SAVED outline=5f6db544
+sedit: st=ready name=hit-ed1.wav frames=6665 ch=2 bits=24 rate=48000 a=0 b=6665 wa=0 wb=6665 fn=TRIM undo=1 dirty=1 track=-1 msg= outline=06fbc8e1
+sedit: st=ready name=hit-ed2.wav frames=6665 ch=2 bits=24 rate=48000 a=0 b=6665 wa=0 wb=6665 fn=TRIM undo=0 dirty=0 track=-1 msg=SAVED outline=06fbc8e1
+sedit: st=closed name=hit-ed2.wav frames=0 ch=2 bits=24 rate=48000 a=0 b=0 wa=0 wb=0 fn=TRIM undo=0 dirty=0 track=-1 msg=SAVED outline=00000000
+sedit: st=closed name=hit-ed2.wav frames=0 ch=2 bits=24 rate=48000 a=0 b=0 wa=0 wb=0 fn=TRIM undo=0 dirty=0 track=-1 msg=BUSY outline=00000000
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=0 b=20000 wa=0 wb=20000 fn=TRIM undo=0 dirty=0 track=-1 msg= outline=134fd87e
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=1000 b=9000 wa=0 wb=20000 fn=TRIM undo=0 dirty=0 track=-1 msg= outline=134fd87e
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=1000 b=9000 wa=0 wb=20000 fn=GAIN -3 undo=1 dirty=1 track=-1 msg= outline=da92ef8e
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=1000 b=9000 wa=0 wb=20000 fn=GAIN -3 undo=1 dirty=1 track=-1 msg=WT A007 PITCHED 193HZ outline=da92ef8e
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=1000 b=9000 wa=0 wb=20000 fn=GAIN -3 undo=1 dirty=1 track=-1 msg=WT A007 PITCHED 193HZ outline=da92ef8e
+sedit: st=ready name=saw.wav frames=20000 ch=1 bits=16 rate=44100 a=1000 b=9000 wa=0 wb=20000 fn=GAIN -3 undo=1 dirty=1 track=-1 msg=WT A008 PITCHED 193HZ outline=da92ef8e
+sedit: st=ready name=saw-ed1.wav frames=8000 ch=1 bits=16 rate=44100 a=0 b=8000 wa=0 wb=8000 fn=GAIN -3 undo=0 dirty=0 track=-1 msg=SAVED outline=581c2fba
+sedit: st=ready name=wide.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=GAIN -3 undo=0 dirty=0 track=-1 msg= outline=7c5fd769
+sedit: st=ready name=wide.wav frames=22577 ch=1 bits=32 rate=48000 a=0 b=22577 wa=0 wb=22577 fn=TRIM undo=1 dirty=1 track=-1 msg= outline=db6e34d8
+sedit: st=ready name=wide.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=TRIM undo=0 dirty=0 track=-1 msg= outline=7c5fd769
+sedit: st=ready name=wide.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=CROP undo=1 dirty=1 track=-1 msg= outline=7c5fd769
+sedit: st=ready name=wide.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=NORMALISE undo=1 dirty=1 track=-1 msg= outline=94368f65
+sedit: st=ready name=wide-ed1.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=NORMALISE undo=0 dirty=0 track=-1 msg=SAVED outline=94368f65
+sedit: st=ready name=wide-ed1.wav frames=30001 ch=1 bits=32 rate=48000 a=0 b=30001 wa=0 wb=30001 fn=NORMALISE undo=0 dirty=0 track=-1 msg=WT A009 SPECTRAL outline=94368f65
+sedit: st=error name=float.wav frames=0 ch=0 bits=0 rate=0 a=0 b=0 wa=0 wb=0 fn=NORMALISE undo=0 dirty=0 track=-1 msg=NOT 16/24/32-BIT PCM WAV outline=94368f65
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=NORMALISE undo=0 dirty=0 track=-1 msg= outline=d2063dc5
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=NORMALISE undo=0 dirty=0 track=-1 msg=SILENT outline=d2063dc5
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=TRIM undo=0 dirty=0 track=-1 msg=ALL SILENT outline=d2063dc5
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=TRIM undo=0 dirty=0 track=-1 msg=SILENT outline=d2063dc5
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=TRIM undo=0 dirty=0 track=-1 msg=NO SAMPLE outline=d2063dc5
+sedit: st=ready name=silent.wav frames=4800 ch=1 bits=16 rate=48000 a=0 b=4800 wa=0 wb=4800 fn=TRIM undo=0 dirty=0 track=-1 msg=NOT A SAMPLE TRACK outline=d2063dc5
+sedit: st=ready name=saw-wt1.wav frames=131072 ch=1 bits=32 rate=44100 a=0 b=131072 wa=0 wb=131072 fn=TRIM undo=0 dirty=0 track=-1 msg= outline=4cbaf731
+sedit: st=ready name=saw-wt1.wav frames=131072 ch=1 bits=32 rate=44100 a=0 b=131072 wa=0 wb=131072 fn=REVERSE undo=1 dirty=1 track=-1 msg= outline=13ae84f9
+sedit: st=ready name=saw-wt1.wav frames=131072 ch=1 bits=32 rate=44100 a=0 b=131072 wa=0 wb=131072 fn=REVERSE undo=1 dirty=1 track=-1 msg= outline=13ae84f9
+sedit: st=ready name=saw-wt1.wav frames=131072 ch=1 bits=32 rate=44100 a=0 b=131072 wa=0 wb=131072 fn=REVERSE undo=1 dirty=1 track=-1 msg=WT A010 SPECTRAL outline=13ae84f9
+sedit: st=error name=none.wav frames=0 ch=0 bits=0 rate=0 a=0 b=0 wa=0 wb=0 fn=REVERSE undo=0 dirty=0 track=-1 msg=CAN'T OPEN outline=13ae84f9
+sedit=open:track:T|open:code:C|close|start:F|end:F|region:A:B|nudge:S|E:N[:c]|jump:S|E:N|zoom:L|pan:N[:c]|window:A:B|fn:N|NAME|apply[:NAME]|undo|save|save:use|makewt|wtn:N|wtvoice:V|open:wt:T|open:wtv:V|open:file:PATH|preview
+sedit: st=closed name=none.wav frames=0 ch=0 bits=0 rate=0 a=0 b=0 wa=0 wb=0 fn=REVERSE undo=0 dirty=0 track=-1 msg=CAN'T OPEN outline=00000000
+7f615fd20d1342b0f283236453c07cac859233bef5fdae350c5ce21572f75243 /Samples/hit-ed1.wav
+4c2a902232c0761c0a50084b6d5cf1f8ac6345303c0dbb23e0462c6ce526978f /Samples/hit-ed2.wav
+e22f8b024b1aa693f3759b553c07789e6b74be8155494ad561aec15a283ec704 /Samples/saw-ed1.wav
+b85c9c89b3cef30c1b2e0b2aa5ac8faceba4473ca28bf0ee84f5e5d61a365192 /Samples/wide-ed1.wav
+43f50dd79870e8ad00e9019c773865c92173586175b62ba04ccf0b344d6e012b /WAVETABLES/saw-wt1.wav
+8fa2d7022dc4dae0d8ebbcc83478dbc3983c6c6f5014f63d29b42d78116fa07f /WAVETABLES/saw-wt2.wav
+2c8f793d69a9409ee12908c0bb4480d91956666a67738eb5265f05e839725ed7 /WAVETABLES/saw-wt3.wav
+40de9a3984f7fd57196da6d2934568b0a793a217d31b873bcb81bde47d0476ec /WAVETABLES/wide-ed1-wt1.wav
