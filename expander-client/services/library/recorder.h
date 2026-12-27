@@ -62,6 +62,7 @@ struct Recorder {
 
   // the REC page's
   int recorder() const;                   // RECORDER's instance, -1 none
+  bool tell(const void* d, int n) const { const int r = recorder(); return r >= 0 && exb_send(r, EXB_EV_MSG, 0, 0, d, n, 0) == 0; }
   uint32_t sources() const { return mask; }
   bool choose(uint32_t sources, const char** why);
   bool meters() const;                    // RECORDER is asked for the box's peaks, for two seconds
@@ -89,7 +90,6 @@ struct Recorder {
   void heard(const recmsg::State& s, uint64_t now);
   bool stereo_file(int id) const;
   void file_of(char* out, unsigned cap, int id) const;
-  bool tell(const void* d, int n) const { const int r = recorder(); return r >= 0 && exb_send(r, EXB_EV_MSG, 0, 0, d, n, 0) == 0; }
   bool remove(const char* take, const char** why);
   // the playback
   void select(const char* take, int nn);

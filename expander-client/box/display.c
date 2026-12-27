@@ -10,7 +10,7 @@
  *   'P' 'K' track, flag, machine, v1..v8   to Library, which fills VOICE (services/library/touch.h): the selected track, only while
  *                                          VOICE shows, and as any of it changes
  *
- * The keys are 0.5.3's: UP + T1 to T8 are the touchscreen's sidebar. SONG, REC, PROJECT and POOL come up there instead of on the
+ * The keys are 0.5.3's: UP + T1 to T8 are the touchscreen's sidebar, T9 its SCOPE. SONG, REC, PROJECT and POOL come up there instead of on the
  * Rytm's screen while there is a display (pi/engine/voice_pi.cpp OwnPages). A page that follows the selected track gives way to
  * the one its machine has. What the screen shows of the rest comes from Play, Modulation and Library, which it asks itself; the
  * lines (60) of keys nobody has a use for yet end here.
@@ -19,7 +19,7 @@
 #define DSP_F_VOICE 4                                   /* display_feed.h's kVoice */
 #define DSP_MIDI 0x01                                   /* st_machine's */
 enum { DSP_P_HOME = 0, DSP_P_SET = 1, DSP_P_FX = 2, DSP_P_SEQ = 4, DSP_P_PAT = 5, DSP_P_MACHINE = 7, DSP_P_VOICE = 8, DSP_P_SONG = 10,
-       DSP_P_REC = 11, DSP_P_PROJECT = 14, DSP_P_POOL = 15, DSP_P_CHOP = 17, DSP_P_MORPH = 20 };
+       DSP_P_REC = 11, DSP_P_SCOPE = 12, DSP_P_PROJECT = 14, DSP_P_POOL = 15, DSP_P_CHOP = 17, DSP_P_MORPH = 20 };
 #define DSP_RANK 41                                     /* before all that sounds, the auto sampler's machine too */
 #define DSP_REQ_INIT { .rank = DSP_RANK, .control = SC_ITEMS_DISPLAY, .g_group = XW_NONE14 }
 
@@ -66,7 +66,7 @@ static int dsp_voice_page(int t) {                      /* a track's: the machin
 }
 static int dsp_page(uint8_t code) {                     /* 1: the page of UP + T(code) is the touchscreen's, and it turns to it */
   static const uint8_t page[] = { 0xff, DSP_P_HOME, DSP_P_SEQ, DSP_P_PAT, DSP_P_VOICE, DSP_P_FX, DSP_P_SONG, DSP_P_REC, DSP_P_SET,
-                                  0xff, 0xff, 0xff, DSP_P_PROJECT, DSP_P_POOL, DSP_P_MORPH };
+                                  DSP_P_SCOPE, 0xff, 0xff, DSP_P_PROJECT, DSP_P_POOL, DSP_P_MORPH };
   if (dsp.inst == XW_NONE14 || code >= sizeof page || page[code] == 0xff) return 0;
   dsp.show = page[code] == DSP_P_VOICE ? (uint8_t)dsp_voice_page(core_current_track()) : page[code];
   dsp.due = 1;
@@ -74,7 +74,7 @@ static int dsp_page(uint8_t code) {                     /* 1: the page of UP + T
 }
 static void dsp_key(uint8_t code) { dsp_page(code); }   /* the core eats both keys; without a display they do nothing, as 0.5.3's */
 #define DSP_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), dsp_key }
-#define DSP_SHORTCUTS DSP_KEY(1), DSP_KEY(2), DSP_KEY(3), DSP_KEY(4), DSP_KEY(5), DSP_KEY(8)     /* sc_decl's */
+#define DSP_SHORTCUTS DSP_KEY(1), DSP_KEY(2), DSP_KEY(3), DSP_KEY(4), DSP_KEY(5), DSP_KEY(8), DSP_KEY(9)     /* sc_decl's */
 
 /* --- VOICE ----------------------------------------------------------------------------------------------------------------- */
 

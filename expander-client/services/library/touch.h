@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/library/touch.h - the touchscreen's pages that show what LIBRARY has: the machine lists and POOL, PRESETS, CHOP, REC,
-// LOOP, PROJECT and VOICE, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
-// After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle,voice}_pi.cpp.
+// LOOP, PROJECT, VOICE and SCOPE, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
+// After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle,voice,scope}_pi.cpp.
 //
 //   from Display:  60 01 line         a key's console line; its answer goes to the log, as a web page's
 //                  74 01 Wants        which views it wants, and of what
@@ -17,13 +17,13 @@
 // What a view does not have, because no control service can know it: GRANULAR's outline, its grains and a live source's ring,
 // WAVETABLE's place in its table as its envelope and LFOs move it (the knob's is shown), the keys that sound on a MULTISAMPLE. A
 // take's meters are the box's channels while none is made, and all its sources while one is. The card's free space is not known.
-// VOICE has no scope and no level yet.
 // The port has no SAMPLE EDIT and no looper: LOOP says so, and their lines do nothing.
 #pragma once
 #include "instruments.h"
 #include "pools.h"
 #include "presets.h"
 #include "recorder.h"
+#include "sidecar_scope.h"
 #include "sidecar_voice.h"
 #include "sidecar_wgview.h"
 #include "slices.h"
@@ -79,3 +79,12 @@ bool fill(sidecar_voice_view_t* v);          // a part of it; true: it is whole
 bool line(const char* line);                 // "vparam=T:K:V[:0]", "voicepick=T": false: another
 void fm_panel(const uint8_t* patch, sidecar_voice_view_t* v);   // fm_panel.cpp: a packed DX7 voice, null none
 }  // namespace touch_voice
+
+// ---- SCOPE, and VOICE's scope and level (touch_scope.cpp): one source at a time, of the page that shows
+namespace touch_scope {
+void begin(const touch::Parts& p);
+void leave();                                // neither shows
+bool msg(uint16_t who, const uint8_t* d, uint32_t n);   // RECORDER's columns
+void fill(sidecar_scope_view_t* v, int source, int timebase, int track, uint64_t now);   // source -1: the track's; track -1 not known
+void voice(sidecar_voice_view_t* v, uint64_t now);      // of the track it has
+}  // namespace touch_scope

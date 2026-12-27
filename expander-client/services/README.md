@@ -524,7 +524,9 @@ sets the knob. `'L' 'K' <track>` from the mod is the track selected on the Rytm.
 asks CHOP for its outline for itself, apart from the Rytm's pages. WAVETABLE's built-in tables are drawn from pictures made at
 the build (`table_looks_gen.cpp`).
 VOICE (`touch_voice.cpp`, `fm_panel.cpp`) is upstream's `voice_pi.cpp`: a machine's values are its service's own, the Rytm's come from
-the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. HOME has the machines' names, the effects
+the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. SCOPE and VOICE's scope (`touch_scope.cpp`) are drawn
+from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
+860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
