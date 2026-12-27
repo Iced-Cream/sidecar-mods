@@ -285,7 +285,9 @@ static struct xr_machine sc_machines[SC_NMACH] = {
   SC_MACH(SC_PLAITS, "PLAITS", "PLTS"),
   SC_MACH(SC_JUNO, "JUNO", "JUNO"),
   SC_MACH(SC_DAISYSP, "DAISYSP", "DSP"),
-  SC_MACH(SC_FM, "6-OP FM", "6OP"),
+ /* P13..P16 are the chord, the sample words 21..24 (samples.c); it has no P9..P12 */
+  { .slot = SC_SLOT(SC_FM), .item = SC_FM, .page = XR_NONE, .plays = 1, .nparam = 16, .base = "6-OP FM", .base_label = "6OP",
+    .name = "6-OP FM", .label = "6OP", .param = { 7, 0, 1, 2, 3, 4, 5, 6, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, 12, 13, 14, 15 } },
   SC_MACH(SC_MD, "MD", "MD"),
   SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL", .jumps = 1 << 1),   /* TBL (P1) names a table */
   /* P9..P16 too, the sample words (samples.c); SAMPLER has no use for P1..P8 */
