@@ -448,10 +448,10 @@ def test_while_it_plays_only_what_a_row_needs_is_hashed(x):
     sound(x.dir, *(f"n{k}" for k in range(8)))
     assert x.pool("lib=rescan") == "lib: reading the card again"
     x.w.run(3000)
-    assert x.pool("lib") == "lib: HASHING, 10 files, 8 to hash"
+    assert x.pool("lib") == "lib: HASHING, 10 files, 8 to hash; samples: 0 ms of silence from a late card"
     put(x, "A001", "/shared/Samples/n5.wav")
     x.w.run(500)
-    assert x.pool("lib") == "lib: HASHING, 10 files, 7 to hash" and x.row("smp", "A001")[1] == EXACT
+    assert x.pool("lib") == "lib: HASHING, 10 files, 7 to hash; samples: 0 ms of silence from a late card" and x.row("smp", "A001")[1] == EXACT
     x.play(False)
     x.indexed()
 

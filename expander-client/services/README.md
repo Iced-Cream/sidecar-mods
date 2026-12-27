@@ -84,6 +84,9 @@ a stream ring of 128 KB for each of its sixteen notes, as upstream; the least ho
   a trig before the start is loaded waits for it, 1 s at most; the ring holds 16-bit frames of a 24-bit file too, as the
   pool does; there is no rescue read on the audio's core, because the runtime reads the most urgent stretch first. A sample
   the pool has no room for goes on streaming, and each trig asks for the whole of it again.
+  A voice whose ring runs dry is silent until the read is in and goes on from the same place. LIBRARY adds that silence up
+  (`'S' 'G'`): it is in the log, at most once a second for a voice, and in the answer to `lib`. MULTISAMPLE does not report
+  its own yet.
 - **Upstream's own check data** (core/tests/demo/render_refs.cpp, `samples_ram`) carried the resonator and the last
   case's sample-RAM flag from case to case; the WP1.1 reference set starts each case fresh (project file
   `wp1.1/README.md`).
