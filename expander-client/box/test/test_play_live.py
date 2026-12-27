@@ -67,8 +67,8 @@ class W:
             out.append(self.lib.sc_din(len(out)))
         return out
 
-    def play(self, steps, each=None):
-        """the box's sequencer from its first step; each(step) after a step has started"""
+    def play(self, steps, each=None, half=None):
+        """the box's sequencer from its first step; each(step) after a step has started, half(step) in its middle"""
         self.lib.fc_play(1)
         for n in range(steps):
             for tick in range(24):
@@ -76,6 +76,8 @@ class W:
                 self.lib.sc_clock(0x1FFF if tick == 0 else 0, n % 16)
                 if tick == 0 and each:
                     each(n)
+                if tick == 12 and half:
+                    half(n)
                 self.sim.run(STEP * (tick + 1) // 24 - STEP * tick // 24)
 
     def told(self, op, since=0):
@@ -198,6 +200,26 @@ def test_a_sequenced_track_plays_from_the_first_step(s):
     assert steps(s, 34) == [0, 4, 16, 20, 32]
 
 
+@pytest.mark.parametrize("into", range(5))
+@pytest.mark.parametrize("w", [False], indirect=True)
+def test_notes_keep_to_the_box_s_steps_wherever_its_pass_falls(s, into):
+    """PLAY 0 to 40 ms into the mod's 50 ms pass, and in the second bar the pass moves against the bar, as edits on the Rytm
+    make it: a note leaves with its step (T802: the whole grid was as late as the bar's mark had waited for the pass)"""
+    while s.box.n % 5 != into:
+        s.sim.run(10)
+    t0, at = s.sim.now, []
+
+    def each(k):
+        at.append(s.sim.now)
+        if k == 20:
+            s.box.n += 3
+    s.play(50, each)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    late = [round(t - at[k]) for t, k in zip(on, (0, 4, 16, 20, 32, 36, 48))]
+    assert len(on) == 7 and late[0] <= 20 and all(abs(x) <= 10 for x in late[1:]), late   # (nothing says when PLAY comes)
+
+
 def uneven(s, change, others):
     """the box's word that a pattern sounds takes `change` ms, everything else it says `others`"""
     send = s.link.send
@@ -236,10 +258,12 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
     if not late:
         uneven(s, 2, 40)
 
-    def each(k):
+    def heard(k):                                                   # (a note leaves up to CLOCK's lead ahead of its step)
         d = s.din()[n0[0]:]
         n0[0] += len(d)
-        got.extend([k - 1, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+        got.extend([k, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+
+    def each(k):
         if k == 6 and queued:
             s.lib.sc_patterns(0, 1, 0)
         if k == 12 and late:
@@ -251,9 +275,7 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
             s.lib.fc_play_kit(1)                                    # no trig brings the track its words
         if k == 17 and trig:
             s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
-    while s.box.n % 5:                                              # PLAY just after a pass of the mod's: the change's word leaves
-        s.sim.run(10)                                               # 40 ms before the step's mark, as on the Rytm, whatever ran before
-    s.play(34, each)
+    s.play(33, each, heard)
     assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
 
 
@@ -277,10 +299,12 @@ def test_a_pattern_plays_until_the_next_one_sounds(s):
     assert got == [0, 4, 32, 36]
 
 
-@pytest.mark.parametrize("late, clock", [(2, 2), (100, 2), (2, 40)], ids=["both quick", "the change late", "the clock late"])
-def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
+@pytest.mark.parametrize("late, clock, queued", [(2, 2, 1), (100, 2, 1), (2, 40, 1), (2, 2, 0)],
+                         ids=["both quick", "the change late", "the clock late", "a chain"])
+def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     """a note on every step of both patterns: Play sends them a step apart over the change, wherever the word of it falls
-    between the clock's steps as Play has them"""
+    between the clock's steps as Play has them. A chain's next is never in stock's queue: the old pattern's first step does
+    not sound over it"""
     for n in range(2):
         s.lib.sc_patterns(n, n, n)
         s.sim.run(600)
@@ -296,7 +320,7 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     t0 = s.sim.now
 
     def each(k):
-        if k == 6:
+        if k == 6 and queued:
             s.lib.sc_patterns(0, 1, 0)
         if k == 14:                                               # stock's queue is empty a while before the change
             s.lib.sc_patterns(0, 0, 0)

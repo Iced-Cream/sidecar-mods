@@ -83,6 +83,7 @@ static struct {
   int pat;                              /* the clock's last */
   volatile uint16_t from;               /* 0x100 | the pattern still sounding, 0 none under way */
   uint16_t from_ticks;
+  volatile uint32_t due;                /* the sixteenth since PLAY the new one is due at: a master step after stock's write */
   int coming, coming_from;              /* the queued pattern as last seen, -1 none, the one playing then, and the tick */
   uint32_t coming_at;
   volatile int seen_pat;                /* the pattern on the screen and the last item of its the Pi has: pl_seen */
@@ -96,7 +97,7 @@ static struct {
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
-  uint8_t machines[1 + 16], pattern[1 + 9], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
+  uint8_t machines[1 + 16], pattern[1 + 12], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
       fill[1 + 4], sel[1 + 4], arp[12][1 + 5], name[1 + 19], fx[1 + 40];
 } pl_was;
 
@@ -349,6 +350,7 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   pl.sw[8] = (uint8_t)(s >> 14 & 0x7f); pl.sw[9] = pl_hi(s); pl.sw[10] = pl_lo(s);
   pl.sw_due = 1;
 }
+static const volatile uint8_t *pl_data(int p);
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
@@ -356,7 +358,11 @@ void pl_clock(void) {
   if (pl.from_ticks < 0xffff) pl.from_ticks++;
   pl.tick = play ? pl.tick + 1 : 0;
   if (now != pl.pat && now >= 0) {
-    if (play && pl.pat >= 0 && !pl.from) { pl.from = (uint16_t)(0x100 | pl.pat); pl.from_ticks = 0; }
+    if (play && pl.pat >= 0 && !pl.from) {
+      const volatile uint8_t *d = pl_data(pl.pat);
+      pl.due = (pl.tick - 1 + pl_ticks[d && d[85690] < 7 ? d[85690] : 2] + 12) / 24;
+      pl.from = (uint16_t)(0x100 | pl.pat); pl.from_ticks = 0;
+    }
     pl.pat = now;
   }
   if (!play && pl.from) { pl.from = 0; pl.sw_due = 0; }                 /* stopped before it: the 2D 02 says it all */
@@ -441,7 +447,8 @@ static int pl_say_pattern(void) {
   int now = core_pattern_now(), next = core_pattern_next(), ok;
   unsigned from = pl.from;
   int a, b;
-  uint8_t m[9] = { 0x2d, 1, 2 };
+  uint8_t m[12];                        /* no initialiser: it would call memset */
+  m[0] = 0x2d; m[1] = 1; m[2] = 2;
   /* the clock has not seen the change yet: said now, the pattern would sound already and its 2D 03 have no name for it */
   if (!from && now != pl.pat && pl.pat >= 0 && core_transport() == 1) return 1;
   if (from) { next = now; now = (int)(from & 0x7f); }
@@ -454,8 +461,10 @@ static int pl_say_pattern(void) {
   if (a < 0 || b < 0) return 1;         /* at the next tick; the rest need not wait */
   m[3] = (uint8_t)now; m[4] = (uint8_t)next;
   m[5] = pl_hi((unsigned)a); m[6] = pl_lo((unsigned)a); m[7] = pl_hi((unsigned)b); m[8] = pl_lo((unsigned)b);
+  /* under way: Play is told where, as a chain's next, a jump's or one picked late was never queued, and Play plans ahead */
+  m[9] = (uint8_t)(pl.due >> 14 & 0x7f); m[10] = pl_hi(pl.due); m[11] = pl_lo(pl.due);
   pl.busy = 1;                          /* the clock's 2D 03 waits: never this 02 after it */
-  ok = pl.from != from || pl_say(pl_was.pattern, m, 9);
+  ok = pl.from != from || pl_say(pl_was.pattern, m, from ? 12 : 9);
   pl.busy = 0;
   return ok;
 }
