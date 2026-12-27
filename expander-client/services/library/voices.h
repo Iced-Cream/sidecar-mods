@@ -62,6 +62,7 @@ struct Voices {
   uint64_t checked;                   // when the voices were last looked for
   char other[kChanged][pools::kPath]; // the paths of those
   int others;
+  uint64_t silent;                    // frames the voices were silent because the card was late, since this instance started
 
   void send(const uint8_t* d, int n, bool* ok) {
     if (pool < 0 || exb_send(pool, EXB_EV_MSG, 0, 0, d, n, 0) < 0) *ok = false, retry = retry || pool >= 0;
@@ -316,6 +317,9 @@ struct Voices {
     tell(k, r);
     if (w.st == kNone || w.st == kPart) want(r);   // (kPart: there was no room for the whole, perhaps there is now)
   }
+  txt::Out& late_card(txt::Out* o) const {
+    return o->raw("the card was late, ").num((uint32_t)(silent / 48)).raw(" ms of silence in all");
+  }
   // a voice's or the pool's; false: neither
   bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (who == pool) return from_pool(d, n), true;
@@ -325,6 +329,13 @@ struct Voices {
       put14(m + 2, who);
       memcpy(m + 4, d + 2, 6);
       if (exb_tell(m, sizeof m) == 0) exb_send(who, EXB_EV_MSG, 0, 0, d, 8, 0);
+      return true;
+    }
+    if (n == 7 && d[0] == 'S' && d[1] == 'G') {
+      char line[80];
+      txt::Out o(line, sizeof line);
+      silent += get5(d + 2);
+      exb_log(late_card(&o.raw("samples: ")).b);
       return true;
     }
     if (n < 4 || d[0] != 'S' || (d[1] != 'W' && d[1] != 'P')) return false;

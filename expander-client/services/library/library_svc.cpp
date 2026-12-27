@@ -66,6 +66,7 @@
 //     'S' 'W' u14 row              it has this row selected, or trigs it (0: none): loaded if it is not, else used now.
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
 //     'S' 'P' u14 slot             it plays this pool slot from now on (0x3FFF: none)
+//     'S' 'G' n5 frames            DSP SAMPLE, SAMPLER: so long was it silent, since it last said, because a read came late
 //     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
 //                                  the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
@@ -114,7 +115,8 @@
 //   the command "chop=..."       as above, its answers in the log
 //   the commands "juno=...", "fm=...", "preset=..."   upstream's, their answers in the log
 //   GET /lists, GET /presets     the project's presets and who plays them; the card's (presets.h)
-//   the command "lib"            how far the card's index is; "lib=rescan": read the card again ('P' 'C' takes both too)
+//   the command "lib"            how far the card's index is, and how long samples were silent because the card was late;
+//                                "lib=rescan": read the card again ('P' 'C' takes both too)
 //   the command "um=..."         the user slots: upstream's assign, clear, put, empty, fx and rescan, and the page's add and remove
 //                                (known_plugins.h); its answer in the log, a refusal in the command's result too
 //   GET /um                      the installed plugins and the slots (user_slots.h)
@@ -322,8 +324,12 @@ struct Library {
   bool lib(txt::Out* o) {
     if (!txt::starts(line, "lib") || (line[3] && line[3] != '=')) return false;
     if (txt::same(line + 3, "=rescan")) idx.rescan(exb_now()), pre.card.changed("/shared", exb_now()), o->raw("lib: reading the card again");
-    else if (!line[3] || txt::same(line + 3, "=status")) idx.status(o);
-    else o->raw("lib=status|rescan");
+    else if (!line[3] || txt::same(line + 3, "=status")) {
+      idx.status(o);
+      if (vs.silent) vs.late_card(&o->raw("; samples: "));
+    } else {
+      o->raw("lib=status|rescan");
+    }
     return true;
   }
   // The mod is on the card: its files can be read. EXB_EV_PROJECT says it, but only to who is there: a Library that starts

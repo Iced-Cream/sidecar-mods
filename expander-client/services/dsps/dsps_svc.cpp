@@ -130,6 +130,8 @@ struct Dsps {
   bool pend_off;            // the gate closed meanwhile
   uint8_t pend_note;
   int prep_fails;
+  uint32_t gaps_told;       // frames of silence LIBRARY has heard of
+  int gap_wait;             // chunks until it may hear of more
   alignas(16) uint8_t head[StreamVoice::kHead];
   alignas(16) uint8_t ring[StreamVoice::kRingBytes];
 
@@ -152,6 +154,7 @@ struct Dsps {
     prep_row = kNotPrepared, prep_sta = 0, want_row = want_sta = 0;
     prep_pending = prep_deferred = trig_pending = pend_off = false;
     pend_note = 60, prep_fails = 0;
+    gaps_told = stream.underruns(), gap_wait = 0;
     stream.attach(head, ring);
   }
   // ---- the stream
@@ -218,9 +221,19 @@ struct Dsps {
       src.slot = slot;
     }
     prepare_step();
-    src.within = trig_pending ? kTrigWaits : stream.ahead(kAheadMax);
+    src.within = trig_pending ? kTrigWaits : stream.ahead(kAheadMax);   // (step may post what was refused before)
     stream.step(0, false);
+    if (!trig_pending) src.within = stream.ahead(kAheadMax);   // a read taken in just now is ahead too
     stream.refill();
+  }
+  // The silence there was where the card was late: LIBRARY adds it up, and hears of it once a second at most
+  void tell_gaps() {
+    if (gap_wait && --gap_wait) return;
+    const uint32_t n = stream.underruns() - gaps_told;
+    if (!n) return;
+    uint8_t m[7] = {'S', 'G'};
+    rows::put5(m + 2, n);
+    if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) gaps_told += n, gap_wait = 48000 / svc::kBlock;
   }
   void file_gone(int row) {   // the row has another file, or none
     if (row != prep_row && row != src_row) return;
@@ -338,12 +351,13 @@ struct Dsps {
     const int row = rs.msg(d, n);
     if (row && rs.file_of[row] == kNoSlot) file_gone(row);
   }
-  bool sounding() const { return live || rs.to_tell() || (prep_pending && rs.file_of[want_row] != kNoSlot); }
+  bool sounding() const { return live || rs.to_tell() || stream.underruns() != gaps_told || (prep_pending && rs.file_of[want_row] != kNoSlot); }
   bool render(int16_t* l, int16_t* r, bool st) {
     wait_step();
     wait_frames += svc::kBlock;
     stream_step();
     rs.tell();
+    tell_gaps();
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
