@@ -957,6 +957,10 @@ void plan_step(const Pattern& p, Track& t, int r, int64_t a, double fs, double p
 // from its step 0 [code: rytm-mods 1033 sc_poll's note]. The new pattern's first steps are planned ahead like any
 // other (pred), so its step 0 lands on the Rytm's block, not 2D 03's arrival later; 2D 03 at that frame keeps them,
 // anything else drops them and plans the old pattern again from there.
+// How far before a switch's frame a step of the old pattern still counts as the one on it. The frame is the box's grid's
+// and the steps are their tracks', and the two part by some 100 frames in a bar when the tempo is a little off (it comes
+// in tenths of a BPM, and patterns may each have their own): a sixteenth of a sixteenth, less than any track's step.
+int64_t at_switch() { return ref.on && ref.period > 16 * kBlkFrames ? (int64_t)(ref.period / 16) : kBlkFrames; }
 void drop_prediction(bool miss) {
   if (pred_to < 0) return;
   cancel_ons(-1, INT64_MIN, false, 1);
@@ -1019,7 +1023,7 @@ void update_prediction() {
     const int64_t v = vceil_i(rat_of(track_of(*cur, r, false)), pred_abs[r]);
     if (planned[r] > v) planned[r] = v;
   }
-  if (told >= 0) cancel_ons(-1, f - kBlkFrames, true, 2);
+  if (told >= 0) cancel_ons(-1, f - at_switch(), true, 2);
 }
 
 void replan(int r);
@@ -1149,14 +1153,14 @@ void on_switch(int to, int item, int pos, int64_t s) {   // s: the sixteenth it 
   int skip[kRytmTracks];
   for (int r = 0; r < kRytmTracks; ++r) skip[r] = hit ? pred_planned[r] : 0;
   if (hit) {   // the predicted switch: its planned steps stay (no longer predicted), the old pattern's go
-    cancel_ons(-1, f - kBlkFrames, true, 2);
+    cancel_ons(-1, f - at_switch(), true, 2);
     for (int i = 0; i < nev; ++i) ev[i].pred = 0;
     pred_to = -1;
     for (int r = 0; r < kRytmTracks; ++r) pred_abs[r] = -1, pred_planned[r] = 0;
     ++st.predict_ok;
   } else {
     drop_prediction(pred_to >= 0);
-    cancel_ons(-1, f - kBlkFrames, true);   // the old pattern's steps from the switch point on
+    cancel_ons(-1, f - at_switch(), true);   // the old pattern's steps from the switch point on
   }
   install(to, item);
   pat_now = to, item_now = item, pat_queued = -1, item_queued = -1, queued_at = -1, pat_changed_ms = now_ms();

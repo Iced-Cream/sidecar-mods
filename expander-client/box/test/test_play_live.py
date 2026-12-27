@@ -338,6 +338,38 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
+@pytest.mark.parametrize("w", [False], indirect=True)
+def test_a_chain_of_patterns_with_different_tempos_keeps_the_beat(s):
+    """120.1 and 120.0 BPM, a change every bar: how long a sixteenth is, measured over the bars, is not the mean of both"""
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if n or k not in (1, 5):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.lib.fc_tempo(14412)
+    s.sim.run(600)
+    t0 = s.sim.now
+
+    def each(k):
+        if k % 16 == 15:
+            to = k // 16 + 1 & 1
+            s.lib.fc_play_kit(to), s.lib.fc_live(to, to, 1)
+            s.lib.sc_patterns(to, to, to)
+        elif k and k % 16 == 0:
+            s.lib.fc_tempo(14412 - 12 * (k // 16 & 1))
+    s.play(200, each)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    gaps = [round(b - a) for a, b in zip(on, on[1:])]
+    assert 199 <= len(on) <= 201 and all(abs(g - STEP) <= 15 for g in gaps), (len(on), " ".join(map(str, gaps)))
+
+
 @pytest.mark.parametrize("ahead, queue", [(0, "kept"), (1, "kept"), (2, "kept"), (0, "emptied"), (0, "chain"), (0, "copied")])
 @pytest.mark.parametrize("w", [False], indirect=True)
 def test_a_changed_pattern_keeps_its_name_and_its_voices_while_the_screen_follows(w, ahead, queue):

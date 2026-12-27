@@ -44,6 +44,7 @@ struct Marks {
   bool on;
   int64_t step, real;                    // the last one told; the last one the box marked
   double frame, real_frame, per;
+  uint32_t tempo;                        // the last mark's: marks with another tempo between them measure neither
 } mk;
 int hungry;                              // steps since SONG's card work had its turn
 
@@ -55,10 +56,11 @@ void say_mark(int64_t step, double frame) {
 }
 void marked(int64_t step, int64_t frame, uint32_t tempo) {
   mk.per = tempo ? 48000.0 * 60 * 10 / 4 / tempo : 0;
-  if (mk.on && step > mk.real) {
+  if (mk.on && step > mk.real && tempo == mk.tempo) {
     double m = ((double)frame - mk.real_frame) / (double)(step - mk.real);
     if (m > mk.per * 0.998 && m < mk.per * 1.002) mk.per = m;    // the tempo comes in tenths of a BPM
   }
+  mk.tempo = tempo;
   bool late = mk.on && step < mk.step && step > mk.real;   // later ones were counted meanwhile: the newest, by this one
   mk.on = true, mk.real = step, mk.real_frame = (double)frame;
   if (late) say_mark(mk.step, (double)frame + (double)(mk.step - step) * mk.per);
