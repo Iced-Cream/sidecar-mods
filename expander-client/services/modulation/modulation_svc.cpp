@@ -28,8 +28,7 @@
 // and the arpeggiator's settings) are parameters of the Play service's control instance, track x 16 + 0..7 and + 8..12.
 // The Rytm's own (RT1..RT12, RFX, RYTM) go to the client mod (rytm.h). FX1 and FX2, I1..I8, B1..B3, M1, M2 and MFX are
 // parameters of the send FX's, inserts' and master's services (effects.h), which count in whole steps, so what moves them
-// is rounded as upstream rounds it. The sends (S1..S12, X1..X8) are kept in a kit and move nothing: they are levels of
-// expander-core's BOX RETURN and gains that no service has yet.
+// is rounded as upstream rounds it. So are the sends: S1..S12 are levels of expander-core's BOX RETURN, X1..X8 of TRACK OUT.
 //
 // Kept (RECORDS, Q46): the kit's item records KEY_LFO and KEY_SCENE, written in the step that changed them; a kit
 // without its own starts from the project's (scope 0, the same keys), as upstream's files do. A record of a newer
@@ -125,10 +124,9 @@ struct Mod {
   int hi;                                       // one past the highest entry in use
   uint8_t at[kKinds << 11];                     // a target's entry + 1
   Group g[kTracks][kParts];
-  int out[kTracks];                             // each track's TRACK OUT instance, -1 none
   Effects fx;                                   // the effects' instances
   Feed feed_fx;                                 // the kit's settings of them, to them and to the mod
-  uint32_t eq_moved;                            // the chains whose POST EQ is moved now, a bit each
+  uint32_t eq_moved, sends_moved;               // the chains whose POST EQ is moved now, a bit each; the voices' levels into the buses
   bool notes;                                   // the box was asked for the notes of the Rytm's own tracks
   int play;                                     // the Play service's instance, -1 none
   uint32_t play_steps[kTracks];
@@ -171,7 +169,6 @@ struct Mod {
     rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
       for (Group& x : t) x.first = -1;
-    for (int& x : out) x = -1;
     memset(&fx, -1, sizeof fx);
     feed_fx.init(), captures::begin(), chains::clear();
     for (int b = 0; b < 2; ++b) chains::filter_is(b, 0, 127);
@@ -207,6 +204,12 @@ struct Mod {
     int first = -1, n = 0;
     return exb_part(request, 0, &first, &n) == 0 && n > 0 ? first : -1;
   }
+  static int box_return() {                     // expander-core's, which every mod may modulate; -1 none
+    struct exb_open x;
+    for (int i = 0; exb_open(i, &x) == 0; ++i)
+      if (x.kinds & EXB_OPEN_MOD && x.count > 0 && x.version >= kRetVersion && !strncmp(x.name, "BOX RETURN", sizeof x.name)) return x.first;
+    return -1;
+  }
   // One request a step (the effects that are no track's with Play): a grant of another request comes with no event. What it
   // finds is told its modulation again, so an instance made anew, on a handle that was in use before too, plays modulated
   // within 13 steps.
@@ -221,7 +224,7 @@ struct Mod {
         for (int t = 0; t < kTracks; ++t) play_steps[t] = play < 0 ? 0 : steps_of(play, t * 16, 16);
       }
       for (int s = 0; s < 2; ++s) fx.fx[s] = first_of(req::kSendFx + s), fx.plugin[s] = first_of(req::kSendFxUser + s);
-      fx.bus3 = first_of(req::kInsertBus), fx.master = first_of(req::kMaster);
+      fx.bus3 = first_of(req::kInsertBus), fx.master = first_of(req::kMaster), fx.ret = box_return();
     } else {
       for (int p = 0; p < kParts; ++p) {
         int first = -1, n = 0;
@@ -230,12 +233,12 @@ struct Mod {
         if (first != x.first && first >= 0) x.steps = steps_of(first, 0, kVoiceParams);
         x.first = first, x.count = n;
       }
-      out[r] = first_of(req::kTrackOut + r), fx.insert[r] = first_of(req::kInsert + r);
+      fx.out[r] = first_of(req::kTrackOut + r), fx.insert[r] = first_of(req::kInsert + r);
     }
     feed_fx.look(fx);
     for (int i = 0; i < hi; ++i) {
       const Kind k = kind_of(e[i].t);
-      const bool voice = k == kV || k == kOut || (k == kIns && index_of(e[i].t) < 8);
+      const bool voice = k == kV || k == kOut || k == kIsnd || (k == kIns && index_of(e[i].t) < 8);
       if (r == kTracks ? k == kSeq || k == kArp || (is_effect(k) && !voice)
                        : voice && index_of(e[i].t) == kTrackVoice[r]) e[i].dirty = true;
     }
@@ -243,11 +246,11 @@ struct Mod {
   int put(int inst, int p, const Ent& x, bool step) {
     return exb_mod_scale(inst, p, step ? x.ss : x.s, step ? x.so : x.o), 1;
   }
-  // Whether TGT offers a target: what apply() moves. The voices', and FX1, FX2 and their chains, whether they play now or
+  // Whether TGT offers a target: what apply() moves. The voices' and the sends, and FX1, FX2 and their chains, whether they play now or
   // not; an insert's and the master's while the box has them
   bool offers(Tid t) const {
     const Kind k = kind_of(t);
-    if (k == kV || k == kOut || k == kFx || (k == kIns && (index_of(t) == 8 || index_of(t) == 9))) return true;
+    if (k == kV || k == kOut || k == kFx || k == kSnd || k == kIsnd || (k == kIns && (index_of(t) == 8 || index_of(t) == 9))) return true;
     bool there = false;
     places(fx, kTrackVoice, t, [&](int, int, int) { there = true; });
     return there;
@@ -263,7 +266,7 @@ struct Mod {
             for (int n = 0; n < y.count; ++n) calls += put(y.first + n, p, x, y.steps >> p & 1);
     } else if (k == kOut) {                     // LEV PAN WID: a voice's two tracks have an instance each
       for (int t = 0; t < kTracks; ++t)
-        if (kTrackVoice[t] == i && out[t] >= 0) calls += put(out[t], p, x, false);
+        if (kTrackVoice[t] == i && fx.out[t] >= 0) calls += put(fx.out[t], p, x, false);
     } else if ((k == kSeq || k == kArp) && play >= 0) {
       const int q = (k == kArp ? 8 : 0) + p;
       calls += put(play, i * 16 + q, x, play_steps[i] >> q & 1);
@@ -294,9 +297,9 @@ struct Mod {
     } else if (x.zero) {
       s = ss = 0.0f;
     }
-    // (an effect's in whole steps: the send FX's rounded as a value, the others' as an offset, as upstream's end_tick)
+    // (an effect's in whole steps: the send FX's and the tracks' sends rounded as a value, the others' as an offset, as upstream's end_tick)
     const float steps = (o + off) / 128.0f;
-    const int no = !is_effect(k) ? round(o + off) : k == kFx ? (int)flo(steps + 0.5f) : round(steps);
+    const int no = !is_effect(k) ? round(o + off) : k == kFx || k == kSnd ? (int)flo(steps + 0.5f) : round(steps);
     const int ns = round(s * EXB_MOD_ONE), nss = round(ss * EXB_MOD_ONE), nso = round(so + off);
     if (ns != x.s || no != x.o || nss != x.ss || nso != x.so) x.s = ns, x.o = no, x.ss = nss, x.so = nso, x.dirty = true;
   }
@@ -347,13 +350,14 @@ struct Mod {
       if (Ent* x = entry(t)) x->live = true, x->zero |= zero, x->off += off;
     });
     const float f = sc.tick(ms(st));
-    eq_moved = 0;
+    eq_moved = sends_moved = 0;
     for (int i = 0; i < sc.mn; ++i)
       if (Ent* x = entry(sc.m[i].t)) x->live = x->morph = true, x->a = sc.m[i].a, x->b = sc.m[i].b;
     for (int i = 0; i < hi; ++i) {
       if (!e[i].t) continue;
       if (!e[i].live) e[i].held = false;        // back to its base, then gone
       else if (kind_of(e[i].t) == kIns && param_of(e[i].t) >= 8 && param_of(e[i].t) < 12) eq_moved |= 1u << index_of(e[i].t);
+      else if (kind_of(e[i].t) == kIsnd) sends_moved |= 1u << (3 * index_of(e[i].t) + param_of(e[i].t));
       if (!rytms(e[i].t)) { work_out(e[i], f); continue; }
       to_rytm(e[i], ms(st)), e[i].dirty = false;
       if (!e[i].live) drop(e[i]);
@@ -598,11 +602,12 @@ struct Mod {
     else if (d[1] == 'M' && box) chains::off_main_is(d[2]), pages::changed();
     else if (d[1] == 'S')
       for (int k = 2; k + 3 <= n; k += 3) chains::set(d[k], d[k + 1], d[k + 2]), pages::changed();
-    if (d[1] == 'G' && box) look = d[2] >= req::kInsert && d[2] < req::kInsertBus ? d[2] - req::kInsert : kTracks;
+    if (d[1] == 'G' && box) look = d[2] >= req::kInsert && d[2] < req::kInsertBus ? d[2] - req::kInsert
+                                     : d[2] >= req::kTrackOut && d[2] < req::kTrackOut + kTracks ? d[2] - req::kTrackOut : kTracks;
   }
   void to_effects() {
     feed_fx.send(kTrackVoice, [](int inst, int q, int v) { return exb_send(inst, EXB_EV_PARAM, q, v, nullptr, 0, 0) == 0; });
-    feed_fx.tell_mod(eq_moved, tell);
+    feed_fx.tell_mod(eq_moved, sends_moved, tell);
   }
   uint32_t to_amps(const exb_step* st) {        // the captures of the AMP slots (captures.h); when it wants the next step
     captures::Target t[captures::kInsts];
@@ -727,6 +732,8 @@ struct Mod {
   float base(Tid t) const {                     // what a voice's P or an effect's knob is at, in steps; 64 where that is not known here
     if (const int k = kind_of(t), i = index_of(t), p = param_of(t); k == kIns && !moved_eq(t)) {
       return (float)chains::knob(i, chain_at(p));
+    } else if (k == kIsnd) {
+      return (float)core::ins::send_knob(i, p);
     } else if (k == kMfx) {                     // LEV, the master's slots' MIX, the buses'
       return (float)(!p ? chains::knob(chains::kGlobal, 2) : chains::knob(p < 5 ? 11 + ((p - 1) >> 1) : 8 + ((p - 5) >> 1), 5 + 6 * ((p - 1) & 1)));
     }

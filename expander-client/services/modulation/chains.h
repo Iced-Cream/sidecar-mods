@@ -7,7 +7,8 @@
 // Thirteen chains, as upstream numbers them: 0..7 the voices', 8..10 the buses', 11 and 12 the master's. A knob of one goes by
 // its number in ../fx/chain.h: 0 A TYPE, 1..4 P1..P4, 5 MIX, 6..11 B's, 12..15 HPF LPF LOW HIGH, 16 SC MODE, 17 SRC, 18..23
 // S1..S6, 24 MON. kGlobal is a fourteenth, the master's own: 0 BYP, 1 SRC, 2 LEV, 3 TRIM (dB down), 4..7 its slots' PAIR, and 8
-// bus 3's ROUTE.
+// bus 3's ROUTE. The voices' levels into buses 1 to 3 are beside them, by core::ins::set_send
+// and send_knob; set() takes them too, as chain kLevels: voice x 3 + bus.
 //
 // Different from upstream:
 //   AMP's MODL is kept with its file's name (captures.h), as in upstream's files, so it stays the same capture when others come
@@ -15,7 +16,6 @@
 //   Bus 1 and 2's HPF and LPF are the Rytm's own knobs BASE and WIDTH on its SEND FX pages, and so are the kit's there. Here
 //   they are what the box last said, and a turn here is told to it. An HPF and an LPF that cross have no BASE and WIDTH: the
 //   LPF then opens as far as it takes.
-//   The voices' levels into the buses are not here: nothing plays them yet.
 //
 // The blob has one instance, so this is in its globals, as the pages' state is.
 #pragma once
@@ -25,12 +25,13 @@
 
 namespace chains {
 
-constexpr int kChains = 13, kGlobal = 13;
+constexpr int kChains = 13, kGlobal = 13, kLevels = 14;
 constexpr int kKnobs = 25, kGlobals = 9;
 constexpr int kEqAt = 12, kScAt = 16, kMonAt = 24;
 constexpr int KEY_FX = 0x23;                    // the kit's record of them, beside kit_records.h's
-constexpr uint8_t kFxVersion = 2;               // 2: after the settings, each AMP slot's chain x 2 + slot and file name, with its 0
-constexpr int kFxBytes = 4 + kChains * (kKnobs - 1) + kGlobals, kFxMost = kFxBytes + kChains * 2 * (1 + captures::kNameMax);
+constexpr uint8_t kFxVersion = 3;               // 2: after the settings, each AMP slot's chain x 2 + slot and file name, with its 0
+                                                // 3: between the two, the voices' levels into buses 1 to 3, by voice
+constexpr int kSendBytes = 8 * 3, kFxBytes = 4 + kChains * (kKnobs - 1) + kGlobals, kFxMost = kFxBytes + kSendBytes + kChains * 2 * (1 + captures::kNameMax);
 
 int knob(int c, int j);
 void set(int c, int j, int v);                  // as the page would: a TYPE and a MODE bring their defaults

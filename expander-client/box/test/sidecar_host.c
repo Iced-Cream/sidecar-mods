@@ -255,6 +255,43 @@ int core_pattern_locks_map(void *pattern, int track, const unsigned char *map) {
 int sc_map_calls(int t) { return sc_mapped[t]; }
 int sc_map_to(int t, int c) { return sc_maps[t][c]; }
 
+/* core-ar2 0.34's track edit and lock room, as stand-ins: one track's data and lock block, the rows the pattern has left
+ * for a one-row lock on a track that has none of it yet, and what became of the last edit */
+static uint8_t sc_te_data[CORE_TRACK_DATA], sc_te_locks[CORE_TRACK_LOCKS], sc_te_copy[CORE_TRACK_DATA + CORE_TRACK_LOCKS];
+static int sc_te_room = 71, sc_te_open, sc_te_track = -1, sc_te_puts, sc_te_moved;
+int core_track_edit(int track, struct core_track_edit *e) {
+  if ((unsigned)track > 12 || sc_te_open) return -1;
+  sc_te_open = 1;
+  memcpy(sc_te_copy, sc_te_data, sizeof sc_te_data);
+  memcpy(sc_te_copy + sizeof sc_te_data, sc_te_locks, sizeof sc_te_locks);
+  *e = (struct core_track_edit){ sc_te_copy, sc_te_copy + sizeof sc_te_data, track, 0 };
+  return 0;
+}
+int core_track_edit_done(struct core_track_edit *e, int commit) {
+  sc_te_open = 0;
+  if (!commit) return 0;
+  if (sc_te_moved) return -1;
+  memcpy(sc_te_data, e->data, sizeof sc_te_data);
+  memcpy(sc_te_locks, e->locks, sizeof sc_te_locks);
+  sc_te_track = e->track;
+  sc_te_puts++;
+  return 0;
+}
+int core_lock_room(int track, int id, int cleared) {    /* id: a sample word's record, 39..46 for the words 17..24 */
+  int s, has = 0;
+  if ((unsigned)track > 12 || cleared) return -1000;
+  for (s = 0; s < 64; s++) has |= !(sc_te_locks[88 * s + 2 * (id - 22)] & 0x80);
+  return sc_te_room - !has;
+}
+void sc_edit_start(int room, int moved) {               /* a track with no locks; room: the rows free; moved: another pattern */
+  memset(sc_te_data, 0, sizeof sc_te_data);
+  memset(sc_te_locks, 0xff, sizeof sc_te_locks);
+  sc_te_room = room; sc_te_moved = moved; sc_te_track = -1; sc_te_puts = 0;
+}
+uint8_t *sc_edit_data(void) { return sc_te_data; }
+uint8_t *sc_edit_locks(void) { return sc_te_locks; }
+int sc_edit(int what) { return what == 0 ? sc_te_puts : what == 1 ? sc_te_track : sc_te_open; }
+
 /* core-ar2 0.15's looks and 0.38's texts, as core asks them: knob k (knobs[]' index), value 8.8 */
 int sc_look(int m, int k) {
   const struct core_machine *e = sc_entries[m];
@@ -632,6 +669,7 @@ int sc_trk(int t, int what) { return what == 0 ? trk[t].inst : what == 1 ? (uint
 int sc_page_top(void) { return xb_page_on_top(&trk_page); }
 int sc_ins(int t, int what) { return what == 2 ? ins_part[t].item - sc_decl.first : what ? ins_t[t].dropped : ins_t[t].inst; }
 int sc_mst(int what) { return what == 0 ? mst.inst : what == 1 ? mst.dropped : what == 2 ? mst.open : mst_part.item - sc_decl.first; }
+int sc_bus(void) { return bus.inst; }
 int sc_sfx_item(int s) { return sfx_part[s].item == sc_decl.first + SC_ITEMS_SEND_FX_INS; }
 /* the machine entry core-ar2 reads: its slot, its flags, or whether knob k (LEV's index first) is named */
 int sc_midi_entry(int what) {

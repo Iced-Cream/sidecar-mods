@@ -5,9 +5,9 @@
  * Replaces, for the expander, what sidecar-firmware ace19d7 pi/engine/masterfx_pi.cpp had of the Rytm (its output pairs and
  * the mix report, mods/0030-fx-in mix_tick). The settings are Modulation's, as an INSERT's (inserts.c).
  *
- * MASTER stands in front of MAIN L R and MAIN FX: what BOX RETURN and the send FX play there goes through it instead, POST
+ * MASTER stands in front of MAIN L R and MAIN FX: what BOX RETURN, the send FX and bus 3 play there goes through it instead, POST
  * and PRE each on its own pair. It has a way out first, then BOX RETURN's routes, which are expander-core's (xr_return_to),
- * and the send FX's turn to it, each under its own number. It is there while a kit has something on a chain or SRC on MIX,
+ * and the send FX's and bus 3's turn to it, each under its own number. It is there while a kit has something on a chain or SRC on MIX,
  * and half a minute longer, since a pattern may bring that kit back. Refused, or gone, all plays straight out as without it.
  * One the runtime dropped is passed dry on its routes (the INSERT flag) for as long as what plays into it is the same.
  *
@@ -34,7 +34,7 @@ _Static_assert(MST_NROUTES == 12, "sidecar.c's count of the master's routes");
 
 static struct {
   uint16_t inst;                                        /* XW_NONE14 while there is none */
-  uint16_t from[1 + SFX_SLOTS];                         /* what plays into it: BOX RETURN and the send FX */
+  uint16_t from[2 + SFX_SLOTS];                         /* what plays into it: BOX RETURN, the send FX and bus 3 */
   uint8_t open;                                         /* its routes out have been up: all goes into it */
   uint8_t dropped, retry, plain;                        /* as an INSERT's */
   uint8_t builds;                                       /* the needs its build was picked by */
@@ -52,6 +52,7 @@ static struct xw_end mst_way(int k, struct xw_end ch) {
   struct xw_end in = { 1, mst.inst, (uint8_t)(k < 2 ? MST_IN_PRE + k : MST_IN_POST + k - 2) };
   return mst.open ? in : ch;
 }
+static uint16_t bus_out(void);                          /* buses.c: INSERT BUS */
 static void mst_routes(void) {
   uint16_t x = mst.inst;
   int k, was = mst.open, up = XL_RS_UP, mix = x != XW_NONE14 && ins.flags >> 1 & 1;
@@ -149,7 +150,7 @@ static int mst_build(int on) {
 /* From trk_tick */
 static void mst_tick(void) {
   struct xl_req *r = &sc_reqs[MST_REQ];
-  uint16_t from[1 + SFX_SLOTS] = { xr_return(), sfx[0].inst, sfx[1].inst };
+  uint16_t from[2 + SFX_SLOTS] = { xr_return(), sfx[0].inst, sfx[1].inst, bus_out() };
   int k, other = 0;
   if ((ins.need[MST_CHAIN] | ins.need[MST_CHAIN + 1]) & 1 || ins.flags & 2) {
     int on = (r->st & XL_REQ_ON) != 0, gone = on && !(r->st & (XL_REQ_DUE | XL_REQ_ASKING)) && !mst_count;
@@ -164,7 +165,7 @@ static void mst_tick(void) {
     xl_release(&xb_link, sc_decl.place, MST_REQ);
   }
   mst.retry = 0;
-  for (k = 0; k < 1 + SFX_SLOTS; k++) { other |= from[k] != mst.from[k]; mst.from[k] = from[k]; }
+  for (k = 0; k < 2 + SFX_SLOTS; k++) { other |= from[k] != mst.from[k]; mst.from[k] = from[k]; }
   if (mst.dropped && other) mst_drop();                 /* no new route can be made to it */
   mst_routes();
   ins_key(XR_TRACKS + SFX_SLOTS, mst.dropped ? XW_NONE14 : mst.inst, MST_IN_KEY, ins.key[MST_CHAIN] - 1);

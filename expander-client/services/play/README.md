@@ -100,6 +100,7 @@ From the mod:
 | `64` | `02 <24 sends> <12 knobs> <route>` | the send FX as the box has them, on every change |
 | `64` | `04` | asks for SONG's state again |
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>`; SONG's commands below |
+| `28` | `02 <track> <step, 127 none> <status>` | how a chord's write-back went, for the log: 0 written, 1 no step recorded in the last second, 2 its locks don't fit, 3 not recording, or no chord on that machine. Its second byte is 02 and not the version, as upstream's |
 | `60` from Display | text | what a finger did on the touchscreen: `seqed=`, `seq=` and `song=` lines. Its answers go to the runtime's log |
 | `74` from Display | `dpy::Wants` | which views it wants, and the page that shows |
 
@@ -120,7 +121,7 @@ answers with upstream's status text. The Rytm's own knobs and mutes reach SONG a
 mod makes a note route from the box to Play.
 
 The client mod's half is `../../box/play.c`, `play_pages.c` for the pages and `midi.c` for the MIDI machine's `43` and
-`44`. It does not send the console's `60` yet, and leaves a played chord (`28`) unwritten. `65` it has no use for: FILL's page does it.
+`44`. It does not send the console's `60` yet. `65` it has no use for: FILL's page does it.
 
 With Library, which Play finds as request 14 of its own mod:
 

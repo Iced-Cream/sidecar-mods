@@ -130,7 +130,7 @@ static void trk_look_through(void) {
 static uint16_t ins_through(int t, uint16_t g, uint16_t i);   /* inserts.c */
 static int ins_open(int t);
 static int ins_track(int t, int machine);
-static void ins_release(int t), ins_room(int (*machine)(int t)), ins_keys(void), mst_tick(void);
+static void ins_release(int t), ins_room(int (*machine)(int t)), ins_keys(void), mst_tick(void), bus_tick(void), ins_stage_fresh(int t);
 static int ins_stereo(int t, uint8_t st);
 
 /* Track t's routes: the group into the service, through the track's INSERT where it has one, and the service's ports out. With the service refused (no room, or a Pi
@@ -341,6 +341,7 @@ static void trk_grant(int t, int service) {
     if (again) trk[t].shut = 0;                         /* it starts open: nothing of the track plays into it yet */
     trk[t].inst = inst;
     if (again) trk[t].due = 1;
+    if (again && inst != XW_NONE14) ins_stage_fresh(t);    /* the levels into the buses are Modulation's */
   } else trk[t].forget = 1;                             /* the list of machines changed: a handle may be another's now */
   trk_track(t);
 }
@@ -552,4 +553,5 @@ void trk_tick(void *ctrl) {
   ins_room(trk_has);
   ins_keys();
   mst_tick();
+  bus_tick();
 }

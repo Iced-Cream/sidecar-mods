@@ -96,6 +96,7 @@ bool line(const uint8_t* b, int n, char* out, int cap) {
 }
 
 void from_mod(const uint8_t* d, int n) {
+  if (n == 5 && d[0] == 0x28 && d[1] == 2) return live::written(d + 2, 3);   // (upstream's reply: 02 where the rest have 01)
   if (n < 2 || d[1] != 1) return;
   const uint8_t* b = d + 2;
   int nb = n - 2;
