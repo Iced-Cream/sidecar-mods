@@ -119,6 +119,9 @@ def test_the_patterns_scale_and_a_write_of_it(p):
     p.sim.run(3000)
     s = told(p, mark, STEP, 4)
     assert [2, 48, 0, 4, 1] in s and s[-1] == [127, 0, 2, 3, 1, 72, 1]
+    d[85689] = 0                                                  # NORMAL: every track at the pattern's speed
+    p.sim.run(3000)
+    assert told(p, mark, STEP, 4)[-1][3:5] == [3, 0] and [2, 48, 0, 3, 0] in told(p, mark, STEP, 4)
     assert told(p, mark, STEP, 0x0B)[-1] == [0]                   # the pattern was written
     mark = len(p.box.sent)
     p.lib.fc_play(1)
@@ -159,6 +162,30 @@ def test_a_jump_that_keeps_the_position_is_told_with_it(p):
         p.lib.sc_clock(0, 0)
     p.lib.sc_clock(0x1FFF, 7)
     assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 1]    # and which sixteenth since PLAY it is
+
+
+def test_a_jump_is_told_ahead_with_its_step_and_position(p):
+    """stock calls the new pattern's step in the tick of the change and again 4 ticks later, when it sounds"""
+    p.lib.fc_play(1)
+    for n in range(7):
+        for tick in range(24):
+            if (n, tick) == (6, 20):
+                break
+            p.lib.sc_clock(0 if tick else 0x1FFF, n)
+    mark = len(p.box.sent)
+    p.lib.sc_patterns(9, 9, 0)
+    p.lib.sc_clock(0x1FFF, 7)
+    assert told(p, mark, STEP, 2)[-1][:2] == [0, 9]
+    assert told(p, mark, STEP, 2)[-1][6:] == [0, 0, 7] + two(7)
+    for _ in range(3):
+        p.lib.sc_clock(0, 0)
+    assert not told(p, mark, STEP, 3)
+    p.lib.sc_clock(0x1FFF, 7)
+    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 7]
+    for _ in range(23):
+        p.lib.sc_clock(0, 0)
+    p.lib.sc_clock(0x1FFF, 0)                                     # stock had the old one's wrap set already
+    assert [q[3:] for q in told(p, mark, STEP, 3)][1:] == [two(0) + [0, 0, 8]]
 
 
 def test_a_change_while_stopped_needs_no_switch(p):

@@ -338,6 +338,52 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
+@pytest.mark.parametrize("at, first, lands", [(6, 0, 0), (6, 7, 7), (10, 11, 11), (14, 0, 0), (10, 11, 0)],
+                         ids=["DIRECT START", "DIRECT JUMP", "TEMP JUMP late", "DIRECT START at the end", "a wrap already set"])
+def test_a_jump_keeps_the_beat(s, at, first, lands):
+    """a note on every step of A02, none on A01's 1 and 5. Stock makes A02 the playing one 4 ticks before the step after
+    `at`, with its step `first` called at once and again as it sounds. When the old pattern's wrap was set already, step 1
+    comes after `first` whatever the length"""
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 3) or (not n and k not in (1, 5)):      # A02 is silent on step 3, which tells where it is
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(600)
+    t0, step, wrap = s.sim.now, 0, first and not lands
+    s.lib.fc_play(1)
+    for n in range(at + 24):
+        for tick in range(24):
+            s.lib.fc_seq_ticks(1)
+            if n == at and tick == 20:
+                s.lib.sc_patterns(1, 1, 0)
+                s.lib.sc_clock(0x1FFF, first)
+            else:
+                if n == at + 1 and not tick:
+                    step = first
+                s.lib.sc_clock(0 if tick else 0x1FFF, step)
+            if n == at + 2 and not tick:
+                s.lib.sc_patterns(1, 1, 1)
+            s.sim.run(STEP * (tick + 1) // 24 - STEP * tick // 24)
+        step = 0 if wrap and n == at + 1 else (step + 1) % 16
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    at_step = [round((t - on[1]) / STEP * 10) / 10 + 1 for t in on[1:]]
+    heard = {round(x) for x in at_step}
+    start = at + 2 if wrap else at + 1
+    silent = [n for n in range(1, at + 23) if n not in heard]
+    assert max(abs(x - round(x)) for x in at_step) <= 0.1, at_step
+    assert silent == [n for n in range(start, at + 23) if (n - start + lands) % 16 == 2], at_step
+    if not wrap:
+        assert len(heard) == len(at_step), at_step                  # none twice
+
+
 @pytest.mark.parametrize("w", [False], indirect=True)
 def test_a_chain_of_patterns_with_different_tempos_keeps_the_beat(s):
     """120.1 and 120.0 BPM, a change every bar: how long a sixteenth is, measured over the bars, is not the mean of both"""
