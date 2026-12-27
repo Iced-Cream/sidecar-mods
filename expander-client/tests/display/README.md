@@ -46,10 +46,11 @@ through TRACK OUT and MASTER.
 
 ## With the Library (`test_library_touch.py`)
 
-The real Library, BOX POOL, RECORDER, CHOP, GRANULAR, WAVETABLE and MULTISAMPLE beside Display, with a card: each machine's
+The real Library, BOX POOL, RECORDER, CHOP, GRANULAR, WAVETABLE, MULTISAMPLE, 6-OP FM and DAISYSP beside Display, with a card: each machine's
 page shows what its track plays, a row picked with a finger is told to the mod, a file goes into the pool from the card's
 browser, a take starts and stops, a preset is added, CHOP's slices are made, deleted and taken back, a project is exported,
 and a Display made again gets every page again. What the pages say was compared with upstream's by reading its code, not by
 running it beside; the pages' drawing is upstream's own (above).
+VOICE for each machine, for the Rytm's own as the mod tells it and for MIDI, a knob turned there, and HOME's tiles and names.
 
 Not checked here: a real display, a real touch panel, and times on a Pi.

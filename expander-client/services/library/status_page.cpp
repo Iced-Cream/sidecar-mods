@@ -29,7 +29,7 @@ Told now_;
 recorder::Recorder* rec_;
 
 const char* machine(uint8_t m) {
-  return m == kNoMachine ? "-" : machine_short(m == kMidi ? kMidiMachine : m == kSampler ? kSmplMachine : m);
+  return m == kNoMachine ? "-" : machine_short(status_page::code_of(m));
 }
 const char* type_name(int t, char* b, int cap) {
   if (const char* n = send_names::builtin(t)) return n;
@@ -124,6 +124,31 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   return true;
 }
 uint8_t machine_of(int voice) { return now_.machine[voice & 7]; }
+int code_of(uint8_t flag) { return flag == kMidi ? kMidiMachine : flag == kSampler ? kSmplMachine : flag; }
+void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp UiStatus
+  static const uint8_t kOutput[kVoices] = {0, 3, 1, 4, 6, 5, 7, 2};   // of its voices BD BT SD LT CH/OH MT/HT CY/CB RS/CP
+  for (int n = 0; n < kVoices; ++n) {
+    const uint8_t m = now_.machine[kOutput[n]];
+    if (m != kNoMachine) sniprintf(v->track[n], sizeof v->track[n], "%s", user_slot_of(code_of(m)) >= 0 ? "USER" : machine(m));
+  }
+  char nm[16];
+  for (int s = 0; s < kFx; ++s)
+    sniprintf(v->s.fx_type[s], sizeof v->s.fx_type[s], "%s", type_name(now_.fx[s].type, nm, sizeof nm)), v->s.fx_post[s] = now_.fx[s].post;
+  for (int u = 0; u < user::kU; ++u) {
+    char* const to = v->s.uslot[u];
+    slots_page::shown(u, nm, sizeof nm);
+    const size_t n = strlen(nm);
+    sniprintf(to, sizeof v->s.uslot[u], "%s", nm);
+    v->s.uslot_state[u] = nm[0] == '-' ? 0 : nm[0] == '!' ? 2 : n > 3 && !strcmp(nm + n - 3, "...") ? 6 : 1;   // rmp_slot_state's
+  }
+  if (const uint32_t a = now_.ip) sniprintf(v->s.ip, sizeof v->s.ip, "%u.%u.%u.%u", (unsigned)(a >> 24), (unsigned)(a >> 16 & 255), (unsigned)(a >> 8 & 255), (unsigned)(a & 255));
+  struct exb_project p;
+  if (exb_project(&p) == 0) sniprintf(v->s.project, sizeof v->s.project, "%s", p.name);
+  const recorder::Shown r = rec_->shown();
+  v->s.rec = r.state == recorder::kArmed ? 1 : r.state == recorder::kRecording ? 2 : 0;
+  v->s.rec_secs = r.frames / 48000;
+  sniprintf(v->s.build, sizeof v->s.build, "0.5.3 on Expander");
+}
 const pages::Page kSidecar = {&kSidecarX, 10, 200000, nullptr, nullptr, nullptr};
 const pages::Page kSystem = {&kSystemX, 0, 200000, nullptr, nullptr, nullptr};
 }  // namespace status_page

@@ -27,7 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "machine_labels.h"
+#include "../common/stock_machines.h"
 #include "targets.h"
 
 namespace modsvc {
@@ -108,7 +108,7 @@ struct Rytm {
   bool active(int t, int w) const {             // it is heard there now: not under the Sidecar's sound, nor an empty place
     if (t == 12 || w < 9 || w > 24) return true;
     if (machine[t] == kNoMachine) return false;
-    return w > 16 || machine[t] >= kRytmMachines || machine_labels()[machine[t]][w - 9][0];
+    return w > 16 || machine[t] >= stock_machines::kCount || stock_machines::labels()[machine[t]][w - 9][0];
   }
   bool active(const Param& x) const { return active(x.t1 - 1, x.w); }
 
@@ -394,8 +394,8 @@ struct Rytm {
   // ---- its names
   void param_label(Tid t, Text& o) const {      // P1..P8 as the track's machine calls them: "TUN"
     int tr, w;
-    if (rytm_word(t, &tr, &w) && tr < 12 && w >= 9 && w <= 16 && machine[tr] < kRytmMachines && machine_labels()[machine[tr]][w - 9][0])
-      o.s(machine_labels()[machine[tr]][w - 9]);
+    if (rytm_word(t, &tr, &w) && tr < 12 && w >= 9 && w <= 16 && machine[tr] < stock_machines::kCount && stock_machines::labels()[machine[tr]][w - 9][0])
+      o.s(stock_machines::labels()[machine[tr]][w - 9]);
     else param_name(t, o);
   }
 };

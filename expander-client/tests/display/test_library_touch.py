@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The touchscreen's pages that the Library fills, as test_services.py has Play's and Modulation's: beside a CHOP, a GRANULAR,
-a WAVETABLE and a MULTISAMPLE on tracks 1 to 4 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+a WAVETABLE, a MULTISAMPLE, a 6-OP FM and a DAISYSP on tracks 1 to 6 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
 import math
 import os
 import struct
@@ -10,14 +10,15 @@ import pytest
 
 import test_services
 from sim.box import Mod, ModReq
-from test_runtime import CODEC, DISPLAY, K, lib
+from test_runtime import CODEC, DISPLAY, DOWN, K, MOVE, UP, WANTS, lib
 
 CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-MACH, REC, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 11, 14, 15, 17, 18, 25
-TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30))
+MACH, VOICE, REC, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 14, 15, 17, 18, 25
+TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
+          ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
 
 def wav(pcm, rate=48000):
@@ -55,7 +56,7 @@ class Bench(test_services.Bench):
         self.mods[0].msgs = Heard(self)
         assert self.sim.until(lambda: all(t in self.mods[0].grants for t in (*range(len(TRACKS)), RECORDER)), 20_000)
         self.box.set_project(0x11, "ONE", count=0, why=0)
-        self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x30, *[0x7F] * 4, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        self.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x48, 0x10, *[0x7F] * 3, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         assert self.sim.until(lambda: self.said("lib").startswith("lib: READY"), 20_000), self.said("lib")
         self.sim.run(500)
 
@@ -91,6 +92,9 @@ class Bench(test_services.Bench):
         super().tap(x, y)
         self.sim.run(ms)
         return self.picture()
+
+    def wants_page(self):
+        return [m[2] for _, m in self.mods[0].msgs if m[0] == WANTS][-1]
 
     def slices(self):
         """How many slices CHOP's map has, and where the first begins."""
@@ -207,3 +211,81 @@ def test_a_display_made_again_gets_every_page_again(b):
     assert b.sim.until(lambda: DISPLAY in b.mods[0].grants, 20_000)
     b.page(0, 500)
     assert [n for n, was in pages.items() if b.page(n, 3000) != was] == []
+
+
+ANALOG, MIDI_FLAG = 0x7F, 0x01
+KNOB = [(42 + 88 * k, 137) for k in range(8)]
+
+
+def word(b, track, flag, machine=0, values=(0,) * 8, ms=1200):
+    """The mod's on the selected track, while VOICE shows."""
+    b.select(track)
+    b.tell(LIBRARY, *b"PK", track, flag, machine, *values, ms=ms)
+    return b.picture()
+
+
+def drag(b, k, up=40):
+    x, y = KNOB[k]
+    b.finger(DOWN, x, y)
+    for d in range(10, up + 1, 10):
+        b.finger(MOVE, x, y - d)
+    b.finger(UP, x, y - up, ms=500)
+
+
+def test_voice_shows_the_selected_track(b):
+    b.page(VOICE, 1500)
+    seen = [word(b, t, flag) for t, (_, _, flag) in enumerate(TRACKS)]
+    assert len(set(map(tuple, seen))) == len(TRACKS)
+    assert word(b, 4, TRACKS[4][2]) == seen[4]
+    b.knob(4, 1, 100 << 7), b.sim.run(500)                      # 6-OP FM's TIM: the service has it, the mod says nothing
+    assert b.picture() != seen[4]
+
+
+def test_voice_shows_the_rytms_own_machine_as_the_mod_tells_it(b):
+    b.page(VOICE, 1500)
+    values = [100, 64, 30, 12, 50, 60, 70, 80]
+    plastic = word(b, 7, ANALOG, 21, values)
+    assert word(b, 7, ANALOG, 20, values) != plastic            # its name and labels
+    assert word(b, 7, ANALOG, 21, [99, *values[1:]]) != plastic
+    assert word(b, 7, ANALOG, 21, values) == plastic
+    assert word(b, 7, MIDI_FLAG, 0, values) != plastic
+    b.told(b"PW"), drag(b, 1)
+    assert not b.told(b"PW")                                    # neither takes a finger
+
+
+def test_a_knob_turned_with_a_finger_is_the_mods_to_set(b):
+    b.page(VOICE, 1500)
+    word(b, 4, TRACKS[4][2])
+    b.told(b"PW"), drag(b, 1)
+    wrote = b.told(b"PW")
+    assert len(wrote) > 1 and all(m[:5] == bytes([*b"PW", 4, 1, 0]) for m in wrote)      # its P2; the value is the high half
+    assert wrote[-1][5] > 64
+    drag(b, 0)                                                  # PAT is a list
+    assert not b.told(b"PW")
+
+
+def test_a_home_tile_opens_its_voice(b):
+    b.page(VOICE, 1500)
+    fm = word(b, 4, TRACKS[4][2])
+    b.page(0, 1500)
+    b.tap(305, 300, 1500)                                       # BT, while the Rytm has it selected
+    assert b.picture() == fm
+    b.page(0, 1500)
+    b.tap(130, 300, 1500)                                       # SD: GRANULAR has a page of its own
+    assert b.wants_page() == MACH
+    word(b, 0, TRACKS[0][2]), b.page(0, 1500)
+    b.tap(305, 300, 1500)                                       # BT, while the Rytm has BD: seen, not to be turned
+    assert b.picture() == fm
+    b.told(b"PW"), drag(b, 1)
+    assert not b.told(b"PW")
+
+
+def test_home_names_the_machines_and_the_project(b):
+    b.tell(LIBRARY, *b"PT", 0x18, 0x38, 0x28, 0x48, 0x10, *[0x7F] * 3, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    home = b.page(0, 1500)
+    b.tell(LIBRARY, *b"PT", *[0x7F] * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ms=1500)
+    bare = b.picture()
+    assert bare != home
+    b.box.set_project(0x12, "TWO", count=0, why=0)
+    b.sim.run(1500)
+    assert b.picture() != bare

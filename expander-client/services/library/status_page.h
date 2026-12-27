@@ -14,10 +14,13 @@
 #pragma once
 #include "pages.h"
 #include "recorder.h"
+#include "../common/display_feed.h"
 
 namespace status_page {
 // The machine a voice plays, by the Rytm's outputs BD SD RS/CP BT LT MT/HT CH/OH CY/CB: its flag, 0x7F none
 uint8_t machine_of(int voice);
+int code_of(uint8_t flag);                  // upstream's machine (machines.h) of a flag that is not 0x7F
+void home(dpy::Status* v);                   // the touchscreen's HOME: what is known here of it
 extern const pages::Page kSidecar, kSystem;
 void begin(recorder::Recorder* r);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);

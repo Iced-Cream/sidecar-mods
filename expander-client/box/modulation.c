@@ -149,7 +149,12 @@ static void md_ask(uint8_t code) {
   uint8_t m[3] = { 'P', 'O', code };
   md_send(m, 3);
 }
-static void md_shortcut(uint8_t code) { st_by_key(); md_ask(code); }
+static int dsp_page(uint8_t code);
+static void md_shortcut(uint8_t code) {                 /* MORPH: on the touchscreen too, as 0.5.3's */
+  if (code == MD_CODE_MORPH) dsp_page(code);
+  st_by_key();
+  md_ask(code);
+}
 #define MD_SHORTCUTS { PL_P_UP, MD_P_LFO, XN_K_CALL, MD_CODE_LFO, md_shortcut }, \
                      { PL_P_UP, MD_P_FX, XN_K_CALL, INS_CODE, md_shortcut }, \
                      { PL_P_UP, MD_CODE_MORPH - 1, XN_K_CALL, MD_CODE_MORPH, md_shortcut }   /* sc_decl's */

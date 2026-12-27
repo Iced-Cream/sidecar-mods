@@ -522,7 +522,10 @@ as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what chang
 web page's, and its answer goes to the log. A row picked for a machine goes to the mod (`'P' 'W'`, row low bits first), which
 sets the knob. `'L' 'K' <track>` from the mod is the track selected on the Rytm. The touchscreen browses the card's folders and
 asks CHOP for its outline for itself, apart from the Rytm's pages. WAVETABLE's built-in tables are drawn from pictures made at
-the build (`table_looks_gen.cpp`). The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+the build (`table_looks_gen.cpp`).
+VOICE (`touch_voice.cpp`, `fm_panel.cpp`) is upstream's `voice_pi.cpp`: a machine's values are its service's own, the Rytm's come from
+the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. HOME has the machines' names, the effects
+and the project from `status_page.cpp`, twice a second. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -775,7 +778,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   (`5A 01 ..`, at the top of `rytm.h`), which `box/params.c` plays: MIDI learn and the pad as offsets, MORPH as the two scenes'
   values with the fader alone moving between them. The LFOs move none of it, as in 0.5.3, which took that out because it made the Rytm
   slow. The mod says which kit it plays and each track's own machine (`5A 01 20`): under a Sidecar machine words 9..24 are P1..P16 and
-  are left alone, and the names of P1..P8 are that machine's (`machine_labels.h`). At another kit nothing goes out until the new
+  are left alone, and the names of P1..P8 are that machine's (`stock_machines.h`). At another kit nothing goes out until the new
   kit's settings have played for a millisecond, at most 100 ms. Not carried over: the ways to do without the mod's part (CCs).
 - **The effects' settings** are this service's (`chains.h`, decided 2026-12-26): it keeps them with each kit, draws 0.5.3's INSERT and MASTER pages
   and sends each INSERT, SEND FX and MASTER its parameters (`effect_feed.h`), all of them to a new instance and the changed ones after that. It

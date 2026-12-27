@@ -11,6 +11,7 @@
 #include "lists_page.h"
 #include "project_page.h"
 #include "rec_page.h"
+#include "status_page.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);   // ../play/libc.cpp
 
@@ -52,12 +53,27 @@ struct View {
     return out || filling || !at || now - at >= every ? 0 : (uint32_t)(every - (now - at));
   }
 };
-constexpr uint32_t kLists = 100000, kPresets = 100000, kChop = 50000, kRec = 66000, kLoop = 500000, kProject = 100000;
+constexpr uint32_t kLists = 100000, kPresets = 100000, kChop = 50000, kRec = 66000, kLoop = 500000, kProject = 100000,
+                   kVoice = 66000, kHome = 500000;
 
 View<sidecar_wg_view_t> machine;
 View<sidecar_preset_view_t> preset;
 View<sidecar_chop_view_t> chop;
 View<sidecar_loop_view_t> loop;
+View<sidecar_voice_view_t> voice;
+
+// ---- HOME and the settings pages' status: what Display does not know itself
+dpy::Status home;
+dpy::Sender<dpy::Status> home_feed;
+bool home_out;
+uint64_t home_at;
+void home_step(uint64_t now, int& budget) {
+  if (!home_out && (!home_at || now - home_at >= kHome)) {
+    home_at = now, dpy::defaults(&home), status_page::home(&home);
+    home_out = home_feed.differs(home);
+  }
+  if (home_out && home_feed.send(display, home, budget)) home_out = false;
+}
 
 // ---- PROJECT
 sidecar_project_view_t project;
@@ -192,22 +208,24 @@ void rec_step(uint64_t now, int& budget) {
 namespace touch {
 void begin(const Parts& p) {
   x = p, wants = dpy::Wants{}, display = selected = -1;
-  machine.begin(), preset.begin(), chop.begin(), loop.begin();
+  machine.begin(), preset.begin(), chop.begin(), loop.begin(), voice.begin();
+  home_feed.reset(), home_feed.only(0, sizeof home), home_out = false, home_at = 0;
   project_feed.reset(), project_feed.only(0, sizeof project), project_out = project_shows = false;
   memset(&took, 0, sizeof took), rec_feed.reset(), rec_feed.only(0, sizeof took), rec_out = rec_shows = false, rec_at = rec_error_at = 0;
   sizes.st = Sizes::kIdle, sizes.job = 0, sizes.any = false;
-  touch_lists::begin(p);
+  touch_lists::begin(p), touch_voice::begin(p);
 }
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
-  if (who == kFromMod && n >= 3 && d[0] == 'L' && d[1] == 'K') return selected = d[2] < req::kTracks ? d[2] : -1, true;
+  if (who == kFromMod && n >= 3 && d[0] == 'L' && d[1] == 'K') return selected = d[2] < req::kTracks ? d[2] : -1, touch_voice::select(selected), voice.at = 0, true;
+  if (who == kFromMod && n >= 3 && d[0] == 'P' && d[1] == 'K') return touch_voice::word(d + 2, n - 2), voice.at = 0, true;
   if (n < 3 || d[0] != dpy::kWants || d[1] != 1) return false;
   dpy::Wants w;
   if (n != 2 + sizeof w) return true;
   memcpy(&w, d + 2, sizeof w);
   if (who != display || w.serial != wants.serial) {
-    machine.feed.reset(), preset.feed.reset(), chop.feed.reset(), loop.feed.reset(), project_feed.reset(), rec_feed.reset();
-    machine.out = preset.out = chop.out = loop.out = rec_out = false, project_shows = project_out = false;
-    machine.at = preset.at = chop.at = loop.at = rec_at = 0;
+    machine.feed.reset(), preset.feed.reset(), chop.feed.reset(), loop.feed.reset(), voice.feed.reset(), home_feed.reset(), project_feed.reset(), rec_feed.reset();
+    machine.out = preset.out = chop.out = loop.out = voice.out = home_out = rec_out = false, project_shows = project_out = false;
+    machine.at = preset.at = chop.at = loop.at = voice.at = home_at = rec_at = 0;
   }
   if (w.preset_kind != wants.preset_kind || w.preset_folder != wants.preset_folder || w.preset_first != wants.preset_first) preset.at = 0;
   if (w.chop_a != wants.chop_a || w.chop_b != wants.chop_b || w.chop_voice != wants.chop_voice) chop.at = 0;
@@ -218,6 +236,7 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
 }
 bool line(char* l, uint32_t cap) {
   if (touch_lists::pick(l)) return false;
+  if (touch_voice::line(l)) return voice.at = 0, false;
   if (txt::starts(l, "bundle=")) return core::bundle::feed::post(l), false;
   if (!txt::starts(l, "chop=")) return true;
   char* v = const_cast<char*>(txt::find(l, ':'));
@@ -262,14 +281,17 @@ void step(uint64_t now, bool playing) {
   if (cut && chop_page::follow(now)) chop.at = 0;
   chop.step(now, kChop, budget, [](sidecar_chop_view_t* v) { return chop_page::view(v, wants.chop_a, wants.chop_b); });
   loop.step(now, kLoop, budget, [](sidecar_loop_view_t* v) { return v->valid = 1, v->playing = -1, true; });
+  voice.step(now, kVoice, budget, touch_voice::fill);
   rec_step(now, budget);
   project_step(budget);
+  home_step(now, budget);
 }
 uint32_t due(uint64_t now) {
   if (display < 0) return ~0u;
   uint32_t at = ~0u;
   const auto by = [&](uint32_t t) { at = t < at ? t : at; };
-  by(machine.due(now, kLists)), by(preset.due(now, kPresets)), by(chop.due(now, kChop)), by(loop.due(now, kLoop));
+  by(machine.due(now, kLists)), by(preset.due(now, kPresets)), by(chop.due(now, kChop)), by(loop.due(now, kLoop)), by(voice.due(now, kVoice));
+  by(home_out || now - home_at >= kHome ? 0 : (uint32_t)(kHome - (now - home_at)));
   if (wants.wants(dpy::kRec)) by(rec_out || sizes.st != Sizes::kIdle ? 0 : now - rec_at >= kRec ? 0 : (uint32_t)(kRec - (now - rec_at)));
   if (wants.wants(dpy::kProject)) by(project_out ? 0 : kProject);
   return at;

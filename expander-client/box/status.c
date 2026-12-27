@@ -55,6 +55,7 @@ static void st_wanted(uint16_t inst, int open) {   /* sc_page_want's, after the 
 
 static void st_page(uint8_t code) {     /* the core eats both keys */
   uint8_t m[3] = { 'P', 'O', code };
+  if (dsp_page(code)) return;           /* the touchscreen has it */
   st_by_key();
   usr_send(m, 3);
 }
