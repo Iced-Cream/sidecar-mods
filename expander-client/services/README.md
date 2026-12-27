@@ -834,7 +834,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 27 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 28 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
 what the XY, MORPH, INSERTS and MASTER pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes, and AMP plays the captures of the card (`test_captures.py`).
