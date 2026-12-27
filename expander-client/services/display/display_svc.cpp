@@ -3,6 +3,7 @@
 // the expander's own display. README.md has the design. This is the step's side: messages in and out, Display's own
 // settings, when to draw. The pages are drawn in screen.cpp, on the drawing lane.
 #include "exb_desc.h"
+#include "../common/rec_msg.h"
 #include "screen.h"
 #include "settings.h"
 
@@ -32,6 +33,7 @@ constexpr Route kRoutes[] = {
     {"browse", req::kLibrary},   {"preset", req::kLibrary},  {"bundle", req::kLibrary},
     {"chop", req::kLibrary},     {"sedit", req::kLibrary},   {"rec", req::kLibrary},
     {"play", req::kLibrary},     {"loop", req::kLibrary},
+    {"vparam", req::kLibrary},   {"voicepick", req::kLibrary},
     {"gr", req::kLibrary},       {"wt", req::kLibrary},      {"msamp", req::kLibrary},
 };
 int owner(const char* line) {
@@ -91,6 +93,7 @@ struct Display {
     dpy::defaults(&d);
     memcpy(view[f] + at, (const uint8_t*)&d + at, n);
   }
+  const sidecar_seq_view_t& seq() const { return *(const sidecar_seq_view_t*)(const void*)view[dpy::kSeq]; }
   dpy::Status& status() { return *(dpy::Status*)(void*)view[dpy::kStatus]; }
 
   void piece(const uint8_t* d, int n) {
@@ -104,7 +107,7 @@ struct Display {
     } else if (at + (uint32_t)len <= size) {
       memcpy(view[f] + at, b, (size_t)len);
     }
-    if (flags & dpy::kCommit) ready |= 1u << f;
+    if (flags & dpy::kCommit) ready |= f == dpy::kSeq ? 1u << f | 1u << dpy::kStatus : 1u << f;
   }
 
   void own_status() {                                // the fields of the status Display knows itself
@@ -120,6 +123,10 @@ struct Display {
     exb_clock(&c);
     s.transport = c.state == EXB_PLAY ? 1 : c.state == EXB_PAUSE ? 2 : 0;
     s.bpm10 = (int)c.tempo;
+    const sidecar_seq_view_t& q = seq();             // the pattern, and the tracks with a sequence of Play's
+    s.pattern = q.valid ? q.pattern : -1, s.poly = 0;
+    for (int i = 0; q.valid && i < SEQED_TRACKS; ++i)
+      if (q.tracks[i] >= 0 && q.tracks[i] < req::kTracks) s.poly |= 1u << recmsg::kVoiceOfTrack[q.tracks[i]];
   }
 
   void hand_on() {                                   // whole views to the pages, a bounded number of bytes a step

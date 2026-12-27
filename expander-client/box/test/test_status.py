@@ -218,11 +218,17 @@ def test_a_row_picked_on_the_touchscreen_is_the_knobs(r):  # noqa: F811
     assert r.lib.fc_sets() == n + 1 and r.lib.fc_last_set(0) == 3 and r.lib.fc_last_set(2) == (5 << 7 | 1 << 4) << 1
 
 
-def test_rset_turns_the_knob_of_a_chop_track_only(r):  # noqa: F811
+def test_library_turns_the_knobs_of_sidecars_tracks_only(r):  # noqa: F811
     src(r, 2, CHOP), src(r, 3, GRANULAR)
+    r.lib.sc_set_machine(4, MIDI)
+    r.sim.run(500)
     n = r.lib.fc_sets()
-    lib(r, *b"PW", 3, 4, 0, 5), lib(r, *b"PW", 12, 4, 0, 5), lib(r, *b"PW", 2, 16, 0, 5)
+    for track in (1, 4, 12):                                      # the Rytm's own, MIDI, no track
+        lib(r, *b"PW", track, 4, 0, 5)
+    lib(r, *b"PW", 2, 16, 0, 5)
     assert r.lib.fc_sets() == n
-    lib(r, *b"PW", 2, 4, 3, 5)
-    assert r.lib.fc_sets() == n + 1
-    assert [r.lib.fc_last_set(k) for k in range(3)] == [2, 9 + 5, (5 << 7 | 3) << 1]      # P5: the first of the eight words is P8's
+    for track, machine_word in ((2, 9 + 5), (3, None)):
+        lib(r, *b"PW", track, 4, 3, 5)
+        n += 1
+        assert r.lib.fc_sets() == n and r.lib.fc_last_set(0) == track and r.lib.fc_last_set(2) == (5 << 7 | 3) << 1
+        assert machine_word in (None, r.lib.fc_last_set(1))       # P5: the first of the eight words is P8's

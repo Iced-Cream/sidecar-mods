@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/library/touch.h - the touchscreen's pages that show what LIBRARY has: the machine lists and POOL, PRESETS, CHOP, REC,
-// LOOP and PROJECT. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
-// After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle}_pi.cpp.
+// LOOP, PROJECT and VOICE, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
+// After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle,voice}_pi.cpp.
 //
 //   from Display:  60 01 line         a key's console line; its answer goes to the log, as a web page's
 //                  74 01 Wants        which views it wants, and of what
 //   from the mod:  'L' 'K' track      the track selected on the Rytm (12 the FX track), as MODULATION is told (../common/learn_msg.h)
-//   to the mod:    'P' 'W' track, p, u14     a row picked for a voice: its P(p + 1), as if the knob was turned (chop_page.h)
+//                  'P' 'K' track, flag, machine, v1..v8      the selected track 0..11 while VOICE shows, and as any of it changes: its flag as
+//                                    'P' 'T' has them (status_page.h), and for 0x7F the Rytm's machine 0..52 and its P1..P8, 0..127;
+//                                    for MIDI its values
+//   to the mod:    'P' 'W' track, p, u14     a row picked for a voice, or a knob of VOICE: its P(p + 1), as if the knob was turned (chop_page.h)
 //
 // Upstream fills a view in one go on a core with time to spare. Here it is filled a part a step, beside the service's work, and
 // goes out as it is whole.
@@ -14,12 +17,14 @@
 // What a view does not have, because no control service can know it: GRANULAR's outline, its grains and a live source's ring,
 // WAVETABLE's place in its table as its envelope and LFOs move it (the knob's is shown), the keys that sound on a MULTISAMPLE. A
 // take's meters are the box's channels while none is made, and all its sources while one is. The card's free space is not known.
+// VOICE has no scope and no level yet.
 // The port has no SAMPLE EDIT and no looper: LOOP says so, and their lines do nothing.
 #pragma once
 #include "instruments.h"
 #include "pools.h"
 #include "presets.h"
 #include "recorder.h"
+#include "sidecar_voice.h"
 #include "sidecar_wgview.h"
 #include "slices.h"
 #include "tables.h"
@@ -63,3 +68,14 @@ void again();                                // from the start
 void step(uint64_t now, bool on);            // the pool's room is asked for while it shows
 bool pick(const char* line);                 // "gr=pick:V:ROW", "wt=pick|pickb:..", "msamp=pick:..": false: another
 }  // namespace touch_lists
+
+// ---- VOICE (touch_voice.cpp): the track selected on the Rytm, or the one a HOME tile picked until another is selected. Its knobs
+// are the box's values; its steps and their locks are the Rytm's pattern's, which Display puts in (../display/screen.cpp)
+namespace touch_voice {
+void begin(const touch::Parts& p);
+void select(int track);
+void word(const uint8_t* d, uint32_t n);     // 'P' 'K', from its track on
+bool fill(sidecar_voice_view_t* v);          // a part of it; true: it is whole
+bool line(const char* line);                 // "vparam=T:K:V[:0]", "voicepick=T": false: another
+void fm_panel(const uint8_t* patch, sidecar_voice_view_t* v);   // fm_panel.cpp: a packed DX7 voice, null none
+}  // namespace touch_voice

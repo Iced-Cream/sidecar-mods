@@ -78,7 +78,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
-  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp \
+  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
@@ -277,7 +277,7 @@ test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) bui
 SIDECAR_FIRMWARE ?= ../../../sidecar-firmware
 TWIN := $(MAKE) -C ../tests/display -f display.mk SIDECAR_FIRMWARE=$(abspath $(SIDECAR_FIRMWARE)) EXPANDER_RUNTIME=$(RT) \
   FETCH=$(abspath build/lvgl) CIRCLE_LVCONF=$(abspath build/lvgl/circle_lv_conf.h)
-test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) $(foreach s,play modulation library chop granular wavetable msamp recorder,build/host/$(s).exb)
+test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display_test.exb) $(foreach s,play modulation library chop granular wavetable msamp fm daisy recorder,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	+$(TWIN) fetch
 	+$(TWIN) OUT=$(abspath build/host/twin)

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/modulation/machine_labels.h - what the Rytm's synth page calls P1..P8 of each of its own machines, by the
-// machine's number 0..52: sidecar-firmware ace19d7 core/mod/rytm_param.cpp's table, as it is there. "" is an empty place
+// services/common/stock_machines.h - the Rytm's own machines by their number 0..52: what they are called, and what the synth
+// page calls P1..P8 of each: sidecar-firmware ace19d7 core/mod/rytm_param.cpp's table, as it is there. "" is an empty place
 // on the page ("--"); DISABLE, BT IMPROVED and FUNC. GEN. have no page.
 #pragma once
 
-namespace modsvc {
+namespace stock_machines {
 
-constexpr int kRytmMachines = 53;
-inline const char (&machine_labels())[kRytmMachines][8][5] {
-  static const char k[kRytmMachines][8][5] = {
+constexpr int kCount = 53;
+inline const char (&labels())[kCount][8][5] {
+  static const char k[kCount][8][5] = {
       {"LEV", "TUN", "DEC", "HLD", "SWT", "SNP", "WAV", "TIC"},   //  0 BD HARD
       {"LEV", "TUN", "DEC", "HLD", "SWT", "SWD", "WAV", "TRA"},   //  1 BD CLASSIC
       {"LEV", "TUN", "DEC", "SWD", "TIC", "NOD", "NOL", "SWT"},   //  2 SD HARD
@@ -66,4 +66,19 @@ inline const char (&machine_labels())[kRytmMachines][8][5] {
   return k;
 }
 
-}  // namespace modsvc
+inline const char* name(int m) {
+  static const char k[kCount][13] = {
+      "BD HARD", "BD CLASSIC", "SD HARD", "SD CLASSIC", "RS HARD", "RS CLASSIC",
+      "CP CLASSIC", "BT CLASSIC", "XT CLASSIC", "CH CLASSIC", "OH CLASSIC", "CY CLASSIC",
+      "CB CLASSIC", "BD FM", "SD FM", "UT NOISE", "UT IMPULSE", "CH METALLIC",
+      "OH METALLIC", "CY METALLIC", "CB METALLIC", "BD PLASTIC", "BD SILKY", "SD NATURAL",
+      "HH BASIC", "CY RIDE", "BD SHARP", "DISABLE", "SY DUAL VCO", "SY CHIP",
+      "BD ACOUSTIC", "SD ACOUSTIC", "SY RAW", "HH LAB", "BT IMPROVED", "BD HARD 2",
+      "BD CLASSIC 2", "SD HARD 2", "SD CLASSIC 2", "RS HARD 2", "RS CLASSIC 2", "BD FM 2",
+      "RS FM 2", "FUNC. GEN.", "BD TEST", "SD TEST", "RS TEST", "BT TEST",
+      "LT TEST", "MT TEST", "HH TEST", "CY TEST", "CB TEST",
+  };
+  return m >= 0 && m < kCount ? k[m] : "";
+}
+
+}  // namespace stock_machines

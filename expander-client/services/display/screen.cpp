@@ -207,11 +207,30 @@ void set(const sidecar_seq_view_t& v) {
   if (v.show_req != g.seq_req && !kTest) sidecar_ui_show(kPageSeq);
   g.seq_req = v.show_req;
 }
+// VOICE's steps and their locks are the Rytm's pattern's, which Play has; the rest of the view is Library's
+void voice_steps() {
+  sidecar_voice_view_t v = *(const sidecar_voice_view_t*)(const void*)g.p->view[dpy::kVoice].front();
+  const dpy::Pattern& p = g.pattern;
+  if (!kTest && p.pat.valid && v.track >= 0 && v.track < RYTM_TRACKS) {
+    const int n = p.pat.t[v.track].steps;
+    v.pattern = p.index, v.steps = n < 1 ? 16 : n > SVV_STEPS ? SVV_STEPS : n;
+    for (int s = 0; s < v.steps; ++s) {
+      v.locks[s] = (unsigned char)rytm_locks_on(&p.pat, v.track, s);
+      v.trig[s] = (p.pat.t[v.track].trig[s] & RYTM_TRIG_ON) != 0;
+    }
+  }
+  if (!kTest) {
+    v.gen = 2166136261u;                       // upstream's: of all before it
+    for (const uint8_t *b = (const uint8_t*)&v, *e = b + offsetof(sidecar_voice_view_t, gen); b < e; ++b) v.gen = (v.gen ^ *b) * 16777619u;
+  }
+  sidecar_voice_set(&v);
+}
 void set(const dpy::Pattern& v) {
   if (!g.m->have[dpy::kPattern] || memcmp(&g.pattern, &v, offsetof(dpy::Pattern, where)) != 0)
     sidecar_rytmpat_set(&v.pat, v.index, v.project, v.kit, v.where);
   sidecar_rytmpat_where(v.where, v.stale);
   g.pattern = v;
+  if (g.m->have[dpy::kVoice]) voice_steps();
 }
 void set(const sidecar_song_view_t& v) {
   sidecar_song_set(&v);
@@ -230,7 +249,7 @@ void set(const sidecar_sedit_view_t& v) {         // its page while an edit is o
   }
   sidecar_sedit_set(&v);
 }
-void set(const sidecar_voice_view_t& v) { sidecar_voice_set(&v); }
+void set(const sidecar_voice_view_t&) { voice_steps(); }
 void set(const sidecar_insfx_view_t& v) { sidecar_insfx_set(&v); }
 void set(const sidecar_mfx_view_t& v) { sidecar_mfx_set(&v); }
 void set(const sidecar_morph_view_t& v) { sidecar_morph_set(&v); }
