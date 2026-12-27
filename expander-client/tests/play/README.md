@@ -85,7 +85,8 @@ line a command, `FRAME COMMAND`:
 | `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL), the track selected on the box |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
 | `shot NAME` | a picture of the page that shows, with its LEDs and keys |
-| `touch LINE`, `view seq NAME`, `view song NAME` | a line from the touchscreen, and what its page has been given |
+| `touch LINE`, `view seq NAME`, `view song NAME`, `view pat NAME` | a line from the touchscreen, and what its page has been given |
+| `show pat`, `show voice`, `show seq` | the display's page: PAT, VOICE, which has the pattern's locks, or SEQ |
 | `raw` and hex bytes | a message, whole (the oracle takes the font's, `63`, only) |
 | hex bytes | a 2D message's body |
 

@@ -8,6 +8,7 @@ case through run_play and says what must come out.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -493,13 +494,52 @@ def fill_guards():
           [r[2] for r in results(log)] == ["PROJECT LOADED: STOPPED"] and not writes(log), results(log))
 
 
+def views(log):
+    """What the touchscreen's PAT page has at each `view pat`: {field: text}"""
+    out = []
+    for w in log:
+        if w[1:3] == ["view", "pat"]:
+            out.append(dict(re.findall(r"(\w+)=(.*?)(?= \w+=|$)", " ".join(w[4:]))))
+    return out
+
+
+def asks(log):
+    return [(int(w[0]) // 48, w[2]) for w in log if w[1] == "ask"]
+
+
+def touch_pattern():
+    head = "display\nframes %d\n0 pattern 2 127\n0 rytm trigs 2 3 1 5 9\n0 rytm trigs 4 1 7\n"
+    log = run(head % 480000 + "48000 view pat A\n48000 show pat\n50400 view pat B\n96000 view pat C\n288000 view pat D\n"
+              "288000 pattern 4 127\n336000 view pat E\n336000 show seq\n336100 pattern 2 127\n")
+    a, b, c, d, e = views(log)
+    check("The touchscreen's PAT page: no pattern is asked for until it shows, then the one that plays", a["where"] == "" and
+          [n for _, n in asks(log)] == ["2", "4"] and 1000 <= asks(log)[0][0] <= 1020, (a, asks(log)))
+    check("... its trigs, and since when", (c["index"], c["trigs3"], c["where"], c["stale"]) == ("2", "1,5,9,", "from the Rytm", "0") and
+          d["where"] == "from the Rytm 4 s ago", (b, c, d))
+    check("... another pattern is fetched, but none with the page closed", e["index"] == "4" and e.get("trigs1") == "7," and "trigs3" not in e, e)
+    log = run(head % 480000 + "0 show pat\n96000 rytm trigs 2 3 1 5 9 13\n96000 rytm vel 2 3 1 100\n120000 view pat A\n192000 view pat B\n"
+              "192000 play\n240000 rytm vel 2 3 1 90\n264000 rytm vel 2 3 1 80\n288000 rytm vel 2 3 1 70\n")
+    a, b = views(log)
+    check("... an edit on the Rytm: said at once, read a second after the last one", (a["where"], a["stale"], a["trigs3"]) ==
+          ("edited: updates when edits settle", "1", "1,5,9,") and b["trigs3"] == "1,5,9,13,", (a, b))
+    check("... while it plays, once in four seconds", len(asks(log)) == 3 and asks(log)[2][0] - asks(log)[1][0] >= 4000, asks(log))
+    log = run(head % 384000 + "0 play\n0 show voice\n96000 rytm vel 2 3 1 100\n240000 view pat A\n240000 stop\n336000 view pat B\n")
+    a, b = views(log)
+    check("... for VOICE's locks alone, not before STOP", len(asks(log)) == 2 and a["where"] == "edited: updates after STOP" and
+          b["where"].startswith("from the Rytm"), (a, b, asks(log)))
+    log = run(head % 480000 + "0 rytm quiet 1\n0 show pat\n24000 view pat A\n240000 view pat B\n")
+    a, b = views(log)
+    check("... a Rytm that does not answer: asked twice, then said", len(asks(log)) == 2 and a["where"] == "fetching..." and
+          (b["where"], b["stale"]) == ("no answer from the Rytm", "1"), (a, b, asks(log)))
+
+
 def main():
     global opt
     a = argparse.ArgumentParser()
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
+    for part in (pads, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, touch_pattern):
         part()
     sys.exit(failed > 0)
 
