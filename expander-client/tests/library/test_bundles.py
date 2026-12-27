@@ -452,7 +452,7 @@ def test_what_it_does_not_bring_is_counted(x):
          ("project/lfo.txt", "project", d, None, {}), ("project/slots.txt", "project", b"U1 synth 1.0.0\n", None, {}), ("plugins/synth-1.0.0-a64.rmp", "package", d, None, {}), ("rytm/a.arprj", "rytm", d, None, {})],
         missing=["/Samples/gone.wav"], slots=[{"slot": 1, "id": "synth", "ver": "1.0.0"}]))
     plan = look(x, "a.sidecar.zip")
-    assert plan["not_yet"] == {"inserts": 0, "copies": 0, "unread": 3, "old_lists": 0, "rytm": 1, "packages": 1}
+    assert plan["not_yet"] == {"decays": 0, "outs": False, "copies": 0, "unread": 3, "old_lists": 0, "rytm": 1, "packages": 1}
     assert plan["parts"] == {"patterns": 0, "kits": 0, "songs": 1, "sequencer": False}
     assert plan["slots"] == [["U1", "synth", "1.0.0", False]] and plan["slots_now"] == 0
     assert plan["missing"] == ["/Samples/gone.wav"] and plan["n_missing"] == 1

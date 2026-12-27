@@ -34,6 +34,9 @@ def PORT_GAIN(p):
     return world.UNITY * (p + 8) // 64
 
 
+KIT = bytes([0, 100, 64, 64] * 8 + [0, 127] * 2)                 # OUT LEV PAN WID of V1..V8, BASE WID of bus 1 and 2: a new kit
+
+
 def u14(v):
     return bytes([v & 127, v >> 7 & 127])
 
@@ -45,13 +48,18 @@ def code(row):
 class Heard(list):
     """The mod's messages, as they come in: the box's side of a project bundle (box/names.c) answers 'I' 'G' at once with
     `lib.items`, {(0 a pattern or 1 a kit, its number): its item}; one that is to have an item gets the next one, and the
-    runtime hears of it first."""
+    runtime hears of it first. 'I' 'K' it answers with `lib.kits`, {a kit's number: the 36 values its own data has}, which a
+    longer one sets."""
     def __init__(self, lib):
         self.lib = lib
 
     def append(self, m):
         super().append(m)
         d, x = m[1], self.lib
+        if d[:2] == b"IK" and x.names_kits:
+            if len(d) > 3:
+                x.kits[d[2]] = bytes(d[3:])
+            x.w.box.send("MSG", inst=x.library, stamp=NONE, data=b"IK" + d[2:3] + x.kits.get(d[2], KIT))
         if d[:2] != b"IG" or not x.names_items:
             return
         for k in range(8):
@@ -106,6 +114,7 @@ class Lib(test_pages.Pages):
         self.dir, self.pi, self.mod, self.slot = card, self.w.pi, self.w.box.mods[1], 0
         self.library = self.mod.grants[LIBRARY].control
         self.items, self.names_items, self.most_items = {}, True, 256
+        self.kits, self.names_kits = {}, True
         self.mod.msgs = Heard(self)
         self.voice = self.mod.grants[0].handles(0)[0]
         assert self.library != NONE

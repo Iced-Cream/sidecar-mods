@@ -67,7 +67,7 @@ box pool, is checked by sound in `../pool`.
 - `test_bundle_parts.py` has the bundles' patterns, kits, songs and unused takes, with Play and Modulation running and the test as
   the client mod. With `SIDECAR_FIRMWARE` and `BUNDLE_ORACLE` as above, 0.5.3's bundle job also imports a bundle from here and
   exports the same patterns, settings and songs again.
-- `check_texts` (built below) reads and writes random LFO, scene, XY pad and sequencer settings files, damaged ones too, with
+- `check_texts` (built below) reads and writes random LFO, scene, XY pad, INSERT and sequencer settings files, damaged ones too, with
   0.5.3's code and with the Library's (`kit_texts.h`), and compares what comes out: `check_texts 9000`.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.

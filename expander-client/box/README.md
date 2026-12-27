@@ -19,7 +19,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
-| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
+| Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit, and carries the kit's own part of the INSERT settings: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, INSERT BUS 46, MASTER 47 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
@@ -501,6 +501,11 @@ The runtime keeps a pattern's and a kit's records under core's handle for it. Li
 project bundle is written or read (`'I' 'G'`, eight at a time, answered with `'I' 'N'`). For an import it also has the mod make
 the handles that are missing. The runtime is told of those first, so the answer waits three ticks. The pattern and the kit on
 the screen are never made here: the box layer names them.
+
+A bundle's INSERT settings (0.5.3's `ins/kNNN.txt`) are partly in the Rytm's kit here: Track OUT's OUT, LEV, PAN and WID, and
+BASE and WID of the send FX. `'I' 'K' kit` asks for a kit's 36 values, and the same with 36 values behind it writes them. Both are
+answered with what the kit has now, OUT to WID of V1 to V8 in upstream's order of the voices, then the two of bus 1 and of bus 2.
+A kit written this way is edited as by its pages: the project then has something to save, and a kit that plays is heard so at once.
 
 ## The user slots (`users.c`)
 

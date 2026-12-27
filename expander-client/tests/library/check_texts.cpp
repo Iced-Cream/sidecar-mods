@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/library/check_texts.cpp - the texts of a project bundle that the port has as records (services/library/kit_texts.h)
-// against upstream 0.5.3's own readers and writers of them: core/lfo.cpp, core/mod/scene.cpp, core/mod/xypad.cpp and
-// core/seq/seq.cpp's tracks.txt, whose sources are read in here for what they keep to themselves.
+// against upstream 0.5.3's own readers and writers of them: core/lfo.cpp, core/mod/scene.cpp, core/mod/xypad.cpp,
+// core/fx/insert_card.cpp and core/seq/seq.cpp's tracks.txt, whose sources are read in here for what they keep to themselves.
 //   check_texts N        N random texts of each kind, three in four with something damaged (but
 //                      tracks.txt, of which both read what they find and pass over the rest)
 // Each is read by both: both take it whole or neither does, and what each then writes is the same. The text of our own
@@ -13,12 +13,15 @@
 #include "mod/xypad.cpp"
 //
 #include "seq/seq.cpp"
+//
+#include "fx/insert_card.cpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <string>
 
+#include "../../services/library/ins_text.h"
 #include "../../services/library/kit_texts.h"
 
 std::mt19937 rng(1);
@@ -83,6 +86,36 @@ bool up_tracks(const std::string& t, std::string* out) {
   }
   return !seq::tracks_locked;
 }
+// What the port has no place for is taken out of what 0.5.3 keeps before it writes: OUT's DEC.
+// So is an LPF of bus 1 or 2 that crosses its HPF, which opens here as far as it takes
+int cut_decays, cut_crossed;
+bool up_ins(const std::string& t, std::string* out, bool* left) {
+  card_ok = true;
+  strcpy(ins::g_proj, project), ins::g_kit = -1, ins::clear();
+  for (int c = ins::kM0; c < ins::kChains; ++c)         // (its clear() leaves the master's captures of the kit before)
+    for (int s = 0; s < ins::kSlots; ++s) amp::want_file(c, s, "");
+  char b[96];
+  uint32_t at = 0;
+  bool ok = true;
+  for (int k; (k = fmt::next_line(bytes(t), (uint32_t)t.size(), &at, b, sizeof b)) >= 0;)
+    if (k && b[0] != '#') ok &= ins::from_line(b);
+  *left = false;
+  for (int v = 0; v < ins::kVoices; ++v) {
+    *left |= out::param(v, 3) != 0, out::set_param(v, 3, 0);
+  }
+  for (int c = ins::kBus0; c < ins::kBus0 + 2; ++c)
+    if (const int h = ins::eq_param(c, 0); h + ins::eq_param(c, 1) > 127) ins::set_eq(c, 1, 127 - h), cut_crossed += ok;
+  cut_decays += ok && *left;
+  ins::settings_due(), ins::g_locked = false;
+  char fn[80];
+  ins::file_name(fn, sizeof fn, -1);
+  store::want(fn), ins::save_text(true);
+  const uint8_t* d;
+  uint32_t n = 0;
+  out->clear();
+  if (store::get(fn, &d, &n) == store::kPresent) out->assign((const char*)d, n);
+  return ok;
+}
 std::string target(bool any) {
   static const char* const kNone[] = {"V0:P1", "V13:P1", "RT1:0", "RFX:3", "Q2:P1", "V", ":"};
   for (int k = 0; k < 200; ++k) {
@@ -127,6 +160,40 @@ std::string xy_text() {
   for (int k = up_to(9); k > 0; --k) t += (up_to(2) ? "X " : "Y ") + num(1 + up_to(4)) + " " + (up_to(4) ? core::target(!up_to(20)) : "MORPH") + " " + num(up_to(201) - 100) + "\n";
   return t;
 }
+std::string pick(std::initializer_list<const char*> of) { return of.begin()[up_to((int)of.size())]; }
+std::string inserts_text() {
+  std::string t = up_to(9) ? "# Sidecar inserts: CHAIN SLOT TYPE\n" : "";
+  const auto v7 = [] { return num(up_to(up_to(30) ? 128 : 300)); };
+  const auto chain = [] { return up_to(300) ? std::string(core::ins::chain_name(up_to(13))) : std::string("V9"); };
+  const auto voice = [] { return "V" + num(1 + up_to(8)); };
+  const auto many = [&](int n) {
+    std::string s;
+    while (n-- > 0) s += " " + v7();
+    return s;
+  };
+  for (int k = up_to(12); k > 0; --k) {                  // mostly what the slot takes
+    const std::string c = chain(), slot = pick({"A", "B"});
+    const bool bus = c[0] == 'B', one = c[0] == 'V';
+    int ty = up_to(core::ins::kAllTypes);
+    if (up_to(60))
+      while ((one && ty >= core::ins::kTypes) || (bus && ty == core::ins::kAmp)) ty = up_to(core::ins::kAllTypes);
+    const std::string name = up_to(20) ? std::string(core::ins::type_name(ty)) : up_to(2) ? num(ty) : pick({"TREM", "ring", "filter", "SAT"});
+    t += c + " " + slot + " " + name + many(up_to(6) ? 4 + (ty >= core::ins::kTypes && bus) : up_to(7)) + "\n";
+    if (ty == core::ins::kAmp && up_to(5))
+      t += "AMP " + c + " " + slot + " " + pick({"Plexi Crunch.namb", "a.nam", "Clean  Twin 65.namb", "a name that is longer than the forty eight letters.namb"}) + "\n";
+  }
+  for (int k = up_to(4); k > 0; --k) t += "PEQ " + chain() + many(up_to(6) ? 4 : 1 + up_to(4)) + "\n";
+  for (int k = up_to(4); k > 0; --k)
+    t += pick({"SC ", "SCK "}) + chain() + " " + pick({"PUMP", "DUCK", "DUCK", "OFF", "1", "2"}) + " " +
+         pick({"BD", "CB", "AINL", "AINLR", "AIN", "V1", "v8", "SD"}) + many(up_to(4) ? 6 : up_to(7)) + "\n";
+  for (int k = up_to(8) ? 0 : 3; k > 0; --k) t += "SEND " + voice() + many(3) + "\n";
+  if (!up_to(4)) t += "ROUTE B3 " + pick({"POST", "PRE", "post"}) + "\n";
+  for (int k = up_to(5); k > 0; --k)
+    t += "OUT " + voice() + " " + pick({"TRK", "PRE", "POST", "TRACK"}) + " " + num(up_to(128)) + " " + num(up_to(128)) + " " + num(up_to(128)) +
+         (up_to(8) ? std::string(" 0") : pick({"", " OFF", " 20", " 128"})) + "\n";
+  if (!up_to(3)) t += "MFX " + num(up_to(2)) + " " + pick({"MIX", "RET"}) + many(5) + " " + num(up_to(16)) + pick({"", "", " 0", " -12", " -30", " 5"}) + "\n";
+  return t;
+}
 std::string tracks_text() {
   std::string t = "mask=0x0" + num(up_to(100)) + "\nlat=" + num(up_to(900)) + "\nquant=" + num(up_to(2)) + "\npin=0x" + "0123456789abcdef"[up_to(16)] +
                   "0123456789abcdef"[up_to(16)] + "0123456789abcdef"[up_to(16)] + "\npinseq=" + num(up_to(2)) + "\nlatset=0\n";
@@ -163,19 +230,25 @@ int main(int argc, char** argv) {
   for (int w = 0; w < kTexts; ++w) {
     int took = 0;
     for (int i = 0; i < n && bad < 5; ++i) {
-      std::string t = w == kLfo ? lfo_text() : w == kScene ? scene_text() : w == kXy ? xy_text() : tracks_text(), there;
+      std::string t = w == kLfo ? lfo_text() : w == kScene ? scene_text() : w == kXy ? xy_text() : w == kInserts ? inserts_text() : tracks_text(), there;
+      bool left = false;
       if (w != kTracks && up_to(4)) damage(&t);
-      const bool up = w == kLfo ? core::up_lfo(t, &there) : w == kScene ? core::up_scene(t, &there) : w == kXy ? core::up_xy(t, &there) : core::up_tracks(t, &there);
+      const bool up = w == kLfo ? core::up_lfo(t, &there) : w == kScene ? core::up_scene(t, &there) : w == kXy ? core::up_xy(t, &there) : w == kInserts ? core::up_ins(t, &there, &left) : core::up_tracks(t, &there);
       memset(rec, 0xEE, sizeof rec);
       const int k = record((What)w, t.data(), (uint32_t)t.size(), rec);
+      const bool same_left = w != kInserts || !k || left == ins_text::decays;
       const std::string here = k ? std::string(out, (size_t)text((What)w, rec, k, out, sizeof out)) : "";
       const int again = k ? record((What)w, here.data(), (uint32_t)here.size(), back) : 0;
-      if ((k > 0) == up && (!up || (here == there && again == k && !memcmp(rec, back, (size_t)k)))) {
+      // (an INSERT slot that is OFF has knobs in the record that neither writes: there the text again is what counts)
+      const bool same_back = !up || (w == kInserts ? again && here == std::string(out, (size_t)text((What)w, back, again, out, sizeof out)) : again == k && !memcmp(rec, back, (size_t)k));
+      if ((k > 0) == up && same_left && here == (up ? there : "") && same_back) {
         took += up;
         continue;
       }
       ++bad;
       printf("%s %d: upstream %s, here %s\n", kName[w], i, up ? "takes it" : "does not", k ? "takes it" : "does not");
+      if (!same_left) printf("  a DEC: upstream's %d, here %d\n", left, ins_text::decays);
+      if (!same_back) printf("  our own text is read back differently\n");
       if (k && up) {
         size_t at = 0;
         while (at < here.size() && here[at] == there[at]) ++at;
@@ -188,5 +261,7 @@ int main(int argc, char** argv) {
     }
     printf("%s: %d texts, %d taken whole\n", kName[w], n, took);
   }
+  printf("ins: of those taken %d with a DEC and %d with a crossed HPF and LPF, which stay out\n",
+         core::cut_decays, core::cut_crossed);
   return bad != 0;
 }
