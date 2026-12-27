@@ -6,6 +6,7 @@ services' host builds (test/Makefile, `live`)."""
 import ctypes
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -420,6 +421,62 @@ def test_a_sequenced_voice_track_is_heard(w):
     out = w.pi.heard(0, at)
     assert max(map(abs, out[5])) > 1 << 24                        # SD's way into the Rytm
     assert not any(max(map(abs, c)) for n, c in enumerate(out) if n != 5)
+
+
+FM, LIVE_REC = 40, 2
+CHORD_WORDS = [64] * 8 + [0] * 4                                  # P8, P1..P7; the sample words before the chord's
+
+
+def third(c):
+    """how strong note 64 is in c (Goertzel): C E G has it, and the patch on a single C (which sounds a G too) does not"""
+    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((64 - 69) / 12) / 48000)
+    a = b = 0.0
+    for v in c:
+        a, b = v + k * a - b, a
+    return math.sqrt(max(a * a + b * b - k * a * b, 0)) / len(c)
+
+
+def test_a_chord_on_the_pads_is_recorded_and_the_rytms_trig_plays_it(w):
+    """Three pads on 6-OP FM while the Rytm records live: Play's chord goes into the step, and the step's own trig, which
+    does not pass Play, sounds as all three"""
+    edit = (ctypes.c_uint8 * 0x162A).from_address(ctypes.cast(w.lib.sc_edit_locks, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    data = (ctypes.c_uint8 * 0x395).from_address(ctypes.cast(w.lib.sc_edit_data, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+
+    def trig(note, seq, chord=(0, 0, 0, 0)):
+        w.lib.fc_seq_trig(seq)
+        w.lib.fc_voice(SD_VOICE, SD, 1, 100, 0, blk(*(v << 8 for v in CHORD_WORDS + list(chord))), note)
+
+    def sound(ms=400):
+        at = len(w.pi.heard(0)[0])
+        w.sim.run(ms)
+        return w.pi.heard(0, at)[4 + SD_VOICE][9600:]
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.sc_set_machine(SD, FM)
+    w.lib.sc_edit_start(71, 0)
+    w.sim.run(3000)
+    trig(60, 1)
+    one = third(sound())
+    w.lib.sc_mode(LIVE_REC, 1)
+    w.lib.fc_play(1)
+    w.sim.run(300)
+    for note in (60, 64, 67):
+        trig(note, 0)
+        assert not w.lib.pl_live_rec(SD, note, 100, 6)
+        w.sim.run(4)
+    hand = third(sound())
+    w.lib.fc_voice(SD_VOICE, SD, 0, 0, 1, blk(*(v << 8 for v in CHORD_WORDS + [0] * 4)), 67)
+    w.sim.run(300)
+    assert w.told(0x28), why(w)
+    sent = w.said(0x28)[-1][2:]
+    assert w.lib.sc_edit(0) == 1 and sent[:2] == [SD, data[0x86]], (sent, why(w))
+    chord = [edit[88 * 6 + 42 + 2 * k] for k in range(4)]
+    assert chord == sent[2:6] and chord[0] > 0
+    w.lib.sc_mode(LIVE_REC, 0)
+    w.sim.run(3000)
+    trig(data[0x86], 1, chord)
+    step = third(sound())
+    assert hand > 4 * one and step > 4 * one, (one, hand, step)
 
 
 def test_a_song_take_is_a_file(s):

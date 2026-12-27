@@ -42,6 +42,7 @@ bool grain(int r);                                    // DSP SAMPLE or SAMPLER i
 void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
 void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
 void trig_off(int r);
+void own_trigs(int r);                       // the box's own trigs reach track r's instances without Play: their CHD counts
 bool busy(int vi, uint32_t ms);              // a note, or its tail, may sound
 void release_all();
 }  // namespace voice
@@ -161,6 +162,7 @@ void trig_off(int r);
 void tick(uint32_t ms);
 bool open();                                    // a chord window waits for its end
 void hello();                                   // the mod forgot how many instances each track plays (66)
+void written(const uint8_t* b, int n);          // the mod's answer to a chord's write-back (28 02)
 }  // namespace live
 
 namespace seq {
