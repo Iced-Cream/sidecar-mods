@@ -6,6 +6,7 @@ services' host builds (test/Makefile, `live`)."""
 import ctypes
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -20,7 +21,7 @@ LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
          "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx",
-         "insertamp", "masteramp"]
+         "insertamp", "masteramp", "insertbus"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -422,6 +423,62 @@ def test_a_sequenced_voice_track_is_heard(w):
     assert not any(max(map(abs, c)) for n, c in enumerate(out) if n != 5)
 
 
+FM, LIVE_REC = 40, 2
+CHORD_WORDS = [64] * 8 + [0] * 4                                  # P8, P1..P7; the sample words before the chord's
+
+
+def third(c):
+    """how strong note 64 is in c (Goertzel): C E G has it, and the patch on a single C (which sounds a G too) does not"""
+    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((64 - 69) / 12) / 48000)
+    a = b = 0.0
+    for v in c:
+        a, b = v + k * a - b, a
+    return math.sqrt(max(a * a + b * b - k * a * b, 0)) / len(c)
+
+
+def test_a_chord_on_the_pads_is_recorded_and_the_rytms_trig_plays_it(w):
+    """Three pads on 6-OP FM while the Rytm records live: Play's chord goes into the step, and the step's own trig, which
+    does not pass Play, sounds as all three"""
+    edit = (ctypes.c_uint8 * 0x162A).from_address(ctypes.cast(w.lib.sc_edit_locks, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    data = (ctypes.c_uint8 * 0x395).from_address(ctypes.cast(w.lib.sc_edit_data, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+
+    def trig(note, seq, chord=(0, 0, 0, 0)):
+        w.lib.fc_seq_trig(seq)
+        w.lib.fc_voice(SD_VOICE, SD, 1, 100, 0, blk(*(v << 8 for v in CHORD_WORDS + list(chord))), note)
+
+    def sound(ms=400):
+        at = len(w.pi.heard(0)[0])
+        w.sim.run(ms)
+        return w.pi.heard(0, at)[4 + SD_VOICE][9600:]
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.sc_set_machine(SD, FM)
+    w.lib.sc_edit_start(71, 0)
+    w.sim.run(3000)
+    trig(60, 1)
+    one = third(sound())
+    w.lib.sc_mode(LIVE_REC, 1)
+    w.lib.fc_play(1)
+    w.sim.run(300)
+    for note in (60, 64, 67):
+        trig(note, 0)
+        assert not w.lib.pl_live_rec(SD, note, 100, 6)
+        w.sim.run(4)
+    hand = third(sound())
+    w.lib.fc_voice(SD_VOICE, SD, 0, 0, 1, blk(*(v << 8 for v in CHORD_WORDS + [0] * 4)), 67)
+    w.sim.run(300)
+    assert w.told(0x28), why(w)
+    sent = w.said(0x28)[-1][2:]
+    assert w.lib.sc_edit(0) == 1 and sent[:2] == [SD, data[0x86]], (sent, why(w))
+    chord = [edit[88 * 6 + 42 + 2 * k] for k in range(4)]
+    assert chord == sent[2:6] and chord[0] > 0
+    w.lib.sc_mode(LIVE_REC, 0)
+    w.sim.run(3000)
+    trig(data[0x86], 1, chord)
+    step = third(sound())
+    assert hand > 4 * one and step > 4 * one, (one, hand, step)
+
+
 def test_a_song_take_is_a_file(s):
     s.tap("UP", "T6")
     s.sim.run(500)
@@ -572,6 +629,52 @@ def test_an_insert_set_on_its_page_is_heard(w):
     def rough(x):                                                 # how much of it changes from frame to frame
         return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
     assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
+
+
+def test_sends_and_levels_are_moved_and_heard(w):
+    """the real Modulation, BOX RETURN, TRACK OUT and INSERT BUS, box/buses.c: a voice's level into bus 3 is heard on PRE through
+    bus 3's chain, and an LFO opens a track's send to FX1 and its level into bus 1 where both stand at 0"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.lib.fc_word(SD, 0, 0)                                       # neither SEND FX
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    voice = 2                                                     # upstream's V3
+
+    def say(*b):
+        assert w.lib.sc_md_send(bytes(b), len(b))
+        w.sim.run(100)
+
+    def pre():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return max(max(map(abs, w.pi.heard(0, at)[c])) for c in (2, 3))
+    assert pre() == 0
+    level = [ord("I"), ord("S"), 14, 3 * voice + 2]
+    say(*level, 127)
+    w.sim.run(1500)
+    assert w.lib.sc_bus() == NONE14 and pre() == 0                # nothing on bus 3 yet
+    say(ord("I"), ord("S"), 10, 0, 1)                             # FILTER
+    w.sim.run(2500)
+    assert w.lib.sc_bus() != NONE14 and pre() > 1 << 20, chr(10).join(map(str, why(w)))
+    say(*level, 0)
+    w.sim.run(1500)
+    assert pre() == 0
+
+    w.lib.sc_field_set(0, 1)                                      # FX1's TYPE
+    w.sim.run(2500)
+    w.pi.input(0, 3, 200, 1 << 28)                                # what comes back of the Rytm's SD: its stem
+    assert w.lib.sc_sfx(0, 0) != NONE14 and pre() == 0
+    for target in (3 << 11 | SD << 5, 5 << 11 | voice << 5):      # S2:F1, X3:B1
+        for field, v in ((0, 4), (1, 64), (4, 63)):               # SQR, several a second; DEPTH
+            say(ord("L"), ord("S"), 0, field, v)
+        say(ord("L"), ord("T"), 0, target & 255, target >> 8)
+        assert pre() > 1 << 16, (hex(target), why(w))
+        say(ord("L"), ord("T"), 0, 0, 0)
+        w.sim.run(12_000)                                         # its tail
+        assert pre() < 1 << 12, hex(target)
 
 
 def test_an_amp_set_on_its_page_plays_its_capture(w):

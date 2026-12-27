@@ -14,6 +14,8 @@ from test_play import p, told  # noqa: F401
 
 GRANULAR, LIVEIN, CHOP, MSAMP = 8, 9, 10, 11            # their places among the machines
 TABLES = {GRANULAR: ("cu_grk", "cu_grp2k"), LIVEIN: ("cu_lik", "cu_lip2k"), CHOP: ("cu_cpk", "cu_cpp2k"), MSAMP: ("cu_srck", "cu_p2k")}
+FM = 3                                                  # 6-OP FM: MULTISAMPLE's second page, its chord alone
+SECOND = {**{m: names[1] for m, names in TABLES.items()}, FM: "cu_p2k"}
 SMPL = 39                                               # stock's records of the sample page
 SHARE = 0x0020                                          # CORE_MACHINE_SHARE
 RUI = (Path(__file__).resolve().parents[3] / "mods" / "0026-remote-ui" / "rui.c").read_text()
@@ -81,13 +83,15 @@ def test_the_src_page_is_0_5_3s(lib, m):
             assert (lib.sc_mach_text(m, k, v) or b"?").decode() == (reads(kind, v) or "?"), (label, v)
 
 
-@pytest.mark.parametrize("m", TABLES)
+@pytest.mark.parametrize("m", SECOND)
 def test_the_smpl_page_is_0_5_3s_second_page(lib, m):
     lib.sc_set_machine(TRACK, SLOTS[m])
-    shown = 1 if m == LIVEIN else 8
+    shown = range(1) if m == LIVEIN else range(4, 8) if m == FM else range(8)
     for page in (4, 5):
-        assert [lib.sc_smpl_id(page, k) for k in range(8)] == [SMPL + k if k < shown else 0 for k in range(8)]
-    for k, (name, label, look, kind, default, steps) in enumerate(table(TABLES[m][1])):
+        assert [lib.sc_smpl_id(page, k) for k in range(8)] == [SMPL + k if k in shown else 0 for k in range(8)]
+    for k, (name, label, look, kind, default, steps) in enumerate(table(SECOND[m])):
+        if m == FM and k not in shown:                              # stock's sample knobs in 0.5.3, not heard
+            continue
         i, end = SMPL + k, (steps & 0xFF) - 1 if steps & 0x400 else 127
         assert (lib.sc_smpl_name(i).decode(), lib.sc_smpl_label(i, None, 0).decode()) == (name, label)
         assert (lib.sc_smpl_face(i, 3), lib.sc_smpl_face(i, 1), lib.sc_smpl_face(i, 2)) == (0, end << 8, default << 8), label
@@ -121,10 +125,10 @@ def test_a_machine_starts_in_bank_a_whatever_the_one_before_left(lib, m, first):
 # --- the words ------------------------------------------------------------------------------------------------------------
 
 def second(m):
-    return [row[4] << 8 for row in table(TABLES[m][1])]
+    return [row[4] << 8 if m != FM or k > 3 else 0 for k, row in enumerate(table(SECOND[m]))]
 
 
-@pytest.mark.parametrize("m", [*TABLES, None])
+@pytest.mark.parametrize("m", [*SECOND, None])
 def test_a_cleared_sound_has_the_machines_own_sample_words(lib, m):
     snd = (ctypes.c_uint16 * 76)(*[77 << 8] * 76)
     lib.mi_fresh(snd, 45)
@@ -134,7 +138,7 @@ def test_a_cleared_sound_has_the_machines_own_sample_words(lib, m):
     assert set(snd[:27]) | set(snd[35:]) == {77 << 8}
 
 
-@pytest.mark.parametrize("m", TABLES)
+@pytest.mark.parametrize("m", SECOND)
 def test_the_sample_words_change_hands_with_the_machine(p, lib, m):  # noqa: F811
     mine = [70 << 8, 60 << 8, 5 << 8, 1 << 8, 2 << 8, 90 << 8, 1 << 8, 80 << 8]
     lib.sc_set_machine(TRACK, 3)
@@ -148,7 +152,7 @@ def test_the_sample_words_change_hands_with_the_machine(p, lib, m):  # noqa: F81
     assert lib.mi_no_sample(snd) == 1
     turned = [(k + 1) << 8 for k in range(8)]
     sample_words(p, turned)
-    for other in [o for o in TABLES if o != m]:                      # each has its own
+    for other in [o for o in SECOND if o != m]:                      # each has its own
         lib.sc_set_machine(TRACK, SLOTS[other])
         assert sample_words(p) == second(other)
     lib.sc_set_machine(TRACK, 45)
@@ -159,6 +163,17 @@ def test_the_sample_words_change_hands_with_the_machine(p, lib, m):  # noqa: F81
     assert sample_words(p) == turned
     lib.sc_set_machine(TRACK, 4)
     assert sample_words(p) == mine
+
+
+def test_a_trig_on_6_op_fm_carries_its_chord_and_no_sample_words(w):  # noqa: F811
+    on(w, 0, FM)
+    assert w.lib.sc_req(0, 0) & REQ_GRANTED
+    mark = len(w.box.sent)
+    values = [(k + 1) << 8 for k in range(16)]
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(*values), 60)
+    t = w.box.of("TRIG", mark)[-1]
+    want = {7: values[0] >> 1, **{k: values[k + 1] >> 1 for k in range(7)}, **{k: values[k] >> 1 for k in range(12, 16)}}
+    assert dict(zip(t.param, t.value)) == want
 
 
 @pytest.mark.parametrize("m", TABLES)
