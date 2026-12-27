@@ -164,7 +164,7 @@ def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
     beat(p, (15, 13), (16, 0))
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 0)
-    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0] + [0, 0, 16]]
+    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0] + [0, 0, 16, 0]]
     p.lib.sc_patterns(5, 5, 5)
     p.sim.run(300)
     assert told(p, mark, STEP, 2)[-1][:2] == [5, 127]
@@ -173,19 +173,21 @@ def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
 def test_a_jump_is_told_ahead_with_its_step_and_position(p):
     """stock calls the new pattern's step in the tick of the change and again 4 ticks later, when it sounds"""
     at_one(p)
+    p.lib.sc_length(8)
     beat(p, (0, 0), (6, 20))
     mark = len(p.box.sent)
     p.lib.sc_patterns(9, 9, 0)
+    p.lib.sc_length(16)
     p.lib.sc_clock(0x1FFF, 7)
     assert told(p, mark, STEP, 2)[-1][:2] == [0, 9]
     assert told(p, mark, STEP, 2)[-1][6:] == [0, 0, 7] + two(7)
     beat(p, (6, 21), (7, 0))
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 7)
-    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 7]    # and which sixteenth since PLAY it is
+    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 7, 1]    # which sixteenth since PLAY it is, and what comes
     beat(p, (7, 1), (8, 0))
-    p.lib.sc_clock(0x1FFF, 0)                                     # stock had the old one's wrap set already
-    assert [q[3:] for q in told(p, mark, STEP, 3)][1:] == [two(0) + [0, 0, 8]]
+    p.lib.sc_clock(0x1FFF, 0)                                     # after a jump in the old one's last step but one
+    assert [q[3:] for q in told(p, mark, STEP, 3)][1:] == [two(0) + [0, 0, 8, 0]]
 
 
 @pytest.mark.parametrize("to", [5, 9], ids=["the pattern that comes anyway", "another"])
@@ -201,7 +203,7 @@ def test_a_jump_while_a_change_is_under_way_is_told_once(p, to):
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 0)
     beat(p, (16, 1), (18, 0))
-    assert [q[:1] + q[3:] for q in told(p, mark, STEP, 3)] == [[to] + two(0) + [0, 0, 16]]
+    assert [q[:1] + q[3:] for q in told(p, mark, STEP, 3)] == [[to] + two(0) + [0, 0, 16, 0]]
     ways = [q[:2] + q[6:] for q in told(p, mark, STEP, 2) if len(q) == 11]
     assert ways == [[0, n, 0, 0, 16, 0, 0] for n in ((5,) if to == 5 else (5, 9))]
 

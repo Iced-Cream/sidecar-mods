@@ -381,7 +381,9 @@ int core_current_pattern(void) { return sc_shown; }
 int core_current_kit(void) { return 0; }                /* (fc_live is only given kit 0) */
 int core_track_speed(int t) { (void)t; return 2; }
 int core_track_step(int t) { return sc_step[t]; }
-int core_track_length(int t) { (void)t; return 16; }
+static int sc_len = 16;
+void sc_length(int n) { sc_len = n; }
+int core_track_length(int t) { (void)t; return sc_len; }
 void *core_pattern_item(int p) { return (char *)core_current_pattern_item() + (p - sc_shown); }
 int core_midi_din_try_send(int len, const unsigned char *msg) {
   if (sc_din_n + len > (int)sizeof sc_din_b) return 0;

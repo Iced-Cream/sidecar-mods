@@ -123,6 +123,7 @@ uint16_t silenced_now() { return (uint16_t)(mutes | (solos ? ~solos & 0x1FFF : 0
 bool rec_live = false;
 int pat_now = 0, item_now = -1, pat_queued = -1, item_queued = -1;
 int64_t queued_at = -1;   // the sixteenth since PLAY the queued one starts on, once the Rytm has its change under way; -1 not said
+int64_t again_at = -1;    // the sixteenth since PLAY the playing one starts again on, after a jump's first step; -1 not
 int queued_pos;           // and the sixteenth of its own it starts at (a jump that keeps the position)
 bool named_asked = false;       // the mod was asked to name the pattern (kNameMe)
 int latency = kDefaultLatency;
@@ -961,8 +962,9 @@ int pos_eighths(int r, int pos) {
   const int sp = sc_spd[r] >= 0 && sc_spd[r] <= 6 ? sc_spd[r] : clk[r].speed >= 0 && clk[r].speed <= 6 ? clk[r].speed : 2;
   return pos * kEighths[sp];
 }
+Pattern& pred_pattern() { return pred_to == cur->index ? *cur : *nxt; }
 // the predicted pattern's first step from where it starts on
-int pred_from(int r) { return (int)vceil_i(rat_of(track_of(*nxt, r, false)), (pos_eighths(r, pred_pos) + 7) / 8); }
+int pred_from(int r) { return (int)vceil_i(rat_of(track_of(pred_pattern(), r, false)), (pos_eighths(r, pred_pos) + 7) / 8); }
 // the switch in track r's step count, to the sixteenth: a slow track may be inside a step of its own
 void pred_at(int r) {
   const int per16 = pos_eighths(r, 1);
@@ -993,30 +995,33 @@ void drop_prediction(bool miss) {
 void update_prediction() {
   int sw = pat_mode == 1 && pat_chg > 1 ? pat_chg : pat_len;   // (len 1: INF / not a length: no prediction)
   if (sw < 2) sw = 0;
-  bool want = predict && transport == kPlay && pat_queued >= 0 && pat_queued != cur->index && nxt->index == pat_queued &&
-              (queued_at >= 0 || (pat_start >= 0 && sw >= 2)) && pat_start_track >= 0;
+  const int to = again_at >= 0 ? cur->index : pat_queued, at16 = (int)(again_at >= 0 ? again_at : queued_at);
+  const int pos = again_at >= 0 ? 0 : queued_pos;
+  bool want = predict && transport == kPlay && to >= 0 && (again_at >= 0 || (to != cur->index && nxt->index == to)) &&
+              (at16 >= 0 || (pat_start >= 0 && sw >= 2)) && pat_start_track >= 0;
   StepClock& c = clk[want ? pat_start_track : 0];
   if (want && (!c.on || c.period <= 0)) want = false;
   if (!want) {
-    if (pred_to >= 0 && !(transport == kPlay && pat_queued == pred_to)) drop_prediction(true);
+    if (pred_to >= 0 && !(transport == kPlay && to == pred_to)) drop_prediction(true);
     return;
   }
   int ps = pat_spd >= 0 && pat_spd <= 6 ? pat_spd : 2;
   double mper = c.period * speed_mult(c.speed) / speed_mult(ps);   // frames a master step
   double now = (double)fol.to_rytm(stream_now());   // (the box's now: hframes is ahead of it)
-  const int64_t told = queued_at >= 0 && ref.on && ref.period > 0 ? (int64_t)llround(ref.frame_of((double)queued_at)) : -1;
-  if (told >= 0 && pred_to >= 0 && (llabs(told - pred_frame) > (int64_t)(mper / 2) || queued_pos != pred_pos)) drop_prediction(true);   // another step than thought
-  if (pred_to == pat_queued) {   // made: kept until its 03 (which comes after the frame), else given up 2 steps past it
+  const int64_t told = at16 >= 0 && ref.on && ref.period > 0 ? (int64_t)llround(ref.frame_of((double)at16)) : -1;
+  if (told >= 0 && pred_to >= 0 && (llabs(told - pred_frame) > (int64_t)(mper / 2) || pos != pred_pos)) drop_prediction(true);   // another step than thought
+  if (pred_to == to) {   // made: kept until its 03 (which comes after the frame), else given up 2 steps past it
     // per pattern poly: a track poly in the next pattern only gets its clock from the 2E's clock part (tick) after the
     // prediction was made: its switch step from then on (nothing of it was planned yet)
-    uint16_t nm = mask_of(*nxt);
+    uint16_t nm = mask_of(pred_pattern());
     for (int r = 0; r < kRytmTracks; ++r) {
       StepClock& k = clk[r];
       if (pred_abs[r] < 0 && (nm >> r & 1) && k.on && k.period > 0 && (double)pred_frame > k.last_frame)
         pred_at(r);
     }
     if (now < (double)pred_frame + 2 * mper) return;
-    drop_prediction(true);
+    drop_prediction(true), again_at = -1;
+    return;
   } else if (pred_to >= 0) {
     drop_prediction(true);
   }
@@ -1029,9 +1034,9 @@ void update_prediction() {
   if ((double)b - m < 2.5) b += sw;
   int64_t f = told >= 0 ? told : pat_start + (int64_t)llround((double)b * mper);
   if (told >= 0 && now >= (double)f + 2 * mper) return;   // given up above: not made again
-  pred_to = pat_queued, pred_frame = f, pred_pos = told >= 0 ? queued_pos : 0;
+  pred_to = to, pred_frame = f, pred_pos = told >= 0 ? pos : 0;
   ++st.predicted;
-  uint16_t nm = mask_of(*nxt);   // per pattern poly: the next pattern's seq tracks too (their clock: tick's 2E)
+  uint16_t nm = mask_of(pred_pattern());   // per pattern poly: the next pattern's seq tracks too (their clock: tick's 2E)
   for (int r = 0; r < kRytmTracks; ++r) {
     StepClock& k = clk[r];
     pred_abs[r] = -1, pred_planned[r] = 0;
@@ -1050,14 +1055,14 @@ void plan() {
   update_prediction();
   // per pattern poly: a track is planned from the current pattern while it is a seq track there, and from the
   // predicted one while it is one THERE (a slot that is off, or a released track, plays nothing of the Sidecar's)
-  uint16_t nm = pred_to >= 0 && nxt->index == pred_to ? mask_of(*nxt) : 0;
+  uint16_t nm = pred_to >= 0 && pred_pattern().index == pred_to ? mask_of(pred_pattern()) : 0;
   for (int r = 0; r < kRytmTracks; ++r) {
     bool here = in_mask(r), there = (nm >> r & 1) && pred_abs[r] >= 0;
     if (!here && !there) continue;
     StepClock& c = clk[r];
     if (!c.on || c.period <= 0 || restart[r]) continue;   // (a switch's mark is still to come: the clock is the old pattern's)
     Track* t = here ? track_of(*cur, r, false) : nullptr;
-    Track* nt = there ? track_of(*nxt, r, false) : nullptr;
+    Track* nt = there ? track_of(pred_pattern(), r, false) : nullptr;
     Ratio q = rat_of(t), nq = rat_of(nt);   // P2: the track's own step clock (1:1 FOLLOW)
     double per = c.period * q.den / q.num, nper = c.period * nq.den / nq.num;
     if (t && vq[r].num && (vq[r].num != q.num || vq[r].den != q.den)) replan(r);   // (a ratio changed: continue from there)
@@ -1072,7 +1077,7 @@ void plan() {
         int k = pred_from(r) + pred_planned[r];
         double fs = c.frame_of(pred_base[r] + vpos(nq, k) - pos_eighths(r, pred_pos) / 8.0);
         if (fol.to_host((int64_t)(fs - nper)) - latency > horizon) break;   // a note up to a step early
-        if (nt) plan_step(*nxt, *nt, r, k, fs, nper, true);
+        if (nt) plan_step(pred_pattern(), *nt, r, k, fs, nper, true);
         ++pred_planned[r];
         continue;
       }
@@ -1102,7 +1107,7 @@ void roll_seed() {
   if (!seed_held) free_seed = (uint32_t)rng_mix((uint64_t)free_seed ^ (uint64_t)now_ms() << 20 ^ hframes);
 }
 void on_stop() {
-  queued_at = -1;
+  queued_at = again_at = -1;
   drop_prediction(false);
   release(-1);
   unlock_all();   // seq-ux: every locked param back to its base
@@ -1159,7 +1164,8 @@ void place(int64_t s16, int pos) {
   if (transport == kPlay && last16 >= s16) mark_tracks(last16, last16_f, ref.period);
 }
 
-void on_switch(int to, int item, int pos, int64_t s) {   // s: the sixteenth it starts on, -1 the nearest to now
+// s: the sixteenth it starts on, -1 the nearest to now; again: the sixteenths after which it starts again, 0 not
+void on_switch(int to, int item, int pos, int64_t s, int again) {
   if (s < 0) s = sixteenth_now();
   int64_t f = ref.on ? (int64_t)ref.frame_of((double)s) : stream_now();
   ++st.switches;
@@ -1186,6 +1192,7 @@ void on_switch(int to, int item, int pos, int64_t s) {   // s: the sixteenth it 
   for (int r = 0; r < kRytmTracks; ++r) restart_skip[r] = skip[r];
   midi::switched();
   place(s, pos);
+  again_at = again ? s + again : -1;
 }
 
 // Track r (-1 every one) planned again from its first step that has not started yet: that step's events and every later
@@ -1536,7 +1543,7 @@ void reset() {
   transport = kStop, hframes = 0, bpm = 0, mask = 0, mask_sent = -1, hello_due = true, mutes = solos = 0;
   ref.reset(), ref_restart = true, origin16 = 0, last16 = base16 = -1;
   rec_live = false;
-  pat_now = 0, item_now = -1, pat_queued = -1, item_queued = -1, queued_at = -1, named_asked = false;
+  pat_now = 0, item_now = -1, pat_queued = -1, item_queued = -1, queued_at = again_at = -1, named_asked = false;
   latency = kDefaultLatency, quant = 0, seed_held = false;
   smod_reset(), seg_gen = 0;
   nev = 0, ev_id = 0;
@@ -1656,9 +1663,9 @@ void state(const uint8_t* a, int n) {
       rytm_dump::pattern_changed(pat_now);
       return;
     }
-    case kSwitch:   // 03 <to> <to's item hi lo> <the pattern's sixteenth it starts at, hi lo> [<the sixteenth since PLAY that is, three bytes>]
+    case kSwitch:   // 03 <to> <to's item hi lo> <the pattern's sixteenth it starts at, hi lo> [<the sixteenth since PLAY that is, three bytes> <it starts again after so many>]
       if (n < 6 || a[1] > 127) break;
-      on_switch(a[1], item_of(a + 2), a[4] << 7 | a[5], n >= 9 ? a[6] << 14 | a[7] << 7 | a[8] : -1);
+      on_switch(a[1], item_of(a + 2), a[4] << 7 | a[5], n >= 9 ? a[6] << 14 | a[7] << 7 | a[8] : -1, n >= 10 ? a[9] : 0);
       return;
     case kScale:
       if (n < 6) break;

@@ -338,12 +338,13 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
 
 
-@pytest.mark.parametrize("at, first, lands", [(6, 0, 0), (6, 7, 7), (10, 11, 11), (14, 0, 0), (10, 11, 0)],
-                         ids=["DIRECT START", "DIRECT JUMP", "TEMP JUMP late", "DIRECT START at the end", "a wrap already set"])
-def test_a_jump_keeps_the_beat(s, at, first, lands):
+@pytest.mark.parametrize("at, first, length", [(6, 0, 16), (6, 7, 16), (11, 12, 16), (15, 0, 16), (14, 0, 16), (10, 11, 12), (10, 0, 12)],
+                         ids=["DIRECT START", "DIRECT JUMP", "DIRECT JUMP late", "DIRECT START in the last step",
+                              "DIRECT START in the last but one", "DIRECT JUMP in the last but one of 12", "DIRECT START there"])
+def test_a_jump_keeps_the_beat(s, at, first, length):
     """a note on every step of A02, none on A01's 1 and 5. Stock makes A02 the playing one 4 ticks before the step after
-    `at`, with its step `first` called at once and again as it sounds. When the old pattern's wrap was set already, step 1
-    comes after `first` whatever the length"""
+    `at`, with its step `first` called at once and again as it sounds. In the old pattern's last step but one its wrap is set already:
+    step 1 comes after `first`, whatever the length"""
     for n in range(2):
         s.lib.sc_patterns(n, n, n)
         s.sim.run(600)
@@ -356,13 +357,14 @@ def test_a_jump_keeps_the_beat(s, at, first, lands):
                 s.tap(f"T{k}")
     s.lib.sc_patterns(0, 0, 0)
     s.sim.run(600)
-    t0, step, wrap = s.sim.now, 0, first and not lands
+    t0, step, wrap = s.sim.now, 0, at == length - 2
+    s.lib.sc_length(length)
     s.lib.fc_play(1)
     for n in range(at + 24):
         for tick in range(24):
             s.lib.fc_seq_ticks(1)
             if n == at and tick == 20:
-                s.lib.sc_patterns(1, 1, 0)
+                s.lib.sc_patterns(1, 1, 0), s.lib.sc_length(16)
                 s.lib.sc_clock(0x1FFF, first)
             else:
                 if n == at + 1 and not tick:
@@ -376,12 +378,11 @@ def test_a_jump_keeps_the_beat(s, at, first, lands):
           and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
     at_step = [round((t - on[1]) / STEP * 10) / 10 + 1 for t in on[1:]]
     heard = {round(x) for x in at_step}
-    start = at + 2 if wrap else at + 1
+    start, lands = (at + 2, 0) if wrap else (at + 1, first)
     silent = [n for n in range(1, at + 23) if n not in heard]
     assert max(abs(x - round(x)) for x in at_step) <= 0.1, at_step
     assert silent == [n for n in range(start, at + 23) if (n - start + lands) % 16 == 2], at_step
-    if not wrap:
-        assert len(heard) == len(at_step), at_step                  # none twice
+    assert len(heard) == len(at_step), at_step                      # none twice
 
 
 @pytest.mark.parametrize("w", [False], indirect=True)
