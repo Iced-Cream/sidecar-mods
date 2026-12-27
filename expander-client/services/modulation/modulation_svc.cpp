@@ -97,7 +97,7 @@ constexpr int kCalls = 160;                     // exb_mod_scale calls in one st
 constexpr int BOX_QPERF = 0x20, BOX_LEARN = 0x21;   // (the kit's: kit_records.h)
 constexpr uint8_t kLearnVersion = 1;
 constexpr int kLineMax = 200;                   // of a line's answer
-constexpr uint32_t kViewMs = 50, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY and MORPH pages, HOME's tile, the picker's names
+constexpr uint32_t kViewMs = 50, kFxMs = 100, kTileMs = 1000, kNamesMs = 250;   // upstream's: the XY and MORPH pages, INSERTS and MASTER, HOME's tile, the picker's names
 constexpr int kViewBytes = 1000;                // of the view in one step (display_feed.h)
 constexpr uint8_t kNone8 = 255;
 const uint8_t kTrackVoice[kTracks] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};   // upstream ui/remote.cpp kTrackVoice
@@ -113,6 +113,8 @@ struct Ent {
 struct Group { int first, count; uint32_t steps; };
 
 constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
+
+struct SceneLine;                               // a line's words (scene_line.h)
 
 struct Mod {
   Lfos lfo;
@@ -149,6 +151,14 @@ struct Mod {
   sidecar_morph_view_t morph_view;
   bool morph_sending;
   uint32_t morph_ms;
+  dpy::Sender<sidecar_insfx_view_t> ins_feed;   // INSERTS' and MASTER's (fx_view.h), whose view is made in pieces
+  sidecar_insfx_view_t ins_view;
+  dpy::Sender<sidecar_mfx_view_t> mfx_feed;
+  sidecar_mfx_view_t mfx_view;
+  bool ins_making, ins_sending, mfx_sending;
+  int ins_at;                                   // the next chain
+  uint32_t ins_ms, mfx_ms;
+  uint8_t out_peak[8][2], mfx_peak[2];          // since the last view
   uint32_t view_ms, names_ms;
   int plays[8];                                 // the instance of each voice that was trigged last, -1 none
 
@@ -165,6 +175,7 @@ struct Mod {
     lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
     morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
+    ins_feed.reset(), ins_feed.only(0, sizeof(sidecar_insfx_view_t)), mfx_feed.reset(), mfx_feed.only(0, sizeof(sidecar_mfx_view_t));
     for (int& x : plays) x = -1;
     rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
@@ -173,6 +184,16 @@ struct Mod {
     feed_fx.init(), captures::begin(), chains::clear();
     for (int b = 0; b < 2; ++b) chains::filter_is(b, 0, 127);
   }
+  // ---- INSERTS and MASTER on the touchscreen (fx_view.h)
+  int fx_playing(int c, int p) const;
+  static void ask_meters(int inst);
+  bool meter(int from, const uint8_t* d, int n);
+  bool compose_ins();                           // true: the view is whole
+  void compose_mfx();
+  void fx_edited(Tid t);
+  bool ins_line(const SceneLine& x, Text& o), mfx_line(const SceneLine& x, Text& o), out_line(const SceneLine& x, Text& o);
+  bool slot_words(const SceneLine& x, int i, int c, int s, Text& o), eq_words(const SceneLine& x, int i, int c);
+
   static uint32_t ms(const exb_step* s) { return (uint32_t)(s->now_us / 1000); }
 
   // ---- the targets
@@ -683,6 +704,8 @@ struct Mod {
       say(from, o);
     } else if (begins(l, n, "scene")) {
       scene_line(from, l, n, ms(st), o, m);
+    } else if (n > 4 && l[3] == '=') {
+      fx_line(from, l, n, o);
     } else if (begins(l, n, "learn")) {
       if (n > 5 && !learn.command(l + 6, n - 6)) {
         cannot(o, "learn", l, n, "learn=fader|a|b|NAME[:DEPTH] | clear:N | off");
@@ -702,6 +725,7 @@ struct Mod {
     }
   }
 
+  void fx_line(int from, const char* l, int n, Text& o);
   void scene_line(int from, const char* l, int n, uint32_t now, Text& o, char* m);   // (scene_line.h; m: what o is in)
 
   // ---- the XY page
@@ -809,19 +833,30 @@ struct Mod {
       compose(), sending = true, view_ms = now;
     }
     if (wants.xy && sending && feed.send(display, view, budget)) sending = false;
+    if (wants.wants(dpy::kInserts)) {
+      if (!ins_making && !ins_sending && now - ins_ms >= kFxMs) ins_making = true, ins_ms = now;
+      if (ins_making && compose_ins()) ins_making = false, ins_sending = true;
+      if (ins_sending && ins_feed.send(display, ins_view, budget)) ins_sending = false;
+    }
+    if (wants.wants(dpy::kMaster)) {
+      if (!mfx_sending && now - mfx_ms >= kFxMs) compose_mfx(), mfx_sending = true, mfx_ms = now;
+      if (mfx_sending && mfx_feed.send(display, mfx_view, budget)) mfx_sending = false;
+    }
     if (!wants.wants(dpy::kMorph)) return;
     if (!morph_sending && now - morph_ms >= kViewMs) compose_morph(), morph_sending = true, morph_ms = now;
     if (morph_sending && morph_feed.send(display, morph_view, budget)) morph_sending = false;
   }
   uint32_t view_wake() const {                  // microseconds to the next look at what the pages show, ~0 none is up
     if (display < 0) return ~0u;
-    return wants.xy == 1 || wants.wants(dpy::kMorph) ? kViewMs * 1000 : wants.xy ? kTileMs * 1000 : ~0u;
+    return wants.xy == 1 || wants.wants(dpy::kMorph) ? kViewMs * 1000 : wants.wants(dpy::kInserts) || wants.wants(dpy::kMaster) ? kFxMs * 1000 : wants.xy ? kTileMs * 1000 : ~0u;
   }
   void want(int from, const uint8_t* d, int n) {
     dpy::Wants w;
     if (n != 2 + (int)sizeof w) return;
     memcpy(&w, d + 2, sizeof w);
-    if (from != display || w.serial != wants.serial) feed.reset(), morph_feed.reset();
+    if (from != display || w.serial != wants.serial) feed.reset(), morph_feed.reset(), ins_feed.reset(), mfx_feed.reset();
+    if (w.wants(dpy::kInserts) != wants.wants(dpy::kInserts)) ins_ms = 0u - kFxMs, ins_making = ins_sending = false, ins_at = 0;
+    if (w.wants(dpy::kMaster) != wants.wants(dpy::kMaster)) mfx_ms = 0u - kFxMs, mfx_sending = false;
     if (w.xy != wants.xy || w.xy_picking != wants.xy_picking) view_ms = 0u - kTileMs, named = false;
     if (w.wants(dpy::kMorph) != wants.wants(dpy::kMorph) || w.morph_top != wants.morph_top) morph_ms = 0u - kViewMs;
     display = from, wants = w;
@@ -851,6 +886,7 @@ struct Mod {
 #include "page_state.h"
 #include "scene_edit.h"
 #include "scene_line.h"
+#include "fx_view.h"
 
 namespace {
 void Mod::step(const exb_step* st) {
@@ -863,6 +899,7 @@ void Mod::step(const exb_step* st) {
     const uint8_t* d = (const uint8_t*)v.data;
     if (pages::event(v) || (v.type == EXB_EV_MSG && pages::msg(v.a, d, v.n))) continue;
     if (v.type == EXB_EV_DONE && captures::done(v.a, (int)v.b, (int)v.n)) continue;
+    if (v.type == EXB_EV_MSG && meter(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_TRIGGED) trigged(v.a);
     else if (v.type == EXB_EV_PROJECT) rytm.project(ms(st)), live(st, true);
@@ -897,7 +934,7 @@ void Mod::step(const exb_step* st) {
   ask_notes();
   idle = !busy();
   uint32_t wait = pages::due(st->now_us);
-  if (!idle || sending || morph_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
+  if (!idle || sending || morph_sending || ins_making || ins_sending || mfx_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
   if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
   if (wait != ~0u) exb_wake(wait);

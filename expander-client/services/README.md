@@ -803,6 +803,11 @@ offsets, the messages, the record keys and where each target is are at the top o
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
   commands of its `scene.cpp`. An answer longer than a message goes on in the next.
+- **The touchscreen's INSERTS and MASTER pages** (feeds 5 and 6, `fx_view.h`): upstream's `insfx_pi.cpp` ten times a second while one is
+  shown, made a few chains a step, and the lines of their keys: `ins=`, `mfx=` and `out=Vn:`. OUT, LEV, PAN and WID are the Rytm's
+  kit's, so such a line is told to the client mod (`'I' 'V'`), and the page shows what the voice's TRACK OUT has; TRK for a voice on no machine of
+  Sidecar's. The meters are asked of TRACK OUT and MASTER with each view (`'K' 'P'`, `common/meters.h`), which measure only for half a
+  second after they were asked. HPF past LPF on buses 1 and 2 is not kept: their kit fields are BASE and WIDTH.
 - **Differs from 0.5.3** in one case: MORPH with only one side locked mixes with the base, and at a new base (a trig with
   its own value) 0.5.3 plays the mix with the old one until its next tick, up to 1 ms. Here the note has the new one from
   its first frame. An effect's knob or a send under such a MORPH may be one step of 127 off, as the two halves are rounded apart.
@@ -831,9 +836,9 @@ offsets, the messages, the record keys and where each target is are at the top o
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
 - **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
-`make test-modulation` runs 27 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
+`make test-modulation` runs 28 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,
-what the XY and MORPH pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
+what the XY, MORPH, INSERTS and MASTER pages show and every message to the Rytm, then runs the service on the expander runtime itself (`test_runtime.py`): notes start on
 modulated values, step locks are kept, controllers arrive by note routes, and AMP plays the captures of the card (`test_captures.py`).
 
 ## Open points

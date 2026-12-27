@@ -464,10 +464,21 @@ static int trk_pan_turn(int v, int step, int func) {
   return 64 + d + (d > 0 ? -TRK_DETENT : TRK_DETENT);
 }
 
+/* A value of the edited kit: from the page here, and from the touchscreen (inserts.c) */
+static void trk_set(void *kit, int voice, int f, int to) {
+  int t;
+  TRK_SET(trk_field[f], kit, voice, to);
+  core_project_edited();
+  for (t = 0; t < XR_TRACKS; t++)
+    if (trk_voice[t] == voice) {
+      if (TRK_HEARD(kit)) trk[t].adopt = 1;     /* a knob turned is heard, first note or not */
+      trk_track(t);
+    }
+}
 static struct xb_page trk_page;
 static void trk_enc(int32_t e, int32_t delta, int32_t func) {
   void *kit = core_current_kit_item();
-  int voice = trk_voice[trk_pg.track], v, to, t, top;
+  int voice = trk_voice[trk_pg.track], v, to, top;
   if (!delta || !kit) return;
   trk_pg.touched = (int8_t)e;
   xb_page_redraw(&trk_page);
@@ -479,13 +490,7 @@ static void trk_enc(int32_t e, int32_t delta, int32_t func) {
   to = e == TRK_OUT ? v + trk_list(delta) : e == TRK_PAN ? trk_pan_turn(v, delta * (func ? 8 : 1), func) : v + delta * (func ? 8 : 1);
   to = to < 0 ? 0 : to > top ? top : to;
   if (to == v) return;
-  TRK_SET(trk_field[e], kit, voice, to);
-  core_project_edited();
-  for (t = 0; t < XR_TRACKS; t++)
-    if (trk_voice[t] == voice) {
-      if (TRK_HEARD(kit)) trk[t].adopt = 1;     /* a knob turned is heard, first note or not */
-      trk_track(t);
-    }
+  trk_set(kit, voice, e, to);
 }
 /* names.c's: every voice's four values of a kit, V1..V8 in upstream's order (ins_voice). A bundle's are taken as the page's are */
 static void trk_carry(void *kit, uint8_t *v, int set) {

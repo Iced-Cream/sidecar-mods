@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "exb_desc.h"
+#include "meters.h"
 
 namespace {
 
@@ -42,6 +43,7 @@ constexpr float kHitMs = 0.25f;                             // a hit's: there in
 constexpr float kFadeMs = 5.0f, kHitFadeMs = 1.0f;          // OUT's, linear: upstream's gate, and a hit's
 constexpr float kSendGlide = 240.0f;                        // insert.cpp voice_sends: frames toward a new level
 constexpr float kLimit = 0.25f, kKnee = 0.7f;               // main_out.h: -12 dBFS, linear to 70 % of it
+constexpr float kLimitPre = 0.5f, kLimitPost = 0.25f;       // out.h: the box return's ceilings
 constexpr uint32_t kTail = 4800;                            // silent this long: asleep
 
 struct Inst {
@@ -57,6 +59,7 @@ struct Inst {
   bool worst;                // stress(): every path every sample
   float send[BUSES], sg[BUSES];   // the buses' gains: the target, and as it plays
   uint32_t quiet;
+  meters::Peaks peaks;       // of the pair as it goes to the box return, each side of its ceiling there
   uint64_t next;             // the stream frame after the last block
 };
 
@@ -146,6 +149,8 @@ int process(void* inst, const exb_block* b) {
       out(x, e.b);
     } else if (e.type == EXB_EV_PARAM && e.a == P_HIT && e.b) {
       hit(x);
+    } else if (e.type == EXB_EV_MSG) {
+      x.peaks.asked(e);
     } else if (e.type == EXB_EV_PARAM && e.a >= P_BUS && e.a < P_COUNT) {
       const float v = (float)(e.b > 127 ? 127 : e.b) * (1.0f / 127.0f);
       x.send[e.a - P_BUS] = v * v;
@@ -198,6 +203,10 @@ int process(void* inst, const exb_block* b) {
     trk[i] *= x.g[G_TRK];
     ol[i] *= pre, orr[i] *= pre, pl[i] *= post, pr[i] *= post;
     feed[i] *= pair < 1.0f ? pair : 1.0f;                  // PRE to POST leaves the send FX's feed as it is
+  }
+  if (x.peaks.on()) {
+    for (int k = 0; k < 2; ++k) x.peaks.add(k, b->out[1 + k], n, kLimitPre), x.peaks.add(k, b->out[4 + k], n, kLimitPost);
+    x.peaks.block(n);
   }
   for (int k = 0; k < BUSES; ++k) sends(x, k, l, r, b->out[O_BUS + k], (int)n);
   x.open = !x.gating && x.g[G_TRK] == 1.0f && x.g[G_PRE] == 1.0f && x.g[G_POST] == 1.0f;

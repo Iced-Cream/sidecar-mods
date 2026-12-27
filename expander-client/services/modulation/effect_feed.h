@@ -9,6 +9,7 @@
 //                          SIDECHAIN's source + 1 (chains.h), 0 none; bit 0 bus 3 returns POST, bit 1 the master takes the
 //                          Rytm's stems in (SRC MIX). On a change, and again when the mod asks
 //                 'I' 'B' bus base width           bus 1 or 2's HPF or LPF was turned on the INSERT page: the kit's BASE and WIDTH
+//                 'I' 'V' voice field value        the touchscreen's OUT row: the kit's OUT, LEV, PAN or WID of a voice
 //                 'I' 'O'                          the INSERT page's YES: the mod's own INSERT OUT page
 //   from it:      'I' 'G' request                  a request was granted, and its instances are new; 'I' 'N': all of it again
 //                 'I' 'B' bus type route base width   the kit's send FX: its TYPE, ROUTE (1 POST), BASE and WIDTH

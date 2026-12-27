@@ -23,6 +23,7 @@ enum { kSlotStep = 7, kEq = 28, kSc1 = 32, kSc2 = 41, kByp = 50, kSrc, kLev, kTr
 // bit a stem) and KNOWN (0: no report yet, every stem is summed, centred).
 #include "chain.h"
 #include "fx/limiter.h"
+#include "meters.h"
 #ifdef SVC_SENDS
 #include "clock.h"
 #endif
@@ -49,6 +50,7 @@ struct Inst {
   float gain[kStems][2], trim_g;
   int trim_of;
   bool gains;                        // gain[] is set
+  meters::Peaks peaks;               // into the chain and out of it, the louder side
 };
 
 inline float limit(float x, float lim) {   // core/fx/out_mix.h Mixer::Limit
@@ -94,6 +96,7 @@ bool on(const Inst& x) {             // master::on
 
 // master::render: y through the chains and LEV
 void render(Inst& x, float (*y)[2], int n, const float* key1_end, const float* key2_end) {
+  if (x.peaks.on()) x.peaks.add(0, y[0], 2 * (uint32_t)n, 1.0f);
   for (int c = 0; c < 2; ++c) {
     x.c.h.key_end = c ? key2_end : key1_end, x.c.h.trigs = x.trigs[c];
     if (x.c.e.Active(c, x.c.k)) x.c.e.ProcessStereo(c, y, n, x.c.k);
@@ -108,6 +111,7 @@ void render(Inst& x, float (*y)[2], int n, const float* key1_end, const float* k
     g += dg;
     y[i][0] = limit(y[i][0] * g, kOutLimit), y[i][1] = limit(y[i][1] * g, kOutLimit);
   }
+  if (x.peaks.on()) x.peaks.add(1, y[0], 2 * (uint32_t)n, 1.0f);
 }
 
 // masterfx_pi's Target: a stem's gains on L and R, the Rytm's linear pan split; 0 while it is still on main
@@ -214,6 +218,7 @@ int process(void* inst, const exb_block* b) {
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
+      if (x.peaks.asked(e)) continue;
       x.c.msg((const uint8_t*)e.data, (int)e.n);
 #ifdef SVC_SENDS
       if (e.n == 1 && *(const uint8_t*)e.data == 1) ++x.c.sends.kill;
@@ -230,6 +235,7 @@ int process(void* inst, const exb_block* b) {
   x.c.sends.clock = x.clock.word(b->frame, b->frames);
 #endif
   const uint32_t n = b->frames;
+  x.peaks.block(n);
   bool sounds = false;
   for (int p = 0; p < (x.src ? 12 : 4); ++p) sounds = sounds || !fxs::Quiet::silent(b->in[p], n);
   x.c.begin();
