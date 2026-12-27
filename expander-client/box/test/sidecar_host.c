@@ -67,7 +67,8 @@ static void fxin_mix(int32_t *to, const int32_t *delay, const int32_t *reverb, i
 }
 /* play.c's: stock's own RAM and tables, the tracks' effective words, the pattern's bytes, and the arpeggiator's field in
  * two bytes of the sound the tests leave alone */
-static uint8_t sc_solo[2], sc_owner[8] = { 12, 12, 12, 12, 12, 12, 12, 12 }, sc_pattern[86016];
+static uint8_t sc_solo[2], sc_owner[8] = { 12, 12, 12, 12, 12, 12, 12, 12 }, sc_pattern[86016], sc_pattern2[86016];
+static int sc_second = -1;                              /* the live pattern whose bytes are sc_pattern2 */
 static uint16_t sc_vel[12], sc_words[13][42];
 #define PL_SOLOS sc_solo
 #define PL_OWNER(v) sc_owner[v]
@@ -78,7 +79,7 @@ static uint16_t sc_vel[12], sc_words[13][42];
 /* names.c's kits: the stand-in's handles are by the place in its items, a kit's 1 + its number */
 #define NM_KIT_DATA(k) TRK_KIT(k)
 #define NM_KIT(k) ((k) == core_current_kit() ? core_current_kit_item() : (void *)((char *)core_pattern_item(0) - 200 + 1 + (k)))
-#define PL_DATA(item) ((void)(item), (const volatile uint8_t *)sc_pattern)
+#define PL_DATA(item) ((const volatile uint8_t *)(sc_second >= 0 && (const void *)(item) == (const void *)core_pattern_item(sc_second) ? sc_pattern2 : sc_pattern))
 #define PL_KEPT() ((void *)((char *)core_pattern_item(0) + 128))   /* item 328 of the stand-in's */
 #define PL_ARP(snd) ((unsigned)(((uint8_t *)(snd))[140] << 8 | ((uint8_t *)(snd))[141]))
 #define PL_ARP_SET(snd, v) ((void)(((uint8_t *)(snd))[140] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[141] = (uint8_t)(v)))
@@ -379,7 +380,9 @@ int core_pattern_now(void) { return sc_now; }
 int core_pattern_next(void) { return sc_next; }
 int core_current_pattern(void) { return sc_shown; }
 int core_current_kit(void) { return 0; }                /* (fc_live is only given kit 0) */
-int core_track_speed(int t) { (void)t; return 2; }
+static uint8_t sc_spd[13] = { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 };
+void sc_speed(int t, int s) { sc_spd[t] = (uint8_t)s; }
+int core_track_speed(int t) { return sc_spd[t]; }
 int core_track_step(int t) { return sc_step[t]; }
 static int sc_len = 16;
 void sc_length(int n) { sc_len = n; }
@@ -446,6 +449,7 @@ void sc_frame(uint32_t *frame) { pl_frame(frame); }
 void sc_voice(int v, int t, int vel) { sc_owner[v] = (uint8_t)t; if (t < 12) sc_vel[t] = (uint16_t)vel; }
 int sc_velocity(int t) { return sc_vel[t]; }
 uint8_t *sc_pattern_bytes(void) { return sc_pattern; }
+uint8_t *sc_second_pattern(int p) { sc_second = p; return sc_pattern2; }
 void sc_solos(int m) { sc_solo[0] = (uint8_t)(m >> 8); sc_solo[1] = (uint8_t)m; }
 void sc_mode(int mode, int on) { pl_mode((uint32_t)mode, 0, (uint32_t)on); }
 void sc_fill(int down) {

@@ -421,6 +421,63 @@ def test_a_jump_while_a_change_is_under_way_keeps_the_beat(s, to):
     assert [round(x) for x in at if x < 37.5] == [n for n in range(1, 38) if n < 16 or n % 16 != 2 * to], at
 
 
+TICKS = [12, 16, 24, 32, 48, 96, 192]                             # a step at each speed
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
+@pytest.mark.parametrize("first, then, at", [(0, 2, 16), (2, 0, 16), (3, 2, 16), (2, 3, 16), (4, 1, 16), (0, 2, 5), (0, 0, 7), (1, 2, 7), (3, 4, 5)],
+                         ids=lambda v: str(v))
+def test_patterns_of_different_speeds_keep_their_steps(s, first, then, at):
+    """A01 at speed `first`, A02 at `then`, in the NORMAL scale mode: at A01's end (at 16) or by a DIRECT JUMP to step `at`,
+    which may fall between two sixteenths"""
+    a, b = TICKS[first], TICKS[then]
+    second = ctypes.cast(s.lib.sc_second_pattern, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_int))(1)
+    for d, speed in ((ctypes.cast(s.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))(), first), (second, then)):
+        d = (ctypes.c_uint8 * 86016).from_address(d)
+        d[85684], d[85686], d[85690] = 16, 16, speed
+        for t in range(12):
+            d[917 * t + 0x2C5], d[917 * t + 0x2C7] = 16, 2         # what NORMAL does not play
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 3) or (not n and k not in (1, 5)):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(1500)
+    for t in range(13):
+        s.lib.sc_speed(t, first)
+    t0, turn, now, end = s.sim.now, at * a, 0, at * a + 20 * b
+    s.lib.fc_play(1)
+    for k in range(end + 24):
+        s.lib.fc_seq_ticks(1)
+        jump = at < 16 and k == turn - 4
+        if jump or (at == 16 and k == turn - a - 4):
+            s.lib.sc_patterns(1, 1, 0)
+        if k == turn + 12:                                        # the screen follows
+            s.lib.sc_patterns(1, 1, 1)
+        if k == turn:
+            for t in range(13):
+                s.lib.sc_speed(t, then)
+        if jump:
+            s.lib.sc_clock(0x1FFF, at)
+        elif k < turn:
+            s.lib.sc_clock(0 if k % a else 0x1FFF, k // a)
+        else:
+            s.lib.sc_clock(0 if (k - turn) % b else 0x1FFF, ((k - turn) // b + at) % 16)
+        s.sim.run(STEP * (k + 1) // 24 - STEP * k // 24)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    want = [n * a for n in range(1, at)] + [turn + n * b for n in range(20) if (n + at) % 16 != 2]
+    got = [(t - on[1]) * 24 / STEP + a for t in on[1:]]
+    got = [x for x in got if x < end - 4]
+    assert len(got) == len(want) and all(abs(x - y) <= 2.5 for x, y in zip(got, want)), (want, [round(x, 1) for x in got])
+
+
 @pytest.mark.parametrize("w", [False], indirect=True)
 def test_a_chain_of_patterns_with_different_tempos_keeps_the_beat(s):
     """120.1 and 120.0 BPM, a change every bar: how long a sixteenth is, measured over the bars, is not the mean of both"""

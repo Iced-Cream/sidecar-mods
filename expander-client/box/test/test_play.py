@@ -156,7 +156,7 @@ def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
     beat(p, (10, 0), (14, 20))
     p.lib.sc_patterns(5, 5, 0)                                    # stock's variable moves just ahead of the last step
     p.lib.sc_clock(0, 0)
-    assert told(p, mark, STEP, 2)[-1] == [0, 5] + q[-1][2:6] + [0, 0, 16, 0, 0]
+    assert told(p, mark, STEP, 2)[-1] == [0, 5] + q[-1][2:6] + [0, 0, 16, 0, 0, 0, 0] + 6 * [2 | 2 << 3]
     p.sim.run(300)
     assert told(p, mark, STEP, 2)[-1][:2] == [0, 5]               # for the player the old one still sounds
     beat(p, (14, 21), (15, 12))
@@ -164,7 +164,7 @@ def test_a_pattern_change_is_told_at_the_step_where_it_sounds(p):
     beat(p, (15, 13), (16, 0))
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 0)
-    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0] + [0, 0, 16, 0]]
+    assert told(p, mark, STEP, 3) == [[5] + q[-1][4:6] + [0, 0] + [0, 0, 16, 0, 0, 0]]
     p.lib.sc_patterns(5, 5, 5)
     p.sim.run(300)
     assert told(p, mark, STEP, 2)[-1][:2] == [5, 127]
@@ -180,14 +180,14 @@ def test_a_jump_is_told_ahead_with_its_step_and_position(p):
     p.lib.sc_length(16)
     p.lib.sc_clock(0x1FFF, 7)
     assert told(p, mark, STEP, 2)[-1][:2] == [0, 9]
-    assert told(p, mark, STEP, 2)[-1][6:] == [0, 0, 7] + two(7)
+    assert told(p, mark, STEP, 2)[-1][6:13] == [0, 0, 7] + two(7) + [0, 0]
     beat(p, (6, 21), (7, 0))
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 7)
-    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 7, 1]    # which sixteenth since PLAY it is, and what comes
+    assert told(p, mark, STEP, 3)[0][3:] == two(7) + [0, 0, 7, 6, 0, 0]    # which sixteenth since PLAY it is, and what comes
     beat(p, (7, 1), (8, 0))
     p.lib.sc_clock(0x1FFF, 0)                                     # after a jump in the old one's last step but one
-    assert [q[3:] for q in told(p, mark, STEP, 3)][1:] == [two(0) + [0, 0, 8, 0]]
+    assert [q[3:] for q in told(p, mark, STEP, 3)][1:] == [two(0) + [0, 0, 8, 0, 0, 0]]
 
 
 @pytest.mark.parametrize("to", [5, 9], ids=["the pattern that comes anyway", "another"])
@@ -203,9 +203,30 @@ def test_a_jump_while_a_change_is_under_way_is_told_once(p, to):
     assert not told(p, mark, STEP, 3)
     p.lib.sc_clock(0x1FFF, 0)
     beat(p, (16, 1), (18, 0))
-    assert [q[:1] + q[3:] for q in told(p, mark, STEP, 3)] == [[to] + two(0) + [0, 0, 16, 0]]
-    ways = [q[:2] + q[6:] for q in told(p, mark, STEP, 2) if len(q) == 11]
+    assert [q[:1] + q[3:] for q in told(p, mark, STEP, 3)] == [[to] + two(0) + [0, 0, 16, 0, 0, 0]]
+    ways = [q[:2] + q[6:11] for q in told(p, mark, STEP, 2) if len(q) == 19]
     assert ways == [[0, n, 0, 0, 16, 0, 0] for n in ((5,) if to == 5 else (5, 9))]
+
+
+def test_a_jump_at_2x_lands_between_two_sixteenths(p):
+    """step 6 of a 2x pattern: 5 x 12 ticks since PLAY; the next pattern has a speed for each track"""
+    at_one(p)
+    d = (ctypes.c_uint8 * 86016).from_address(ctypes.cast(p.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))())
+    d[85690] = 0
+    for k in range(56):
+        p.lib.sc_clock(0 if k % 12 else 0x1FFF, k // 12)
+    d[85689] = 1
+    for t in range(12):
+        d[917 * t + 0x2C7] = t % 7
+    mark = len(p.box.sent)
+    p.lib.sc_patterns(9, 9, 0)
+    p.lib.sc_clock(0x1FFF, 5)
+    speeds = [t % 7 | (t + 1) % 7 << 3 for t in range(0, 12, 2)]
+    assert told(p, mark, STEP, 2)[-1][6:] == [0, 0, 2] + two(40) + [12, 0] + speeds
+    for _ in range(3):
+        p.lib.sc_clock(0, 0)
+    p.lib.sc_clock(0x1FFF, 5)
+    assert told(p, mark, STEP, 3)[0][3:] == two(40) + [0, 0, 2, 0, 12, 0]    # step 6 at 1/8x
 
 
 def test_a_change_while_stopped_needs_no_switch(p):
