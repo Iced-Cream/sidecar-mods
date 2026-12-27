@@ -21,7 +21,7 @@ LIVE = os.environ.get("EXPANDER_LIVE")
 SERVICES = HERE.parents[1] / "services" / "build" / "host"
 FILES = ["plaits", "juno", "daisy", "fm", "md", "wavetable", "dsps", "sampler", "granular", "livein", "chop", "msamp",
          "sendfx", "trackout", "play", "library", "recorder", "modulation", "display", "insert", "sendfxins", "master", "masterfx",
-         "insertamp", "masteramp"]
+         "insertamp", "masteramp", "insertbus"]
 RET = CORE / "services" / "build" / "host" / "boxreturn.exb"
 if not LIVE or not RET.exists() or not all((SERVICES / f"{f}.exb").exists() for f in FILES) \
         or not (RUNTIME / "build" / "host" / "librt.so").exists():
@@ -629,6 +629,52 @@ def test_an_insert_set_on_its_page_is_heard(w):
     def rough(x):                                                 # how much of it changes from frame to frame
         return sum(abs(b - a) for a, b in zip(x, x[1:])) / (sum(map(abs, x)) + 1)
     assert 1 << 20 < max(map(abs, dull)) < max(map(abs, plain)) / 2 and rough(dull) < 0.8 * rough(plain)
+
+
+def test_sends_and_levels_are_moved_and_heard(w):
+    """the real Modulation, BOX RETURN, TRACK OUT and INSERT BUS, box/buses.c: a voice's level into bus 3 is heard on PRE through
+    bus 3's chain, and an LFO opens a track's send to FX1 and its level into bus 1 where both stand at 0"""
+    assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.lib.fc_word(SD, 0, 0)                                       # neither SEND FX
+    w.sim.run(2500)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    voice = 2                                                     # upstream's V3
+
+    def say(*b):
+        assert w.lib.sc_md_send(bytes(b), len(b))
+        w.sim.run(100)
+
+    def pre():
+        at = len(w.pi.heard(0)[0])
+        w.lib.fc_voice(1, SD, 1, 100, 0, knobs, 60)
+        w.sim.run(1500)
+        return max(max(map(abs, w.pi.heard(0, at)[c])) for c in (2, 3))
+    assert pre() == 0
+    level = [ord("I"), ord("S"), 14, 3 * voice + 2]
+    say(*level, 127)
+    w.sim.run(1500)
+    assert w.lib.sc_bus() == NONE14 and pre() == 0                # nothing on bus 3 yet
+    say(ord("I"), ord("S"), 10, 0, 1)                             # FILTER
+    w.sim.run(2500)
+    assert w.lib.sc_bus() != NONE14 and pre() > 1 << 20, chr(10).join(map(str, why(w)))
+    say(*level, 0)
+    w.sim.run(1500)
+    assert pre() == 0
+
+    w.lib.sc_field_set(0, 1)                                      # FX1's TYPE
+    w.sim.run(2500)
+    w.pi.input(0, 3, 200, 1 << 28)                                # what comes back of the Rytm's SD: its stem
+    assert w.lib.sc_sfx(0, 0) != NONE14 and pre() == 0
+    for target in (3 << 11 | SD << 5, 5 << 11 | voice << 5):      # S2:F1, X3:B1
+        for field, v in ((0, 4), (1, 64), (4, 63)):               # SQR, several a second; DEPTH
+            say(ord("L"), ord("S"), 0, field, v)
+        say(ord("L"), ord("T"), 0, target & 255, target >> 8)
+        assert pre() > 1 << 16, (hex(target), why(w))
+        say(ord("L"), ord("T"), 0, 0, 0)
+        w.sim.run(12_000)                                         # its tail
+        assert pre() < 1 << 12, hex(target)
 
 
 def test_an_amp_set_on_its_page_plays_its_capture(w):

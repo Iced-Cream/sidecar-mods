@@ -91,7 +91,8 @@ def test_the_effects_targets_are_the_parameters_of_their_names():
         b = (BLOB.parent / f"{service}.exb").read_bytes()
         h = struct.unpack_from(HEADER, b)
         return [b[at:at + 16].split(b"\0")[0].decode() for at in range(h[F["param_off"]], h[F["param_off"]] + 28 * h[F["param_count"]], 28)]
-    table = {**{r: names("sendfx") for r in (16, 17)}, **{r: names("insert") for r in range(34, 46)}, 46: names("insertbus"), 47: names("master")}
+    table = {**{r: names("sendfx") for r in (16, 17)}, **{r: names("insert") for r in range(34, 46)}, 46: names("insertbus"), 47: names("master"),
+             **{r: names("trackout") for r in range(18, 30)}, 99: [None, None] + [f"FX{k} T{t}" for t in range(1, 13) for k in (1, 2)]}   # (BOX RETURN's, expander-core)
     assert names("sendfxins") == names("sendfx") and names("insertamp") == names("insert") and names("masteramp") == names("masterfx") == names("master")
     voice = (0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6)
     knobs = [f"{s} P{k}" for s in "AB" for k in range(1, 5)] + ["HPF", "LPF", "LOW", "HIGH"] + [f"SC S{k}" for k in range(1, 7)]
@@ -102,6 +103,8 @@ def test_the_effects_targets_are_the_parameters_of_their_names():
     want |= {(4, 12, 8 + k, 47, x) for k, x in enumerate(knobs[8:12])} | {(4, 11 + c, 12 + k, 47, f"K{c + 1} S{k + 1}") for c in (0, 1) for k in range(6)}
     want |= {(6, 0, 0, 47, "LEV")} | {(6, 0, 1 + s, 47, f"{s + 1} MIX") for s in range(4)}
     want |= {(6, 0, 5 + 2 * b + s, 16 + b if b < 2 else 46, "AB"[s] + " MIX") for b in range(3) for s in (0, 1)}
+    want |= {(3, t, k, 99, f"FX{k + 1} T{t + 1}") for t in range(12) for k in (0, 1)}
+    want |= {(5, voice[t], b, 18 + t, f"BUS {b + 1}") for t in range(12) for b in range(3)}
     said = subprocess.run([BLOB.parent / "run_modulation", "map"], capture_output=True, text=True, check=True).stdout
     rows = [tuple(map(int, x.split())) for x in said.splitlines()]
     assert {(*r[:4], table[r[3]][r[4]]) for r in rows} == want and len(rows) == len(want)

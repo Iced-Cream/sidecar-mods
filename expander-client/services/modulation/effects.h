@@ -2,7 +2,9 @@
 // services/modulation/effects.h - where the effects' targets are: the parameters of the insert, send FX and master services
 // (../fx/chain.h, ../sendfx, ../master) that FX1..FX2, I1..I8, B1..B3, M1..M2 and MFX name. Replaces sidecar-firmware
 // ace19d7 core/mod/kinds.cpp's put() and knob_now() for kFx, kIns and kMfx: there a target is a field of the engine's own
-// controls, here an instance of a request (../common/requests.h) and a number of its table.
+// controls, here an instance of a request (../common/requests.h) and a number of its table. The sends too: S1..S12 are the
+// levels of expander-core's BOX RETURN, another mod's, which it opens to all (exb_open; decided 2026-12-27), and X1..X8 the
+// voices' levels into the buses, in their tracks' TRACK OUT.
 //
 // These services count in whole steps, 0..127, where a machine's knob has 128 to a step; a user slot's plugin has a
 // machine's. tests/modulation/check.py holds every number here against the services' own tables.
@@ -13,12 +15,15 @@
 namespace modsvc {
 
 struct Effects {                                // the instances, -1 none
-  int fx[2], plugin[2], insert[req::kTracks], bus3, master;
+  int fx[2], plugin[2], insert[req::kTracks], bus3, master, out[req::kTracks], ret;   // out: TRACK OUT, ret: BOX RETURN
 };
 
 // The bus chains' HPF and LPF: on the box these are one pair of knobs, BASE and WIDTH, and the send FX's service takes what
 // moves the filters themselves as two parameters of their own, 127 nothing
 constexpr int kFxSlotsAt = 10, kFxScAt = 24, kFxLowAt = 8, kFxMovedEqAt = 31, kFxBase = 6, kFxWidth = 7, kEqStill = 127;
+
+constexpr int kOutBus = 5;                      // TRACK OUT's BUS 1
+constexpr int kRetSend = 2, kRetVersion = 3;    // BOX RETURN's FX1 T1, then FX2 T1, FX1 T2 ..; a level a track since version 3
 
 inline int chain_at(int p) {                    // chain.h's order, from a chain's first parameter
   return p < 8 ? (p >> 2) * 6 + 1 + (p & 3) : p < 12 ? 12 + p - 8 : 18 + p - 12;
@@ -38,6 +43,11 @@ inline void places(const Effects& e, const V& voice_of, core::mod::Tid t, F f) {
   };
   if (kind_of(t) == kFx) {
     at(e.fx[i], 2 + p), at(e.plugin[i], p, 7);
+  } else if (kind_of(t) == kSnd) {
+    at(e.ret, kRetSend + 2 * i + p);
+  } else if (kind_of(t) == kIsnd) {
+    for (int k = 0; k < req::kTracks; ++k)
+      if (voice_of[k] == i) at(e.out[k], kOutBus + p);
   } else if (kind_of(t) == kIns && i < 8) {     // a voice's: its tracks'
     for (int k = 0; k < req::kTracks; ++k)
       if (voice_of[k] == i) at(e.insert[k], chain_at(p));
@@ -57,6 +67,9 @@ inline void places(const Effects& e, const V& voice_of, core::mod::Tid t, F f) {
     else at(e.bus3, 6 * ((p - 5) & 1) + 5);
   }
 }
-inline bool is_effect(core::mod::Kind k) { return k == core::mod::kFx || k == core::mod::kIns || k == core::mod::kMfx; }
+inline bool is_effect(core::mod::Kind k) {
+  using namespace core::mod;
+  return k == kFx || k == kSnd || k == kIns || k == kIsnd || k == kMfx;
+}
 
 }  // namespace modsvc

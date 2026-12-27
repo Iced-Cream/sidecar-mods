@@ -3,7 +3,7 @@
 // own state: upstream core/lfo.cpp's names and the order of its lists, and of core/mod's what the pages call. Included at the
 // end of modulation_svc.cpp, which has the state.
 //
-// Different from upstream: TGT lists only what the port's LFOs move (Mod::offers), so the sends are not in it, nor an insert the box has not. A
+// Different from upstream: TGT lists only what the port's LFOs move (Mod::offers), so not an insert the box has not. A
 // target another way set, by a console line or in a kit, still shows. A voice's P is unused ("-") where its service calls it
 // "P<n>", which is how the services name those the machine has no label for, and on a voice that plays no machine.
 #pragma once
@@ -266,7 +266,7 @@ int remote_track_machine(int t) {                // whether one of Sidecar's pla
 }
 int out_route(int v) {                           // TRACK OUT's fourth parameter, 1 + the route
   for (int t = 0; t < kTracks; ++t)
-    if (const int r = kTrackVoice[t] == v && it->out[t] >= 0 ? exb_param_value(it->out[t], 3) : -1; r > 0) return r - 1;
+    if (const int r = kTrackVoice[t] == v && it->fx.out[t] >= 0 ? exb_param_value(it->fx.out[t], 3) : -1; r > 0) return r - 1;
   return 0;
 }
 int remote_voice_machine(int) { return -1; }     // (../../upstream/core/ui/page_lfo.cpp's own labels are not used)

@@ -21,9 +21,10 @@ is host-tested the same way, with the test in the service's place; neither an em
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
-| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, MASTER 47 (46 is set aside for bus 3) |
+| Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, INSERT BUS 46, MASTER 47 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Insert effects (WP4.2) | `inserts.c` | Each Sidecar track's INSERT between its machine and its TRACK OUT, the sidechains' sources, the send FX's own chains, and the INSERT page's key: see "The insert effects" |
+| Insert buses (WP3.2b) | `buses.c` | The voices' ways into buses 1 to 3, and bus 3's chain: see "The insert buses" |
 | Master FX (WP4.2) | `master.c` | MASTER in front of the box's outputs, its sidechains, and the Rytm's stems and mix for SRC MIX: see "The master" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
@@ -80,7 +81,7 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 | | |
 | --- | --- |
 | Parameters, 0..127 | 0 TYPE (upstream's ids), 1 ROUTE (64 up is POST), 2..5 P2..P5, 6 BASE, 7 WIDTH: one PARAM of eight when one changes |
-| Input 0 | the slot's bus of BOX RETURN |
+| Input 0 | the slot's bus of BOX RETURN, and the voices' levels into it (`buses.c`) |
 | Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
 | Input 2 | the sidechain key of the return's chain (`inserts.c`) |
 | Inputs 3 and 4 | the return of the user slot's plugin, only while TYPE is UFX1..UFX4 |
@@ -282,8 +283,24 @@ same ports and parameters, twice the memory) instead, until that slot's service 
 chain on that has an AMP until its service goes. Refused, the track goes back to `insert`: the rest of the chain plays, and MODL says NO ROOM. It is
 asked for again when a kit comes with an AMP on another chain than the one before. When an INSERT finds no room, builds with AMP that the kit does not need go back to `insert`.
 
-**Not there yet**: bus 3 (INSERT BUS, request 46), which has no input until the voices have levels into the buses; and the
-levels themselves (H SEND on the page reads `-`).
+## The insert buses (`buses.c`)
+
+A voice's levels into buses 1, 2 and 3: H SEND on the INSERT page, X1..X8 for the LFOs and MORPH. TRACK OUT mixes them, Modulation sends them,
+and the mod makes the routes. `'I' 'N'` says which voice has a level into which bus, or has one that an LFO or MORPH moves.
+
+- **Buses 1 and 2** go into the SEND FX of that slot, beside BOX RETURN's bus, and into the slot's plugin. Bus 3 goes into INSERT BUS.
+- **Bus 3**: request 46, rank 12, while a voice has a level into it and its chain does something, and half a minute longer. It returns on PRE or POST as
+  its ROUTE says, through MASTER while there is one. Refused or shed it is silent, as its input is nothing but those levels, so its routes carry no
+  INSERT flag.
+- **Routes** are there only while a level is, and a second longer for its glide to 0, because the box has 256 in all.
+
+| Route | From | To |
+| --- | --- | --- |
+| 419 + 6t, 420 + 6t | TRACK OUT's BUS 1 | SEND FX 1's input 0, its plugin's |
+| 421 + 6t, 422 + 6t | TRACK OUT's BUS 2 | the same of SEND FX 2 |
+| 423 + 6t, 424 + 6t | TRACK OUT's BUS 3 | INSERT BUS's IN L and IN R |
+| 491, 492 | INSERT BUS's L and R | MAIN FX or MAIN, or MASTER |
+| 415 .. 418 | the sidechain's source | INSERT BUS's KEY |
 
 ## The master (`master.c`)
 
@@ -293,7 +310,7 @@ page. It needs expander-core 0.16.0 (`xr_return_to`).
 - **When**: request 47, rank 7, while a kit has something on a chain or SRC on MIX, and half a minute longer, since a pattern may bring that kit back. The file is
   `master`, or `masterfx` (MASTER FX, dearer) from the first kit on with a send TYPE on a slot until the service goes, or `masteramp` (MASTER AMP)
   for an AMP without one. Where there is no room for the dearer file, `master` plays the rest, until the kit in use needs another build.
-- **The way**: what BOX RETURN and the send FX play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only
+- **The way**: what BOX RETURN, the send FX and bus 3 play goes into it, PRE and POST each on its own pair, once its own routes out are up. The routes only
   get other ends, so nothing drops out as it comes and goes. Refused, everything plays straight out. Shed, the runtime passes it dry until what plays into it changes.
 - **SRC MIX** adds the Rytm's eight stems, with the pans and the ROUTE TO MAIN switches the Rytm plays them with: 0030's mix report, as MASTER's parameters 54 to 63 and
   Modulation's `'I' 'M'`, 20 times a second when they change. Take the tracks off ROUTE TO MAIN; the page counts those still on it.
