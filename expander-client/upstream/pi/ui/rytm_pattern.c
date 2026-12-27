@@ -18,13 +18,10 @@
 
 static unsigned get14 (const unsigned char *b, int s)
 {
-	unsigned v = 0;
-	for (int k = 0; k < 14; k++)
-	{
-		int bit = s * 14 + k;
-		v = v << 1 | ((b[bit >> 3] >> (7 - (bit & 7))) & 1);
-	}
-	return v;
+	// (the port: three bytes at a time, since a pattern is read inside a control step; the byte after the trigs is the notes')
+	int bit = s * 14;
+	b += bit >> 3;
+	return ((unsigned) b[0] << 16 | (unsigned) b[1] << 8 | b[2]) >> (10 - (bit & 7)) & 0x3FFF;
 }
 
 static void put14 (unsigned char *b, int s, unsigned v)

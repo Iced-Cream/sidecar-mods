@@ -16,7 +16,7 @@ from test_runtime import CODEC, DISPLAY, LINE, SHOW, K, colours, lib
 BUILD = Path(os.environ["DISPLAY_EXB"]).parent
 PLAY, MODULATION = 12, 13
 NAMES = {PLAY: "PLAY", MODULATION: "MODULATION", DISPLAY: "DISPLAY"}
-SEQ, SONG, MORPH, XY = 4, 10, 20, 22
+SEQ, PAT, SONG, MORPH, XY = 4, 5, 10, 20, 22
 
 
 class Bench(test_runtime.Bench):
@@ -113,6 +113,43 @@ def test_the_play_head_moves_and_a_take_is_armed_with_a_finger(bench):
     b.tap(40, 455)                                              # ARM
     b.sim.run(500)
     assert b.picture() != idle and "arming take-001" in b.ask(PLAY, "song")
+
+
+def pattern(number, trigs):
+    """The Rytm's stock dump of a pattern: {track: steps}, a record of 13101 bytes packed in sevens with its sum."""
+    rec = bytearray(13101)
+    rec[3] = 5
+    for t in range(13):
+        at = 4 + 641 * t
+        bits = sum(1 << (895 - 14 * (s - 1) - 13) for s in trigs.get(t + 1, ()))
+        rec[at:at + 112] = bits.to_bytes(112, "big")
+        rec[at + 0x70:at + 0x130] = b"\xff" * 192
+        rec[at + 0x235], rec[at + 0x277] = 16, 2
+    for k in range(72):
+        rec[0x2091 + 66 * k:0x2093 + 66 * k] = b"\xff\xff"
+    packed = bytearray()
+    for i in range(0, len(rec), 7):
+        seven = rec[i:i + 7]
+        packed += bytes([sum((b >> 7) << (6 - k) for k, b in enumerate(seven))]) + bytes(b & 127 for b in seven)
+    size = 10 + len(packed) + 5
+    return (bytes([0xF0, 0, 0x20, 0x3C, 7, 0, 0x54, 1, 1, number]) + packed +
+            bytes([sum(packed) >> 7 & 127, sum(packed) & 127, size - 10 >> 7, size - 10 & 127, 0xF7]))
+
+
+def test_the_rytm_s_own_pattern_is_asked_for_and_shown(bench):
+    b = bench()
+    b.tell(PLAY, 0x2D, 1, 2, 3, 127, 0, 3, 127, 127)            # pattern 4 plays
+    assert not b.pi.own
+    waits = b.page(PAT, 300)
+    assert [m for _, m in b.pi.own] == [bytes([0xF0, 0, 0x20, 0x3C, 7, 0, 0x64, 1, 1, 3, 0, 0, 0, 5, 0xF7])]
+    dump = pattern(3, {1: (1, 5, 9, 13), 3: (5, 13)})
+    assert len(dump) == 14988
+    for at in range(0, len(dump), 600):
+        lib().plat_host_link_put(0, dump[at:at + 600], len(dump[at:at + 600]))
+        b.sim.run(1)
+    b.sim.run(1500)
+    shown = b.picture()
+    assert sum(x != y for x, y in zip(waits, shown)) > 2000 and len(b.pi.own) == 1
 
 
 def test_the_rytm_s_track_and_trig_turns_the_display_to_seq(bench):

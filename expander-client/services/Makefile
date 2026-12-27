@@ -88,7 +88,7 @@ library_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
 # before the others (play/shim/platform.h); libc.cpp has what it takes from the C library.
 play_SRC := $(sort $(wildcard play/*.cpp)) $(addprefix ../upstream/core/,seq/clock.cpp seq/music.cpp seq/pattern.cpp \
   seq/xcmd.cpp seq/lockfill.cpp seq/filltargets.cpp seq/patwrite.cpp seq/rytm_dump.cpp arp/arp.cpp inst_alloc.cpp midim/midim.cpp \
-  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp \
+  song/model.cpp song/json.cpp song/replay.cpp project_key.cpp lib/sha256.cpp ui/canvas.cpp ui/widgets.cpp) ../upstream/pi/ui/seq_touch.cpp ../upstream/pi/ui/rytm_pattern.c \
   $(ENG)/Plaits/plaits/resources.cc
 # (of Plaits' tables only the FM presets' banks are reached: what is not is left out)
 play_FLAGS := -Iplay/shim -Iplay -I../upstream/core -I../upstream/pi/ui -I$(ENG)/MDKit -U_FORTIFY_SOURCE -DCORE_POLY=1 -DCORE_MSAMP=1 \

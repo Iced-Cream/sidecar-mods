@@ -8,7 +8,7 @@
  *   72 01 page         to Display: that page, in front; 0 HOME
  *
  * What the screen shows of the sequencer, the modulation and the lists comes from Play, Modulation and Library, which it asks
- * itself. The pages with the mod's own data (VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS) get none yet: what Display sends here,
+ * itself. The pages with the mod's own data (VOICE, INSERTS, MASTER, SCOPE, STATUS) get none yet: what Display sends here,
  * the lines (60) of their keys and the views it wants (74), is taken and not acted on.
  */
 #define DSP_REQ 15

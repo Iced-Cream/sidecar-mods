@@ -29,6 +29,7 @@
 #include "exb_load.h"
 #include "plat.h"
 #include "plat_math.h"
+#include "rytm_pattern.h"
 #include "views.h"
 
 #define SYM(f) {#f, (void (*)(void))f},
@@ -103,18 +104,20 @@ static void ask_library(const uint8_t* d, int n) {
 // Display (../../services/display) as far as Play sees it: its request's handle, the pieces of the views it is sent put together
 // (../../services/common/display_feed.h), what its pages want and the lines their keys make
 #define DISPLAY 15
-enum { FEED_SEQ = 2, FEED_SONG = 14 };
+enum { FEED_SEQ = 2, FEED_PATTERN = 3, FEED_VOICE = 4, FEED_SONG = 14 };
 static int display;                          // the case has one
 static sidecar_seq_view_t seq_view[2];       // as it comes in, and as shown
 static sidecar_song_view_t song_view[2];
+static struct { rytm_pattern_t pat; int index; char project[24], kit[24], where[48]; int stale; } pat_view[2];   // dpy::Pattern
 static int play_head = -1, step_sent, step_most;   // ...; the bytes of this step, the most of one
 static int to_display(const uint8_t* m, int n) {
   step_sent += n;
   if (step_sent > step_most) step_most = step_sent;
   if (n == 6 && m[0] == 0x71) return memcpy(&play_head, m + 2, 4), 0;
-  const int at = m[4] | m[5] << 8, song = m[2] == FEED_SONG, size = song ? (int)sizeof *song_view : (int)sizeof *seq_view;
-  uint8_t* to = song ? (uint8_t*)&song_view[0] : (uint8_t*)&seq_view[0];
-  if (n < 6 || m[0] != 0x70 || m[1] != 1 || (!song && m[2] != FEED_SEQ) || at + n - 6 > size)
+  const int at = m[4] | m[5] << 8, song = m[2] == FEED_SONG, own = m[2] == FEED_PATTERN;
+  const int size = (int)(song ? sizeof *song_view : own ? sizeof *pat_view : sizeof *seq_view);
+  uint8_t* to = song ? (uint8_t*)&song_view[0] : own ? (uint8_t*)&pat_view[0] : (uint8_t*)&seq_view[0];
+  if (n < 6 || m[0] != 0x70 || m[1] != 1 || (!song && !own && m[2] != FEED_SEQ) || at + n - 6 > size)
     return printf("%lld bad message to Display\n", (long long)frame), 0;
   if (m[3] & 2) memset(to + at, 0, (size_t)(m[6] | m[7] << 8));
   else memcpy(to + at, m + 6, (size_t)n - 6);
@@ -142,6 +145,16 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
   else if (type == EXB_EV_PARAM) printf("%lld param %d %d %.4f @%d.%d\n", (long long)at, v, a, b / 128.0, t + 1, k);
   else return printf("%lld bad event %d\n", (long long)frame, type), -1;
   return 0;
+}
+static void print_pattern(void) {
+  const rytm_pattern_t* p = &pat_view[1].pat;
+  printf("index=%d project=%s where=%s stale=%d params=%d", pat_view[1].index, pat_view[1].project, pat_view[1].where, pat_view[1].stale, p->nparams);
+  for (int t = 0; t < RYTM_TRACKS; ++t)
+    for (int s = 0, any = 0; s < RYTM_STEPS; ++s) {
+      if (!(p->t[t].trig[s] & RYTM_TRIG_ON)) continue;
+      if (!any++) printf(" trigs%d=", t + 1);
+      printf("%d,", s + 1);
+    }
 }
 // The runtime's locks: the value that plays, written down where it changes; a knob moved under one waits for its end
 static int locked[TRACKS][8][18];   // the lock + 1, 0 none
@@ -354,6 +367,10 @@ static void msg(const uint8_t* d, int n) {
   struct exb_event* e = event(EXB_EV_MSG, 0x3FFF, 0);
   memcpy(b, d, (size_t)n), e->data = b, e->n = (uint32_t)n;
 }
+static void want(int feeds, int page) {      // struct dpy::Wants: serial, the feeds, the page
+  uint8_t w[2 + 44] = {0x74, 1, 1, 0, 0, 0, (uint8_t)feeds, (uint8_t)(feeds >> 8), 0, 0, (uint8_t)page};
+  msg(w, sizeof w), ev[nev - 1].a = 100 * DISPLAY;
+}
 static int item_of(int pattern) { return pattern == 127 ? 0x3FFF : 1000 + pattern; }
 
 static int by_time(const void* a, const void* b) { return *(const uint32_t*)a < *(const uint32_t*)b ? -1 : 1; }
@@ -438,10 +455,7 @@ int main(int argc, char** argv) {
   msg(b, on_midi ? 16 : 14);
   live.pattern = (uint16_t)item_of(0);
   event(EXB_EV_PROJECT, 0, 0);
-  if (display) {                             // struct dpy::Wants: serial, the feeds, the page
-    uint8_t w[2 + 44] = {0x74, 1, 1, 0, 0, 0, 1 << FEED_SEQ, 1 << (FEED_SONG - 8), 0, 0, 4};
-    msg(w, sizeof w), ev[nev - 1].a = 100 * DISPLAY;
-  }
+  if (display) want(1 << FEED_SEQ | 1 << FEED_SONG, 4);
   int at = 0, steps = 0, playing_was = 0;
   (void)playing_was;
   int64_t k16 = 0, t0 = 0, base = 0;   // the sixteenth since the start, the start's frame, the pattern's first sixteenth
@@ -488,8 +502,11 @@ int main(int argc, char** argv) {
       } else if (!strncmp(s, "view ", 5)) {
         const int song = !strncmp(s + 5, "song", 4);
         printf("%lld view %s ", (long long)frame, s + 5);
-        song ? print_song(&song_view[1]) : print_seq(&seq_view[1], play_head);
+        if (!strncmp(s + 5, "pat", 3)) print_pattern();
+        else song ? print_song(&song_view[1]) : print_seq(&seq_view[1], play_head);
         printf("\n");
+      } else if (!strcmp(s, "show pat") || !strcmp(s, "show voice") || !strcmp(s, "show seq")) {   // the display's page
+        want(1 << FEED_SEQ | (s[5] == 's' ? 0 : 1 << FEED_PATTERN) | (s[5] == 'v' ? 1 << FEED_VOICE : 0), s[5] == 's' ? 4 : 5);
       } else if (!strncmp(s, "play", 4)) {
         if (!playing && s[4] != ' ') k16 = base = 0, ++clk.starts;   // ("play 1": continue)
         t0 = cmds[at - 1].at - (int64_t)(k16 * period), playing = 1, clk.state = EXB_PLAY;

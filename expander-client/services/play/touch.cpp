@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// services/play/touch.cpp - the touchscreen's SEQ and SONG pages: what they show, sent to Display (../display/,
-// ../common/display_feed.h), and SEQ's edits. After upstream's pi/engine/seqed_pi.cpp and song_pi.cpp; the edits
-// themselves and the undo history are upstream's (../../upstream/pi/ui/seq_touch.cpp).
+// services/play/touch.cpp - the touchscreen's SEQ, SONG and PAT pages: what they show, sent to Display (../display/,
+// ../common/display_feed.h), and SEQ's edits. After upstream's pi/engine/seqed_pi.cpp, song_pi.cpp and rytmpat_pi.cpp;
+// the edits themselves and the undo history are upstream's (../../upstream/pi/ui/seq_touch.cpp).
 //
 // Upstream makes a view in one go on a core with time to spare. Here all of it is a guest in the sequencer's step: a view
 // is made when there is time left, and SONG's lanes, which are read from up to 65536 events, some events a step.
@@ -13,6 +13,7 @@
 #include "exb.h"
 #include "inst.h"
 #include "play.h"
+#include "seq/rytm_dump.h"
 #include "seq_touch.h"
 #include "song_lanes.h"
 #include "ui/remote.h"
@@ -23,6 +24,7 @@ namespace {
 constexpr int kBytes = 1000;                 // to Display a step at most
 constexpr uint32_t kSeqMs = 5, kSongMs = 100, kHeadMs = 15;   // the SEQ view looked at, SONG's, the play head sent
 constexpr uint32_t kRecMs = 250, kAgainMs = 2000;             // SONG's lanes again: while it records, else
+constexpr uint32_t kPatMs = 250, kFetchMs = 10;               // PAT's line about its age; the fetch, while one is due
 constexpr int kEvents = 64;                  // of a take a step
 constexpr uint32_t kViewUs = 25, kLanesUs = 20;               // no view, no piece of lanes begun after this of the step
 constexpr uint32_t kLateMs = 20;             // but a view that has waited this long for a step with time left is made all the same
@@ -42,7 +44,7 @@ struct Turn {
     }
     return waits = false, true;
   }
-} seq_turn, song_turn;
+} seq_turn, song_turn, pat_turn;
 
 // ---- SEQ
 sidecar_seq_view_t sv;
@@ -234,14 +236,54 @@ void song_tick(uint32_t ms, bool (*time_left)(uint32_t)) {
   song_fill();
 }
 
-void resend() { sfeed.reset(), gfeed.reset(), sout = sv.valid, gout = gv.valid, head_sent = -2, force = true; }
+// ---- PAT, and the locks on VOICE: the Rytm's own pattern, which upstream's rytm_dump fetches and paces while a page wants it
+dpy::Pattern pv;
+dpy::Sender<dpy::Pattern> pfeed;
+bool pout, lost;                             // lost: the last request had no answer
+uint32_t pat_gen, pat_at, pat_ms, timeouts;  // the record in pv, when it came; when `where` was made; rytm_dump's count
+
+int pat_page() { return !wants.wants(dpy::kPattern) ? rytm_dump::kOff : wants.wants(dpy::kVoice) ? rytm_dump::kPageVoice : rytm_dump::kPagePattern; }
+void pat_where(uint32_t ms) {                // upstream's words (pi/engine/kernel.cpp RytmPatWhere)
+  const bool pending = rytm_dump::pending();
+  const int stale = rytm_dump::stale(), age = pat_gen ? (int)(ms - pat_at) : -1;
+  char* const w = pv.where;
+  constexpr size_t cap = sizeof pv.where;
+  if (age < 0) sniprintf(w, cap, "%s", pending ? "fetching..." : lost ? "no answer from the Rytm" : "waiting");
+  else if (pending) sniprintf(w, cap, "fetching...");
+  else if (lost) sniprintf(w, cap, "no answer, %d s old", age / 1000);
+  else if (stale) sniprintf(w, cap, "edited: updates %s", stale == 2 ? "after STOP" : "when edits settle");
+  else if (age < 2000) sniprintf(w, cap, "from the Rytm");
+  else sniprintf(w, cap, "from the Rytm %d s ago", age / 1000);
+  pv.stale = pending || lost || stale;
+}
+void pat_tick(uint32_t ms, bool (*time_left)(uint32_t)) {
+  const int page = pat_page();
+  if (page != rytm_dump::page()) rytm_dump::set_page(page), pat_ms = ms - kPatMs;   // turned on: a fetch at once
+  if (rytm_dump::stats().timeouts != timeouts) timeouts = rytm_dump::stats().timeouts, lost = true;
+  int index;
+  uint32_t gen;
+  const uint8_t* rec = rytm_dump::record(&index, &gen);
+  if (rec && gen != pat_gen && !pout && page && pat_turn.now(ms, time_left)) {
+    pat_gen = gen, pat_at = ms, lost = false;
+    rytm_pattern_decode(rec, rytm_dump::kRecord, &pv.pat);
+    pv.index = index, pat_ms = ms - kPatMs;
+    sniprintf(pv.project, sizeof pv.project, "%s", song::status().project);
+  }
+  if (page && !pout && ms - pat_ms >= kPatMs) pat_ms = ms, pat_where(ms), pout = pfeed.differs(pv);
+}
+
+void resend() {
+  sfeed.reset(), gfeed.reset(), pfeed.reset(), sout = sv.valid, gout = gv.valid, head_sent = -2, force = true;
+  pout = false, pat_ms = now_ms() - kPatMs;
+}
 }  // namespace
 
 void reset() {
   display = -1, memset(&wants, 0, sizeof wants);
   memset(&sv, 0, sizeof sv), memset(&gv, 0, sizeof gv), memset(&sig, 0, sizeof sig);
   show = selected = -1, req = 0, L.stop(), lanes_new = false, gen_built = 0;
-  sout = gout = false, seq_turn = song_turn = {};
+  dpy::defaults(&pv), pat_gen = timeouts = 0, lost = false, pfeed.reset();
+  sout = gout = pout = false, seq_turn = song_turn = pat_turn = {};
 }
 bool from(int inst) {
   int first, count;
@@ -286,14 +328,17 @@ void tick(uint32_t ms, bool (*time_left)(uint32_t us)) {
   looked = false;
   if (force || seq_turn.now(ms, time_left)) seq_tick(ms);
   song_tick(ms, time_left);
+  pat_tick(ms, time_left);
   int budget = kBytes;
   if (sout && sfeed.send(display, sv, budget)) sout = false;
   if (gout && !sout && gfeed.send(display, gv, budget)) gout = false;
+  if (pout && !sout && !gout && pfeed.send(display, pv, budget)) pout = false;
 }
 uint32_t wake_us() {
   if (!wants.serial) return 0;
-  if (sout || gout || force || (wants.wants(dpy::kSong) && L.busy())) return 1000;
+  if (sout || gout || pout || force || (wants.wants(dpy::kSong) && L.busy())) return 1000;
   if (!looked) return kSeqMs * 1000;         // what this step brought is looked at then
+  if (wants.wants(dpy::kPattern)) return (rytm_dump::pending() || rytm_dump::stale() ? kFetchMs : kPatMs) * 1000;
   return wants.wants(dpy::kSong) ? kSongMs * 1000 : 0;
 }
 }  // namespace touch

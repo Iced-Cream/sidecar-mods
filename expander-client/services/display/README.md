@@ -26,10 +26,10 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 | from | pages |
 |---|---|
 | Display itself | the header's tempo and transport, Settings > Display |
-| Play (12) | SEQ, SONG |
+| Play (12) | SEQ, SONG, PAT and the pattern's locks on VOICE |
 | Modulation (13) | MORPH, XY |
 | Library (14) | the machine lists, POOL, PRESETS, CHOP, SAMPLE EDIT, REC, LOOP, PROJECT |
-| the mod | VOICE, INSERTS, MASTER, PAT, SCOPE, STATUS, the machines' names on HOME |
+| the mod | VOICE, INSERTS, MASTER, SCOPE, STATUS, the machines' names on HOME |
 
 **Not sent yet:** SAMPLE EDIT's view (the port has no sample editor) and the looper's, which says OFF (it is not in the port).
 On the machine lists, GRANULAR has no outline and no grains, WAVETABLE's frame is the POS knob's and not the moving one, and
