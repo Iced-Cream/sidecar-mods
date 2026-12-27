@@ -122,6 +122,7 @@ tracks play as without it.
 | A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
 | Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
 | Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
+| A chord on the pads while the Rytm records live | on 6-OP FM, MULTISAMPLE and GRANULAR, on a track Play does not sequence. Stock records the last pad's note; Play sends the chord (`28`) and the mod writes it into that step: the note becomes the root, and P13 to P16 (CHD INV SPR VOI) are locked. Only for a step recorded within the last second, and only if all four locks fit in the pattern: else nothing is written |
 | The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
 | Locks of the Rytm's own 42 sound words | laid on the words each block, on the block they are due; words 1 to 8 before the LFO, the rest with its move kept |
 | Arpeggiator | in the sound (`sc_arp`), read from 0.5.3's place in a sound it saved |
@@ -129,8 +130,6 @@ tracks play as without it.
 **Differences from 0.5.3**
 - A page copied, pasted, cleared or undone on a track longer than 16 steps does not reach Play's steps: core-ar2 does not
   say which page. The same edit of a whole track or pattern does.
-
-**Not there yet**: a played chord written back into the trig (`28`), which needs 6-OP FM's chord words.
 
 ## Play's pages (`play_pages.c`)
 
@@ -451,6 +450,7 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | LIVE IN (48) | INPT GAIN GATE HOLD MON ATK DEC SUS | REL |
 | CHOP (49) | SRC SLC TUNE MRPH SEED NBR VEL LEV | STUT SLEN TAPE TTIM, ATK DEC DIR LOOP |
 | MULTISAMPLE (52) | INST VEL LEV RTRG ATK DEC SUS REL | TUNE FINE STRT LOOP, CHD INV SPR VOI |
+| 6-OP FM (40) | its P1..P8, on records of its own | E..H: CHD INV SPR VOI. A..D are empty; 0.5.3 leaves stock's sample knobs there, which are not heard |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
@@ -463,7 +463,7 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
 - **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
   those of DSP SAMPLE and SAMPLER, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
-  The other four have words of their own each, which start at 0.5.3's defaults.
+  The other four and 6-OP FM have words of their own each, which start at 0.5.3's defaults.
 - **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
   SAMPLER's entries at the first tick, after the core has placed its own.
 - **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected

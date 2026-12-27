@@ -26,7 +26,7 @@ V v[kVoices];
 namespace {
 constexpr int kTracks = seq::kRytmTracks;
 constexpr int kLane = 17;                // CHOP's LANE: on for a trig whose note is the slice
-constexpr int kChd = 12;                 // 6-OP FM's P13: its service plays a trig's chord itself
+constexpr int kChd = 12;                 // P13 of 6-OP FM, MULTISAMPLE and GRANULAR: their services play a trig's chord themselves
 constexpr uint32_t kTailMs = 10000;      // a released note may still sound this long (upstream frees a drone's then too)
 struct Tk {
   int vb;                                // the 33's byte, -1 not reported
@@ -40,6 +40,7 @@ struct Tk {
   uint16_t val[16];                      // the locked values
   uint32_t slices[4];                    // CHOP: the notes held, a bit each. Its one instance plays them together
   bool chd_off;                          // CHD locked at OFF in its instances: the notes come one by one
+  int64_t chd_at;                        // the frame of the last note that is for
 };
 Tk tk[kTracks];
 int8_t on_voice[kVoices];                // the track whose notes voice vi plays, -1 none
@@ -81,9 +82,10 @@ void look(int r) {                       // the instances granted now
   for (int k = 0; k < 16; ++k)
     if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
 }
-void chord_words_off(int r, bool off) {  // notes the sequencer, the arpeggiator or the pads chose: FM's CHD adds none
+void chord_words_off(int r, bool off) {  // notes the sequencer, the arpeggiator or the pads chose: CHD adds none
   Tk& t = tk[r];
-  if (t.vb < 0 || machine_of((uint8_t)t.vb) != kFm || off == t.chd_off) return;
+  int m = ui::remote_track_machine(r);
+  if (off == t.chd_off || (m != kFm && m != kMultiMachine && m != kGranMachine)) return;
   t.chd_off = off;
   lock_now(r, kChd);
 }
@@ -192,6 +194,13 @@ void trig_off(int r) {
   if (midi::on(r)) return midi::trig_off(r, frame);   // (the sequencer's and the pads' notes have their own ends)
   release_track(r);
 }
+void own_trigs(int r) {
+  if (!tk[r].chd_off) return;
+  const int64_t was = frame;
+  frame = tk[r].chd_at;                  // not before that note, which may still be ahead
+  chord_words_off(r, false);
+  frame = was;
+}
 bool busy(int vi, uint32_t ms) {
   int r = vi >= 0 && vi < kVoices ? on_voice[vi] : -1;
   if (r >= 0 && midi::on(r)) return midi::sounding(vi);
@@ -238,7 +247,7 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
   int lanes = resolve(one, *d).instances;
   if (lanes > t.count) lanes = t.count;
   if (lanes < 1) lanes = 1;
-  chord_words_off(r, true);
+  chord_words_off(r, true), t.chd_at = frame;
   if (lanes != t.lanes) {                // (re)configured: a fresh set
     release_track(r);
     t.lanes = lanes, t.mono = -1;

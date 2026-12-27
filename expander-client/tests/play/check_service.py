@@ -57,6 +57,14 @@ def pads():
     check("... and are written back to the Rytm as its chord: track 2, C MAJ, 3 notes",
           [b for _, b in tells(log, "28")] == [[1, 1, 60, 1, 0, 0, 3]], tells(log, "28"))
     check("... within a pass and a block of the pad", 4800 < ons(log, "2.")[0][0] <= 4800 + 24, ons(log))
+    for name, code in ("6-OP FM", 0x4a), ("MULTISAMPLE", 0x32), ("GRANULAR", 0x3a):
+        log = run(f"machine 2 {code:#x}\nframes 96000\n4800 note 2 60 100\n4848 note 2 64 90\n4896 note 2 67 80\n"
+                  "9600 note 2 60 0\n9600 note 2 64 0\n9600 note 2 67 0\n")
+        chd = [(int(w[0]), float(w[4])) for w in log if w[1] == "param" and w[3] == "12" and w[5] == "@2.0"]
+        played = [o[0] for o in ons(log, "2.")]
+        check(f"{name}: a hand's notes come without the sound's own CHD, and the Rytm's next trig has it again",
+              len(played) == 3 and len(chd) > 1 and chd[0][1] == 0 and chd[0][0] <= played[0] and chd[-1][1] == 64 and
+              played[-1] <= chd[-1][0] < played[-1] + 4800, (played, chd))
     log = run(head + "4800 note 1 60 100\n9600 note 1 64 90\n9600 note 1 60 0\n14400 note 1 64 0\n")
     check("pads on PLAITS are mono: the second takes the first one's instance, and its late off ends nothing",
           [o[1:] for o in ons(log, "1.")] == [(60, 100, "@1.0"), (64, 90, "@1.0")] and [o[1] for o in offs(log, "1.")] == [64], log)
@@ -65,6 +73,15 @@ def pads():
     check("the Rytm's mono pads: an off that comes with the next on keeps its note until the last pad lifts",
           [o[1] for o in ons(log, "2.")] == [60, 64, 67] and sorted(o[1] for o in offs(log, "2.")) == [60, 64, 67] and
           min(o[0] for o in offs(log, "2.")) >= 19200, log)
+
+
+def written():
+    head = "machine 2 0x4a\nframes 24000\n"
+    said = [" ".join(w[2:]) for w in run(head + "4800 written 2 6 0\n9600 written 2 0 1\n14400 written 2 6 2\n19200 written 2 0 3\n")
+            if w[1] == "log" and "chord" in w]
+    check("the Rytm's answer to a chord is logged", said == [
+        "chord write-back track 2 step 6: ok", "chord write-back track 2: no recent step",
+        "chord write-back track 2 step 6: lock slots full", "chord write-back track 2: not recording, or no chord on its machine"], said)
 
 
 def trigs():
@@ -499,7 +516,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
+    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards):
         part()
     sys.exit(failed > 0)
 

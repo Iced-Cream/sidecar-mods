@@ -23,6 +23,9 @@
  *   49       SRC SLC TUNE MRPH SEED NBR VEL LEV     STUT SLEN TAPE TTIM / ATK DEC DIR LOOP
  *   52       INST VEL LEV RTRG ATK DEC SUS REL      TUNE FINE STRT LOOP / CHD INV SPR VOI
  *
+ * 6-OP FM (40) has the same chord on its SMPL page's E..H, as 0.5.3, and nothing on A..D: 0.5.3 leaves stock's sample knobs
+ * there, which are not heard on this machine.
+ *
  * Two of them hear the Rytm (smp_routes), and CHOP knows its SRC before it plays (smp_src): at the end.
  */
 #define SM_DSPS 45
@@ -31,6 +34,7 @@
 #define SM_LIVEIN 48
 #define SM_CHOP 49
 #define SM_MSAMP 52
+#define SM_FM 40
 #define SM_REC 39                       /* stock's SMPL page records 39..46: the sound's words 17..24 in order */
 #ifndef SM_SRC_IDS                      /* machine m's record ids on the SRC page's A..H (core-ar2 machines.c); the host test gives its own */
 #define SM_SRC_IDS(m) ((int32_t *)(0x40288028u + 0x24u * (unsigned)(m) + 4))
@@ -40,7 +44,7 @@
 #endif
 
 static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }          /* P11 is SMP */
-static int sm_own(int m) { return m == SM_GRANULAR || m == SM_LIVEIN || m == SM_CHOP || m == SM_MSAMP; }
+static int sm_own(int m) { return m == SM_GRANULAR || m == SM_LIVEIN || m == SM_CHOP || m == SM_MSAMP || m == SM_FM; }
 static int sm_machine(const void *snd) { return snd ? ((const uint8_t *)snd)[SC_LIVE_MACHINE] : -1; }
 static const uint8_t *sm_sound(int t) {
   void *pat = core_current_pattern_item();
@@ -131,8 +135,10 @@ static const struct sm_knob sm_chop[8] = {
 static const struct sm_knob sm_msamp[8] = {
   { "TUNE", "Tune", SM_LOOK_BI, V_BI, 64, 127 }, { "FINE", "Fine Tune", SM_LOOK_BI, V_BI, 64, 127 },
   { "STRT", "Start", LOOK_DIAL, V_NUM, 0, 127 }, { "LOOP", "Loop", SM_LOOK_NAME, V_LOOP, 0, 127 }, SM_CHORD };
+static const struct sm_knob sm_fm[8] = { SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_CHORD };
 static const struct sm_knob *sm_second(int m) {
-  return m == SM_GRANULAR ? sm_granular : m == SM_LIVEIN ? sm_livein : m == SM_CHOP ? sm_chop : m == SM_MSAMP ? sm_msamp : 0;
+  return m == SM_GRANULAR ? sm_granular : m == SM_LIVEIN ? sm_livein : m == SM_CHOP ? sm_chop : m == SM_MSAMP ? sm_msamp :
+         m == SM_FM ? sm_fm : 0;
 }
 
 /* --- the pages ---------------------------------------------------------------------------------------------------------- */
@@ -141,6 +147,7 @@ static struct core_page sm_dsps_page = { 4, "SD SAMPLE", { SM_REC, SM_REC + 1, S
 static const struct core_page sm_sampler_page = { 4, "SAMPLER", { 0, 0, 0, 0, 0, 0, 0, 0 } };
 #define SM_PAGE(nm) { 4, nm, { SM_REC, SM_REC + 1, SM_REC + 2, SM_REC + 3, SM_REC + 4, SM_REC + 5, SM_REC + 6, SM_REC + 7 } }
 static const struct core_page sm_granular_page = SM_PAGE("GRANULAR"), sm_chop_page = SM_PAGE("CHOP"), sm_msamp_page = SM_PAGE("MULTISAMP");
+static const struct core_page sm_fm_page = { 4, "6-OP FM", { 0, 0, 0, 0, SM_REC + 4, SM_REC + 5, SM_REC + 6, SM_REC + 7 } };
 static const struct core_page sm_livein_page = { 4, "LIVE IN", { SM_REC, 0, 0, 0, 0, 0, 0, 0 } };
 static const struct core_page *sm_info(int32_t page) {
   int m = sm_here();
@@ -149,6 +156,7 @@ static const struct core_page *sm_info(int32_t page) {
   if (m == SM_LIVEIN) return &sm_livein_page;
   if (m == SM_CHOP) return &sm_chop_page;
   if (m == SM_MSAMP) return &sm_msamp_page;
+  if (m == SM_FM) return &sm_fm_page;
   return m == SM_DSPS ? &sm_dsps_page : m == SM_SAMPLER ? &sm_sampler_page : 0;
 }
 const struct core_page_fn sm_page = { 4, sm_info }, sm_page2 = { 5, sm_info };

@@ -545,6 +545,9 @@ int main(int argc, char** argv) {
       } else if (sscanf(s, "note %d %d %d", &p, &q, &v) == 3) {
         uint8_t d[] = {0x10, 1, (uint8_t)(p - 1), (uint8_t)q, (uint8_t)v};
         msg(d, sizeof d);
+      } else if (sscanf(s, "written %d %d %d", &p, &q, &v) == 3) {   // the mod's answer to a 28: step 0 for none
+        uint8_t d[] = {0x28, 2, (uint8_t)(p - 1), (uint8_t)(q ? q - 1 : 127), (uint8_t)v};
+        msg(d, sizeof d);
       } else if (sscanf(s, "knob %d %d %d", &p, &q, &v) == 3) {
         box_param[p - 1][q - 1] = v * 128;
       } else if (sscanf(s, "grant %d %d", &p, &q) == 2) {
