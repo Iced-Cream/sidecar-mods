@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/library/touch.h - the touchscreen's pages that show what LIBRARY has: the machine lists and POOL, PRESETS, CHOP, REC,
-// LOOP, PROJECT, VOICE and SCOPE, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
+// LOOP, PROJECT, VOICE, SCOPE and STATUS, and HOME's machines, send FX, slots and recorder. Their views go to Display (../display/, ../common/display_feed.h), and the lines of their keys come back.
 // After sidecar-firmware ace19d7 pi/engine/{wgview,preset,chopview,rec,loopview,bundle,voice,scope}_pi.cpp.
 //
 //   from Display:  60 01 line         a key's console line; its answer goes to the log, as a web page's
@@ -16,7 +16,7 @@
 //
 // What a view does not have, because no control service can know it: GRANULAR's outline, its grains and a live source's ring,
 // WAVETABLE's place in its table as its envelope and LFOs move it (the knob's is shown), the keys that sound on a MULTISAMPLE. A
-// take's meters are the box's channels while none is made, and all its sources while one is. The card's free space is not known.
+// take's meters are the box's channels while none is made, and all its sources while one is.
 // The port has no SAMPLE EDIT and no looper: LOOP says so, and their lines do nothing.
 #pragma once
 #include "instruments.h"

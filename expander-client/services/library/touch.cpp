@@ -54,7 +54,7 @@ struct View {
   }
 };
 constexpr uint32_t kLists = 100000, kPresets = 100000, kChop = 50000, kRec = 66000, kLoop = 500000, kProject = 100000,
-                   kVoice = 66000, kScope = 66000, kHome = 500000;
+                   kVoice = 66000, kScope = 66000, kHealth = 1000000, kHome = 500000;
 
 View<sidecar_wg_view_t> machine;
 View<sidecar_preset_view_t> preset;
@@ -62,6 +62,7 @@ View<sidecar_chop_view_t> chop;
 View<sidecar_loop_view_t> loop;
 View<sidecar_voice_view_t> voice;
 View<sidecar_scope_view_t> scope;
+View<sidecar_status_view_t> health;
 bool listens;                                 // SCOPE or VOICE shows
 
 // ---- HOME and the settings pages' status: what Display does not know itself
@@ -159,7 +160,8 @@ void rec_fill(uint64_t now) {                // upstream's rec_pi.cpp UiFill
   if (rec_error_at && now - rec_error_at > kErrorShows) rec_error_at = 0;
   sniprintf(v.error, sizeof v.error, "%s", s.error[0] ? s.error : rec_error_at ? rec_error : s.play_error);
   sniprintf(v.vol, sizeof v.vol, "SD");
-  v.free_unknown = 1, v.need_kbps = s.need, v.speed_kbps = recorder::kSpeed, v.drops = s.drops;
+  const struct exb_board b = status_page::board();
+  v.free_mb = b.card_free_mb, v.total_mb = b.card_mb, v.free_unknown = !b.card_mb, v.need_kbps = s.need, v.speed_kbps = recorder::kSpeed, v.drops = s.drops;
   const uint32_t load = (s.need * 100 + recorder::kSpeed / 2) / recorder::kSpeed;
   v.warn_pct = s.need * 100 > (uint32_t)(recorder::kSpeed * recorder::kWarn) ? load : 0;
   v.mask = r.sources();
@@ -210,7 +212,7 @@ void rec_step(uint64_t now, int& budget) {
 namespace touch {
 void begin(const Parts& p) {
   x = p, wants = dpy::Wants{}, display = selected = -1;
-  machine.begin(), preset.begin(), chop.begin(), loop.begin(), voice.begin(), scope.begin(), listens = false;
+  machine.begin(), preset.begin(), chop.begin(), loop.begin(), voice.begin(), scope.begin(), health.begin(), listens = false;
   home_feed.reset(), home_feed.only(0, sizeof home), home_out = false, home_at = 0;
   project_feed.reset(), project_feed.only(0, sizeof project), project_out = project_shows = false;
   memset(&took, 0, sizeof took), rec_feed.reset(), rec_feed.only(0, sizeof took), rec_out = rec_shows = false, rec_at = rec_error_at = 0;
@@ -226,9 +228,9 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (n != 2 + sizeof w) return true;
   memcpy(&w, d + 2, sizeof w);
   if (who != display || w.serial != wants.serial) {
-    machine.feed.reset(), preset.feed.reset(), chop.feed.reset(), loop.feed.reset(), voice.feed.reset(), scope.feed.reset(), home_feed.reset(), project_feed.reset(), rec_feed.reset();
-    machine.out = preset.out = chop.out = loop.out = voice.out = scope.out = home_out = rec_out = false, project_shows = project_out = false;
-    machine.at = preset.at = chop.at = loop.at = voice.at = scope.at = home_at = rec_at = 0;
+    machine.feed.reset(), preset.feed.reset(), chop.feed.reset(), loop.feed.reset(), voice.feed.reset(), scope.feed.reset(), health.feed.reset(), home_feed.reset(), project_feed.reset(), rec_feed.reset();
+    machine.out = preset.out = chop.out = loop.out = voice.out = scope.out = health.out = home_out = rec_out = false, project_shows = project_out = false;
+    machine.at = preset.at = chop.at = loop.at = voice.at = scope.at = health.at = home_at = rec_at = 0;
   }
   if (w.preset_kind != wants.preset_kind || w.preset_folder != wants.preset_folder || w.preset_first != wants.preset_first) preset.at = 0;
   if (w.chop_a != wants.chop_a || w.chop_b != wants.chop_b || w.chop_voice != wants.chop_voice) chop.at = 0;
@@ -298,12 +300,13 @@ void step(uint64_t now, bool playing) {
   rec_step(now, budget);
   project_step(budget);
   home_step(now, budget);
+  health.step(now, kHealth, budget, [&](sidecar_status_view_t* v) { return status_page::health(v, home, *x.idx, playing), true; });
 }
 uint32_t due(uint64_t now) {
   if (display < 0) return ~0u;
   uint32_t at = ~0u;
   const auto by = [&](uint32_t t) { at = t < at ? t : at; };
-  by(machine.due(now, kLists)), by(preset.due(now, kPresets)), by(chop.due(now, kChop)), by(loop.due(now, kLoop)), by(voice.due(now, kVoice)), by(scope.due(now, kScope));
+  by(machine.due(now, kLists)), by(preset.due(now, kPresets)), by(chop.due(now, kChop)), by(loop.due(now, kLoop)), by(voice.due(now, kVoice)), by(scope.due(now, kScope)), by(health.due(now, kHealth));
   by(home_out || now - home_at >= kHome ? 0 : (uint32_t)(kHome - (now - home_at)));
   if (wants.wants(dpy::kRec)) by(rec_out || sizes.st != Sizes::kIdle ? 0 : now - rec_at >= kRec ? 0 : (uint32_t)(kRec - (now - rec_at)));
   if (wants.wants(dpy::kProject)) by(project_out ? 0 : kProject);

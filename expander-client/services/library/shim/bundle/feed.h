@@ -57,7 +57,7 @@ struct Feed {
   Status st;
   bool have_plan;
   PlanInfo plan;
-  uint64_t card_free;                        // not known here: 0
+  uint64_t card_free;                        // bytes, 0 not known
   uint32_t eject_n;
   char eject_msg[4];
 };

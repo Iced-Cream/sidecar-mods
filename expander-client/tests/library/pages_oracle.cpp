@@ -96,7 +96,7 @@ int main() {
   status("user", 0);
   ui::remote_pair_code("1234 5678");
   status("code", 0);
-  ui::RemoteStatus st = {-1, 0, {-1, -1, -1}, 1, 0, 0, 2, {192, 168, 1, 20}, {"SYNTH", "---", "!GONE", "---", "---"}};
+  ui::RemoteStatus st = {1, 3, {12, 64, 6}, 1, 0, 0, 2, {192, 168, 1, 20}, {"SYNTH", "---", "!GONE", "---", "---"}};
   ui::remote_status(st);
   status("system", 1);
   st.rec = 3, st.rec_secs = 61;

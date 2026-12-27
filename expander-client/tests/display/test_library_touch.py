@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The touchscreen's pages that the Library fills, as test_services.py has Play's and Modulation's: beside a CHOP, a GRANULAR,
 a WAVETABLE, a MULTISAMPLE, a 6-OP FM and a DAISYSP on tracks 1 to 6 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+import ctypes
 import math
 import os
 import struct
@@ -17,7 +18,7 @@ CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
-MACH, VOICE, REC, SCOPE, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 12, 14, 15, 17, 18, 25
+MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 25
 TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
           ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
@@ -346,3 +347,30 @@ def test_voice_has_the_tracks_scope_and_level(b):
     b.clicks(480), b.page(0, 3000)                              # neither page: RECORDER is asked no more
     b.page(VOICE, 1500)
     assert b.picture() != silent
+
+
+def board(b, net=2, via=1, hot=0, temp=55, mhz=1800, low=0):
+    """What the Pi's kernel says of itself (expander-runtime loop.h loop_board)."""
+    lib().loop_board.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    lib().loop_board(b.pi.l, struct.pack("<4B8hh3H7I", 0, net, via, hot, *[0] * 8, temp, mhz, low, *[0] * 8))
+    b.sim.run(3000)
+    return b.picture()
+
+
+def differ(one, two):
+    """The first and the last line that are not the same, None: they are."""
+    off = [y for y in range(480) if one[800 * y:800 * (y + 1)] != two[800 * y:800 * (y + 1)]]
+    return (off[0], off[-1]) if off else None
+
+
+def test_status_shows_how_the_expander_does(b):
+    b.page(STATUS, 2500)
+    cool = board(b)
+    assert differ(board(b, temp=61), cool) and not differ(board(b), cool)
+    hot = board(b, hot=1, temp=82, mhz=600, low=600)
+    assert differ(hot, cool)
+    down = board(b, net=1)
+    wired = board(b, via=0)
+    assert differ(down, cool) and differ(wired, cool) and differ(wired, down)
+    b.tell(LIBRARY, *b"PT", *[0x7F] * 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ms=2500)
+    assert differ(b.picture(), wired)

@@ -9,6 +9,7 @@
 #include "../../upstream/core/ui/page_project.cpp"
 #include "lib/pools.h"
 #include "sidecar_project.h"
+#include "status_page.h"
 
 namespace {
 using core::bundle::feed::Feed;
@@ -106,13 +107,14 @@ void look() {
     sniprintf(r.key, sizeof r.key, "%s", r.rytm);
     r.current = true, r.used = 1, r.files = files, r.bytes = bytes;
   }
+  x.card_free = (uint64_t)status_page::board().card_free_mb << 20;
   x.reading = wanted || more || listing > 0;
   // (the rows of bundles are now_'s own)
   const bool same = !memcmp(&x.st, &now_.st, sizeof x.st) && !memcmp(&x.plan, &now_.plan, sizeof x.plan) && !memcmp(x.proj, now_.proj, sizeof x.proj) &&
-                    x.nproj == now_.nproj && x.reading == now_.reading && x.have_plan == now_.have_plan;
+                    x.nproj == now_.nproj && x.reading == now_.reading && x.have_plan == now_.have_plan && x.card_free == now_.card_free;
   if (same) return;
   if (x.st.phase != now_.st.phase) counting = true;
-  now_.st = x.st, now_.plan = x.plan, now_.proj[0] = x.proj[0], now_.nproj = x.nproj, now_.reading = x.reading, now_.have_plan = x.have_plan;
+  now_.st = x.st, now_.plan = x.plan, now_.proj[0] = x.proj[0], now_.nproj = x.nproj, now_.reading = x.reading, now_.have_plan = x.have_plan, now_.card_free = x.card_free;
   ++published_, pages::changed();
 }
 void ask(::bundle::Bundles::What w, const char* path = "") {
@@ -237,7 +239,7 @@ void view(sidecar_project_view_t* v) {
   const Feed& f = now_;
   memset(v, 0, sizeof *v);
   if (!job) return;
-  v->valid = 1, v->gen = published_, v->reading = f.reading;
+  v->valid = 1, v->gen = published_, v->reading = f.reading, v->card_free = f.card_free;
   v->nproj = f.nproj;
   for (int i = 0; i < v->nproj; ++i) {
     const core::bundle::ProjectRow& r = f.proj[i];
