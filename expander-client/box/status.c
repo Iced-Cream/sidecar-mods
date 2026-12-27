@@ -53,14 +53,16 @@ static void st_wanted(uint16_t inst, int open) {   /* sc_page_want's, after the 
   st_key = 0;
 }
 
-static void st_page(uint8_t code) {     /* the core eats both keys */
+static void st_open(uint8_t code) {     /* the core eats both keys */
   uint8_t m[3] = { 'P', 'O', code };
-  if (dsp_page(code)) return;           /* the touchscreen has it */
   st_by_key();
   usr_send(m, 3);
 }
+static void st_page(uint8_t code) {
+  if (!dsp_page(code)) st_open(code);   /* (else the touchscreen has it) */
+}
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
-#define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_page }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
+#define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_open }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
                      ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
 
 /* CHOP's editor: a push of B..H on the SRC page of a track that has it. A keeps stock's push (its list, SRC's rows), and with a

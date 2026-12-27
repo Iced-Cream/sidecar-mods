@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "status_page.h"
 #include "ui/extra.h"
 #include "ui/widgets.h"
 
@@ -78,7 +79,9 @@ void state(const recorder::Recorder& r) {
   ui::remote_play(p);
   ui::RecInfo i = {};
   i.state = (uint8_t)(s.state + ui::kRecIdle);
-  i.secs = s.frames / 48000;                  // (the card's free space is not known: none is shown)
+  i.secs = s.frames / 48000;
+  const struct exb_board b = status_page::board();
+  i.free_mb = b.card_free_mb, i.total_mb = b.card_mb, i.need_kbps = s.need;
   i.in_mask = (uint16_t)((r.sources() >> rec::kIn & 0xFFF) | (r.sources() >> rec::kMaster & 1 ? 3 : 0));
   i.ch_select = true;
   put(i.take, sizeof i.take, tail(s.take));

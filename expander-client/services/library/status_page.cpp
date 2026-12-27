@@ -27,6 +27,13 @@ struct Told {
 };
 Told now_;
 recorder::Recorder* rec_;
+uint32_t blocks_;                            // of the box's sound, when they last moved
+uint64_t moved_;                             // 0: they never did
+bool sounds(const struct exb_board& b) {     // it runs: a figure comes once a second
+  const uint64_t now = exb_now();
+  if (b.blocks != blocks_) blocks_ = b.blocks, moved_ = now;
+  return moved_ && now - moved_ < 2500000;
+}
 
 const char* machine(uint8_t m) {
   return m == kNoMachine ? "-" : machine_short(status_page::code_of(m));
@@ -39,6 +46,8 @@ const char* type_name(int t, char* b, int cap) {
   else sniprintf(b, cap, "UFX%d", t - kFirstUser + 1);
   return b;
 }
+
+int percent(int16_t load) { return load < 0 ? -1 : (load + 5) / 10; }
 
 void sidecar(ui::Canvas& c, int page, int npages, uint32_t) {
   using namespace ui;
@@ -89,17 +98,29 @@ void system(ui::Canvas& c, int page, int npages, uint32_t) {
   } else {
     c.put_text(kSlotFree + 5, kRSmall, 66, 28, !r.ready ? "REC OFF" : state == kRecArmed ? "REC ARM" : state == kRecIdle ? "REC IDLE" : "REC");
   }
-  c.put_text(kSlotFree + 6, kRSmall, 2, 37, "OB -"), c.put_text(kSlotFree + 7, kRSmall, 44, 37, "UND -");
+  const struct exb_board bd = status_page::board();
+  c.put_text(kSlotFree + 6, kRSmall, 2, 37, sounds(bd) ? "OB OK" : "OB STOP");
+  sniprintf(b, sizeof b, "UND %lu", (unsigned long)bd.underruns);
+  c.put_text(kSlotFree + 7, kRSmall, 44, 37, b);
   for (int k = 0; k < 3; ++k) {
     const Rect o = {(int16_t)(2 + 42 * k), 46, 18, 5};
+    const int pct = percent(bd.load[k + 1]);           // (core 0 takes the interrupts)
     c.rect(o, kOn);
-    c.dither(Rect{(int16_t)(o.x + 1), (int16_t)(o.y + 1), (int16_t)(o.w - 2), 3});
-    c.put_text(kSlotFree + 8 + k, kRSmall, o.x + o.w + 2, 46, "-");
+    if (pct >= 0) {
+      if (const int w = pct * (o.w - 2) / 100) c.fill(Rect{(int16_t)(o.x + 1), (int16_t)(o.y + 1), (int16_t)w, 3}, kOn);
+      sniprintf(b, sizeof b, "%d%%", pct);
+    } else {
+      c.dither(Rect{(int16_t)(o.x + 1), (int16_t)(o.y + 1), (int16_t)(o.w - 2), 3});
+      strcpy(b, "-");
+    }
+    c.put_text(kSlotFree + 8 + k, kRSmall, o.x + o.w + 2, 46, b);
   }
   const uint32_t a = now_.ip;
-  // (by cable or Wi-Fi: not said to the box)
-  if (a) sniprintf(b, sizeof b, "NET UP %lu.%lu.%lu.%lu", (unsigned long)(a >> 24), (unsigned long)(a >> 16 & 255), (unsigned long)(a >> 8 & 255), (unsigned long)(a & 255));
-  footer(c, a ? b : "NET -");
+  static const char* const kVia[] = {"ETH", "WIFI", "USB"};
+  const char* const via = bd.net && bd.via < 3 ? kVia[bd.via] : "NET";
+  if (a) sniprintf(b, sizeof b, "%s UP %lu.%lu.%lu.%lu", via, (unsigned long)(a >> 24), (unsigned long)(a >> 16 & 255), (unsigned long)(a >> 8 & 255), (unsigned long)(a & 255));
+  else sniprintf(b, sizeof b, bd.net == EXB_NET_UP ? "%s UP, NO ADDRESS" : bd.net ? "NET DOWN" : "NET -", via);
+  footer(c, b);
 }
 bool sidecar_key(int k) { return k == kYes ? ui::menu_open(), true : false; }
 
@@ -111,7 +132,7 @@ const ui::ExtraPage kSystemX = {"SYSTEM", nullptr, system, nullptr, nullptr, 0xF
 namespace status_page {
 void begin(recorder::Recorder* r) {
   rec_ = r;
-  now_ = {};
+  now_ = {}, blocks_ = 0, moved_ = 0;
   memset(now_.machine, kNoMachine, sizeof now_.machine);
 }
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
@@ -122,6 +143,13 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   now_.ip = 0, pages::changed();
   for (int k = 0; k < 5; ++k) now_.ip |= (uint32_t)(a[k] & 127) << (7 * k);
   return true;
+}
+struct exb_board board() {
+  struct exb_board b;
+  if (exb_board(&b) == 0) return b;
+  b = {}, b.temp_c = -1;
+  for (auto& l : b.load) l = -1;
+  return b;
 }
 uint8_t machine_of(int voice) { return now_.machine[voice & 7]; }
 int code_of(uint8_t flag) { return flag == kMidi ? kMidiMachine : flag == kSampler ? kSmplMachine : flag; }
@@ -148,6 +176,36 @@ void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp 
   v->s.rec = r.state == recorder::kArmed ? 1 : r.state == recorder::kRecording ? 2 : 0;
   v->s.rec_secs = r.frames / 48000;
   sniprintf(v->s.build, sizeof v->s.build, "0.5.3 on Expander");
+  sniprintf(v->s.link, sizeof v->s.link, "usb");
+  const struct exb_board b = board();
+  for (int c = 0; c < SIDECAR_UI_CORES; ++c) v->s.load[c] = percent(b.load[c]);
+  v->s.underruns = b.underruns;
+  v->s.temp_c = b.temp_c < 0 ? 0 : b.temp_c, v->s.temp_warn = b.hot, v->s.clock_low_mhz = b.low_mhz;
+  v->s.blocks = b.blocks;
+}
+void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index& idx, bool playing) {   // upstream's kernel.cpp StatusFill
+  const sidecar_ui_status_t& s = home.s;
+  const struct exb_board b = board();
+  memset(v, 0, sizeof *v);
+  v->valid = b.cores != 0;
+  for (int n = 0; n < kVoices; ++n) sniprintf(v->mach[n], sizeof v->mach[n], "%s", home.track[n]), v->vload[n] = -1;
+  for (int c = 0; c < SST_CORES; ++c) v->load[c] = s.load[c];
+  v->block_max_us = b.block_max_us, v->block_budget_us = b.block_us, v->pass_max_us = b.pass_us, v->underruns = b.underruns;
+  v->temp_c = b.temp_c, v->temp_warn = b.hot, v->clock_low_mhz = b.low_mhz, v->cpu_mhz = b.mhz;
+  memcpy(v->fx_type, s.fx_type, sizeof v->fx_type), memcpy(v->fx_post, s.fx_post, sizeof v->fx_post);
+  v->rytm = 1, v->ob = sounds(b), v->blocks = b.blocks;
+  memcpy(v->link, s.link, sizeof v->link);
+  sniprintf(v->gadget, sizeof v->gadget, "-"), v->mac = -1;      // USB-C is the runtime's, and not said
+  v->net = b.net, v->wifi = b.via == EXB_VIA_WIFI;
+  memcpy(v->ip, s.ip, sizeof v->ip);
+  sniprintf(v->pair, sizeof v->pair, "%s", core::ui::remote_pair_code_now()[0] ? core::ui::remote_pair_code_now() : "-");   // (only while one is asked for)
+  v->card_free_mb = b.card_free_mb, v->card_total_mb = b.card_mb;
+  v->lib_state = idx.phase, v->lib_files = (unsigned)idx.live, v->lib_pending = (unsigned)idx.unhashed;
+  v->lib_hashed = v->lib_files > v->lib_pending ? v->lib_files - v->lib_pending : 0;
+  v->lib_pct = v->lib_files ? v->lib_hashed * 100 / v->lib_files : 100;
+  if (playing && v->lib_pending) sniprintf(v->lib_waiting, sizeof v->lib_waiting, "PLAYING");
+  memcpy(v->build, s.build, sizeof v->build);
+  sniprintf(v->rytm_mod, sizeof v->rytm_mod, "CLIENT MOD");
 }
 const pages::Page kSidecar = {&kSidecarX, 10, 200000, nullptr, nullptr, nullptr};
 const pages::Page kSystem = {&kSystemX, 0, 200000, nullptr, nullptr, nullptr};

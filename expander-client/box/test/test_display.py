@@ -82,9 +82,9 @@ def test_library_is_told_the_selected_track(w):  # noqa: F811
 # --- the Rytm's keys that turn its pages ---------------------------------------------------------------------------------------
 
 HOME, SET, FX, SEQ, PAT, MACHINE, VOICE = 0, 1, 2, 4, 5, 7, 8
-SONG, REC, SCOPE, PROJECT, POOL, CHOP, MORPH = 10, 11, 12, 14, 15, 17, 20
+SONG, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, MORPH = 10, 11, 12, 13, 14, 15, 17, 20
 ALONE = {"T1": HOME, "T2": SEQ, "T3": PAT, "T4": VOICE, "T5": FX, "T8": SET, "T9": SCOPE}
-SHARED = {"T6": SONG, "T7": REC, "T12": PROJECT, "T13": POOL}
+SHARED = {"T6": SONG, "T7": REC, "T10": STATUS, "T12": PROJECT, "T13": POOL}
 
 
 def turned_to(w, mark):  # noqa: F811
@@ -106,6 +106,14 @@ def test_up_and_a_trig_key_turn_to_its_page(w, key):  # noqa: F811
     w.sim.run(300)
     assert turned_to(w, mark) == [{**ALONE, **SHARED}[key]]
     assert not to_library(w, b"PO", mark) and w.lib.sc_rec_page() == OUT      # not on the Rytm's screen too
+
+
+def test_up_and_yes_still_opens_sidecar_on_the_rytm(w):  # noqa: F811
+    plugged(w)
+    mark = len(w.box.sent)
+    tap(w, "UP", "YES")
+    w.sim.run(300)
+    assert not turned_to(w, mark) and to_library(w, b"PO", mark) == [[10]]
 
 
 def test_morph_comes_up_on_both_screens(w):  # noqa: F811

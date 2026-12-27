@@ -51,6 +51,7 @@ page shows what its track plays, a row picked with a finger is told to the mod, 
 browser, a take starts and stops, a preset is added, CHOP's slices are made, deleted and taken back, a project is exported,
 and a Display made again gets every page again. What the pages say was compared with upstream's by reading its code, not by
 running it beside; the pages' drawing is upstream's own (above).
-VOICE for each machine, for the Rytm's own as the mod tells it and for MIDI, a knob turned there, and HOME's tiles and names.
+VOICE for each machine, for the Rytm's own as the mod tells it and for MIDI, a knob turned there, HOME's tiles and names, SCOPE of a track and of
+another channel, and STATUS as the board's figures change.
 
 Not checked here: a real display, a real touch panel, and times on a Pi.

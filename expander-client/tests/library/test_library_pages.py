@@ -50,6 +50,12 @@ class Pages(Page):
         self.w.run(400)
         return self.rows(0, 64)
 
+    def board(self, **figures):
+        """The runtime's figures (exb_board), new once a second while the box's sound runs."""
+        for blocks in (1, 2):
+            self.w.pi.board(blocks=blocks, **figures)
+            self.w.run(1000)
+
     def told(self, head):
         return [bytes(m) for _, m in self.mod.msgs if bytes(m[:len(head)]) == head]
 
@@ -94,18 +100,24 @@ def slots(x):
     x.w.run(100)
 
 
-def test_system_is_0_5_3s_page_less_what_no_service_is_told(x):
+def test_system_is_0_5_3s_page(x):
     slots(x)
     x.rytm(ip=192 << 24 | 168 << 16 | 1 << 8 | 20)
     x.press("RIGHT")
-    figures = [(60, 128, 37, 42)]                                 # underruns ("UND -") and the card's test
-    same(x.picture(), "system", (0, 55), figures)
-    assert x.rows(*FOOT) != GOLDEN["system"][16 * FOOT[0]:]       # "NET UP ..": by cable or Wi-Fi is not known
+    figures = [(86, 128, 37, 42)]                                 # the card's test
+    said = dict(net=2, via=1, underruns=3, load=(-1, 120, 640, 55))
+    x.board(**said)
+    same(x.picture(), "system", but=figures)
+    x.w.run(3000)
+    assert x.rows(37, 42) != GOLDEN["system"][16 * 37:16 * 42]    # OB STOP: its blocks stand still
+    x.board(**{**said, "via": 0})
+    assert x.rows(*FOOT) != GOLDEN["system"][16 * FOOT[0]:]       # ETH UP
+    x.board(**said)
     foot = x.rows(*FOOT)
-    x.rytm()
+    x.rytm(), x.board()
     assert x.picture()[16 * FOOT[0]:] != foot
     x.open(REC), x.press("YES")                                   # a take
-    x.w.run(500)
+    x.board(**said)
     x.open(SIDECAR_CODE), x.press("RIGHT")
     same(x.picture(), "recording", (0, 28), figures), same(x.picture(), "recording", (28, 34), [(82, 128, 28, 34)])   # less its time
 

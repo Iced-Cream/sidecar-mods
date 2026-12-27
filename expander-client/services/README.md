@@ -534,7 +534,8 @@ VOICE (`touch_voice.cpp`, `fm_panel.cpp`) is upstream's `voice_pi.cpp`: a machin
 the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. SCOPE and VOICE's scope (`touch_scope.cpp`) are drawn
 from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
-and the project from `status_page.cpp`, twice a second. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
+PR 137 or later) and the card's index. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG and FILL are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -557,12 +558,12 @@ Rytm's, whose screen covers the page until it closes.
 - **AUTO's YES on a finished instrument** plays C4 of it for a second on the first MULTISAMPLE track, as in 0.5.3. The track's own knobs
   stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
-- **SYSTEM differs from 0.5.3**: the cores' load, the underruns and Overbridge's state show as `-` or empty, because the runtime
-  tells a service none of them.
+- **SYSTEM** has the runtime's figures of the last second (`exb_board`): the cores' load, the underruns, and OB OK while the box's sound
+  runs. It has no card test's verdict, and says USB for a network over the computer's cable.
 - **POOL differs from 0.5.3**: EDIT, which opens a row in SAMPLE EDIT, is not offered, because the port does not have that page. The
   browser of REPLACE shows what the card's index has, so a folder's files come once the card has been read.
 - **PROJECT differs from 0.5.3**: it lists the loaded project alone, whose records are the only ones a service reaches, and an import
-  goes into that project. Its size is that of the files its lists name. The card's free space shows as `?`. There are no USB sticks, and
+  goes into that project. Its size is that of the files its lists name. There are no USB sticks, and
   nothing asks about a renamed project, whose records go with it.
 
 **The card in the Rytm's own browser** (`box_browser.h`; upstream's `list_folder`, `send_listing` and `pool_add` in `core/pool/pool.cpp`): the

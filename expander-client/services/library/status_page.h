@@ -10,10 +10,11 @@
 //       the Expander's network address, its first number in the top byte, 0 none
 //       At its start, and as any of it changes.
 //
-// Not told to a service, and so not shown as figures: the cores' load, underruns, Overbridge's state.
+// The cores' load, the underruns, the card and the network are the runtime's to say (exb_board).
 #pragma once
 #include "pages.h"
 #include "recorder.h"
+#include "index.h"
 #include "../common/display_feed.h"
 
 namespace status_page {
@@ -21,6 +22,9 @@ namespace status_page {
 uint8_t machine_of(int voice);
 int code_of(uint8_t flag);                  // upstream's machine (machines.h) of a flag that is not 0x7F
 void home(dpy::Status* v);                   // the touchscreen's HOME: what is known here of it
+// ... and its STATUS page, from that and the card's index
+void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index& idx, bool playing);
+struct exb_board board();                    // the runtime's figures of the last second
 extern const pages::Page kSidecar, kSystem;
 void begin(recorder::Recorder* r);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);
