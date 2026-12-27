@@ -245,6 +245,164 @@ def test_the_change_and_the_first_note_in_one_block(two):
     assert out_of(w, mark, stage, member) == [("PARAM", 0, values(POST, 50, 110) + [1]), ("TRIG", 61, 100)]
 
 
+# --- the values are read only when they may have changed: the very next note, with no tick in between, still has them -----
+
+def settle(w):
+    """past the ticks in which each track is read once in turn, and a last look at the kit"""
+    w.sim.run(3000)
+    trig(w, 0, 0, SLOTS[0])
+
+
+def test_a_note_with_nothing_changed_reads_no_value(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    mark, reads = len(w.box.sent), w.lib.sc_out_nreads()
+    for note in range(60, 70):
+        trig(w, 0, 0, SLOTS[0], note)
+    assert w.lib.sc_out_nreads() == reads and out_of(w, mark, stage) == []
+
+
+@pytest.mark.parametrize("field, value", [(OUT, POST), (OUT, TRK), (LEV, 33), (PAN, 90), (WID, 5)])
+def test_other_contents_of_the_same_kit_go_ahead_of_the_next_note(two, field, value):
+    """RELOAD KIT, a paste, an undo, a SysEx kit: another record, and the core tells of it a tick later"""
+    w = two
+    settle(w)
+    stage, member = w.lib.sc_trk(0, 0), w.lib.sc_req(0, 5)
+    mark = len(w.box.sent)
+    w.lib.sc_out_kit(0, field, 0, value)
+    now = [100, 10, 64, PRE]
+    now[{LEV: 0, PAN: 1, WID: 2, OUT: 3}[field]] = value
+    trig(w, 0, 0, SLOTS[0], 61)
+    sent = out_of(w, mark, stage, member)
+    assert sent[0] == ("PARAM", 0, values(now[3], *now[:3]) + [1]) and sent[-1] == ("TRIG", 61, 100)
+
+
+def test_a_note_knows_when_box_return_went_and_came_back(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    for gone, out in ((1, TRK), (0, PRE)):
+        mark = len(w.box.sent)
+        w.lib.sc_return_goes(gone)
+        w.lib.fc_copy_kit(0, 0)
+        w.lib.fc_audio_machine(0, SLOTS[0])
+        w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)          # before any block looked at it
+        assert out_of(w, mark, stage) == [("PARAM", 0, values(out, 100, 10) + [1])]
+
+
+def test_a_look_waits_for_a_block_without_a_trig_and_a_note_leaves_it(two):
+    w = two
+    settle(w)
+    trigs = (ctypes.c_int32 * 12).in_dll(w.lib, "fc_trig_state")
+    for _ in range(40):
+        w.lib.trk_block(1)
+    for _ in range(12):
+        w.lib.trk_tick(None)                                      # every track has had its turn; no block since
+    reads = w.lib.sc_out_nreads()
+    w.lib.fc_copy_kit(0, 0)
+    w.lib.fc_audio_machine(0, SLOTS[0])
+    trigs[3] = 1
+    w.lib.trk_block(1)                                            # a trig's block
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)              # and a note
+    assert w.lib.sc_out_nreads() == reads
+    trigs[3] = 0
+    for _ in range(12):
+        w.lib.trk_block(1)
+    assert w.lib.sc_out_nreads() > reads                          # the next blocks do it
+
+
+def test_a_trig_in_every_block_does_not_hold_a_look_for_ever(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    trigs = (ctypes.c_int32 * 12).in_dll(w.lib, "fc_trig_state")
+    mark = len(w.box.sent)
+    w.lib.sc_out_inside(0, LEV, 0, 77)
+    trigs[3] = 1
+    for _ in range(12):
+        w.lib.trk_tick(None)
+        for _ in range(130):
+            w.lib.trk_block(1)
+    trigs[3] = 0
+    assert out_of(w, mark, stage) == [("PARAM", 0, values(PRE, 77, 10))]
+
+
+def test_there_and_back_between_two_kits_reads_each(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    mark = len(w.box.sent)
+    for kit, v in ((1, values(POST, 50, 110)), (0, values(PRE, 100, 10)), (1, values(POST, 50, 110))):
+        to_kit(w, kit, {0: SLOTS[0]})
+        trig(w, 0, kit, SLOTS[0])
+        assert out_of(w, mark, stage) == [("PARAM", 0, v + [1])]
+        mark = len(w.box.sent)
+
+
+def test_a_projects_load_is_read_though_the_handle_is_the_same(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    mark = len(w.box.sent)
+    w.lib.sc_adopt(2, 0, 0, 1)                                    # the load hands its items over ...
+    trig(w, 0, 0, SLOTS[0])                                       # ... a note in the middle of it ...
+    w.lib.sc_out_inside(0, LEV, 0, 42)                            # ... and then its records are in
+    trig(w, 0, 0, SLOTS[0])
+    assert out_of(w, mark, stage) == [("PARAM", 0, values(PRE, 42, 10) + [1])]
+
+
+def test_a_turn_between_two_notes_is_heard_by_the_second(two):
+    w = two
+    press_open(w)
+    settle(w)
+    stage, member = w.lib.sc_trk(0, 0), w.lib.sc_req(0, 5)
+    mark = len(w.box.sent)
+    w.lib.fc_enc(B, -7)                                           # inside the kit's own record: no other handle
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)              # before any block looked at it
+    assert out_of(w, mark, stage, member) == [("PARAM", 0, values(PRE, 93, 10) + [1]), ("TRIG", 61, 100)]
+
+
+def test_a_bundles_values_are_heard_by_the_next_note(two):
+    """names.c writes them into the kit's own record: no other handle"""
+    w = two
+    settle(w)
+    stage, member = w.lib.sc_trk(0, 0), w.lib.sc_req(0, 5)
+    v = (ctypes.c_uint8 * 32)()
+    w.lib.sc_out_carry(0, v, 0)
+    first = list(v)[:4]
+    assert sorted(first) == sorted([PRE, 100, 10, 64])
+    v[first.index(100)] = 42                                      # the first voice's LEV
+    mark = len(w.box.sent)
+    w.lib.sc_out_carry(0, v, 1)
+    w.lib.fc_voice(0, 0, 1, 100, 0, blk(1 << 8), 61)              # before any block looked at it
+    assert out_of(w, mark, stage, member) == [("PARAM", 0, values(PRE, 42, 10) + [1]), ("TRIG", 61, 100)]
+
+
+def test_a_write_nobody_told_of_is_heard_within_a_second(two):
+    w = two
+    settle(w)
+    stage = w.lib.sc_trk(0, 0)
+    mark = len(w.box.sent)
+    w.lib.sc_out_inside(0, LEV, 0, 77)
+    w.sim.run(1000)
+    assert out_of(w, mark, stage) == [("PARAM", 0, values(PRE, 77, 10))]
+
+
+def test_a_refused_value_goes_with_the_next_note(two):
+    w = two
+    settle(w)
+    stage, member = w.lib.sc_trk(0, 0), w.lib.sc_req(0, 5)
+    mark = len(w.box.sent)
+    w.lib.sc_out_kit(0, LEV, 0, 20)
+    w.lib.fc_refuse(1)
+    trig(w, 0, 0, SLOTS[0], 61)
+    w.lib.fc_refuse(0)
+    assert out_of(w, mark, stage, member) == []
+    w.lib.fc_voice(0, 0, 0, 0, 0, blk(1 << 8), 61)
+    assert out_of(w, mark, stage, member) == [("PARAM", 0, values(PRE, 20, 10) + [1]), ("TRIG", 61, 100)]
+
+
 def test_the_machine_is_told_mono_or_stereo_ahead_of_the_note(two):
     w = two
     w.lib.sc_out_kit(1, OUT, 0, TRK)
