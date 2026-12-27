@@ -8,6 +8,8 @@
 //   OUT TRK   for OUT = TRK, the track's own channel: mono, kVoiceGain, the -12 dBFS soft limit. LEV, PAN and WID are not in it
 //   PRE L/R   for OUT = PRE, into the box return's pair (which limits the sum): kVoiceGain, WID, PAN, LEV
 //   POST L/R  the same for OUT = POST
+//   BUS 1..3  the voice's sends to the insert buses, mono, whatever OUT, LEV, PAN and WID are: x kVoiceGain and (0..127 / 127)^2,
+//             over about 5 ms and straight inside a block, as core/fx/insert.cpp's voice_sends
 //   OUT FEED  for the send FX while OUT is PRE or POST, into the box return's STEM input: the half sum x kVoiceGain x LEV
 //
 // OUT says which of them play: a change fades over 5 ms, so the box routes all of them once and the OUT of a new kit can
@@ -18,7 +20,7 @@
 // attack is whole.
 //
 // LEV, PAN, WID are upstream's 0..127 x 128, as a machine's P1..P16, so the MODULATION service moves them as it moves those
-// (exb_mod_scale). The steps between two of upstream's values play. A move reaches the pair over a 3 ms one-pole; FEED takes LEV at once, as upstream.
+// (exb_mod_scale). BUS 1..3 are whole steps, 0..127, and MODULATION's to set (chains.h): the Rytm sends none. The steps between two of upstream's values play. A move reaches the pair over a 3 ms one-pole; FEED takes LEV at once, as upstream.
 #include <math.h>
 #include <new>
 #include <string.h>
@@ -27,7 +29,8 @@
 
 namespace {
 
-enum { P_LEV, P_PAN, P_WID, P_OUT, P_HIT, P_COUNT };
+enum { P_LEV, P_PAN, P_WID, P_OUT, P_HIT, P_BUS, P_COUNT = P_BUS + 3 };
+enum { BUSES = 3, O_BUS = 6 };
 enum { VALUES = P_OUT };                                    // the first three are knobs
 enum { OUT_ALL, OUT_TRK, OUT_PRE, OUT_POST, OUT_NONE };     // P_OUT
 enum { G_TRK, G_PRE, G_POST, GATES };
@@ -37,6 +40,7 @@ constexpr float kGain = (float)kGainQ * (1.0f / 32768.0f);
 constexpr float kSmoothMs = 3.0f;                           // out.h
 constexpr float kHitMs = 0.25f;                             // a hit's: there in 1 ms (98 %)
 constexpr float kFadeMs = 5.0f, kHitFadeMs = 1.0f;          // OUT's, linear: upstream's gate, and a hit's
+constexpr float kSendGlide = 240.0f;                        // insert.cpp voice_sends: frames toward a new level
 constexpr float kLimit = 0.25f, kKnee = 0.7f;               // main_out.h: -12 dBFS, linear to 70 % of it
 constexpr uint32_t kTail = 4800;                            // silent this long: asleep
 
@@ -51,6 +55,7 @@ struct Inst {
   bool set, settled;         // m holds a target (else it starts at one, no glide); m is its target
   bool moved, pair;          // a new target is due; the voice is a real stereo pair
   bool worst;                // stress(): every path every sample
+  float send[BUSES], sg[BUSES];   // the buses' gains: the target, and as it plays
   uint32_t quiet;
   uint64_t next;             // the stream frame after the last block
 };
@@ -102,6 +107,17 @@ inline float limit(float x, bool always) {
   return x < 0.0f ? -a : a;
 }
 
+// A level into one bus (its output comes zeroed)
+inline void sends(Inst& x, int k, const float* l, const float* r, float* out, int n) {
+  const float g0 = x.sg[k], t = x.worst ? 1.0f - g0 : x.send[k];
+  if (g0 == 0.0f && t == 0.0f) return;
+  float g1 = g0 + (t - g0) * fminf(1.0f, (float)n / kSendGlide), g = g0;
+  if (fabsf(g1 - t) < 1e-5f) g1 = t;
+  const float dg = (g1 - g0) / (float)n;
+  for (int i = 0; i < n; ++i) g += dg, out[i] = g * kGain * 0.5f * (l[i] + r[i]);
+  x.sg[k] = g1;
+}
+
 void* make(const exb_make* m) {
   Inst* x = (Inst*)exb_alloc(sizeof(Inst));
   if (!x) return nullptr;
@@ -130,11 +146,14 @@ int process(void* inst, const exb_block* b) {
       out(x, e.b);
     } else if (e.type == EXB_EV_PARAM && e.a == P_HIT && e.b) {
       hit(x);
+    } else if (e.type == EXB_EV_PARAM && e.a >= P_BUS && e.a < P_COUNT) {
+      const float v = (float)(e.b > 127 ? 127 : e.b) * (1.0f / 127.0f);
+      x.send[e.a - P_BUS] = v * v;
     } else if (e.type == EXB_EV_RESET) {
       x.set = x.pair = false, x.moved = true;
     }
   }
-  if (b->frame != x.next) x.set = false, memcpy(x.g, x.gt, sizeof x.g), x.gating = false;   // not called for a while: nothing to glide from
+  if (b->frame != x.next) x.set = false, memcpy(x.g, x.gt, sizeof x.g), memcpy(x.sg, x.send, sizeof x.sg), x.gating = false;   // not called for a while: nothing to glide from
   x.next = b->frame + n;
 
   const float *l = b->in[0], *r = b->in[1];
@@ -180,6 +199,7 @@ int process(void* inst, const exb_block* b) {
     ol[i] *= pre, orr[i] *= pre, pl[i] *= post, pr[i] *= post;
     feed[i] *= pair < 1.0f ? pair : 1.0f;                  // PRE to POST leaves the send FX's feed as it is
   }
+  for (int k = 0; k < BUSES; ++k) sends(x, k, l, r, b->out[O_BUS + k], (int)n);
   x.open = !x.gating && x.g[G_TRK] == 1.0f && x.g[G_PRE] == 1.0f && x.g[G_POST] == 1.0f;
   x.quiet = sounds ? 0 : x.quiet < kTail ? x.quiet + n : x.quiet;
   return x.quiet < kTail;
@@ -191,6 +211,7 @@ void stress(void* inst) {
   Inst& x = *(Inst*)inst;
   x.v[P_LEV] = 127.0f, x.v[P_PAN] = 90.0f, x.v[P_WID] = 100.0f;
   x.worst = x.moved = true;
+  x.sg[0] = x.sg[1] = x.sg[2] = 0.3f;
   x.open = false, x.gating = true, x.gt[G_POST] = 0.0f, x.dg = x.dg_hit = x.step = 1e-9f;
 }
 
@@ -198,13 +219,16 @@ const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
 
 }  // namespace
 
-EXB_DESC = {.name = "TRACK OUT", .version = 2, .kind = EXB_KIND_RENDER, .in_count = 2, .out_count = 6, .queue = 32,
+EXB_DESC = {.name = "TRACK OUT", .version = 3, .kind = EXB_KIND_RENDER, .in_count = 2, .out_count = 9, .queue = 32,
             .inst_bytes = sizeof(Inst) + 64};
 EXB_PORTS = {{"IN L", 0}, {"IN R", EXB_PORT_PAIR}, {"TRK", 0}, {"PRE L", 0}, {"PRE R", EXB_PORT_PAIR}, {"FEED", 0},
-             {"POST L", 0}, {"POST R", EXB_PORT_PAIR}};
+             {"POST L", 0}, {"POST R", EXB_PORT_PAIR}, {"BUS 1", 0}, {"BUS 2", 0}, {"BUS 3", 0}};
 EXB_PARAMS = {{.name = "LEV", .def = 100 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
               {.name = "PAN", .def = 64 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
               {.name = "WID", .def = 64 * kStep, .mod = EXB_MOD_CONT, .lo = 0, .hi = 127 * kStep},
               {.name = "OUT", .def = OUT_ALL, .mod = EXB_MOD_OFF, .hi = OUT_NONE},
-              {.name = "HIT", .def = 0, .mod = EXB_MOD_OFF, .hi = 1}};
+              {.name = "HIT", .def = 0, .mod = EXB_MOD_OFF, .hi = 1},
+              {.name = "BUS 1", .def = 0, .mod = EXB_MOD_CONT, .hi = 127},
+              {.name = "BUS 2", .def = 0, .mod = EXB_MOD_CONT, .hi = 127},
+              {.name = "BUS 3", .def = 0, .mod = EXB_MOD_CONT, .hi = 127}};
 EXB_ENTRY { return &kRender; }

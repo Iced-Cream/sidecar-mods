@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SINE, TRI, SAWUP, SAWDN, SQR, SH, RND, DESIGN = range(8)
 FREE, TRIG, PLAY = range(3)
-V, FX, SND, INS, MFX, OUT = 1, 2, 3, 4, 6, 7
+V, FX, SND, INS, LEVEL, MFX, OUT = range(1, 8)
 RYTM, RS, RA, RFX = 11, 12, 13, 14
 SEQ, ARP = 8, 9
 KIT_EMPTY = 7
@@ -243,6 +243,50 @@ def scenarios():
             s.effect(1, 3, v).hold(tid(FX, 1, 3), v << 7).mfx(0, v).hold(tid(MFX, 0, 0), v << 7).bw(0, v // 2, 40).hold(tid(INS, 8, 8), v // 2 << 7)
     s.at(2600).ab(-1, -1).at(2900)
 
+    # the same two of the sends: the tracks' to FX1 and FX2, the voices' levels into the buses
+    def sends(s, knob):
+        for t in range(12):
+            for k in range(2):
+                s.send(t, k, knob())
+        for v in range(8):
+            for b in range(3):
+                s.level(v, b, knob())
+        return s
+    levels = [tid(SND, t, k) for t in range(12) for k in range(2)] + [tid(LEVEL, v, b) for v in range(8) for b in range(3)]
+    s = out["fx_sends"] = S(23)
+    sends(s.at(1), lambda: s.r.randrange(30, 98))
+    for n, t in enumerate(levels):
+        s.at(30 + 12 * n).lfo(n % 26, t, (SINE, TRI, SAWUP, SQR)[n % 4], 100 + n % 20, s.r.choice([-64, -40, 35, 63]))
+    s.at(700)
+    for i in range(26):
+        s.tgt(i, 0)
+    s.at(760)
+
+    s = out["fx_sends_mix"] = S(24)
+    sends(s.at(1), lambda: s.r.randrange(128))
+    some = s.r.sample(levels, 30)
+    for i, t in enumerate(some[-20:] + [some[-1], some[-3]]):
+        s.at(30 + i).lfo(i, t, s.r.randrange(7), s.r.randrange(60, 120), s.r.randrange(-64, 64))
+    for n, t in enumerate(some):
+        s.at(60 + n)
+        if n % 4 != 3:
+            s.lock(0, t, s.r.randrange(16384))
+        if n % 4 != 2:
+            s.lock(1, t, s.r.randrange(16384))
+    s.at(200).ab(0, 1)
+    for t in range(210, 2600, 17):
+        s.at(t)
+        if s.r.randrange(2):
+            s.send(s.r.randrange(12), s.r.randrange(2), s.r.randrange(128))
+        else:
+            s.level(s.r.randrange(8), s.r.randrange(3), s.r.randrange(128))
+        if t % 3 == 0:
+            s.fader(s.r.choice([0, 16383, s.r.randrange(16384)]), s.r.choice([1, 1, 2]))
+        if t % 5 == 0:
+            v = s.r.randrange(128)
+            s.send(4, 1, v).hold(tid(SND, 4, 1), v << 7).level(3, 2, v).hold(tid(LEVEL, 3, 2), v << 7)
+    s.at(2600).ab(-1, -1).at(2900)
+
     # an LFO on TRIG aimed at a send FX starts again with a note of any track of the Rytm, or of Sidecar's; an insert's never
     s = out["fx_trig"] = S(22)
     effects(s.at(1), lambda: 64)
@@ -455,7 +499,7 @@ def compare_effects(scenario, ref, got):
     wave's own jump may be a millisecond apart, a few times."""
     def by_ms(lines):
         now, at, out = {}, {}, []
-        for w in (x.split() for x in lines if x.startswith(("fx ", "ins ", "mfx "))):
+        for w in (x.split() for x in lines if x.startswith(("fx ", "ins ", "mfx ", "snd ", "isn "))):
             at.setdefault(int(w[1]), {})[w[0], int(w[2])] = [int(v) for v in w[3:]]
         for ms in range(scenario.t):
             now.update(at.get(ms, {}))
@@ -545,7 +589,7 @@ def main():
             (a.refs / f"{name}.txt").write_text(all_[name].text())
             r = subprocess.run([a.record.resolve(), a.refs / f"{name}.txt"], capture_output=True, text=True, check=True)
             (a.refs / f"{name}.trace").write_text("".join(x + "\n" for x in r.stdout.splitlines()
-                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "rytm ", "fx ", "ins ", "mfx "))))
+                                                           if x[:1].isdigit() or x.startswith(("list ", "out ", "line ", "view ", "mview ", "rytm ", "fx ", "ins ", "mfx ", "snd ", "isn "))))
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(rec, all_))
         return print(f"recorded {len(all_)} scenarios in {a.refs}")
@@ -719,6 +763,19 @@ def own_ways(play):
     check("the mod is told all again", len([1 for t, _ in said_fx(r, "N") if t >= 40]) == 1)
     r = play("fx_filter", S().at(1).effect(0, 0, 0).at(5).say(b"IB\0\1\0\0\x7f".hex()).say(sets((8, 12, 40))).at(50).text())
     check("a bus's HPF is the kit's BASE", [m[2:5] for _, m in said_fx(r, "B")][-1] == bytes([0, 40, 127]), said_fx(r, "B"))
+
+    # the voices' levels into the buses: the kit's, played by their TRACK OUTs, and the mod is told which there are
+    s = S().at(1).effect(0, 0, 0).at(5).level(0, 0, 40).level(7, 2, 90).at(50).kit(4).at(100).kit(2).at(150).regrant(7).at(200)
+    s.lfo(0, tid(LEVEL, 3, 1), SINE, 60, 20).at(250).tgt(0, 0).at(300)
+    r = play("fx_levels", S().at(0).kit(2).text().replace("0 end\n", "") + s.text())
+    rows = [tuple(map(int, x.split()[1:])) for x in r.stdout.splitlines() if x.startswith("isn ")]
+    at = lambda ms, v: ([x[2:] for x in rows if x[0] <= ms and x[1] == v] or [(0, 0, 0)])[-1]   # noqa: E731
+    check("a kit's levels come back with it", [at(ms, 0) + at(ms, 7) for ms in (49, 99, 149, 199)] ==
+          [(40, 0, 0, 0, 0, 90), (0,) * 6, (40, 0, 0, 0, 0, 90), (40, 0, 0, 0, 0, 90)], rows)
+    bits = [(t, m[2:10]) for t, m in said_fx(r, "N") if len(m) == 29]
+    kept = bytes([8, 0, 0, 0, 0, 0, 0, 32])
+    check("the mod is told of each level, and of one that an LFO moves", [[m for t, m in bits if t < ms][-1] for ms in (50, 100, 200, 250, 300)] ==
+          [kept, bytes(8), kept, kept[:3] + bytes([16]) + kept[4:], kept], bits)
 
     # nothing to do: not called
     r = play("idle", S().at(1).rep(0).at(2000).text())
