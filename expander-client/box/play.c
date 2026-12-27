@@ -91,6 +91,7 @@ static struct {
   volatile uint8_t busy;                /* the UI task is saying which pattern plays */
   uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
   uint8_t sw[11], sw_due;               /* a 2D 03 that did not go yet */
+  uint8_t way[12], way_due;             /* and the 2D 02 of a change under way */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
   uint8_t held[12], owed[12];           /* hot.owe: some track's is */
 } pl = { .inst = XW_NONE14, .pat = -1, .coming = -1, .seen_pat = -1 };
@@ -323,6 +324,11 @@ static void pl_seen(void) {
   pl.seen = h;
   pl.seen_pat = p;
 }
+/* the item pattern p has at the Pi now, for a word that can't wait for the box layer's LIVE. Any context */
+static unsigned pl_known(int p) {
+  unsigned h = pl_handle(p);
+  return pl.seen_pat == p && !pl_told((uint16_t)h) ? pl.seen : h;
+}
 static int pl_pos(int t) {              /* the sixteenth a track's step starts at */
   int s = core_track_speed(t), at = core_track_step(t);
   return s < 0 || s > 6 || at < 0 ? 0 : at * pl_ticks[s] / 24;
@@ -342,8 +348,7 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   if (first < 0 || (!zero && pl.from_ticks < 24)) return;
   pos = zero ? 0 : pl_pos(first);
   pl.sw[0] = 0x2d; pl.sw[1] = 1; pl.sw[2] = 3; pl.sw[3] = (uint8_t)to;
-  t = pl_handle(to);                    /* here: a chain's next was never queued */
-  if (pl.seen_pat == to && !pl_told((uint16_t)t)) t = pl.seen;
+  t = (int)pl_known(to);                /* here: a chain's next was never queued */
   pl.sw[4] = pl_hi((unsigned)t); pl.sw[5] = pl_lo((unsigned)t);
   pl.sw[6] = pl_hi((unsigned)pos); pl.sw[7] = pl_lo((unsigned)pos);
   s = (pl.tick + 12) / 24;              /* the sixteenth since PLAY, as the CLOCK marks count them */
@@ -351,21 +356,33 @@ void pl_step(uint32_t steps, uint32_t trigs) {
   pl.sw_due = 1;
 }
 static const volatile uint8_t *pl_data(int p);
+/* A change is under way: Play plans ahead, so it is told at once which one and where. The UI task's passes may be a step
+   late with it: they wait for LIVE, and stock's kit change goes before. */
+static void pl_way(int from, int to) {
+  const volatile uint8_t *d = pl_data(from);
+  unsigned a = pl_known(from), b = pl_known(to), s;
+  s = (pl.tick - 1 + pl_ticks[d && d[85690] < 7 ? d[85690] : 2] + 12) / 24;
+  pl.due = s;
+  pl.way[0] = 0x2d; pl.way[1] = 1; pl.way[2] = 2; pl.way[3] = (uint8_t)from; pl.way[4] = (uint8_t)to;
+  pl.way[5] = pl_hi(a); pl.way[6] = pl_lo(a); pl.way[7] = pl_hi(b); pl.way[8] = pl_lo(b);
+  pl.way[9] = (uint8_t)(s >> 14 & 0x7f); pl.way[10] = pl_hi(s); pl.way[11] = pl_lo(s);
+  pl.way_due = 1;
+}
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
-  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 11))) { pl.sw_due = 0; pl.from = 0; }
+  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 11))) { pl.sw_due = pl.way_due = 0; pl.from = 0; }
   if (pl.from_ticks < 0xffff) pl.from_ticks++;
   pl.tick = play ? pl.tick + 1 : 0;
   if (now != pl.pat && now >= 0) {
     if (play && pl.pat >= 0 && !pl.from) {
-      const volatile uint8_t *d = pl_data(pl.pat);
-      pl.due = (pl.tick - 1 + pl_ticks[d && d[85690] < 7 ? d[85690] : 2] + 12) / 24;
+      pl_way(pl.pat, now);
       pl.from = (uint16_t)(0x100 | pl.pat); pl.from_ticks = 0;
     }
     pl.pat = now;
   }
-  if (!play && pl.from) { pl.from = 0; pl.sw_due = 0; }                 /* stopped before it: the 2D 02 says it all */
+  if (pl.way_due && !pl.busy && (!hot.on || pl_send(pl.way, 12))) pl.way_due = 0;
+  if (!play && pl.from) { pl.from = 0; pl.sw_due = pl.way_due = 0; }                 /* stopped before it: the 2D 02 says it all */
 }
 
 /* --- the box's events -------------------------------------------------------------------------------------------------- */

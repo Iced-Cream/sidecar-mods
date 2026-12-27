@@ -299,8 +299,8 @@ def test_a_pattern_plays_until_the_next_one_sounds(s):
     assert got == [0, 4, 32, 36]
 
 
-@pytest.mark.parametrize("late, clock, queued", [(2, 2, 1), (100, 2, 1), (2, 40, 1), (2, 2, 0)],
-                         ids=["both quick", "the change late", "the clock late", "a chain"])
+@pytest.mark.parametrize("late, clock, queued", [(2, 2, 1), (100, 2, 1), (2, 40, 1), (2, 2, 0), (2, 2, 2)],
+                         ids=["both quick", "the change late", "the clock late", "a chain", "a chain, shown at once"])
 def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     """a note on every step of both patterns: Play sends them a step apart over the change, wherever the word of it falls
     between the clock's steps as Play has them. A chain's next is never in stock's queue: the old pattern's first step does
@@ -320,12 +320,14 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     t0 = s.sim.now
 
     def each(k):
-        if k == 6 and queued:
+        if k == 6 and queued == 1:
             s.lib.sc_patterns(0, 1, 0)
         if k == 14:                                               # stock's queue is empty a while before the change
             s.lib.sc_patterns(0, 0, 0)
-        if k == 15:
-            s.lib.sc_patterns(1, 1, 0)
+        if k == 15:                                               # on the screen its LIVE and the kit go before the 2D 02
+            if queued == 2:
+                s.lib.fc_play_kit(1), s.lib.fc_live(1, 1, 1)
+            s.lib.sc_patterns(1, 1, queued == 2)
     uneven(s, late, clock)
     s.play(30, each)
     assert any(getattr(m, "name", "") == "MSG" and list(m.data[:3]) == [0x2D, 1, 3] for _, _, m, _ in s.link.log)
