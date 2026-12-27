@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """TRACK OUT's OUT and HIT (services/trackout), which upstream has nothing to compare with: which ports play, how long a change
 takes with and without a note, and that the send FX's feed holds from PRE to POST. A constant signal goes in, so the
-outputs are the gains.
+outputs are the gains. Then its sends to the buses and the LIMIT of INSERT BUS, which bus 3 plays through, against upstream's.
 
     check_trackout.py [--qemu qemu-aarch64-static] [--build ../../services/build]
 """
 import argparse
 import array
+import math
 import subprocess
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NP = 6
+NP, NB = 6, 3                                                       # and the sends to the buses, after them
 TRK, PRE_L, PRE_R, FEED, POST_L, POST_R = range(NP)
 ALL, O_TRK, O_PRE, O_POST, O_NONE = range(5)
 FRAMES, AT, IN = 4800, 2400, 0.125
@@ -40,7 +41,7 @@ def main():
             subprocess.run([a.qemu, str(build / "run_service"), str(build / "trackout.exb"), str(tmp / "case"), str(tmp / "out")], check=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
             x = array.array("f")
             x.frombytes((tmp / "out").read_bytes())
-            return [[v / GAIN for v in x[p::NP]] for p in range(NP)]
+            return [[v / GAIN for v in x[p::NP + NB]] for p in range(NP + NB)]
 
         def check(name, ok):
             nonlocal bad
@@ -80,6 +81,41 @@ def main():
         y = run((0, 0, *values(O_PRE, 100, 127)), (1200, 3, O_NONE), (AT, 0, *far, 1))
         check("shut: silent within 5 ms", all(is_(y[p][k], 0) for p in range(NP) for k in range(1445, b)))
         check("a note opens it whole, at its own side and level", all(is_(y[POST_L][k], want) and is_(y[POST_R][k], 0) for k in range(b, FRAMES)))
+
+        # the sends to the buses, as upstream's core/fx/insert.cpp voice_sends: whatever OUT and LEV are
+        y = run((0, 0, *values(O_NONE, 0)), (0, 5, 127, 40, 0), (AT, 5, 60, 0, 90))
+        want, g, block = [[], [], []], [(v / 127) ** 2 for v in (127, 40, 0)], 14
+        for at in range(0, FRAMES, block):
+            n = min(block, FRAMES - at)
+            for k, t in enumerate((v / 127) ** 2 for v in ((60, 0, 90) if at >= b else (127, 40, 0))):
+                g1 = g[k] + (t - g[k]) * min(1.0, n / 240)
+                g1 = t if abs(g1 - t) < 1e-5 else g1
+                want[k] += [g[k] + (g1 - g[k]) * (i + 1) / n for i in range(n)]
+                g[k] = g1
+        check("the sends to buses 1 to 3 are squared and glide as upstream's, with OUT shut and LEV at 0",
+              all(abs(p - q) < 1e-4 for k in range(NB) for p, q in zip(y[NP + k], want[k])))
+
+        # bus 3 (upstream's core/fx/insert.cpp bus3): soft-limited on PRE and POST each to its own, and nothing without a chain
+        (tmp / "loud").write_bytes(array.array("f", [0.9 * math.sin(k * 0.03) for k in range(FRAMES)]).tobytes())
+
+        def bus3(limit, *type_):
+            lines = [f"frames {FRAMES}", "block 48", f"in 0 {tmp / 'loud'}", f"in 1 {tmp / 'loud'}", f"param 0 25 {limit}"]
+            (tmp / "case").write_text("\n".join(lines + [f"param 0 {k} {v}" for k, v in type_]) + "\n")
+            subprocess.run([a.qemu, str(build / "run_service"), str(build / "insertbus.exb"), str(tmp / "case"), str(tmp / "out")], check=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+            x = array.array("f")
+            x.frombytes((tmp / "out").read_bytes())
+            return x
+
+        def soft_limit(x, lim):
+            u = min(3.0, max(-3.0, x / lim))
+            return min(lim, max(-lim, lim * u * (27 + u * u) / (27 + 9 * u * u)))
+        filter_ = ((0, 1), (1, 100))
+        free = bus3(0, *filter_)
+        for limit, top in (1, 0.5), (2, 0.25):
+            y = bus3(limit, *filter_)
+            check(f"bus 3 returns {'PRE' if limit == 1 else 'POST'} within {top} of full scale, as upstream's",
+                  max(map(abs, free)) > top and all(abs(p - soft_limit(q, top)) < 1e-5 for p, q in zip(y, free)))
+        check("without a TYPE bus 3 is silent, and dry where nothing has asked for a LIMIT", not any(bus3(1)) and any(bus3(0)))
     return bad
 
 

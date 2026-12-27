@@ -38,7 +38,7 @@ static uint64_t g_us = 1000000;
 static float g_said[kVoices][16];
 static bool g_any = false, g_outs = false;   // g_outs: the scenario sets a voice's LEV, PAN, WID: "out MS VOICE LEV PAN WID"
 static int g_out[kVoices][3];
-static bool g_effects = false;
+static bool g_effects = false, g_sends = false;
 static void row(int ms, const char* what, int i, int* was, const int* now, int n) {
   if (!memcmp(was, now, (size_t)n * sizeof *now)) return;
   memcpy(was, now, (size_t)n * sizeof *now);
@@ -62,6 +62,15 @@ static void say_effects(int ms) {
   now[0] = master::played_lev();
   for (int k = 0; k < master::kAllSlots; ++k) now[1 + k] = master::played_mix(k);
   row(ms, "mfx", 0, mfx_was, now, 11);
+}
+static void say_sends(int ms) {
+  static int snd_was[fx::kTracks][2], isn_was[kVoices][ins::kBuses];
+  int now[3];
+  for (int t = 0; t < fx::kTracks; ++t) now[0] = fx::control.send[t][0], now[1] = fx::control.send[t][1], row(ms, "snd", t, snd_was[t], now, 2);
+  for (int i = 0; i < kVoices; ++i) {
+    for (int b = 0; b < ins::kBuses; ++b) now[b] = ins::control.send[i][b];
+    row(ms, "isn", i, isn_was[i], now, ins::kBuses);
+  }
 }
 static void effects() {                              // the scenario's from here on, every knob at 0
   if (g_effects) return;
@@ -87,6 +96,7 @@ static void say(int ms) {
   }
   g_any = true;
   if (g_effects) say_effects(ms);
+  if (g_sends) say_sends(ms);
   for (int vi = 0; vi < kVoices && g_outs; ++vi) {
     const int o[3] = {out::control.lev[vi], out::control.pan[vi], out::control.wid[vi]};
     if (!memcmp(o, g_out[vi], sizeof o)) continue;
@@ -296,6 +306,12 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "bw")) {                   // BASE and WIDTH of a send FX
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       effects(), ins::set_eq_bw(ins::kBus0 + a, b, c);
+    } else if (!strcmp(w, "send")) {                 // Rytm track A's send to FX B
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      g_sends = true, fx::set_send_base(a, b, (uint8_t)c);
+    } else if (!strcmp(w, "level")) {                // voice A's level into bus B
+      CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
+      g_sends = true, ins::set_send(a, b, c);
     } else if (!strcmp(w, "mfx")) {
       CHECK(sscanf(q, "%d %d", &a, &b) == 2);
       effects(), a ? master::set_mix(a - 1, b) : master::set_lev(b);

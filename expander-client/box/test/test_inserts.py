@@ -108,7 +108,7 @@ def test_modulation_hears_of_each_new_one(m):  # noqa: F811
     on(m, 0, 0)
     on(m, 7, 0)
     need(m, [0, 5])
-    assert sorted(to_modulation(m, b"IG")) == [[INS], [INS + 7]]
+    assert sorted(to_modulation(m, b"IG")) == [[18], [25], [INS], [INS + 7]]      # (and the TRACK OUTs)
     mark = len(m.box.sent)
     m.pi.restart()
     m.sim.run(25_000)

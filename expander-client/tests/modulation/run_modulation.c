@@ -13,7 +13,8 @@
 // lines say what it plays), project (another one). regrant 12 makes the effects anew that are no track's.
 // The effects are there from the first of effect, chain, bw or mfx on; chain and mfx are settings the service keeps and sends (send FX, inserts, bus 3's chain, the master and a
 // plugin beside each send FX, as the parameters of their services have them): "fx", "ins" and "mfx" lines say what
-// upstream's fields of them would, in whole steps.
+// upstream's fields of them would, in whole steps. send TRACK FX V is the box's, of BOX RETURN; level VOICE BUS V is such a
+// setting, which TRACK OUT gets: "snd" and "isn" lines say them, from the first of either on.
 #define _GNU_SOURCE
 #include <math.h>
 #include <stdint.h>
@@ -49,11 +50,12 @@ int plat_guard_call(void (*fn)(void*), void* arg, uint64_t* pc) { return (void)p
 #define INSERT 205         // track t's chain
 #define BUS3 217
 #define MASTER 218
-#define TARGETS 219
+#define RET 219            // expander-core's BOX RETURN, which another mod has opened: request 99 in `map`
+#define TARGETS 220
 static const int track_voice[12] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};
 struct target { int params, base[256], scale[256], offset[256]; };
 static struct target target[TARGETS];
-static int effects;
+static int effects, sends;
 static uint32_t lists[8];
 static int calls, most_calls, wake = -1, gone[12];
 static uint64_t now_us = 1000000, frame = 4800000;
@@ -67,7 +69,7 @@ static void fresh(int h, int params) {
 static int plays(int h, int p) {
   const struct target* t = &target[h];
   int v = (t->base[p] * t->scale[p] + EXB_MOD_ONE / 2) / EXB_MOD_ONE + t->offset[p];
-  int hi = h >= OUT && h < OUT + 12 ? 127 * 128 : 16383;         // TRACK OUT holds its own top
+  int hi = h >= OUT && h < OUT + 12 ? p < 5 ? 127 * 128 : 127 : 16383;         // TRACK OUT holds its own top
   if (h >= FX && !(h == FX + 2 || h == FX + 3)) hi = h < INSERT && p > 30 ? 254 : 127;   // whole steps: held so by the services
   return v < 0 ? 0 : v > hi ? hi : v;
 }
@@ -91,6 +93,7 @@ static int my_param_info(int inst, int index, struct exb_param* p) {
   static const char names[16][5] = {"ENG", "HRM", "TIM", "MOR", "DEC", "LPG", "TUN", "LEV", "FM", "FIN", "AUX", "TMD", "MMD", "VEL", "GLD", "VOL"};
   if (inst < OUT && index < 16) memcpy(p->name, names[index], 5);   // PLAITS's, as the voices of trace_053
   int v = inst == 150 ? 0 : inst < 112 ? track_voice[inst - VOICE] : -1, q = index & 15;
+  if (inst == RET && index >= 2 && index < 26) p->hi = 127;
   int step = inst >= OUT && inst < OUT + 12 ? 0 : v >= 0 ? lists[v] >> index & 1 : q < 2 || q == 3 || q == 4 || q == 7 || q >= 8;
   return p->mod = step ? EXB_MOD_STEP : EXB_MOD_CONT, 0;
 }
@@ -195,7 +198,8 @@ static int my_send(int inst, int type, int a, int b, const void* d, int n, int d
     if (m[2] == 7) return piece(m, n, morph, sizeof morph, &shown_morph);
   }
   if (type == EXB_EV_PARAM) {                                  // the kit's settings of the effects
-    if (inst < FX || inst >= TARGETS || a >= target[inst].params) DIE("parameter %d to instance %d", a, inst);
+    if (inst >= OUT && inst < OUT + 12 && a >= 5 && a < 8) return ++sent, target[inst].base[a] = b, 0;   // (the voices' levels)
+    if (inst < FX || inst >= RET || inst >= TARGETS || a >= target[inst].params) DIE("parameter %d to instance %d", a, inst);
     return ++sent, target[inst].base[a] = b, 0;
   }
   if (type == EXB_EV_TRIG) return printf("trig %d %d %d\n", at_ms, inst, a), 0;
@@ -247,6 +251,12 @@ static int no_dirty(void) { return -1; }
 /* nor a card */
 static int no_list(const char* folder, uint32_t from, struct exb_file* out, int max) { (void)folder; (void)from; (void)out; (void)max; return -1; }
 static int no_read(const char* name, uint64_t from, void* buf, int n) { (void)name; (void)from; (void)buf; (void)n; return -1; }
+static int my_open(int index, struct exb_open* o) {          // two mods' parts: one nobody asked for, and BOX RETURN
+  if (index < 0 || index > 1) return -1;
+  memset(o, 0, sizeof *o);
+  strcpy(o->name, index ? "BOX RETURN" : "SOMETHING");
+  return o->mod = 2, o->version = 3, o->kinds = EXB_OPEN_MOD, o->place = EXB_NO_PLACE, o->first = index ? RET : VOICE, o->count = 1, 0;
+}
 static int my_value(int inst, int index) {                   // (the voices': not needed here)
   return inst >= FX && inst < TARGETS && index >= 0 && index < target[inst].params ? target[inst].base[index] : -1;
 }
@@ -260,7 +270,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_rec_item_get", (exb_fn)my_item_get}, {"exb_rec_item_put", (exb_fn)my_item_put}, {"exb_live", (exb_fn)my_live},
     {"exb_profile", (exb_fn)no_profile}, {"exb_keys", (exb_fn)no_keys}, {"exb_page", (exb_fn)no_page},
     {"exb_page_dirty", (exb_fn)no_dirty}, {"exb_param_value", (exb_fn)my_value},
-    {"exb_file_list", (exb_fn)no_list}, {"exb_file_read", (exb_fn)no_read}};
+    {"exb_open", (exb_fn)my_open}, {"exb_file_list", (exb_fn)no_list}, {"exb_file_read", (exb_fn)no_read}};
   (void)ctx;
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
     if (exb_hash(own[i].n) == hash) return own[i].f;
@@ -318,14 +328,23 @@ static void set_mfx(int p, int v) {
 }
 static void fresh_effects(void);
 static void map_line(int kind, int index, int param) {       // the parameters that a knob set to 77 changed
-  for (int h = FX; h < TARGETS; ++h)
+  for (int h = OUT; h < TARGETS; ++h)
     for (int p = 0; p < target[h].params; ++p)
       if (target[h].base[p] == 77)
         target[h].base[p] = 0,
-        printf("%d %d %d %d %d\n", kind, index, param, h < FX + 2 ? 16 + h - FX : h < BUS3 ? 34 + h - INSERT : h == BUS3 ? 46 : 47, p);
+        printf("%d %d %d %d %d\n", kind, index, param, h < FX ? 18 + h - OUT : h == RET ? 99 : h < FX + 2 ? 16 + h - FX : h < BUS3 ? 34 + h - INSERT : h == BUS3 ? 46 : 47, p);
+}
+static void set_level(int v, int b, int x) {
+  for (int t = 0; t < 12; ++t)
+    if (track_voice[t] == v) target[OUT + t].base[5 + b] = x;
 }
 static int map(void) {
-  fresh_effects();
+  fresh_effects(), fresh(RET, 27);
+  for (int t = 0; t < 12; ++t) fresh(OUT + t, 8);
+  for (int t = 0; t < 12; ++t)
+    for (int s = 0; s < 2; ++s) set_effect(RET, 2 + 2 * t + s, 77), map_line(3, t, s);
+  for (int v = 0; v < 8; ++v)
+    for (int b = 0; b < 3; ++b) set_level(v, b, 77), map_line(5, v, b);
   for (int i = 0; i < 2; ++i)
     for (int k = 0; k < 4; ++k) set_effect(FX + i, 2 + k, 77), map_line(2, i, k);
   for (int c = 0; c < 13; ++c)
@@ -334,8 +353,8 @@ static int map(void) {
   return 0;
 }
 static void fresh_effects(void) {
-  for (int h = FX; h < TARGETS; ++h)
-    if (h < INSERT || h >= BUS3 || !effects) fresh(h, h < FX + 2 ? 33 : h < INSERT ? 16 : h < MASTER ? 25 : 54);
+  for (int h = FX; h < RET; ++h)
+    if (h < INSERT || h >= BUS3 || !effects) fresh(h, h < FX + 2 ? 33 : h < INSERT ? 16 : h < MASTER ? 26 : 54);
   if (!effects) set_effect(FX, 7, 127), set_effect(FX + 1, 7, 127);
   for (int h = FX; h < FX + 2; ++h) set_effect(h, 31, 127), set_effect(h, 32, 127);
   effects = 1;
@@ -364,6 +383,22 @@ static void say_effects(int ms) {
   }
   for (int k = 0; k < 11; ++k) now[k] = mfx_plays(k);
   say_row(ms, "mfx", 0, mfx_was[0], now, 11);
+}
+
+static void say_sends(int ms) {
+  static int snd_was[12][2], isn_was[8][3];
+  int now[3];
+  for (int t = 0; t < 12; ++t) now[0] = plays(RET, 2 + 2 * t), now[1] = plays(RET, 3 + 2 * t), say_row(ms, "snd", t, snd_was[t], now, 2);
+  for (int v = 0; v < 8; ++v) {
+    int t = 0;
+    while (track_voice[t] != v) ++t;
+    for (int b = 0; b < 3; ++b) {
+      now[b] = plays(OUT + t, 5 + b);
+      for (int u = t + 1; u < 12; ++u)
+        if (track_voice[u] == v && plays(OUT + u, 5 + b) != now[b]) DIE("%d ms: voice %d's levels into bus %d apart", ms, v, b + 1);
+    }
+    say_row(ms, "isn", v, isn_was[v], now, 3);
+  }
 }
 
 static void say(int ms) {
@@ -399,6 +434,7 @@ static void say(int ms) {
     printf("out %d %d %d %d %d\n", ms, v, o[0], o[1], o[2]);
   }
   if (effects) say_effects(ms);
+  if (sends) say_sends(ms);
   for (int k = 0; k < target[PLAY].params; ++k)
     if (plays(PLAY, k) != play_said[k]) printf("play %d %d %d %d\n", ms, k / 16, k % 16, play_said[k] = plays(PLAY, k));
 }
@@ -443,8 +479,8 @@ int main(int argc, char** argv) {
   if (!inst) DIE("make refused");
 
   for (int t = 0; t < 12; ++t) fresh(VOICE + t, 17);
-  fresh(150, 17);
-  for (int t = 0; t < 12; ++t) fresh(OUT + t, 3), target[OUT + t].base[0] = 100 << 7, target[OUT + t].base[1] = target[OUT + t].base[2] = 64 << 7;
+  fresh(150, 17), fresh(RET, 27);
+  for (int t = 0; t < 12; ++t) fresh(OUT + t, 8), target[OUT + t].base[0] = 100 << 7, target[OUT + t].base[1] = target[OUT + t].base[2] = 64 << 7;
   FILE* sf = fopen(argv[2], "r");
   if (!sf) DIE("cannot read %s", argv[2]);
   char line[600], w[16];
@@ -526,16 +562,19 @@ int main(int argc, char** argv) {
         for (k = 16; k < 18; ++k) MSG('I', 'G', (uint8_t)k);
         for (k = 46; k < 48; ++k) MSG('I', 'G', (uint8_t)k);
       } else {
-        fresh(VOICE + a, 17), fresh(OUT + a, 3), fresh(INSERT + a, 25);
+        fresh(VOICE + a, 17), fresh(OUT + a, 8), fresh(INSERT + a, 25);
         if (effects) MSG('I', 'G', (uint8_t)(34 + a));
+        if (sends) MSG('I', 'G', (uint8_t)(18 + a));
       }
     }
-    else if (!strcmp(w, "shed") && sscanf(q, "%d %d", &a, &b) == 2) gone[a] = b, fresh(VOICE + a, 17), fresh(OUT + a, 3), fresh(INSERT + a, 25);
+    else if (!strcmp(w, "shed") && sscanf(q, "%d %d", &a, &b) == 2) gone[a] = b, fresh(VOICE + a, 17), fresh(OUT + a, 8), fresh(INSERT + a, 25);
     else if (!strcmp(w, "knob") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       outs = 1;
       for (int t = 0; t < 12; ++t)
         if (track_voice[t] == a) target[OUT + t].base[b] = k << 7;
     }
+    else if (!strcmp(w, "send") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) sends = 1, set_effect(RET, 2 + 2 * a + b, k);
+    else if (!strcmp(w, "level") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) sends = 1, setting(14, 3 * a + b, k);
     else if (!strcmp(w, "effect") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
       set_effect(FX + a, 2 + b, k), set_effect(FX + 2 + a, b, k * 128);

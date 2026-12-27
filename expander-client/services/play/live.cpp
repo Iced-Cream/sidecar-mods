@@ -132,6 +132,13 @@ void reset() {
   for (Pads& c : pads) c.cur = c.prev = -1, memset(c.plays, kSilent, sizeof c.plays);
 }
 
+void written(const uint8_t* b, int) {    // <track> <step, 7F none> <status>: upstream's reply() in poly.cpp
+  static const char* const kStatus[] = {"ok", "no recent step", "lock slots full", "not recording, or no chord on its machine"};
+  if (b[2] > 3) return;
+  if (b[1] == 0x7F) return log("chord write-back track %d: %s", b[0] + 1, kStatus[b[2]]);
+  log("chord write-back track %d step %d: %s", b[0] + 1, b[1] + 1, kStatus[b[2]]);
+}
+
 void note(int r, bool on, int n, int vel) {
   if (r < 0 || r >= kTracks || n < 0 || n > 127 || voice_of(r) < 0) return;
   Pads& c = pads[r];
@@ -187,6 +194,9 @@ void trig_off(int r) {
 
 void tick(uint32_t ms) {
   say_voices();
+  const uint16_t mine = seq::pins();
+  for (int r = 0; r < kTracks; ++r)      // the Rytm's own trigs reach these without Play: a recorded chord's has its CHD
+    if (!(mine >> r & 1)) voice::own_trigs(r);
   for (int r = 0; r < kTracks; ++r)
     if (pads[r].open && (ms - pads[r].last_ms > poly::kGestureMs || ms - pads[r].t0 > 2000)) close_window(r);
 }
