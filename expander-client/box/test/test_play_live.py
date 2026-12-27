@@ -689,3 +689,32 @@ def test_a_scene_locked_from_the_rytms_page_is_heard(w):
         assert w.lib.sc_key(KEYS[name], 0) == 1
     got = moved(1500)
     assert list(got) == [(0, 30)] and 19.9 < got[0, 30] <= 20.1, got
+
+
+def test_a_pattern_change_writes_no_file_and_a_reload_brings_back_the_steps_from_before_the_edit(s):
+    """after a pattern change the Rytm's copy for RELOAD PATTERN names the pattern's item too: the Pi copies the pattern's
+    records when one is edited, not before, and the copy keeps them as they were"""
+    def files():
+        return {p.name: p.read_bytes()[16:] for p in s.card.rglob("p*/*.rec")}
+    s.sim.run(3000)
+    before = files()
+    assert list(before) == ["500110200.rec"]                      # SD on the pattern with item 1
+    for p in (1, 0, 1, 0):
+        s.lib.fc_share(200 + p, 1)
+        s.lib.sc_patterns(p, p, p)
+        s.lib.fc_live(p, p, 1)
+        s.sim.run(3000)
+    assert files() == before
+    s.tap("T9")
+    s.sim.run(4000)
+    after = files()
+    assert sorted(after) == ["500110200.rec", "506510200.rec"]    # the copy's item is 101
+    assert after["506510200.rec"] == before["500110200.rec"] != after["500110200.rec"]
+    s.tap("T13")                                                  # no second copy for a second edit
+    s.sim.run(4000)
+    assert sorted(files()) == sorted(after) and files()["506510200.rec"] == before["500110200.rec"]
+    s.lib.fc_set_handle(200, 101)                                 # RELOAD PATTERN: the pattern from its copy
+    s.sim.run(1000)
+    for _ in range(20):
+        block(s)
+    assert steps(s, 14) == [0, 4]
