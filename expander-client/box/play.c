@@ -83,26 +83,27 @@ static struct {
   int pat;                              /* the clock's last */
   volatile uint16_t from;               /* 0x100 | the pattern still sounding, 0 none under way */
   uint32_t due;                         /* the tick since PLAY the new one is due at */
-  uint32_t base;                        /* and the one this one started at: its steps are counted from there */
-  int due_pos;                          /* where in the new one it starts, in ticks: 0 unless it keeps the position */
+  uint32_t base;                        /* and the one this one started at, */
+  unsigned at;                          /* with that step of its own (from 0): its steps are counted from there */
+  int due_pos;                          /* the step of its own the new one starts at: 0 unless it keeps the position */
   volatile uint8_t jump;                /* 1: it is a jump (DIRECT START, DIRECT JUMP, TEMP JUMP) */
   uint8_t after, after_step;            /* the track that led in the jump's first step + 1, and that step of its */
-  uint8_t near, twice;                  /* the last step but one plays; the jump came in it */
+  uint8_t twice;                        /* the jump came in the last step but one */
   int coming, coming_from;              /* the queued pattern as last seen, -1 none, the one playing then, and the tick */
   uint32_t coming_at;
   volatile int seen_pat;                /* the pattern on the screen and the last item of its the Pi has: pl_seen */
   volatile uint16_t seen;
   volatile uint8_t busy;                /* the UI task is saying which pattern plays */
   uint32_t tick;                        /* the clock's ticks since PLAY, this one not counted: 24 a sixteenth */
-  uint8_t sw[14], sw_due;               /* a 2D 03 that did not go yet */
-  uint8_t way[22], way_due;             /* and the 2D 02 of a change under way */
+  uint8_t sw[13], sw_due;               /* a 2D 03 that did not go yet */
+  uint8_t way[39], way_due;             /* and the 2D 02 of a change under way */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
   uint8_t held[12], owed[12];           /* hot.owe: some track's is */
 } pl = { .inst = XW_NONE14, .pat = -1, .coming = -1, .seen_pat = -1 };
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
-  uint8_t machines[1 + 16], pattern[1 + 22], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
+  uint8_t machines[1 + 16], pattern[1 + 39], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
       fill[1 + 4], sel[1 + 4], arp[12][1 + 5], name[1 + 19], fx[1 + 40];
 } pl_was;
 
@@ -343,85 +344,108 @@ static uint8_t pl_speed(const volatile uint8_t *d, int t) {   /* one for all tra
   uint8_t s = !d ? 2 : d[85689] == 1 ? d[917 * t + 0x2c7] : d[85690];
   return s < 7 ? s : 2;
 }
-/* the tick of pattern d a track's step starts at. Not by core_track_speed: at a jump that is the old one's until the step
-   sounds */
-static int pl_pos(const volatile uint8_t *d, int t) {
-  int at = core_track_step(t);
-  return at < 0 ? 0 : at * pl_ticks[pl_speed(d, t)];
+static uint32_t pl_master(const volatile uint8_t *d) {        /* the ticks of a step of the pattern itself */
+  return pl_ticks[d && d[85690] < 7 ? d[85690] : 2];
 }
-/* a place in ticks: whole sixteenths, and the ticks past them (a 2x step may start in the middle of one) */
-static void pl_place(uint8_t *s, uint8_t *pos, uint8_t *past, uint32_t tick, int at) {
-  uint32_t n = tick / 24, a = (uint32_t)at / 24;
+static unsigned pl_len(const volatile uint8_t *d) {           /* its length, 0 INF */
+  unsigned n = d ? (unsigned)(d[85683] << 8 | d[85684]) : 16;
+  return n < 2 ? 0 : n;
+}
+static int pl_length(const volatile uint8_t *d, int t);
+/* The step (from 0) pattern `to` goes on at when it takes over from `from` by a jump: the old one's next, in the
+   patterns' own steps, which every track has whatever its speed, round its own length. DIRECT START is at 0. */
+static int pl_goes_on(int from, int to, uint32_t steps, uint8_t *last) {
+  const volatile uint8_t *d = pl_data(from), *n = pl_data(to);
+  unsigned p = pl.at + (pl.tick + 4 - pl.base) / pl_master(d), len = pl_len(d);
+  int t, zero = 1, same = 1, most = 0;
+  if (len) p %= len;
+  *last = d && d[85689] != 1 && p + 1 == len;
+  if ((len = pl_len(n)) != 0) p %= len;
+  for (t = 0; t < 12; t++) {
+    int s = core_track_step(t), l = n ? pl_length(n, t) : 16;
+    if (!(steps >> t & 1) || s < 0) continue;
+    if (s) zero = 0;
+    if (s > most) most = s;
+    if (s != (int)(p % (unsigned)(l < 1 ? 1 : l))) same = 0;
+  }
+  return same ? (int)p : zero ? 0 : most;
+}
+/* a tick since PLAY: whole sixteenths, as the CLOCK marks count them, and the ticks past them, as a step of a 2x, 3/2 or
+   3/4 pattern may start between two */
+static void pl_when(uint8_t *s, uint8_t *past, uint32_t tick) {
+  uint32_t n = tick / 24;
   s[0] = (uint8_t)(n >> 14 & 0x7f); s[1] = pl_hi(n); s[2] = pl_lo(n);
-  pos[0] = pl_hi(a); pos[1] = pl_lo(a);
-  past[0] = (uint8_t)(tick - n * 24); past[1] = (uint8_t)((uint32_t)at - a * 24);
+  *past = (uint8_t)(tick - n * 24);
 }
 static void pl_sounds(int to, int pos, int again) {   /* again: the ticks after which it starts again, 0 not */
   unsigned h = pl_known(to);            /* here: a chain's next was never queued */
   pl.sw[0] = 0x2d; pl.sw[1] = 1; pl.sw[2] = 3; pl.sw[3] = (uint8_t)to;
   pl.sw[4] = pl_hi(h); pl.sw[5] = pl_lo(h);
-  pl_place(pl.sw + 8, pl.sw + 6, pl.sw + 12, pl.tick, pos);
+  pl.sw[6] = pl_hi((unsigned)pos); pl.sw[7] = pl_lo((unsigned)pos);
+  pl_when(pl.sw + 8, pl.sw + 12, pl.tick);
   pl.sw[11] = (uint8_t)(again / 4);
-  pl.base = pl.tick;
+  pl.base = pl.tick; pl.at = (unsigned)pos;
   pl.sw_due = 1;
 }
 void pl_step(uint32_t steps, uint32_t trigs);
 void pl_step(uint32_t steps, uint32_t trigs) {
   int t, lead = -1, zero = 0, to = core_pattern_now(), pos = 0, again = 0;
-  const volatile uint8_t *d;
   (void)trigs;
-  if (steps & CORE_SEQ_FIRST) { pl.tick = pl.base = 0; pl.after = pl.near = 0; return; }
+  if (steps & CORE_SEQ_FIRST) { pl.tick = pl.base = 0; pl.at = 0; pl.after = 0; return; }
   if (to < 0) return;
   if (pl.after && steps >> (pl.after - 1) & 1) {
     t = pl.after - 1; pl.after = 0;
     if (!pl.from && to == pl.pat && !core_track_step(t) && pl.after_step + 1 != core_track_length(t)) { pl_sounds(to, 0, 0); return; }
   }
-  if (!pl.from && to == pl.pat) {
-    if (steps & 1) {              /* (ADVANCED: a track's end is not the pattern's) */
-      d = pl_data(to);
-      pl.near = d && d[85689] != 1 && core_track_step(0) + 2 == core_track_length(0);
-    }
-    return;
-  }
+  if (!pl.from && to == pl.pat) return;
   /* before a change is due: a fast track of the old pattern's, or a jump to the pattern that comes anyway */
   if (pl.from && to == pl.pat && pl.tick < pl.due) return;
-  d = pl_data(to);
-  for (t = 0; t < 12; t++) {            /* a short track is round again: the one furthest on has the position */
+  for (t = 0; t < 12; t++) {
     if (!(steps >> t & 1)) continue;
-    if (lead < 0 || pl_pos(d, t) > pos) { lead = t; pos = pl_pos(d, t); }
+    if (lead < 0 || core_track_step(t) > pos) { lead = t; pos = core_track_step(t); }
     zero |= !core_track_step(t);
   }
   if (lead < 0) return;
   if (to != pl.pat) {                   /* pl_clock, next in this tick, has the rest */
-    pl.jump = 1; pl.due_pos = pos;
-    pl.twice = !pl.from && pl.near; pl.near = 0;
+    pl.jump = 1;
+    pl.due_pos = pl_goes_on(pl.from ? pl.from & 0x7f : pl.pat, to, steps, &pl.twice);
+    if (pl.from) pl.twice = 0;
     return;
   }
   if (pl.jump) {
     pl.after = (uint8_t)(lead + 1); pl.after_step = (uint8_t)core_track_step(lead);
-    if (pl.twice && pl.after_step + 1 != core_track_length(lead)) again = pl_ticks[pl_speed(d, lead)];
+    if (pl.twice && pl.after_step + 1 != core_track_length(lead)) again = (int)pl_master(pl_data(to));
+    pos = pl.due_pos;
   } else if (zero) pos = 0;
   pl_sounds(to, pos, again);
 }
 /* A change is under way: Play plans ahead, so it is told at once which one and where. The UI task's passes may be a step
    late with it: they wait for LIVE, and stock's kit change goes before. */
 static void pl_way(int from, int to) {
-  const volatile uint8_t *d = pl_data(from);
-  unsigned a = pl_known(from), b = pl_known(to), len = pl_ticks[d && d[85690] < 7 ? d[85690] : 2];
+  const volatile uint8_t *d = pl_data(to);
+  unsigned a = pl_known(from), b = pl_known(to), len = pl_master(pl_data(from));
   int t;
   /* a change at the end comes 3 or 4 ticks before the last step does */
   pl.due = pl.jump ? pl.tick + 3 : pl.base + (pl.tick - pl.base + len + len / 2) / len * len;
   pl.way[0] = 0x2d; pl.way[1] = 1; pl.way[2] = 2; pl.way[3] = (uint8_t)from; pl.way[4] = (uint8_t)to;
   pl.way[5] = pl_hi(a); pl.way[6] = pl_lo(a); pl.way[7] = pl_hi(b); pl.way[8] = pl_lo(b);
-  pl_place(pl.way + 9, pl.way + 12, pl.way + 14, pl.due, pl.due_pos);
-  d = pl_data(to);                      /* its tracks' speeds: the 2D 04 only comes once it plays */
-  for (t = 0; t < 12; t += 2) pl.way[16 + t / 2] = (uint8_t)(pl_speed(d, t) | pl_speed(d, t + 1) << 3);
+  pl_when(pl.way + 9, pl.way + 12, pl.due);
+  pl.way[13] = pl_hi((unsigned)pl.due_pos); pl.way[14] = pl_lo((unsigned)pl.due_pos);
+  /* its SCALE: the 2D 04 only comes once it plays */
+  for (t = 0; t < 12; t++) {
+    if (!(t & 1)) pl.way[15 + t / 2] = (uint8_t)(pl_speed(d, t) | pl_speed(d, t + 1) << 3);
+    pl.way[21 + t] = d ? pl_lo(d[917 * t + 0x2c5]) : 16;
+  }
+  a = d ? (unsigned)(d[85683] << 8 | d[85684]) : 16; b = d ? (unsigned)(d[85685] << 8 | d[85686]) : 1;
+  pl.way[33] = pl_lo(a); pl.way[34] = pl_hi(a);
+  pl.way[35] = d ? pl_lo(d[85690]) : 2; pl.way[36] = d ? pl_lo(d[85689]) : 0;
+  pl.way[37] = pl_lo(b); pl.way[38] = pl_hi(b);
   pl.way_due = 1;
 }
 void pl_clock(void);                    /* ev_seq_tick: after pl_step in the same tick */
 void pl_clock(void) {
   int now = core_pattern_now(), play = core_transport() == 1;
-  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 14))) {
+  if (pl.sw_due && !pl.busy && (!hot.on || pl_send(pl.sw, 13))) {
     pl.sw_due = pl.way_due = 0; pl.from = 0;
     if (now == pl.pat) pl.jump = 0;     /* else it is this tick's */
   }
@@ -436,8 +460,8 @@ void pl_clock(void) {
     pl.pat = now;
   }
   if (!pl.from) pl.jump = 0;
-  if (pl.way_due && !pl.busy && (!hot.on || pl_send(pl.way, 22))) pl.way_due = 0;
-  if (!play) pl.after = pl.near = 0;
+  if (pl.way_due && !pl.busy && (!hot.on || pl_send(pl.way, 39))) pl.way_due = 0;
+  if (!play) pl.after = 0;
   if (!play && pl.from) { pl.from = 0; pl.sw_due = pl.way_due = 0; }                 /* stopped before it: the 2D 02 says it all */
 }
 
@@ -520,7 +544,7 @@ static int pl_say_pattern(void) {
   int now = core_pattern_now(), next = core_pattern_next(), ok;
   unsigned from = pl.from;
   int a, b;
-  uint8_t m[22];                        /* no initialiser: it would call memset */
+  uint8_t m[39];                        /* no initialiser: it would call memset */
   m[0] = 0x2d; m[1] = 1; m[2] = 2;
   /* the clock has not seen the change yet: said now, the pattern would sound already and its 2D 03 have no name for it */
   if (!from && now != pl.pat && pl.pat >= 0 && core_transport() == 1) return 1;
@@ -535,9 +559,9 @@ static int pl_say_pattern(void) {
   m[3] = (uint8_t)now; m[4] = (uint8_t)next;
   m[5] = pl_hi((unsigned)a); m[6] = pl_lo((unsigned)a); m[7] = pl_hi((unsigned)b); m[8] = pl_lo((unsigned)b);
   /* under way: Play is told where, as a chain's next, a jump's or one picked late was never queued, and Play plans ahead */
-  for (ok = 9; ok < 22; ok++) m[ok] = pl.way[ok];
+  for (ok = 9; ok < 39; ok++) m[ok] = pl.way[ok];
   pl.busy = 1;                          /* the clock's 2D 03 waits: never this 02 after it */
-  ok = pl.from != from || pl_say(pl_was.pattern, m, from ? 22 : 9);
+  ok = pl.from != from || pl_say(pl_was.pattern, m, from ? 39 : 9);
   pl.busy = 0;
   return ok;
 }
