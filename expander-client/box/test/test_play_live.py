@@ -67,8 +67,8 @@ class W:
             out.append(self.lib.sc_din(len(out)))
         return out
 
-    def play(self, steps, each=None):
-        """the box's sequencer from its first step; each(step) after a step has started"""
+    def play(self, steps, each=None, half=None):
+        """the box's sequencer from its first step; each(step) after a step has started, half(step) in its middle"""
         self.lib.fc_play(1)
         for n in range(steps):
             for tick in range(24):
@@ -76,6 +76,8 @@ class W:
                 self.lib.sc_clock(0x1FFF if tick == 0 else 0, n % 16)
                 if tick == 0 and each:
                     each(n)
+                if tick == 12 and half:
+                    half(n)
                 self.sim.run(STEP * (tick + 1) // 24 - STEP * tick // 24)
 
     def told(self, op, since=0):
@@ -198,6 +200,26 @@ def test_a_sequenced_track_plays_from_the_first_step(s):
     assert steps(s, 34) == [0, 4, 16, 20, 32]
 
 
+@pytest.mark.parametrize("into", range(5))
+@pytest.mark.parametrize("w", [False], indirect=True)
+def test_notes_keep_to_the_box_s_steps_wherever_its_pass_falls(s, into):
+    """PLAY 0 to 40 ms into the mod's 50 ms pass, and in the second bar the pass moves against the bar, as edits on the Rytm
+    make it: a note leaves with its step (T802: the whole grid was as late as the bar's mark had waited for the pass)"""
+    while s.box.n % 5 != into:
+        s.sim.run(10)
+    t0, at = s.sim.now, []
+
+    def each(k):
+        at.append(s.sim.now)
+        if k == 20:
+            s.box.n += 3
+    s.play(50, each)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    late = [round(t - at[k]) for t, k in zip(on, (0, 4, 16, 20, 32, 36, 48))]
+    assert len(on) == 7 and late[0] <= 20 and all(abs(x) <= 10 for x in late[1:]), late   # (nothing says when PLAY comes)
+
+
 def uneven(s, change, others):
     """the box's word that a pattern sounds takes `change` ms, everything else it says `others`"""
     send = s.link.send
@@ -236,10 +258,12 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
     if not late:
         uneven(s, 2, 40)
 
-    def each(k):
+    def heard(k):                                                   # (a note leaves up to CLOCK's lead ahead of its step)
         d = s.din()[n0[0]:]
         n0[0] += len(d)
-        got.extend([k - 1, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+        got.extend([k, (b & 15) + 1] for b in d if b & 0xF0 == 0x90)
+
+    def each(k):
         if k == 6 and queued:
             s.lib.sc_patterns(0, 1, 0)
         if k == 12 and late:
@@ -251,9 +275,7 @@ def test_a_new_patterns_kit_has_its_channel_from_its_first_note(s, trig, queued,
             s.lib.fc_play_kit(1)                                    # no trig brings the track its words
         if k == 17 and trig:
             s.lib.fc_copy_kit(SD, 1)                                # noted as brought, with the old words still there
-    while s.box.n % 5:                                              # PLAY just after a pass of the mod's: the change's word leaves
-        s.sim.run(10)                                               # 40 ms before the step's mark, as on the Rytm, whatever ran before
-    s.play(34, each)
+    s.play(33, each, heard)
     assert got == [[k, 1 if k < 16 else 9] for k in range(33)]
 
 
@@ -277,10 +299,12 @@ def test_a_pattern_plays_until_the_next_one_sounds(s):
     assert got == [0, 4, 32, 36]
 
 
-@pytest.mark.parametrize("late, clock", [(2, 2), (100, 2), (2, 40)], ids=["both quick", "the change late", "the clock late"])
-def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
+@pytest.mark.parametrize("late, clock, queued", [(2, 2, 1), (100, 2, 1), (2, 40, 1), (2, 2, 0), (2, 2, 2)],
+                         ids=["both quick", "the change late", "the clock late", "a chain", "a chain, shown at once"])
+def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock, queued):
     """a note on every step of both patterns: Play sends them a step apart over the change, wherever the word of it falls
-    between the clock's steps as Play has them"""
+    between the clock's steps as Play has them. A chain's next is never in stock's queue: the old pattern's first step does
+    not sound over it"""
     for n in range(2):
         s.lib.sc_patterns(n, n, n)
         s.sim.run(600)
@@ -296,12 +320,14 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     t0 = s.sim.now
 
     def each(k):
-        if k == 6:
+        if k == 6 and queued == 1:
             s.lib.sc_patterns(0, 1, 0)
         if k == 14:                                               # stock's queue is empty a while before the change
             s.lib.sc_patterns(0, 0, 0)
-        if k == 15:
-            s.lib.sc_patterns(1, 1, 0)
+        if k == 15:                                               # on the screen its LIVE and the kit go before the 2D 02
+            if queued == 2:
+                s.lib.fc_play_kit(1), s.lib.fc_live(1, 1, 1)
+            s.lib.sc_patterns(1, 1, queued == 2)
     uneven(s, late, clock)
     s.play(30, each)
     assert any(getattr(m, "name", "") == "MSG" and list(m.data[:3]) == [0x2D, 1, 3] for _, _, m, _ in s.link.log)
@@ -310,6 +336,179 @@ def test_a_change_keeps_the_beat_whatever_the_link_does(s, late, clock):
     gaps = [round(b - a) for a, b in zip(on, on[1:])]
     assert len(on) >= 28 and abs(gaps[0] - STEP) <= 20, gaps      # the first at once after PLAY: a little late
     assert all(abs(g - STEP) <= 10 for g in gaps[1:]), " ".join(map(str, gaps))
+
+
+@pytest.mark.parametrize("at, first, length", [(6, 0, 16), (6, 7, 16), (11, 12, 16), (15, 0, 16), (14, 0, 16), (10, 11, 12), (10, 0, 12)],
+                         ids=["DIRECT START", "DIRECT JUMP", "DIRECT JUMP late", "DIRECT START in the last step",
+                              "DIRECT START in the last but one", "DIRECT JUMP in the last but one of 12", "DIRECT START there"])
+def test_a_jump_keeps_the_beat(s, at, first, length):
+    """a note on every step of A02, none on A01's 1 and 5. Stock makes A02 the playing one 4 ticks before the step after
+    `at`, with its step `first` called at once and again as it sounds. In the old pattern's last step but one its wrap is set already:
+    step 1 comes after `first`, whatever the length"""
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 3) or (not n and k not in (1, 5)):      # A02 is silent on step 3, which tells where it is
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(600)
+    t0, step, wrap = s.sim.now, 0, at == length - 2
+    s.lib.sc_length(length)
+    s.lib.fc_play(1)
+    for n in range(at + 24):
+        for tick in range(24):
+            s.lib.fc_seq_ticks(1)
+            if n == at and tick == 20:
+                s.lib.sc_patterns(1, 1, 0), s.lib.sc_length(16)
+                s.lib.sc_clock(0x1FFF, first)
+            else:
+                if n == at + 1 and not tick:
+                    step = first
+                s.lib.sc_clock(0 if tick else 0x1FFF, step)
+            if n == at + 2 and not tick:
+                s.lib.sc_patterns(1, 1, 1)
+            s.sim.run(STEP * (tick + 1) // 24 - STEP * tick // 24)
+        step = 0 if wrap and n == at + 1 else (step + 1) % 16
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    at_step = [round((t - on[1]) / STEP * 10) / 10 + 1 for t in on[1:]]
+    heard = {round(x) for x in at_step}
+    start, lands = (at + 2, 0) if wrap else (at + 1, first)
+    silent = [n for n in range(1, at + 23) if n not in heard]
+    assert max(abs(x - round(x)) for x in at_step) <= 0.1, at_step
+    assert silent == [n for n in range(start, at + 23) if (n - start + lands) % 16 == 2], at_step
+    assert len(heard) == len(at_step), at_step                      # none twice
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
+@pytest.mark.parametrize("to", [1, 2], ids=["the pattern that comes anyway", "another"])
+def test_a_jump_while_a_change_is_under_way_keeps_the_beat(s, to):
+    """A02 is to follow A01 and is under way when DIRECT START takes A02 or A03, in A01's last step"""
+    for n in range(3):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 1 + 2 * n) or (not n and k not in (1, 5)):   # A02 is silent on step 3, A03 on step 5
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(600)
+    t0 = s.sim.now
+    s.lib.fc_play(1)
+    for k in range(38 * 24):
+        s.lib.fc_seq_ticks(1)
+        jump = k == 15 * 24 + 20
+        if k == 14 * 24 + 20:
+            s.lib.sc_patterns(1, 1, 0)
+        if jump:
+            s.lib.sc_patterns(to, to, 0)
+        if k == 17 * 24:
+            s.lib.sc_patterns(to, to, to)
+        s.lib.sc_clock(0x1FFF if jump or not k % 24 else 0, 0 if jump else k // 24 % 16)
+        s.sim.run(STEP * (k % 24 + 1) // 24 - STEP * (k % 24) // 24)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    at = [(t - on[1]) / STEP + 1 for t in on[1:]]
+    assert max(abs(x - round(x)) for x in at) <= 0.1, at
+    assert [round(x) for x in at if x < 37.5] == [n for n in range(1, 38) if n < 16 or n % 16 != 2 * to], at
+
+
+TICKS = [12, 16, 24, 32, 48, 96, 192]                             # a step at each speed
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
+@pytest.mark.parametrize("first, then, at", [(0, 2, 16), (2, 0, 16), (3, 2, 16), (2, 3, 16), (4, 1, 16), (0, 2, 5), (0, 0, 7), (1, 2, 7), (3, 4, 5), (1, 1, 7), (3, 3, 5),
+                                             (4, 4, 5)],
+                         ids=lambda v: str(v))
+def test_patterns_of_different_speeds_keep_their_steps(s, first, then, at):
+    """A01 at speed `first`, A02 at `then`, in the NORMAL scale mode: at A01's end (at 16) or by a DIRECT JUMP to step `at`,
+    which may fall between two sixteenths"""
+    a, b = TICKS[first], TICKS[then]
+    second = ctypes.cast(s.lib.sc_second_pattern, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_int))(1)
+    for d, speed in ((ctypes.cast(s.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))(), first), (second, then)):
+        d = (ctypes.c_uint8 * 86016).from_address(d)
+        d[85684], d[85686], d[85690] = 16, 16, speed
+        for t in range(12):
+            d[917 * t + 0x2C5], d[917 * t + 0x2C7] = 16, 2         # what NORMAL does not play
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if (n and k != 3) or (not n and k not in (1, 5)):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(1500)
+    for t in range(13):
+        s.lib.sc_speed(t, first)
+    t0, turn, now, end = s.sim.now, at * a, 0, at * a + 20 * b
+    s.lib.fc_play(1)
+    for k in range(end + 24):
+        s.lib.fc_seq_ticks(1)
+        jump = at < 16 and k == turn - 4
+        if jump or (at == 16 and k == turn - a - 4):
+            s.lib.sc_patterns(1, 1, 0)
+        if k == turn + 12:                                        # the screen follows
+            s.lib.sc_patterns(1, 1, 1)
+        if k == turn:
+            for t in range(13):
+                s.lib.sc_speed(t, then)
+        if jump:
+            s.lib.sc_clock(0x1FFF, at)
+        elif k < turn:
+            s.lib.sc_clock(0 if k % a else 0x1FFF, k // a)
+        else:
+            s.lib.sc_clock(0 if (k - turn) % b else 0x1FFF, ((k - turn) // b + at) % 16)
+        s.sim.run(STEP * (k + 1) // 24 - STEP * k // 24)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    want = [n * a for n in range(1, at)] + [turn + n * b for n in range(20) if (n + at) % 16 != 2]
+    got = [(t - on[1]) * 24 / STEP + a for t in on[1:]]
+    got = [x for x in got if x < end - 4]
+    assert len(got) == len(want) and all(abs(x - y) <= 2.5 for x, y in zip(got, want)), (want, [round(x, 1) for x in got])
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
+def test_a_chain_of_patterns_with_different_tempos_keeps_the_beat(s):
+    """120.1 and 120.0 BPM, a change every bar: how long a sixteenth is, measured over the bars, is not the mean of both"""
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(600)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, 17):
+            if n or k not in (1, 5):
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.lib.fc_tempo(14412)
+    s.sim.run(600)
+    t0 = s.sim.now
+
+    def each(k):
+        if k % 16 == 15:
+            to = k // 16 + 1 & 1
+            s.lib.fc_play_kit(to), s.lib.fc_live(to, to, 1)
+            s.lib.sc_patterns(to, to, to)
+        elif k and k % 16 == 0:
+            s.lib.fc_tempo(14412 - 12 * (k // 16 & 1))
+    s.play(200, each)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    gaps = [round(b - a) for a, b in zip(on, on[1:])]
+    assert 199 <= len(on) <= 201 and all(abs(g - STEP) <= 15 for g in gaps), (len(on), " ".join(map(str, gaps)))
 
 
 @pytest.mark.parametrize("ahead, queue", [(0, "kept"), (1, "kept"), (2, "kept"), (0, "emptied"), (0, "chain"), (0, "copied")])
