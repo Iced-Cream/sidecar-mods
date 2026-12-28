@@ -982,7 +982,9 @@ int master_ticks() { return kStep / kEighths[pat_spd >= 0 && pat_spd <= 6 ? pat_
 // With a length for each track (ADVANCED) the Rytm starts them all again at the end of the pattern's own length, whatever
 // step they are on, also inside one. The tick of the next time, -1 never (INF, or all tracks end there anyway)
 int64_t next_restart() {
-  return pat_mode == 1 && pat_len >= 2 ? start_tick + (int64_t)(pat_len - start_pos % pat_len) * master_ticks() : -1;
+  if (pat_mode != 1 || pat_len < 2) return -1;
+  const int at = start_pos % pat_len;   // (a jump onto the last step misses that end)
+  return start_tick + (int64_t)(pat_len - at + (at == pat_len - 1 ? pat_len : 0)) * master_ticks();
 }
 // The step count track r goes on at then: the first step of a round of the Rytm's track, so the loops keep counting
 int64_t restart_step(int r, int64_t at) {

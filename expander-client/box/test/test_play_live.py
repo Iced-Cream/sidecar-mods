@@ -501,10 +501,15 @@ def advanced(d, length, speed, change, *tracks):
     ((32, 2, 16, (12, 2), (5, 2)), (16, 0, 1, (12, 2), (5, 0)), 16, "end"),
     ((32, 2, 1, (16, 2), (16, 2)), (32, 2, 1, (12, 2), (5, 0)), 20, "jump"),
     ((32, 0, 1, (16, 2), (16, 0)), (32, 4, 1, (16, 1), (16, 4)), 13, "jump"),
-    ((16, 1, 1, (16, 2), (16, 1)), (16, 0, 1, (5, 2), (16, 1)), 23, "jump")])
+    ((16, 1, 1, (16, 2), (16, 1)), (16, 0, 1, (5, 2), (16, 1)), 23, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (24, 0, 1, (12, 2), (5, 1)), 15, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (1, 1, 1, (12, 3), (7, 2)), 15, "jump"),
+    ((10, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 0), (7, 2)), 9, "jump"),
+    ((32, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 2), (7, 2)), 19, "jump")])
 def test_the_advanced_scale_mode_starts_the_tracks_again(s, a, b, at, how):
     """as measured on the Rytm: at the end of the pattern's length every track starts again, whatever step it is on, and
-    after a jump each goes on at the pattern's step, round its own length. The change is `at` steps of A01 after PLAY"""
+    after a jump each goes on at the pattern's step, round its own length. A jump onto the old pattern's last step
+    starts them again one step later; one onto the new one's only misses that end. The change is `at` steps of A01 after PLAY"""
     second = ctypes.cast(s.lib.sc_second_pattern, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_int))(1)
     advanced(ctypes.cast(s.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))(), *a)
     advanced(second, *b)
@@ -521,6 +526,8 @@ def test_the_advanced_scale_mode_starts_the_tracks_again(s, a, b, at, how):
     s.lib.sc_patterns(0, 0, 0)
     s.sim.run(1500)
     turn = at * TICKS[a[1]] if at else 10 ** 9
+    p = at % a[0] if a[0] > 1 else at
+    last_step, lands, left = p == a[0] - 1, p % b[0] if b[0] > 1 else p, a[0] if a[0] > 1 else 0
     t0, now, base, start, want, last = s.sim.now, a, 0, 0, [], min(turn + 696, 1500)
     s.lib.fc_play(1)
 
@@ -537,16 +544,17 @@ def test_the_advanced_scale_mode_starts_the_tracks_again(s, a, b, at, how):
         s.lib.fc_seq_ticks(1)
         steps = 0
         if k == turn:
-            now, base, start = b, k, at % (a[0] if a[0] > 1 else 10 ** 9) % b[0] if how == "jump" else 0
-        elif now[0] > 1 and k - base == (now[0] - start) * TICKS[now[1]]:
-            base, start = k, 0
+            now, base, start = b, k, lands if how == "jump" else 0
+            left = 1 if how == "jump" and last_step else (b[0] - start + (b[0] if start == b[0] - 1 else 0) if b[0] > 1 else 0)
+        elif left and k - base == left * TICKS[now[1]]:
+            base, start, left = k, 0, now[0] if now[0] > 1 else 0
         steps = called(now, base, start, k)
         length, speed = now[3]
         if (k - base) % TICKS[speed] == 0 and (start % length + (k - base) // TICKS[speed]) % length != (2 if now is a else 4):
             want.append(k)
         if how == "jump" and k == turn - 4:
             s.lib.sc_patterns(1, 1, 0)
-            steps = called(b, k, at % (a[0] if a[0] > 1 else 10 ** 9) % b[0], k)
+            steps = called(b, k, lands, k)
         if how == "end" and k == turn - TICKS[a[1]] - 4:
             s.lib.sc_patterns(1, 1, 0)
         if k == turn + 12:

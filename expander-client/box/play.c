@@ -88,7 +88,8 @@ static struct {
   int due_pos;                          /* the step of its own the new one starts at: 0 unless it keeps the position */
   volatile uint8_t jump;                /* 1: it is a jump (DIRECT START, DIRECT JUMP, TEMP JUMP) */
   uint8_t after, after_step;            /* the track that led in the jump's first step + 1, and that step of its */
-  uint8_t twice;                        /* the jump came in the last step but one */
+  uint8_t twice;                        /* the jump came in the last step but one, */
+  uint32_t over;                        /* and then the new one starts again on this tick, 0 not */
   int coming, coming_from;              /* the queued pattern as last seen, -1 none, the one playing then, and the tick */
   uint32_t coming_at;
   volatile int seen_pat;                /* the pattern on the screen and the last item of its the Pi has: pl_seen */
@@ -359,7 +360,7 @@ static int pl_goes_on(int from, int to, uint32_t steps, uint8_t *last) {
   unsigned p = pl.at + (pl.tick + 4 - pl.base) / pl_master(d), len = pl_len(d);
   int t, zero = 1, same = 1, most = 0;
   if (len) p %= len;
-  *last = d && d[85689] != 1 && p + 1 == len;
+  *last = p + 1 == len;
   if ((len = pl_len(n)) != 0) p %= len;
   for (t = 0; t < 12; t++) {
     int s = core_track_step(t), l = n ? pl_length(n, t) : 16;
@@ -390,9 +391,14 @@ static void pl_sounds(int to, int pos, int again) {   /* again: the ticks after 
 void pl_step(uint32_t steps, uint32_t trigs);
 void pl_step(uint32_t steps, uint32_t trigs) {
   int t, lead = -1, zero = 0, to = core_pattern_now(), pos = 0, again = 0;
+  const volatile uint8_t *d;
   (void)trigs;
-  if (steps & CORE_SEQ_FIRST) { pl.tick = pl.base = 0; pl.at = 0; pl.after = 0; return; }
+  if (steps & CORE_SEQ_FIRST) { pl.tick = pl.base = 0; pl.at = 0; pl.after = 0; pl.over = 0; return; }
   if (to < 0) return;
+  if (pl.over && pl.tick >= pl.over) {
+    t = pl.tick == pl.over; pl.over = 0; pl.after = 0;
+    if (t && !pl.from && to == pl.pat) { pl_sounds(to, 0, 0); return; }
+  }
   if (pl.after && steps >> (pl.after - 1) & 1) {
     t = pl.after - 1; pl.after = 0;
     if (!pl.from && to == pl.pat && !core_track_step(t) && pl.after_step + 1 != core_track_length(t)) { pl_sounds(to, 0, 0); return; }
@@ -413,8 +419,11 @@ void pl_step(uint32_t steps, uint32_t trigs) {
     return;
   }
   if (pl.jump) {
-    pl.after = (uint8_t)(lead + 1); pl.after_step = (uint8_t)core_track_step(lead);
-    if (pl.twice && pl.after_step + 1 != core_track_length(lead)) again = (int)pl_master(pl_data(to));
+    /* the old one's length says so, whatever the new one's. In ADVANCED a track's own first step tells nothing */
+    d = pl_data(to);
+    pl.after = d && d[85689] == 1 ? 0 : (uint8_t)(lead + 1); pl.after_step = (uint8_t)core_track_step(lead);
+    if (pl.twice && (!pl.after || pl.after_step + 1 != core_track_length(lead))) again = (int)pl_master(d);
+    pl.over = again ? pl.tick + (uint32_t)again : 0;
     pos = pl.due_pos;
   } else if (zero) pos = 0;
   pl_sounds(to, pos, again);
@@ -461,7 +470,7 @@ void pl_clock(void) {
   }
   if (!pl.from) pl.jump = 0;
   if (pl.way_due && !pl.busy && (!hot.on || pl_send(pl.way, 39))) pl.way_due = 0;
-  if (!play) pl.after = 0;
+  if (!play) { pl.after = 0; pl.over = 0; }
   if (!play && pl.from) { pl.from = 0; pl.sw_due = pl.way_due = 0; }                 /* stopped before it: the 2D 02 says it all */
 }
 
