@@ -505,7 +505,9 @@ def advanced(d, length, speed, change, *tracks):
     ((16, 2, 1, (16, 2), (16, 2)), (24, 0, 1, (12, 2), (5, 1)), 15, "jump"),
     ((16, 2, 1, (16, 2), (16, 2)), (1, 1, 1, (12, 3), (7, 2)), 15, "jump"),
     ((10, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 0), (7, 2)), 9, "jump"),
-    ((32, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 2), (7, 2)), 19, "jump")])
+    ((32, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 2), (7, 2)), 19, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (16, 0, 1, (16, 2), (16, 2)), 15, "jump"),
+    ((32, 2, 1, (16, 2), (16, 2)), (32, 1, 1, (16, 3), (16, 2)), 31, "jump")])
 def test_the_advanced_scale_mode_starts_the_tracks_again(s, a, b, at, how):
     """as measured on the Rytm: at the end of the pattern's length every track starts again, whatever step it is on, and
     after a jump each goes on at the pattern's step, round its own length. A jump onto the old pattern's last step
