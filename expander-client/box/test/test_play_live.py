@@ -425,7 +425,8 @@ TICKS = [12, 16, 24, 32, 48, 96, 192]                             # a step at ea
 
 
 @pytest.mark.parametrize("w", [False], indirect=True)
-@pytest.mark.parametrize("first, then, at", [(0, 2, 16), (2, 0, 16), (3, 2, 16), (2, 3, 16), (4, 1, 16), (0, 2, 5), (0, 0, 7), (1, 2, 7), (3, 4, 5)],
+@pytest.mark.parametrize("first, then, at", [(0, 2, 16), (2, 0, 16), (3, 2, 16), (2, 3, 16), (4, 1, 16), (0, 2, 5), (0, 0, 7), (1, 2, 7), (3, 4, 5), (1, 1, 7), (3, 3, 5),
+                                             (4, 4, 5)],
                          ids=lambda v: str(v))
 def test_patterns_of_different_speeds_keep_their_steps(s, first, then, at):
     """A01 at speed `first`, A02 at `then`, in the NORMAL scale mode: at A01's end (at 16) or by a DIRECT JUMP to step `at`,

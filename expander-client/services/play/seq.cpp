@@ -111,7 +111,9 @@ double bpm = 0;
 // playing pattern's step 0 fell on, the last mark.
 StepClock ref;
 bool ref_restart = true;
-int64_t origin = 0, last16 = -1, last16_f = 0;
+int64_t origin = 0;
+int restart_pos = 0;   // where in the pattern it started: kTicks a sixteenth
+int64_t last16 = -1, last16_f = 0;
 int64_t base16 = -1, base16_f = 0;                // the first mark at this tempo (mark)
 // per pattern poly (2026-10-26): the seq tracks NOW - derived, never set: the current pattern's slots that are on (Track::on)
 // whose Rytm track plays a Sidecar machine or has not been reported yet (remask)
@@ -1129,9 +1131,10 @@ void mark_tracks(int64_t s16, int64_t f16, double per) {
     StepClock& c = clk[r];
     int sp = c.speed >= 0 && c.speed <= 6 ? c.speed : 2;
     if (sc_spd[r] >= 0 && sc_spd[r] <= 6) sp = sc_spd[r];
-    // a pattern that starts between two sixteenths never has a step on one: then the last step that began since the mark before
+    // a pattern that starts between two sixteenths never has a step on one: then the last step that began since the mark before.
+    // After a start any mark will do, as the steps wait for it: the step it falls in, from where that began
     const int64_t e = (s16 * kTicks - origin) * kEighths[sp], past = e % kStep;
-    if (e < 0 || (past && (origin % kTicks == 0 || past >= kTicks * kEighths[sp]))) continue;
+    if (e < 0 || (past && !restart[r] && (origin % kTicks == 0 || past >= kTicks * kEighths[sp]))) continue;
     const int64_t f = f16 - (int64_t)llround((double)past * per / (kTicks * kEighths[sp]));
     ++st.ticks;
     int jumps = c.jumps;
@@ -1150,7 +1153,8 @@ void mark_tracks(int64_t s16, int64_t f16, double per) {
       planned[r] = vfloor_i(rat_of(track_of(*cur, r)), c.abs) + 1;
     }
     if (rs) {
-      planned[r] = vceil_i(rat_of(track_of(*cur, r)), c.abs);
+      const int64_t from = ceil_step((int64_t)restart_pos * kEighths[sp]);   // (a step under way at a jump isn't played)
+      planned[r] = vceil_i(rat_of(track_of(*cur, r)), from > c.abs ? from : c.abs);
       if (planned[r] < restart_skip[r]) planned[r] = restart_skip[r];
       restart_skip[r] = 0;
       if (pat_start < 0 && c.abs == 0) pat_start = f, pat_start_track = r;   // the pattern's step 0
@@ -1167,7 +1171,7 @@ int64_t sixteenth_now() {
 }
 // The pattern's tick `pos` falls on tick `at` since PLAY; the marks from there on that came already count again
 void place(int64_t at, int pos) {
-  origin = at - pos;
+  origin = at - pos, restart_pos = pos;
   if (transport == kPlay && last16 * kTicks >= at) mark_tracks(last16, last16_f, ref.period);
 }
 
@@ -1551,7 +1555,7 @@ void reset() {
   predict = true, pred_to = -1, pat_start = -1, pat_start_track = -1;
   fol.reset(), fol.valid = true;
   transport = kStop, hframes = 0, bpm = 0, mask = 0, mask_sent = -1, hello_due = true, mutes = solos = 0;
-  ref.reset(), ref_restart = true, origin = 0, last16 = base16 = -1;
+  ref.reset(), ref_restart = true, origin = 0, restart_pos = 0, last16 = base16 = -1;
   rec_live = false;
   pat_now = 0, item_now = -1, pat_queued = -1, item_queued = -1, queued_at = again_at = -1, named_asked = false;
   latency = kDefaultLatency, quant = 0, seed_held = false;
@@ -1624,7 +1628,7 @@ void transport_to(int s, bool fresh) {
     if (transport != kStop && fresh) on_stop(), set_transport(kStop);   // (a start over a play whose stop was not seen)
     if (transport == kStop) {
       restart_all(), roll_seed();
-      ref.reset(), ref_restart = true, origin = 0, last16 = base16 = -1;
+      ref.reset(), ref_restart = true, origin = 0, restart_pos = 0, last16 = base16 = -1;
     }
     set_transport(kPlay);
   }
