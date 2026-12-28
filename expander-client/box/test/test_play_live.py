@@ -345,6 +345,10 @@ def test_a_jump_keeps_the_beat(s, at, first, length):
     """a note on every step of A02, none on A01's 1 and 5. Stock makes A02 the playing one 4 ticks before the step after
     `at`, with its step `first` called at once and again as it sounds. In the old pattern's last step but one its wrap is set already:
     step 1 comes after `first`, whatever the length"""
+    first_pattern = ctypes.cast(s.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))()
+    second = ctypes.cast(s.lib.sc_second_pattern, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_int))(1)
+    ctypes.memmove(second, first_pattern, 86016)
+    (ctypes.c_uint8 * 86016).from_address(first_pattern)[85684] = length
     for n in range(2):
         s.lib.sc_patterns(n, n, n)
         s.sim.run(600)
@@ -476,6 +480,93 @@ def test_patterns_of_different_speeds_keep_their_steps(s, first, then, at):
     want = [n * a for n in range(1, at)] + [turn + n * b for n in range(20) if (n + at) % 16 != 2]
     got = [(t - on[1]) * 24 / STEP + a for t in on[1:]]
     got = [x for x in got if x < end - 4]
+    assert len(got) == len(want) and all(abs(x - y) <= 2.5 for x, y in zip(got, want)), (want, [round(x, 1) for x in got])
+
+
+def advanced(d, length, speed, change, *tracks):
+    """a pattern's SCALE in the ADVANCED mode; tracks: (length, speed) for SD and for the others"""
+    d = (ctypes.c_uint8 * 86016).from_address(d)
+    d[85683], d[85684], d[85685], d[85686], d[85689], d[85690] = 0, length, 0, change, 1, speed
+    for t in range(12):
+        d[917 * t + 0x2C5], d[917 * t + 0x2C7] = tracks[t != SD]
+
+
+@pytest.mark.parametrize("w", [False], indirect=True)
+@pytest.mark.parametrize("a, b, at, how", [
+    ((16, 0, 1, (16, 2), (16, 2)), (16, 2, 1, (16, 2), (16, 2)), 48, "end"),
+    ((32, 2, 32, (12, 2), (5, 2)), (16, 2, 1, (16, 2), (16, 2)), 64, "end"),
+    ((16, 1, 1, (16, 2), (16, 1)), (16, 3, 1, (16, 2), (16, 1)), 32, "end"),
+    ((1, 2, 1, (7, 1), (16, 2)), (16, 2, 1, (16, 2), (16, 2)), 0, "none"),
+    ((8, 2, 1, (16, 4), (5, 2)), (16, 2, 1, (16, 2), (16, 2)), 16, "end"),
+    ((32, 2, 16, (12, 2), (5, 2)), (16, 0, 1, (12, 2), (5, 0)), 16, "end"),
+    ((32, 2, 1, (16, 2), (16, 2)), (32, 2, 1, (12, 2), (5, 0)), 20, "jump"),
+    ((32, 0, 1, (16, 2), (16, 0)), (32, 4, 1, (16, 1), (16, 4)), 13, "jump"),
+    ((16, 1, 1, (16, 2), (16, 1)), (16, 0, 1, (5, 2), (16, 1)), 23, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (24, 0, 1, (12, 2), (5, 1)), 15, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (1, 1, 1, (12, 3), (7, 2)), 15, "jump"),
+    ((10, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 0), (7, 2)), 9, "jump"),
+    ((32, 2, 1, (16, 2), (16, 2)), (10, 2, 1, (16, 2), (7, 2)), 19, "jump"),
+    ((16, 2, 1, (16, 2), (16, 2)), (16, 0, 1, (16, 2), (16, 2)), 15, "jump"),
+    ((32, 2, 1, (16, 2), (16, 2)), (32, 1, 1, (16, 3), (16, 2)), 31, "jump")])
+def test_the_advanced_scale_mode_starts_the_tracks_again(s, a, b, at, how):
+    """as measured on the Rytm: at the end of the pattern's length every track starts again, whatever step it is on, and
+    after a jump each goes on at the pattern's step, round its own length. A jump onto the old pattern's last step
+    starts them again one step later; one onto the new one's only misses that end. The change is `at` steps of A01 after PLAY"""
+    second = ctypes.cast(s.lib.sc_second_pattern, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_int))(1)
+    advanced(ctypes.cast(s.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))(), *a)
+    advanced(second, *b)
+    for n in range(2):
+        s.lib.sc_patterns(n, n, n)
+        s.sim.run(1500)
+        if n:
+            for keys in (("UP", "TRIG"), ("UP", "TRIG"), ("YES",)):
+                s.tap(*keys)
+                s.sim.run(300)
+        for k in range(1, (b if n else a)[3][0] + 1):
+            if k not in ((5,) if n else (1, 3, 5)):               # A01 is silent on step 3, A02 on step 5
+                s.tap(f"T{k}")
+    s.lib.sc_patterns(0, 0, 0)
+    s.sim.run(1500)
+    turn = at * TICKS[a[1]] if at else 10 ** 9
+    p = at % a[0] if a[0] > 1 else at
+    last_step, lands, left = p == a[0] - 1, p % b[0] if b[0] > 1 else p, a[0] if a[0] > 1 else 0
+    t0, now, base, start, want, last = s.sim.now, a, 0, 0, [], min(turn + 696, 1500)
+    s.lib.fc_play(1)
+
+    def called(p, base, start, k):
+        """the tracks with a step on tick k, each at its own"""
+        got = 0
+        for t in range(12):
+            length, speed = p[3 + (t != SD)]
+            if (k - base) % TICKS[speed] == 0:
+                s.lib.sc_track_at(t, (start % length + (k - base) // TICKS[speed]) % length)
+                got |= 1 << t
+        return got
+    for k in range(last + 24):
+        s.lib.fc_seq_ticks(1)
+        steps = 0
+        if k == turn:
+            now, base, start = b, k, lands if how == "jump" else 0
+            left = 1 if how == "jump" and last_step else (b[0] - start + (b[0] if start == b[0] - 1 else 0) if b[0] > 1 else 0)
+        elif left and k - base == left * TICKS[now[1]]:
+            base, start, left = k, 0, now[0] if now[0] > 1 else 0
+        steps = called(now, base, start, k)
+        length, speed = now[3]
+        if (k - base) % TICKS[speed] == 0 and (start % length + (k - base) // TICKS[speed]) % length != (2 if now is a else 4):
+            want.append(k)
+        if how == "jump" and k == turn - 4:
+            s.lib.sc_patterns(1, 1, 0)
+            steps = called(b, k, lands, k)
+        if how == "end" and k == turn - TICKS[a[1]] - 4:
+            s.lib.sc_patterns(1, 1, 0)
+        if k == turn + 12:
+            s.lib.sc_patterns(1, 1, 1)
+        s.lib.sc_clock(steps, -1)
+        s.sim.run(STEP * (k + 1) // 24 - STEP * k // 24)
+    on = [t for t, side, m, _ in s.link.log if t > t0 and side == "pi" and getattr(m, "name", "") == "MSG"
+          and m.data[0] == 0x4F and m.data[2] >> 2 & 3 == 0 and m.data[2] & 0x10 and m.data[4]]
+    got = [0] + [(t - on[1]) * 24 / STEP + want[1] for t in on[1:]]   # (the first after PLAY is late)
+    got, want = [x for x in got if x < last - 4], [x for x in want if x < last - 4]
     assert len(got) == len(want) and all(abs(x - y) <= 2.5 for x, y in zip(got, want)), (want, [round(x, 1) for x in got])
 
 

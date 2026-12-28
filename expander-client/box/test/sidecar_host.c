@@ -406,10 +406,11 @@ int core_midi_din_try_send(int len, const unsigned char *msg) {
 int sc_din(int k) { return k < sc_din_n ? sc_din_b[k] : -1; }
 void fc_live(int kit, int pattern, int sounds);
 void sc_patterns(int now, int next, int shown) { sc_now = now; sc_next = next; sc_shown = shown; fc_live(0, shown, 1); }
+void sc_track_at(int t, int step) { sc_step[t] = step; }
 /* a tick of the clock: the tracks at a step (steps), each now at step `step` */
 void sc_clock(unsigned steps, int step) {
   int t;
-  for (t = 0; t < 13; t++) if (steps >> t & 1) sc_step[t] = step;
+  for (t = 0; t < 13; t++) if (step >= 0 && steps >> t & 1) sc_step[t] = step;   /* -1: as sc_track_at set them */
   if (steps) pl_step(steps, steps);
   pl_clock();
 }
