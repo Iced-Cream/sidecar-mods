@@ -16,6 +16,7 @@
 #include "pages.h"
 #include "recorder.h"
 #include "index.h"
+#include "outside.h"
 #include "../common/display_feed.h"
 
 namespace status_page {
@@ -28,6 +29,6 @@ void home(dpy::Status* v);                   // the touchscreen's HOME: what is 
 void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index& idx, bool playing);
 struct exb_board board();                    // the runtime's figures of the last second
 extern const pages::Page kSidecar, kSystem;
-void begin(recorder::Recorder* r);           // the instance's first step
+void begin(recorder::Recorder* r, const outside::Outside* o);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);
 }  // namespace status_page

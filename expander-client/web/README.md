@@ -46,6 +46,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Home's CPU, FIFO, underrun and power figures | Hidden: the runtime does not report them |
 | Wi-Fi | No list of networks: the runtime does not look for them. The name is typed |
 | USB-C | Not here: the runtime stores the mode but does not read it yet |
+| Audio | `src/AudioCard.vue`: computer audio, and the Analog Four into the Rytm, which 0.5.3 has in `cmdline.txt` (`a4=`, `a4ch=`, `a4att=`). No MIDI notes, output, IN L/R or FIFO |
 | MIDI bridge | Left out (port plan R12) |
 | Storage's eject, card test and bench | Not here: the runtime has none |
 | Update | The Expander's own boot file; Sidecar's parts come with the mod |
