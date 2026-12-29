@@ -78,7 +78,7 @@ try {
   await check("the sections a service serves appear, and its settings work", async () => {
     await go("/settings");
     await page.getByRole("link", { name: "Display" }).waitFor({ timeout: 8000 });
-    assert.deepEqual(await tabs("Settings sections"), ["Look", "Display", "Expander", "Storage", "Wi-Fi", "Access", "Update", "About"]);
+    assert.deepEqual(await tabs("Settings sections"), ["Look", "Audio", "Display", "Expander", "Storage", "Wi-Fi", "Access", "Update", "About"]);
     await go("/settings/display");
     await page.getByRole("radio", { name: "4 h" }).click();
     await see("saved");
@@ -86,6 +86,22 @@ try {
     await shot("4-display");
     await go("/mix");
     await see("no part of Sidecar that is running serves it");
+  });
+  await check("audio: no computer switch without a device, and the Analog Four is set", async () => {
+    await go("/settings/audio");
+    await see("Not in this USB-C mode");
+    assert.equal(await page.getByRole("radiogroup", { name: "Computer audio" }).getByRole("radio", { name: "On" }).isDisabled(), true);
+    await page.getByRole("radiogroup", { name: "Analog Four into the Rytm" }).getByRole("radio", { name: "On" }).click();
+    await page.getByRole("radio", { name: "Tracks 1, 2" }).click();
+    await page.getByLabel("Level (dB down)").fill("12");
+    await page.getByRole("button", { name: "Set" }).click();
+    await page.getByText("now 12").waitFor();
+    await shot("4k-audio");
+    await go("/log");
+    await see("a4: on, channels 2/3 into PRE, 12 dB down");
+    await go("/settings/audio");
+    await page.getByRole("radiogroup", { name: "Analog Four into the Rytm" }).getByRole("radio", { name: "Off" }).click();
+    await page.getByLabel("Level (dB down)").waitFor({ state: "detached" });
   });
   await check("the Library's pool: a file by the console, then replaced, unloaded and brought back on its page", async () => {
     await go("/log");

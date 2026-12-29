@@ -60,7 +60,7 @@ export const routes: RouteRecordRaw[] = [
   ]),
   sections("/settings", "settings", "Settings", [
     { path: "look", title: "Look", component: () => import("./pages/settings/LookCard.vue") },
-    { path: "audio", title: "Audio", component: () => import("./pages/settings/AudioCard.vue") },
+    { path: "audio", title: "Audio", component: () => import("./expander/AudioCard.vue") },
     { path: "display", title: "Display", component: () => import("./pages/settings/DisplayCard.vue") },
     { path: "pi", title: "Expander", component: () => import("./expander/PiCard.vue") },
     { path: "storage", title: "Storage", component: () => import("./expander/StorageCard.vue") },

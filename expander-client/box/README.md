@@ -26,6 +26,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Insert effects (WP4.2) | `inserts.c` | Each Sidecar track's INSERT between its machine and its TRACK OUT, the sidechains' sources, the send FX's own chains, and the INSERT page's key: see "The insert effects" |
 | Insert buses (WP3.2b) | `buses.c` | The voices' ways into buses 1 to 3, and bus 3's chain: see "The insert buses" |
 | Master FX (WP4.2) | `master.c` | MASTER in front of the box's outputs, its sidechains, and the Rytm's stems and mix for SRC MIX: see "The master" |
+| The computer and the Analog Four | `outside.c` | A computer on the Expander's USB-C port both ways, and the Analog Four into MAIN FX: see "The computer and the Analog Four" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
@@ -325,6 +326,29 @@ page. It needs expander-core 0.16.0 (`xr_return_to`).
 | 199 .. 206 | the Rytm's stems, with SRC MIX | MASTER's STEM 1..8 |
 | 407 .. 414 | the sidechains' sources | MASTER's KEY 1 and 2 |
 
+## The computer and the Analog Four (`outside.c`)
+
+Sound from beside the Rytm, by routes alone. In place of what 0.5.3's `ob_usb.cpp` and `a4_in.cpp` added to the Rytm's inputs. The
+settings are Library's (`services/library/outside.h`): it is told whether the port has an audio device, and answers with them.
+
+| Route | From | To |
+| --- | --- | --- |
+| 493, 494 | two channels in a row of the other box, at the gain set (6 dB down) | MAIN FX L/R, or MASTER |
+| 495 .. 506 | the Rytm's twelve channels: MAIN, the voices, AUDIO IN | the computer's IN 1..12 |
+| 507 .. 518 | the computer's OUT 1..12 | the Rytm's twelve: MAIN and MAIN FX, or MASTER, then the voices' ways in |
+
+- **The computer's OUT** plays from each start, as in 0.5.3, and `mac=off` ends it. What it records does not stop.
+- **No device on the port** (`usb=mirror`, `off`): the runtime refuses route 495, which is the only one asked for until it is up. That
+  is how the mod knows.
+- **The Analog Four** is off until Library says `a4=on`. The wire does not say which model the other box is, so any box
+  beside the Rytm plays there. It needs no mod of its own, and is silent while it is away.
+- **They are the last routes**, so a runtime with no room for more refuses these before a voice's.
+- **AUDIO IN** goes to the computer as it is. While it has the FX return, a computer that sends IN 11 and 12 back into the Rytm's
+  effects feeds back, as in 0.5.3.
+
+Host-tested, flashed and from +Drive, and heard in `live` (`test_outside_live.py`), each box and the computer on a clock of its own. No
+emulator or unit has run it. The time the runtime takes for the computer's 24 channels is not measured on a board.
+
 ## Track OUT (`trackout.c`)
 
 Where a Sidecar track plays, as 0.5.3's INSERT OUT view. It needs expander-core 0.11.0 (`xr_mod`'s `hit`, `xr_away`, `xr_old_kit`).
@@ -587,7 +611,8 @@ and a lost link. With the real Library, SEND FX and two of upstream's plugins it
 U1 is heard on its track's own way into the Rytm and BBD in UFX1 on the FX return; a cleared slot, a sound made with another
 plugin and a file the card lacks are silent (`test_users_live.py`). With the real BOX POOL a
 WAV on the card, set in the SAMPLES list, plays through DSP SAMPLE and SAMPLER from the first trig, an eight second one to its
-end with no gap, and one loaded from the folder SIDECAR plays the same way (`test_samples_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
+end with no gap, and one loaded from the folder SIDECAR plays the same way (`test_samples_live.py`). A computer on USB-C and a
+second box are heard on their channels, straight and through MASTER (`test_outside_live.py`). The Rytm in it is a stand-in, so its screen, dumps and sound are not covered. It needs expander-core 0.14.0
 and expander-runtime with EXB_EV_GRANT (PR 119).
 
 Checked 2026-12-22 with expander-core 0.9.0 (branch send-levels-in-core), expander-runtime e23edd5 and core-ar2 0.38

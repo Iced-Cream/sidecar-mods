@@ -219,6 +219,7 @@ void rec_tick(void *ctrl) {
   smp_routes();
   smp_src();
   rec_routes();
+  ext_routes();
   if (rec.lib != lib.inst) {
     rec_gone();
     spare_want(0);                                      /* (it asked for none yet) */
@@ -227,6 +228,7 @@ void rec_tick(void *ctrl) {
   }
   if (lib.inst == XW_NONE14 || xl_state(&xb_link) != XL_OPEN) return;
   st_say(rec.due);
+  ext_say(rec.due);
   rec_say();
   rec_select();
   rec.font = (uint8_t)pp_font(rec.font, usr_send);

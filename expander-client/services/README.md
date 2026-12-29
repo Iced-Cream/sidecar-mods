@@ -642,6 +642,20 @@ made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so
 "no underrun" says the order of things is right, not that a Pi keeps up.
 
+**The computer and the Analog Four** (`outside.h`): the settings of the routes the client mod makes (`../box/README.md`, "The computer and
+the Analog Four"), from the web page's Settings, Audio, and the touchscreen's SETTINGS, SOUND.
+
+| Words | |
+|---|---|
+| `mac=on`, `mac=off` | the computer's OUT plays into the Rytm. On at each start, as in 0.5.3. Refused while USB-C has no audio device |
+| `a4=on`, `a4=off` | the Analog Four plays into PRE. Off at first |
+| `a4ch=N` | the left channel of its pair, 0 to 6: MAIN 0, tracks 2 to 5, INPUT 6 |
+| `a4att=N` | dB down, 0 to 60. 6 at first |
+
+- **The Analog Four's are kept for the box** (record 0x31), in every project. 0.5.3 reads them from `cmdline.txt` at its start; here a change
+  is heard at once.
+- **The page's status** has `gadget` and `mac` as 0.5.3's, `mac` null and no `gadget` while there is no device, and `a4`: `on`, `ch`, `att`.
+
 ## Blocks a service is not called for
 
 A silent instance is skipped and a voice group's resting member is not called, while the stream's frames go on.

@@ -29,6 +29,7 @@ struct Told {
 };
 Told now_;
 recorder::Recorder* rec_;
+const outside::Outside* out_;
 uint32_t blocks_;                            // of the box's sound, when they last moved
 uint64_t moved_;                             // 0: they never did
 bool sounds(const struct exb_board& b) {     // it runs: a figure comes once a second
@@ -132,8 +133,8 @@ const ui::ExtraPage kSystemX = {"SYSTEM", nullptr, system, nullptr, nullptr, 0xF
 }  // namespace
 
 namespace status_page {
-void begin(recorder::Recorder* r) {
-  rec_ = r;
+void begin(recorder::Recorder* r, const outside::Outside* o) {
+  rec_ = r, out_ = o;
   now_ = {}, blocks_ = 0, moved_ = 0;
   memset(now_.machine, kNoMachine, sizeof now_.machine);
 }
@@ -188,6 +189,7 @@ void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp 
   const struct exb_board b = board();
   for (int c = 0; c < SIDECAR_UI_CORES; ++c) v->s.load[c] = percent(b.load[c]);
   v->s.underruns = b.underruns;
+  if (out_->port == outside::kThere) sniprintf(v->s.gadget, sizeof v->s.gadget, "sidecar"), v->s.mac = out_->mac;   // (else -1: no device)
   v->s.temp_c = b.temp_c < 0 ? 0 : b.temp_c, v->s.temp_warn = b.hot, v->s.clock_low_mhz = b.low_mhz;
   v->s.blocks = b.blocks;
 }
@@ -203,7 +205,7 @@ void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index
   memcpy(v->fx_type, s.fx_type, sizeof v->fx_type), memcpy(v->fx_post, s.fx_post, sizeof v->fx_post);
   v->rytm = 1, v->ob = sounds(b), v->blocks = b.blocks;
   memcpy(v->link, s.link, sizeof v->link);
-  sniprintf(v->gadget, sizeof v->gadget, "-"), v->mac = -1;      // USB-C is the runtime's, and not said
+  sniprintf(v->gadget, sizeof v->gadget, "%s", s.gadget[0] ? s.gadget : "-"), v->mac = s.mac;
   v->net = b.net, v->wifi = b.via == EXB_VIA_WIFI;
   memcpy(v->ip, s.ip, sizeof v->ip);
   sniprintf(v->pair, sizeof v->pair, "%s", core::ui::remote_pair_code_now()[0] ? core::ui::remote_pair_code_now() : "-");   // (only while one is asked for)

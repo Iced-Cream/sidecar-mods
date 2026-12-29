@@ -36,7 +36,7 @@ SAMPLE EDIT opens by itself while there is an edit, wherever it was opened, and 
 On the machine lists, GRANULAR has no outline and no grains, WAVETABLE's frame is the POS knob's and not the moving one, and
 MULTISAMPLE's keyboard does not show the keys that sound: the voices do not tell the Library these.
 On STATUS a voice has no load, and is never MUTED: the runtime keeps those figures to itself. LIVE IN has no level there and a voice no
-count of the sequencer's instances. FIFO, USB-C, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
+count of the sequencer's instances. USB-C is "sidecar" with the computer's switch while the port has an audio device (the Library's, `../library/outside.h`), else "-". FIFO, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
 asked for, LIBRARY counts no duplicates or missing files, and its percentage is of files, not of bytes.
 
 A MULTISAMPLE's keyboard on VOICE shows no sounding keys either. HOME's tile of a voice that plays

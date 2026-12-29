@@ -19,6 +19,7 @@ LIBRARY, RECORDER = 14, 30
 NONE = CODEC.const["NONE14"]
 READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, SEDIT, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 21, 25
+SOUND, MAC_OFF, MAC_ON = 1, (87, 307), (254, 307)
 TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
           ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
 
@@ -406,3 +407,24 @@ def test_edit_on_a_wavetable_opens_its_file(b):
     assert "name=snare.wav" in b.said("sedit") and b.wants_page() == SEDIT
     b.said("sedit=close", ms=1000)
     assert b.wants_page() == MACH
+
+
+def test_the_computer_audio_switch(b):
+    """SETTINGS' Sound page: COMPUTER AUDIO (USB-C), which is the Library's (services/library/outside.h)"""
+    b.tell(LIBRARY, *b"SR", 1)
+    none = b.page(SOUND, 1500)
+    b.told(b"SR"), b.tap(*MAC_OFF)
+    assert not b.told(b"SR")                                    # no device: nothing to press
+    b.tell(LIBRARY, *b"SR", 2, ms=1500)
+    on = b.picture()
+    assert on != none and [m[2] & 1 for m in b.told(b"SR")] == [1]
+    off = b.tap(*MAC_OFF, ms=1500)
+    assert [m[2] & 1 for m in b.told(b"SR")] == [0] and off not in (on, none)
+    assert b.tap(*MAC_ON, ms=1500) == on and [m[2] & 1 for m in b.told(b"SR")] == [1]
+
+
+def test_status_says_what_is_on_usb_c(b):
+    b.tell(LIBRARY, *b"SR", 1)
+    none = b.page(STATUS, 2500)
+    b.tell(LIBRARY, *b"SR", 2, ms=2500)
+    assert b.picture() != none

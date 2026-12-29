@@ -109,7 +109,7 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 /* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then six a track out of its
    TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R), then the right of each group, then
    the send FX's user slots, then the recorder's, then two a track out of its INSERT, then the master's, then the box's channels into GRANULAR and LIVE IN,
-   twelve a track (samples.c), the sidechains' sources (inserts.c), and the voices' ways into the buses, six a track, with bus 3's way out (buses.c): last, so
+   twelve a track (samples.c), the sidechains' sources (inserts.c), and the voices' ways into the buses, six a track, with bus 3's way out (buses.c), then the Analog Four's and the computer's (outside.c): last, so
    that where the box has no route left it is one of these that is refused. */
 #define TRK_ROUTE_IN_L(t) (t)
 #define TRK_NOUTS 6
@@ -129,7 +129,10 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define BUS_ROUTE (INS_KEY_ROUTE + INS_NKEYS)
 #define BUS_TRACK_ROUTES 6
 #define BUS_ROUTE_OUT (BUS_ROUTE + BUS_TRACK_ROUTES * XR_TRACKS)
-#define SC_NROUTES (BUS_ROUTE_OUT + 2)
+#define EXT_ROUTE (BUS_ROUTE_OUT + 2)
+#define EXT_CHANNELS 12
+#define EXT_NROUTES (2 + 2 * EXT_CHANNELS)
+#define SC_NROUTES (EXT_ROUTE + EXT_NROUTES)
 
 /* Shed ranks (Q33, the highest shed first): inserts above the tracks, the tracks from the highest track down, then
    send FX, then the master. The voice groups and their TRACK OUTs take 16 + track, the send FX 8 and 9 and
@@ -159,6 +162,7 @@ static struct {
 #include "inserts.c"
 #include "master.c"
 #include "buses.c"
+#include "outside.c"
 #include "play.c"
 #include "play_pages.c"
 #include "samples.c"
@@ -255,7 +259,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
