@@ -221,11 +221,12 @@ build/host/run_service: ../tests/refs/run_service.c $(LOADER) $(OV)/stamp build/
 	  $(OV)/runtime/exb_names.c -lm
 
 # The Play service's runner (../tests/play/run_play.c), for this machine and for AArch64
-build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/rytm.h ../tests/play/views.h $(LOADER) $(OV)/stamp
+build/host/run_play build/aarch64/run_play: ../tests/play/run_play.c ../tests/play/keys.cpp common/box_keys.h ../tests/play/rytm.h ../tests/play/views.h $(LOADER) $(OV)/stamp
 	@mkdir -p $(dir $@) $(OV)/runtime
 	cd $(OV) && python3 tools/exb.py write
+	$(if $(findstring host,$@),$(HOST_CXX),$(AARCH64_CXX)) -O2 -std=c++17 -Icommon -I$(OV)/blob -c -o $@_keys.o ../tests/play/keys.cpp
 	$(if $(findstring host,$@),$(HOST_CC),$(AARCH64_CC) -static) -O2 -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I../upstream/pi/ui \
-	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $(LOADER) $(OV)/runtime/exb_names.c -lm
+	  -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -o $@ $< $@_keys.o $(LOADER) $(OV)/runtime/exb_names.c -lm
 
 # MODULATION's check (../tests/modulation/check.py): its EXB by the same loader, with the runtime's calls stood in for
 RUNMOD = -std=c11 -D_DEFAULT_SOURCE -I$(RT)/runtime -I$(OV)/blob -I$(RT)/platform -I$(RT)/platform/host -DPLAT_HOST_STEPPED -I../upstream/pi/ui

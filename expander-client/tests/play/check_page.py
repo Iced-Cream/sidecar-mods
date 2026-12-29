@@ -16,6 +16,7 @@ import argparse
 import base64
 import concurrent.futures
 import glob
+import hashlib
 import os
 import random
 import subprocess
@@ -25,6 +26,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WHAT = ["the page open", "the keys taken (trigs, YES, UP and DOWN, DATA)", "the trig LEDs", "the PAGE LEDs"]
+KEYS = "d33cf9bc30a61c3075426de5382d025e7f202c82a4de0284b94ed4230ce2b74e"    # the SHA-256 of `run_play --keys`
 
 
 def shots(cmd):
@@ -170,6 +172,10 @@ def main():
     a.add_argument("--show-all", action="store_true")
     o = a.parse_args()
     play = ([] if o.target == "host" else ["qemu-aarch64-static"]) + [f"{o.build}/{o.target}/run_play", f"{o.build}/{o.target}/play.exb"]
+    # The runner has its keys' codes from the services' own list, so a wrong one there would pass every case
+    if hashlib.sha256(subprocess.run(play[:-1] + ["--keys"], stdout=subprocess.PIPE, check=True).stdout).hexdigest() != KEYS:
+        sys.exit("FAIL keys: services/common/box_keys.h has another code for a key than upstream")
+    print("ok   keys")
     cases = o.cases or sorted(glob.glob(HERE + "/pages/*.case"))
     if o.fuzz:
         cases = []

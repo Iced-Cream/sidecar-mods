@@ -8,6 +8,7 @@
 //   --time F (the steps' times to stderr, times F: how much slower the Pi is; the service's own clock runs with it and
 //   sends are only counted), --over US (with --time: each step over that)
 //   --card DIR (the card is that folder; without it every card job fails)
+//   run_play --keys: the keys' names and upstream's codes, a line each (check_page.py)
 // CASE is described in README.md. LOG, a line an event, H the box frame the instance gets it at:
 //   H on V NOTE VEL @T.K   a TRIG to instance K of track T (V the voice the track plays on), H off V NOTE @T.K a RELEASE,
 //   H param V P VALUE @T.K a PARAM (0..127.99), H tell HEX a message to the mod, H log TEXT,
@@ -167,15 +168,13 @@ static int my_lock(int inst, int index, int value, int delay) {
   if (value == EXB_UNLOCK && !was) return 0;
   return my_send(inst, EXB_EV_PARAM, index, value == EXB_UNLOCK ? index < 16 ? box_param[t][index] : 0 : value, 0, 0, delay);
 }
-// The box's keys, the OS's codes with the names its profile gives them (expander-core box/ar2/profile.toml): the code on
-// the wire is the place in this list
-static const struct { const char* name; int code; } keys[] = {
-  {"T1", 0}, {"T2", 1}, {"T3", 2}, {"T4", 3}, {"T5", 4}, {"T6", 5}, {"T7", 6}, {"T8", 7}, {"T9", 8}, {"T10", 9}, {"T11", 10},
-  {"T12", 11}, {"T13", 12}, {"T14", 13}, {"T15", 14}, {"T16", 15}, {"FX", 0x10}, {"MUTE", 0x11}, {"TRIG", 0x30}, {"SRC", 0x31},
-  {"SMPL", 0x32}, {"FLTR", 0x33}, {"AMP", 0x34}, {"LFO", 0x35}, {"LEFT", 0x40}, {"RIGHT", 0x41}, {"UP", 0x42}, {"DOWN", 0x43},
-  {"YES", 0x44}, {"NO", 0x45}, {"RECORD", 0x50}, {"PLAY", 0x51}, {"STOP", 0x52}, {"PUSH A", 0x70}, {"PUSH B", 0x71},
-  {"PUSH C", 0x72}, {"PUSH D", 0x73}, {"PUSH E", 0x74}, {"PUSH F", 0x75}, {"PUSH G", 0x76}, {"PUSH H", 0x77}, {"PUSH LEVEL", 0x78},
-  {"FUNC", 0x80}, {"SONG", 0x81}, {"CHAIN", 0x82}, {"PAGE", 0x84}};
+// The box's keys, by the names its profile gives them (expander-core box/ar2/profile.toml): the code on the wire is the
+// place in this list. A case has upstream's codes, which the services' own list knows (keys.cpp)
+static const char* const keys[] = {
+  "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "FX", "MUTE", "TRIG",
+  "SRC", "SMPL", "FLTR", "AMP", "LFO", "LEFT", "RIGHT", "UP", "DOWN", "YES", "NO", "RECORD", "PLAY", "STOP", "PUSH A", "PUSH B",
+  "PUSH C", "PUSH D", "PUSH E", "PUSH F", "PUSH G", "PUSH H", "PUSH LEVEL", "FUNC", "SONG", "CHAIN", "PAGE"};
+int key_code(const char* name);
 #define KEYS (int)(sizeof keys / sizeof *keys)
 static int page_open, page_asked = -1, page_dirty;     // the box's page
 static uint8_t key_mask[16], canvas[64 * 16];
@@ -184,10 +183,10 @@ static struct { int track, param; char name[20]; } names[64];   // the services'
 static int nnames, sampler[TRACKS];
 static int wire_of(int code) {
   for (int k = 0; k < KEYS; ++k)
-    if (keys[k].code == code) return k;
-  return -1;
+    if (code != 0xFF && key_code(keys[k]) == code) return k;
+  return fprintf(stderr, "run_play: no key %x\n", (unsigned)code), exit(1), -1;
 }
-static int key_taken(int code) { return key_mask[wire_of(code) >> 3] >> (wire_of(code) & 7) & 1; }
+static int key_taken(const char* name) { return key_mask[wire_of(key_code(name)) >> 3] >> (wire_of(key_code(name)) & 7) & 1; }
 static int my_page(int open) { return page_asked = open, 0; }
 static int my_dirty(void) { return page_dirty = 1, 0; }
 static int my_keys(const uint8_t* m, int n, int encoders) {
@@ -245,8 +244,8 @@ static int my_profile(int tag, int index, void* buf, int cap) {
   if (tag == 0x07) {
     uint8_t b[24] = {(uint8_t)index};
     if (index < 0 || index >= KEYS) return -1;
-    int n = 1 + (int)strlen(keys[index].name);
-    memcpy(b + 1, keys[index].name, (size_t)n - 1);
+    int n = 1 + (int)strlen(keys[index]);
+    memcpy(b + 1, keys[index], (size_t)n - 1);
     return memcpy(buf, b, (size_t)(n < cap ? n : cap)), n;
   }
   if (tag != 0x0A || index || stamp_lead < 0 || cap < 4) return -1;
@@ -380,6 +379,10 @@ int main(int argc, char** argv) {
   int late_n = -1;
   uint32_t over = 0;
   unsigned late_us = 0;
+  if (argc == 2 && !strcmp(argv[1], "--keys")) {
+    for (int k = 0; k < KEYS; ++k) printf("%s %d\n", keys[k], key_code(keys[k]));
+    return 0;
+  }
   for (int i = 1; i < argc; ++i) {
     if (!strcmp(argv[i], "--block") && i + 1 < argc) block = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--slow") && i + 1 < argc) slow = (uint32_t)atoi(argv[++i]);
@@ -527,7 +530,7 @@ int main(int argc, char** argv) {
       } else if (!strncmp(s, "key ", 4) || !strncmp(s, "tap ", 4)) {
         q = 1, sscanf(s + 4, "%x %d", (unsigned*)&p, &q);
         for (; q >= 0; q = s[0] == 't' && q ? 0 : -1) {
-          if (p == 0x80) func = q;
+          if (p == key_code("FUNC")) func = q;
           uint8_t d[] = {0x31, 1, (uint8_t)(p >> 7), p & 127, (uint8_t)q};
           if (page_open) event(EXB_EV_KEY, (uint32_t)wire_of(p), (uint32_t)q);
           else msg(d, sizeof d);
@@ -537,7 +540,7 @@ int main(int argc, char** argv) {
         if (page_open) event(EXB_EV_ENCODER, (uint32_t)p, (uint32_t)q);
         else msg(d, sizeof d);
       } else if (!strncmp(s, "shot ", 5)) {
-        printf("%lld shot %s %d %d%d%d%d %s- %s- ", (long long)frame, s + 5, page_open, key_taken(0), key_taken(0x44), key_taken(0x42), key_taken(0x78), trig_leds, page_leds);
+        printf("%lld shot %s %d %d%d%d%d %s- %s- ", (long long)frame, s + 5, page_open, key_taken("T1"), key_taken("YES"), key_taken("UP"), key_taken("PUSH LEVEL"), trig_leds, page_leds);
         for (size_t k = 0; k < sizeof canvas; ++k) printf("%02x", canvas[k]);
         printf("\n");
       } else if (sscanf(s, "pattern %d %d", &p, &q) == 2) {
