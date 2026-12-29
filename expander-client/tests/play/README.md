@@ -21,6 +21,7 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
   millisecond, and the key mask while the page is closed.
+  The runner has the keys' codes from the services' own list (`keys.cpp`), so the check starts with that list's SHA-256.
   Each case runs once more with the 3x5 font sent as the Rytm's own, and must look the same; `font.case` has a made-up font
   whose characters have different widths.
 - `check_touch.py` has what the touchscreen's SEQ and SONG pages are given: each case in `touch/` presses what a finger would
