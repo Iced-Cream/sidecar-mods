@@ -6,18 +6,19 @@
 #                   services' host blobs with g++ 13. Needs expander-core 0.16.0 and an
 #                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout with xr_return_to (0.16.0), RUNTIME expander-runtime at the commit its
-# link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close, CORE_MACHINE_SHARE and core_drive_say).
+# EXPANDER_CORE is an expander-core checkout with xr_return_to (0.16.0) and box/tools/keys.py (main 3c16379 or later),
+# RUNTIME expander-runtime at the commit its link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close, CORE_MACHINE_SHARE and core_drive_say).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime
 ELEK ?= ../../../../elekloader/elekloader/sdk/include
 PY ?= python3
 CC ?= cc
+CXX ?= c++
 EC := $(abspath $(EXPANDER_CORE))
 CFLAGS ?= -std=c11 -O1 -g -Wall -Wextra -Wshadow -Werror -fsanitize=undefined,address -fno-sanitize-recover=undefined
 SRC := $(EC)/box/ar2/xb_ar2.c $(EC)/box/ar2/xr.c $(EC)/box/ar2/menu.c $(EC)/box/ar2/screen.c $(EC)/box/test/fakecore.c \
        sidecar_host.c $(EC)/link/xl.c $(EC)/link/wire/xw.c $(EC)/link/wire/xw_util.c
-INC := -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ihost
+INC := -I$(ELEK) -I$(EC)/link -I$(EC)/box -Ihost -Ibuild/keys
 RUN := ELEK=$(abspath $(ELEK)) XL_RUNTIME=$(abspath $(RUNTIME)) EXPANDER_CORE=$(EC) LD_PRELOAD=$(shell $(CC) -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0
 CROSS ?= m68k-linux-gnu-
 MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-distribute-patterns -Wa,-mcpu=54455 \
@@ -26,7 +27,12 @@ MODFLAGS := -mcpu=5475 -msoft-float -Os -fno-strict-aliasing -fno-tree-loop-dist
 .PHONY: all test live cross
 all: build/libxbsc.so
 
-build/libxbsc.so: $(SRC) ../sidecar.c ../users.c ../names.c ../browse.c ../sendfx.c ../trackout.c ../inserts.c ../master.c ../buses.c ../outside.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../params.c ../modulation.c ../display.c ../scene_lock.c ../status.c host/items.h $(EC)/box/ar2/sends.c
+# the box layer's key codes, which expander-core takes from a stock OS file: here the ones the mod knows
+build/keys/box_keys.h: make_keys.py $(EC)/box/ar2/profile.toml $(EC)/box/tools/keys.py ../play_pages.c ../../services/common/box_keys.h
+	mkdir -p build/keys
+	$(PY) make_keys.py $(EC) build/keys -- $(CXX) -I$(ELEK) -I$(RUNTIME)/blob
+
+build/libxbsc.so: build/keys/box_keys.h $(SRC) ../sidecar.c ../users.c ../names.c ../browse.c ../sendfx.c ../trackout.c ../inserts.c ../master.c ../buses.c ../outside.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../params.c ../modulation.c ../display.c ../scene_lock.c ../status.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 

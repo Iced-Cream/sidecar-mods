@@ -9,7 +9,6 @@ import json
 import os
 import shutil
 import sys
-import tomllib
 import zipfile
 from pathlib import Path
 
@@ -69,16 +68,14 @@ def zip_of(index):
 PAGE = zip_of(b"<!doctype html>")                # the mod's web page, a stored zip
 BOX_POOL = None                                 # the core's sample pool, in the live tests that use it
 BOX_RETURN = make_blob("render", ins=12, outs=6, cost=2, size=2800, salt=7)
-KEYS = {k["name"]: k["stock"] for k in tomllib.loads((CORE / "box/ar2/profile.toml").read_text())["key"]}
 SEND = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 PROFILE = make_profile(CODEC.spec, "RYTM TEST",
                        ins=((0, 0, 0, 0xFF, "MAIN L"), (0, 0, 0, 0xFF, "MAIN R"),
                             *[(0, 0, 0, 0xFF, n) for n in ("BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB", "INPUT L", "INPUT R")]),
                        outs=((0, 0, 0, "MAIN L"), (0, 0, 0, "MAIN R"), (0, 0, 0, "FX L"), (0, 0, 0, "FX R"),
                              *[(0, 0, 0, f"V{v} IN") for v in range(8)]))
-# the Rytm's keys by name: the OS's codes, in the order of the profile's
-KEYS = {k["name"]: k["stock"] for k in
-        tomllib.loads((Path(os.environ["EXPANDER_CORE"]) / "box" / "ar2" / "profile.toml").read_text())["key"]}
+# the Rytm's keys by name, in the order of the profile's: the codes the library has (make_keys.py)
+KEYS = json.loads((HERE / "build/keys/keys.json").read_text())
 Pi._on_page_top = Pi._on_page_input = Pi._on_note_route = lambda self, port, s, m: None   # not in the model runtime
 _n = [0]
 
