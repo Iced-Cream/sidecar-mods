@@ -15,7 +15,7 @@ sc_keymap_t keymap;
 bool begins(const char* s, const char* with) { return !strncmp(s, with, strlen(with)); }
 // Upstream's rows that name a page or a list the port does not have yet. As one comes, its row goes from here
 bool missing(const sc_combo_t& c) {
-  static const char* const kIds[] = {"srclist", "arp", "gen", "poly"};
+  static const char* const kIds[] = {"srclist", "gen"};
   static const char* const kKeys[] = {"LIST:", "FILE:"};
   for (const char* i : kIds)
     if (sc_streq(c.id, i)) return true;
@@ -35,7 +35,7 @@ const sc_keymap_t* port_keymap() { return &keymap; }
 
 namespace core {
 namespace ui {
-// (its row is not in the MENU: extra_for_box)
+// (Play opens it: the MENU asks for the page itself right after)
 void poly_page_open(int, bool) {}
 }  // namespace ui
 }  // namespace core

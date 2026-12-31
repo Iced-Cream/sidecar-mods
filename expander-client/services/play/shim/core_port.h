@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #define CORE_COLD
+#define CORE_RAM2
 #define CORE_STR(s) s
 extern "C" int vsniprintf(char* out, size_t cap, const char* fmt, va_list ap);
 extern "C" int sniprintf(char* out, size_t cap, const char* fmt, ...) __attribute__((format(printf, 3, 4)));

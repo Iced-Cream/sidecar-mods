@@ -6,6 +6,7 @@
 #include "box_keys.h"
 #include "exb.h"
 #include "page.h"
+#include "page_codes.h"
 #include "rytm_font.h"
 #include "ui/extra.h"
 #include "ui/remote.h"
@@ -13,13 +14,14 @@
 using namespace core;
 
 namespace {
+using box_keys::kDown;
 using box_keys::kFunc;
 using box_keys::kKeys;
 using box_keys::kNo;
 using box_keys::kRight;
 using box_keys::kUp;
 constexpr uint8_t kTrigLeds = 0x34;          // to the mod: the trig keys' LEDs
-constexpr int kCodeSong = 6;                 // a page by its key's code: UP + T6 (upstream's ui/page_keys.h)
+constexpr int kPolyOf = 0x20;                // 30 <20 + track>: POLY CONFIG, from the box's track menu (upstream's kPagePoly)
 
 box_keys::Table keys;
 bool open_ = false, all = false, func = false, up = false;
@@ -28,11 +30,17 @@ uint8_t lit[16];                             // the LEDs a page other than SEQ h
 bool lit_on = false;
 uint32_t ticks = 0;
 int selected = -1;                           // the track selected on the box, as it said last
+uint32_t moves = 0;                          // and how often that has changed
 int wanted = -1;                             // what the last key mask was made from
 
 // The keys the page takes now. YES, UP and DOWN are the box's own but while the page asks for them (seq.h); so are the
 // trig keys and DATA on a track that is no poly track. FUNC works on both sides. Another page names its trig keys, and
-// has the rest: of the encoders' pushes those it turns (all nine if it says none), and FUNC only if it is FILL
+// has the rest: of the encoders' pushes those it turns (all nine if it says none), FUNC only if it is FILL or POLY CONFIG, and
+// neither UP nor DOWN if it stands alone and does not ask for them
+bool takes(int code) {
+  if (code == kFunc) return over == &ui::kFillPage || over == &ui::kPolyPage;
+  return (code != kUp && code != kDown) || !over->off_ring || over->updown;
+}
 bool turns(int e) { return !over->encs || over->encs >> e & 1; }
 void mask() {
   if (over) {
@@ -41,7 +49,7 @@ void mask() {
     uint8_t m[kKeys / 8] = {};
     for (int k = 0; k < kKeys; ++k) {
       const int c = keys.code[k];
-      if (c != 0xFF && (c < 0x10 ? t >> c & 1 : c >= 0x70 && c <= 0x78 ? turns(c - 0x70) : c != kFunc || over == &ui::kFillPage)) m[k >> 3] |= (uint8_t)(1u << (k & 7));
+      if (c != 0xFF && (c < 0x10 ? t >> c & 1 : c >= 0x70 && c <= 0x78 ? turns(c - 0x70) : takes(c))) m[k >> 3] |= (uint8_t)(1u << (k & 7));
     }
     if (exb_keys(m, sizeof m, 1) == 0) wanted = t | 1 << 16;
     return;
@@ -67,8 +75,13 @@ void show(const ui::ExtraPage* x) {
   if (x != over) {
     if (func) func = false, seq::ui_key(kFunc, false, false);   // (its release may not come to the next page)
     leds_off(), over = x, wanted = -1, all = true;
+    if (x != &ui::kPolyPage) ui::poly_page_closed();
   }
   ui::remote_request(true);
+}
+void open_poly(int track, bool from_menu) {   // -1: the one selected on the box
+  show(&ui::kPolyPage);
+  ui::poly_page_open(track, from_menu);
 }
 // UP + RIGHT on an open page is FILL, as it is on the box's own screen (49 01 16). FILL's own closes it: it is told of UP,
 // which may have gone down before it opened
@@ -81,6 +94,14 @@ void leds() {
   uint8_t b[3 + 16] = {kTrigLeds, 1, 1};
   if (!over->leds_now || !over->leds_now(b + 3) || (lit_on && !memcmp(lit, b + 3, 16))) return;
   tell(b, sizeof b), memcpy(lit, b + 3, 16), lit_on = true;
+}
+
+bool picture(uint32_t ms) {                  // a new one is ready, of the page that shows
+  if (!over) return seq::picture(ms, all);
+  if (over == &ui::kFillPage) return page::fill_picture(ms, all);
+  if (over == &ui::kArpPage) return page::arp_picture(all);
+  if (over == &ui::kPolyPage) return page::poly_picture(all);
+  return page::song_picture(ms, all);
 }
 
 void key(int code, bool down) {
@@ -102,7 +123,10 @@ bool remote_open() { return open_; }
 bool remote_seq() { return open_ && !over; }
 void remote_show_seq() { show(nullptr); }
 void remote_show_page(const char*) { show(&kFillPage); }
-int remote_selected_track(uint32_t*) { return selected; }
+int remote_selected_track(uint32_t* gen) {
+  if (gen) *gen = moves;
+  return selected;
+}
 void remote_request(bool open) {
   if (open != open_) exb_page(open);
 }
@@ -118,7 +142,7 @@ bool event(const struct exb_event& e) {
   switch (e.type) {
     case EXB_EV_PAGE:
       if (e.b && !open_) open_ = all = true;
-      if (!e.b && open_) open_ = func = up = false, leds_off(), seq::page_closed();   // covered or closed: what is held is let go
+      if (!e.b && open_) open_ = func = up = false, leds_off(), seq::page_closed(), ui::poly_page_closed();   // covered or closed: what is held is let go
       return true;
     case EXB_EV_KEY:
       if (open_ && e.a < kKeys && keys.code[e.a] != 0xFF) key(keys.code[e.a], e.b != 0);
@@ -130,17 +154,21 @@ bool event(const struct exb_event& e) {
       return false;
   }
 }
-// Upstream's messages: 30 <10 + track> the SEQ page of a track, 49 01 <page> another page, 49 02 <track> the track
+// Upstream's messages: 30 <10 + track> the SEQ page of a track, 30 <20 + track> its POLY CONFIG, 49 01 <page> another page (ARP and
+// POLY CONFIG by numbers of the port's, common/page_codes.h), 49 02 <track> the track
 // selected on the box (one that says the same again changes nothing), and in seq mode with the page closed 31 <key, two bytes> <down> and 32 <encoder> <turn + 64> <FUNC held>
 bool from_mod(int op, const uint8_t* b, int n) {
   switch (op) {
     case 0x30:
       if (n >= 1 && b[0] >= 0x10 && b[0] < 0x10 + seq::kRytmTracks) seq::view_request(b[0] - 0x10), ui::remote_show_seq();
+      if (n >= 1 && b[0] >= kPolyOf && b[0] < kPolyOf + seq::kRytmTracks) open_poly(b[0] - kPolyOf, true);
       return true;
     case 0x49:
-      if (n >= 2 && b[0] == 1 && b[1] == kCodeSong) song::show(), show(&ui::kSongPage);
-      if (n >= 2 && b[0] == 1 && b[1] == ui::kPageFill) open_fill();
-      if (n >= 2 && b[0] == 2 && b[1] < seq::kRytmTracks && b[1] != selected) seq::selected_track(selected = b[1]);
+      if (n >= 2 && b[0] == 1 && b[1] == page_codes::kSong) song::show(), show(&ui::kSongPage);
+      if (n >= 2 && b[0] == 1 && b[1] == page_codes::kFill) open_fill();
+      if (n >= 2 && b[0] == 1 && b[1] == page_codes::kArp) show(&ui::kArpPage);
+      if (n >= 2 && b[0] == 1 && b[1] == page_codes::kPoly) open_poly(-1, false);
+      if (n >= 2 && b[0] == 2 && b[1] < seq::kRytmTracks && b[1] != selected) ++moves, seq::selected_track(selected = b[1]);
       return true;
     case 0x31:
       if (n < 3) return true;
@@ -165,7 +193,7 @@ void tick(uint32_t ms) {
   if (keys.reading()) keys.read(), wanted = -1;
   else mask();
   if (open_ && over) leds();
-  if (!open_ || !(!over ? seq::picture(ms, all) : over == &ui::kFillPage ? fill_picture(ms, all) : song_picture(ms, all))) return;
+  if (!open_ || !picture(ms)) return;
   all = false;
   publish();
   exb_page_dirty();

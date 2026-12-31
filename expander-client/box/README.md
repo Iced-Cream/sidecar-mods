@@ -29,7 +29,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The computer and the Analog Four | `outside.c` | A computer on the Expander's USB-C port both ways, and the Analog Four into MAIN FX: see "The computer and the Analog Four" |
 | Reports | expander-core | 0021's report sites: `xr_engine` sends TRIG with P1..P8 on a trig, PARAM when a word changes (16-block gap), TRIG with velocity 0 on a release |
 | Play (WP3.2a) | `play.c` | The sequencer service's side of the Rytm: see "Play" |
-| Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG and FILL: the shortcuts, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
+| Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG, FILL, ARP and POLY CONFIG: the shortcuts, the TRACK menu's row, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
@@ -134,7 +134,7 @@ tracks play as without it.
 
 ## Play's pages (`play_pages.c`)
 
-Play draws SEQ (with NOTE EDIT), SONG and FILL and says when its page opens and closes; expander-core's screen stack shows
+Play draws SEQ (with NOTE EDIT), SONG, FILL, ARP and POLY CONFIG and says when its page opens and closes; expander-core's screen stack shows
 it. The keys are 0.5.3's:
 
 | Keys | What |
@@ -142,6 +142,8 @@ it. The keys are 0.5.3's:
 | UP + TRIG | the selected track's SEQ page; again: out |
 | UP + T6 | SONG |
 | UP + RIGHT | FILL, on the Rytm's own screen or Play's page; again: out. In a stock menu, or with a trig held, they stay the Rytm's |
+| UP + FLTR | ARP, the selected track's arpeggiator. NO leaves |
+| FUNC + CHRO (the Rytm's TRACK menu), POLY CONFIG, YES | the selected track's POLY CONFIG. NO goes back to the Rytm's screen. On the FX track, or without the expander, a popup says why not |
 | GRID REC on a track Play sequences (SEQ mode) | the trig keys, PAGE and TRIG are Play's, page open or not. FUNC + PAGE stays SCALE |
 | ... with a step held | also SRC to LFO, FX, YES, NO, the knobs A to H and their pushes: the step's locks and preview |
 | ... a step or PAGE held, FUNC + RECORD, STOP, PLAY | copy, paste, clear those steps, or the page. With a step held, UP works as FUNC |
@@ -153,7 +155,11 @@ After Play answers, the mod has the Rytm's text routine draw the characters 0x20
 pixels, so the pages use the Rytm's own font. It also routes the Rytm's own MIDI to Play, from which SONG records the knobs
 and mutes.
 
+The row POLY CONFIG comes through core-ar2's `core_menu_rows` after the TRACK menu's four. Its label, popup and the menu's close are stock's
+own routines, at the addresses the comments in `play_pages.c` name. A mod loaded from the +Drive has room in that table too.
+
 **Differences from 0.5.3**
+- UP + FLTR opens ARP with a trig held outside SEQ mode, too.
 - When the link or Play goes, the page closes and does not come back by itself.
 - With shortcuts declared, the core shows its own EXPANDER CONNECTED for 3 s when a session opens, in place of 0.5.3's.
 - The TRK forms of the shortcuts are not there, nor the map of combinations UP alone brings up.

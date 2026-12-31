@@ -540,6 +540,20 @@ int sc_led(int led) {                                   /* the colour the mod sh
   sl_leds();
   return sc_leds[led];
 }
+/* the TRACK menu: core builds the mod's row, and YES on it. A popup's text, "closed" once the menu closed itself, or nothing */
+static const char *sc_menu_did;
+static void pp_popup(void *menu, const char *text) { if (menu) sc_menu_did = text; }
+static void sc_menu_close(void *menu) { if (menu) sc_menu_did = "closed"; }
+const char *sc_track_menu(void) {
+  extern int fc_settings_rows(void);
+  static void (*vt[33])(void *) = { [32] = sc_menu_close };
+  static void *menu[26] = { (void *)vt }, *row[1] = { menu };
+  static int at = -1;
+  if (at < 0) { at = fc_settings_rows(); if (pl_track_row(menu) || fc_settings_rows() != at + 1) return "no row"; }
+  sc_menu_did = "";
+  pp_poly_pick(row);
+  return sc_menu_did;
+}
 int sc_page_in(void) { return pl_page.in ? xb_page_on_top(&pl_page) ? 2 : 1 : 0; }
 
 /* --- midi.c: a block of voice v playing track t; words are the sound's 9..24 ------------------------------------------- */

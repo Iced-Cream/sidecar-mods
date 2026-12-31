@@ -29,9 +29,9 @@ const ExtraPage& extra_page(int i);
 bool extra_for_box(const char* title);
 extern const ExtraPage kMenuPage, kKeysPage, kSlotsPage;
 void menu_open();
-// Pages the MENU opens by a call of their own: FILL is PLAY's; the others are not in the port, and the MENU has no row of them
+// Pages the MENU opens by a call of their own: FILL and POLY CONFIG are PLAY's
 void fill_page_open(int track);
-void poly_page_open(int track, bool toggle);
+void poly_page_open(int track, bool from_menu);
 void midi_page_open();
 void sedit_page_open(int list, int code);
 

@@ -90,7 +90,7 @@ class Box:
         copy = tmp / f"libxbsc_{_n[0]}.so"            # the box keeps its state in statics: a library a test
         shutil.copy(HERE / "build" / "libxbsc.so", copy)
         self.lib = lib = ctypes.CDLL(str(copy))
-        lib.sc_name.restype = lib.sc_knob.restype = lib.sc_text.restype = ctypes.c_char_p
+        lib.sc_name.restype = lib.sc_track_menu.restype = lib.sc_knob.restype = lib.sc_text.restype = ctypes.c_char_p
         lib.sc_page_name.restype = lib.sc_knob_text.restype = lib.sc_face_label.restype = ctypes.c_char_p
         self.sim, self.link, self.sent = sim, link, []
         self._cb = SEND(lambda p, n: self._out(bytes(p[:n])))

@@ -17,7 +17,7 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   the card (`run_play`'s `--card`).
 - `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its
   file, and the FILL page beside the real Library, whose rows it names.
-- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT, the SONG page and the FILL page with upstream's,
+- `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT, the SONG, FILL, ARP and POLY CONFIG pages with upstream's,
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
   millisecond, and the key mask while the page is closed.
@@ -84,7 +84,8 @@ line a command, `FRAME COMMAND`:
 | `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
 | `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
 | `row LIST ROW NAME` | that row changes, and Library says so; `-` as NAME empties it |
-| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL), the track selected on the box |
+| `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL; 38 ARP, 39 POLY CONFIG), the track selected on the box |
+| `poly TRACK`, `hello` | its POLY CONFIG, as the TRACK menu opens it; the mod's hello, after which upstream's ARP page says no more that nothing is saved |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |
 | `shot NAME` | a picture of the page that shows, with its LEDs and keys |
 | `touch LINE`, `view seq NAME`, `view song NAME`, `view pat NAME` | a line from the touchscreen, and what its page has been given |
