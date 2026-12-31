@@ -49,6 +49,9 @@ sidecar-firmware checkout and shows the difference against what is committed.
   control steps. Same samples (compared with the unpatched code: `../tests/library/test_sedit.py`).
 - `patches/rec-names.patch` (`core/rec/`): whether AUDIO IN has the FX return is said with each call instead of kept in a global, which
   a service may not have, and the includes are relative. Same names.
+- `patches/nam-part.patch` (`third_party/nam/`): `nam_a2lite_process_part()` runs a whole tile and moves on by its first
+  frames only, so the Rytm's block of 14 does not go through the engine's frame-by-frame tail. Same samples
+  (`../tests/refs/nam_part.c`).
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
   (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, the auto-sampler's card shows once a service has one, Home leaves out figures the runtime does not have,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
