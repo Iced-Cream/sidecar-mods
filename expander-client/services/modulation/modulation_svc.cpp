@@ -55,6 +55,8 @@
 //   'P' 'O' code    a page on the box's screen (mod_pages.h); 63 01 ..  the Rytm's font (common/rytm_font.h)
 //   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
 //   'B' 'R'         from Library: an import wrote the kits' records, read them again
+//   60 01 text      a line of upstream's console: xy, scene, learn, ins=, mfx=, out=. The web page's console has them too (EXB_EV_WEB,
+//                   ../common/web.h): their answers go to the log
 //   'N' channel velocity tracks   a note of the Rytm's own tracks (which, a bit each, 2 bytes): the send FX's LFOs on TRIG and
 //                   the SIDECHAINs on PUMP that listen to one. The mod sends them while the last 'N' on it got from here has
 //                   on 1: something waits for them
@@ -70,6 +72,7 @@
 #include "../common/display_feed.h"
 #include "../common/learn_msg.h"
 #include "../common/requests.h"
+#include "../common/web.h"
 #include "chains.h"
 #include "effect_feed.h"
 #include "effects.h"
@@ -114,6 +117,8 @@ struct Group { int first, count; uint32_t steps; };
 
 constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
 
+const char kHello[] = R"({"name":"Modulation","topics":[],"commands":["xy","scene","learn","ins","mfx","out"],"paths":[],"sections":[]})";
+
 struct SceneLine;                               // a line's words (scene_line.h)
 
 struct Mod {
@@ -142,6 +147,10 @@ struct Mod {
   uint64_t anchor_frame, mark_frame;
   uint32_t mark;
 
+  static constexpr int kToPage = -1;            // whose line it is: the web page's
+  web::Page web;
+  bool refused;                                 // the last line did nothing, and its answer says why
+  char why[kLineMax + 1];                       // ... to the page
   dpy::Wants wants;                             // Display's, and its instance
   int display;
   dpy::Sender<sidecar_xy_view_t> feed;
@@ -172,7 +181,7 @@ struct Mod {
   static_assert(sizeof rec >= (size_t)chains::kFxMost, "the longest record is a kit's scenes");
 
   void init(uint32_t r) {
-    lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init();
+    lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init(), web.init(req::kModulation, kHello);
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
     morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
     ins_feed.reset(), ins_feed.only(0, sizeof(sidecar_insfx_view_t)), mfx_feed.reset(), mfx_feed.only(0, sizeof(sidecar_mfx_view_t));
@@ -686,30 +695,36 @@ struct Mod {
     const int k = (int)strlen(w);
     return n >= k && !memcmp(l, w, (size_t)k) && (n == k || l[k] == '=');
   }
-  static void say(int to, Text& o) { answer(to, o.b - 2, o.n + 2); }
+  void say(int to, Text& o) {
+    if (to != kToPage) return answer(to, o.b - 2, o.n + 2);
+    if (refused) memcpy(why, o.b, (size_t)o.n + 1);
+    web::log(o.b, o.n);
+  }
+  Text& no(Text& o) { return refused = true, o; }   // what is said in `o` is why the line did nothing
   void cannot(Text& o, const char* what, const char* l, int n, const char* use) {
-    o.s(what).s(": cannot \"");
+    no(o).s(what).s(": cannot \"");
     for (int i = 0; i < n && i < 60; ++i) o.c(l[i]);
     o.s("\" (").s(use).c(')');
   }
-  void line(int from, const char* l, int n, const exb_step* st) {
+  bool line(int from, const char* l, int n, const exb_step* st) {   // false: no line of this service's
+    refused = false;
     char m[2 + kLineMax + 1] = {dpy::kLine, 1};
     Text o(m + 2, kLineMax + 1);
     if (begins(l, n, "xy")) {
       const Pad::Said r = n == 2 ? Pad::kState : pad.command(l + 3, n - 3, sc, ms(st));
       moved(pad.moved), pad.moved = false;
-      if (r == Pad::kQuiet) return;
+      if (r == Pad::kQuiet) return true;
       if (r == Pad::kState) pad.state(o, xy_locked);
       else cannot(o, "xy", l, n, "xy=pos:X:Y | up | set:x|y:SLOT:TARGET:DEPTH | clear:x|y:SLOT | hold:0|1");
       say(from, o);
     } else if (begins(l, n, "scene")) {
       scene_line(from, l, n, ms(st), o, m);
     } else if (n > 4 && l[3] == '=') {
-      fx_line(from, l, n, o);
+      return fx_line(from, l, n, o);
     } else if (begins(l, n, "learn")) {
       if (n > 5 && !learn.command(l + 6, n - 6)) {
         cannot(o, "learn", l, n, "learn=fader|a|b|NAME[:DEPTH] | clear:N | off");
-        return say(from, o);
+        return say(from, o), true;
       }
       o.s("learn: ").d(learn.n).s(learn.n == 1 ? " route" : " routes");
       if (learn.waiting) o.s(", waiting for a CC");
@@ -722,10 +737,22 @@ struct Mod {
         o.s(i ? ", " : ": ").s(one);
       }
       say(from, o);
+    } else {
+      return false;
     }
+    return true;
+  }
+  // The web page's console (../../web/README.md, "The channel"): the answer goes to the log, a refusal back too
+  void page(const web::Msg& m, const exb_step* st) {
+    if (m.kind == web::kQuery) return (void)web.result(m, 404, "Modulation has no such path");
+    if (m.kind != web::kCommand) return;        // (no topics)
+    if (web.busy() && why[0]) return (void)web.result(m, 503, "busy, try again");   // (a refusal's words are still on their way)
+    why[0] = 0;
+    if (!line(kToPage, m.text, m.n, st)) return (void)web.result(m, 400, "not a command of Modulation's");
+    web.result(m, refused ? 409 : 200, why), web.pump();   // (at once: `why` is free again for the next one)
   }
 
-  void fx_line(int from, const char* l, int n, Text& o);
+  bool fx_line(int from, const char* l, int n, Text& o);
   void scene_line(int from, const char* l, int n, uint32_t now, Text& o, char* m);   // (scene_line.h; m: what o is in)
 
   // ---- the XY page
@@ -901,6 +928,10 @@ void Mod::step(const exb_step* st) {
     if (v.type == EXB_EV_DONE && captures::done(v.a, (int)v.b, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && meter(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
+    if (v.type == EXB_EV_WEB) {
+      if (web::Msg m; web.take(v, &m)) page(m, st);
+      continue;
+    }
     if (v.type == EXB_EV_TRIGGED) trigged(v.a);
     else if (v.type == EXB_EV_PROJECT) rytm.project(ms(st)), live(st, true);
     else if (v.type == EXB_EV_LIVE) save(), live(st, false);
@@ -937,6 +968,8 @@ void Mod::step(const exb_step* st) {
   if (!idle || sending || morph_sending || ins_making || ins_sending || mfx_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
   if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
+  web.pump();                                   // (before this step's wake: there is one)
+  if (web.busy() && wait > web::kAgainUs) wait = web::kAgainUs;
   if (wait != ~0u) exb_wake(wait);
 }
 

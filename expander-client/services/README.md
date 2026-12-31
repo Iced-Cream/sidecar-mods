@@ -848,6 +848,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+- **The web page's console** takes the same lines (`xy`, `scene`, `learn`, `ins=`, `mfx=`, `out=`). Their answers go to the runtime's log; a line
+  that does nothing is refused with its answer.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
   commands of its `scene.cpp`. An answer longer than a message goes on in the next.
 - **The touchscreen's INSERTS and MASTER pages** (feeds 5 and 6, `fx_view.h`): upstream's `insfx_pi.cpp` ten times a second while one is

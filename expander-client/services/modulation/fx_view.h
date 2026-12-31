@@ -177,7 +177,7 @@ bool Mod::slot_words(const SceneLine& x, int i, int c, int s, Text& o) {
     while (t < kAllTypes && !x.is(i + 1, type_name(t))) ++t;
     if (t == kAllTypes) return false;
     set_type(c, s, t);
-    if (control.type[c][s] != t) o.s("ins: ").s(type_name(t)).s(t == kAmp ? " is not for a bus" : c < kBus0 ? " is not for a voice" : ": no room for another send FX");
+    if (control.type[c][s] != t) no(o).s("ins: ").s(type_name(t)).s(t == kAmp ? " is not for a bus" : c < kBus0 ? " is not for a voice" : ": no room for another send FX");
     return true;
   }
   if (!x.dec(i + 1, 0, 127, &v)) return false;
@@ -226,21 +226,21 @@ bool Mod::out_line(const SceneLine& x, Text& o) {
   for (int t = 0; t < kTracks; ++t) there |= kTrackVoice[t] == c && fx.out[t] >= 0;
   const uint8_t m[5] = {'I', 'V', (uint8_t)c, (uint8_t)(w < 3 ? 0 : w - 2), (uint8_t)(w < 3 ? w : v)};
   o.s("out: ").s(core::ins::chain_name(c)).c(' ');
-  if (!there) return o.s("plays no machine of Sidecar's"), true;
-  if (!tell(m, sizeof m)) return o.s("NOT SET"), true;
+  if (!there) return no(o).s("plays no machine of Sidecar's"), true;
+  if (!tell(m, sizeof m)) return no(o).s("NOT SET"), true;
   o.s(kWord[w]);
   if (w >= 3) o.c(' ').d(v), fx_edited(tid(kOut, c, w - 3));
   return true;
 }
 
-void Mod::fx_line(int from, const char* l, int n, Text& o) {
+bool Mod::fx_line(int from, const char* l, int n, Text& o) {
   const SceneLine x(l + 4, n - 4);
   const bool ins = !memcmp(l, "ins", 3), mfx = !memcmp(l, "mfx", 3), out = !memcmp(l, "out", 3);
-  if (!ins && !mfx && !out) return;
-  if (x.n && (ins ? ins_line(x, o) : mfx ? mfx_line(x, o) : out_line(x, o))) return say(from, o);
+  if (!ins && !mfx && !out) return false;
+  if (x.n && (ins ? ins_line(x, o) : mfx ? mfx_line(x, o) : out_line(x, o))) return say(from, o), true;
   o = Text(o.b, o.cap);
   if (ins) cannot(o, "ins", l, n, "ins=C:A|B:type:T|p1..p4:V|mix:V|off | C:eq:hpf|lpf|low|high:V | Vn:send:B:V | B3:route:pre|post");
   else if (mfx) cannot(o, "mfx", l, n, "mfx=byp:0|1 | src:ret|mix | lev:V | N:type:T|p1..p4:V|mix:V|pair:0|1|off | eq:hpf|lpf|low|high:V");
   else cannot(o, "out", l, n, "out=Vn:trk|pre|post|lev:V|pan:V|wid:V");
-  say(from, o);
+  return say(from, o), true;
 }

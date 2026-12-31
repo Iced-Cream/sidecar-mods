@@ -294,6 +294,7 @@ static int my_list(const char* a, uint32_t from, struct exb_file* o, int max) { 
 static int my_read(const char* a, uint64_t from, void* o, int n) { return job_add(J_READ, a, 0, from, o, n); }
 static int my_write(const char* a, const void* d, int n) { return job_add(J_WRITE, a, 0, 0, (void*)(uintptr_t)d, n); }
 static int my_append(const char* a, const void* d, int n) { return n > 0 ? job_add(J_APPEND, a, 0, 0, (void*)(uintptr_t)d, n) : -1; }
+static int no_web(int client, const void* d, int n) { return (void)client, (void)d, (void)n, 0; }
 static int my_web_folder(const char* f, int up, int down) { return printf("%lld web %s %d %d\n", (long long)frame, f, up, down), 0; }
 static int by_name(const void* a, const void* b) { return strcmp(((const struct exb_file*)a)->name, ((const struct exb_file*)b)->name); }
 static int job_run(struct job* j, int* n) {
@@ -342,7 +343,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_param_info", (exb_fn)my_info}, {"exb_page", (exb_fn)my_page}, {"exb_page_dirty", (exb_fn)my_dirty}, {"exb_keys", (exb_fn)my_keys},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_job", (exb_fn)my_job}, {"exb_file_list", (exb_fn)my_list}, {"exb_file_read", (exb_fn)my_read},
-    {"exb_file_write", (exb_fn)my_write}, {"exb_file_append", (exb_fn)my_append}, {"exb_web_folder", (exb_fn)my_web_folder},
+    {"exb_file_write", (exb_fn)my_write}, {"exb_file_append", (exb_fn)my_append}, {"exb_web_folder", (exb_fn)my_web_folder}, {"exb_web", (exb_fn)no_web},
     {"exb_rec_item_get", (exb_fn)my_get}, {"exb_rec_item_put", (exb_fn)my_put}};
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
     if (exb_hash(own[i].n) == hash) return own[i].f;

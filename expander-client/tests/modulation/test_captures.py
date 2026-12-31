@@ -104,7 +104,7 @@ class World:
             return CODEC.kind.BLOB, n, (BUILT / path).read_bytes(), 1
         mod = Mod(3, items=[item("sine"), blob("MODULATION", "modulation.exb"), blob(label, f"{name}.exb")],
                   requests=[ModReq(0, [[NAME["sine"], 1, 1]]), ModReq(13, [], control="MODULATION"), ModReq(at, [[label, 1, 1]])], routes=routes)
-        self.w = running(mod, services=(1, 2, 4, 6, 10), card_dir=card)
+        self.w = running(mod, services=(1, 2, 4, 6, 8, 10), card_dir=card)
         self.mod = self.w.box.mods[0]
         self.m, self.x = self.mod.grants[13].control, self.mod.grants[at].handles(0)[0]
         assert self.m != NONE and self.x != NONE

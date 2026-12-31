@@ -103,6 +103,7 @@ From the mod:
 | `60` | text | an edit line of upstream's console (`seq=step:1:5:60:100`), answered with `60 01 <text>`; SONG's commands below |
 | `28` | `02 <track> <step, 127 none> <status>` | how a chord's write-back went, for the log: 0 written, 1 no step recorded in the last second, 2 its locks don't fit, 3 not recording, or no chord on that machine. Its second byte is 02 and not the version, as upstream's |
 | `60` from Display | text | what a finger did on the touchscreen: `seqed=`, `seq=` and `song=` lines. Its answers go to the runtime's log |
+| the web page's command | text | the same lines and `arp=`, from the page's console (`../../web/README.md`, "The channel"); the answers go to the log too |
 | `74` from Display | `dpy::Wants` | which views it wants, and the page that shows |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the
