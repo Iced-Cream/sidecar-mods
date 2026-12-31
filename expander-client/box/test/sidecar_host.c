@@ -397,6 +397,14 @@ static int sc_len = 16;
 void sc_length(int n) { sc_len = n; }
 int core_track_length(int t) { (void)t; return sc_len; }
 void *core_pattern_item(int p) { return (char *)core_current_pattern_item() + (p - sc_shown); }
+static int sc_keep_n, sc_keep[2];         /* core_ext_keep: how often, the last one's scope and item (pattern p, -1 the kit) */
+void core_ext_keep(unsigned scope, void *item) {
+  sc_keep_n++;
+  sc_keep[0] = (int)scope;
+  sc_keep[1] = item == core_current_kit_item() ? -1 : (int)((char *)item - (char *)core_pattern_item(0));
+}
+int sc_kept(int k) { return k < 0 ? sc_keep_n : sc_keep[k]; }
+int sc_dump(const uint8_t *d, int len) { return pl_dump_in(d, len, 0); }
 int core_midi_din_try_send(int len, const unsigned char *msg) {
   if (sc_din_n + len > (int)sizeof sc_din_b) return 0;
   memcpy(sc_din_b + sc_din_n, msg, (size_t)len);

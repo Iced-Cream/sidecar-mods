@@ -161,9 +161,34 @@ CORE_COLD void Replayer::switched(int to, uint32_t t_now, Port& p) {
 CORE_COLD void Replayer::stop() { running = false; }
 
 // ---- Restore
+// (the port: the Rytm's core gives what it takes new record numbers, so a kit reads back with others: 12 bits in each of
+// its sounds, 9 in the kit, at these bytes of the stored kit. Only those bits, and the checksum over them, may differ)
+namespace {
+constexpr int kKitDump = 3003, kKitSounds = 46, kSoundSize = 162, kSoundNumber = 0x70, kKitNumber = 0x7C6 + 0x50;
+int number_bits(int k) {   // of byte k of the kit
+  if (k == kKitNumber) return 0xFF;
+  if (k == kKitNumber + 1) return 0x80;
+  int s = k - kKitSounds;
+  if (s < 0 || s >= kTracks * kSoundSize) return 0;
+  s %= kSoundSize;
+  return s == kSoundNumber ? 0xFF : s == kSoundNumber + 1 ? 0xF0 : 0;
+}
+int number_bits_packed(int i) {   // of byte i of the payload, 7 bytes in 8: their top bits first
+  int k = i / 8 * 7, j = i % 8, m = 0;
+  if (j) return number_bits(k + j - 1) & 127;
+  for (; j < 7; ++j) m |= number_bits(k + j) >> 7 << (6 - j);
+  return m;
+}
+}  // namespace
 CORE_COLD bool same_dump(const Buf& a, const Buf& b) {
   if (a.n != b.n || a.n < 15) return false;
-  return !memcmp(a.p + 10, b.p + 10, a.n - 10);
+  if (a.p[6] != kReqKit - 0x10 || b.p[6] != a.p[6] || a.n != kKitDump) return !memcmp(a.p + 10, b.p + 10, a.n - 10);
+  int end = a.n - 5;
+  for (int i = 10; i < end; ++i) {
+    int d = a.p[i] ^ b.p[i];
+    if (d && d & ~number_bits_packed(i - 10)) return false;
+  }
+  return !memcmp(a.p + end + 2, b.p + end + 2, 3);   // (each dump's own checksum was right when it came)
 }
 
 namespace {

@@ -15,7 +15,7 @@
 #define SLOTS 0x2091
 static uint8_t pat[8][REC];
 static struct { int64_t at; int n; } answers[32];   // to give: pattern n, or -1 a DIRTY
-static int nanswers, rytm_quiet, rytm_refuse, rytm_deaf, rytm_garble, rytm_late = 10;
+static int nanswers, rytm_quiet, rytm_refuse, rytm_deaf, rytm_garble, rytm_late = 10, rytm_garblekit, rytm_at, rytm_bits;
 static void later(int ms, int n) {
   if (nanswers < 32) answers[nanswers].at = frame + ms * 48, answers[nanswers++].n = n;
 }
@@ -110,6 +110,24 @@ static int x_dump(int id, uint8_t* m) {
   m[n] = sum >> 7 & 127, m[n + 1] = sum & 127, m[n + 2] = (uint8_t)((n - 5) >> 7), m[n + 3] = (n - 5) & 127, m[n + 4] = 0xF7;
   return n + 5;
 }
+// core-ar2 in it: what it takes gets records of its own, whose numbers are in a stored kit: 12 bits a sound, 9 the kit's
+static int xgiven;
+static uint8_t* kit_bit(uint8_t* p, int b, int* mask) {      // bit b of the kit in its payload, 7 bytes in 8
+  int k = b / 8, j = b % 8;
+  *mask = j ? 1 << (7 - j) : 1 << (6 - k % 7);
+  return p + k / 7 * 8 + (j ? 1 + k % 7 : 0);
+}
+static void kit_number(uint8_t* p, int at, int w, int v) {
+  for (int i = 0; i < w; ++i) {
+    int m;
+    uint8_t* q = kit_bit(p, at * 8 + i, &m);
+    *q = (uint8_t)(v >> (w - 1 - i) & 1 ? *q | m : *q & ~m);
+  }
+}
+static void renumber(uint8_t* p, int given) {
+  for (int t = 0; t < 12; ++t) kit_number(p, 46 + 162 * t + 0x70, 12, given ? given * 409 + t * 37 : 0);
+  kit_number(p, 0x7C6 + 0x50, 9, given ? given * 41 : 0);
+}
 static uint32_t sum_of(const uint8_t* p, int n) {
   uint32_t h = 2166136261u;
   for (int i = 0; i < n; ++i) h = (h ^ p[i]) * 16777619u;
@@ -117,7 +135,9 @@ static uint32_t sum_of(const uint8_t* p, int n) {
 }
 static void x_state(void) {
   long long f = (long long)frame;
-  for (int p = 0; p < 8; ++p) printf("%lld is pattern%d %08x\n%lld is kit%d %08x\n", f, p, sum_of(xpat[p], XPAT), f, p, sum_of(xkit[p], XKIT));
+  uint8_t k[8][XKIT];                                // a kit's sum is without its records' numbers
+  for (int p = 0; p < 8; ++p) memcpy(k[p], xkit[p], XKIT), renumber(k[p], 0);
+  for (int p = 0; p < 8; ++p) printf("%lld is pattern%d %08x\n%lld is kit%d %08x\n", f, p, sum_of(xpat[p], XPAT), f, p, sum_of(k[p], XKIT));
   printf("%lld is settings %08x\n%lld is now %d\n%lld is mutes %x\n", f, sum_of(xset, XSET), f, xnow, f, xmutes);
 }
 static struct { char s[64]; } todo[32];              // commands the Rytm does itself, at the next pass
@@ -149,7 +169,11 @@ static int x_midi(const uint8_t* m, int n) {         // 1: it was for these
   uint8_t* p = xbuf(m[6], &len);
   if (!p) return 0;
   if (n != len + 15) return printf("%lld bad dump x%02x %d\n", (long long)frame, m[6], n), 1;
-  if (!rytm_deaf) memcpy(p, m + 10, (size_t)len);
+  if (!rytm_deaf) {
+    memcpy(p, m + 10, (size_t)len);
+    if (m[6] == 0x58) renumber(p, ++xgiven);
+  }
+  if (rytm_garblekit && m[6] == 0x58) p[rytm_at] ^= (uint8_t)rytm_bits, --rytm_garblekit;
   if (rytm_garble) p[100] ^= 1, --rytm_garble;
   return printf("%lld set %02x %08x\n", (long long)frame, m[6], sum_of(m + 10, len)), 1;
 }
@@ -201,6 +225,7 @@ static void rytm_command(const char* s) {             // a case's `rytm ...`, wi
   else if (!strcmp(w1, "refuse")) rytm_refuse = p;
   else if (!strcmp(w1, "deaf")) rytm_deaf = p;
   else if (!strcmp(w1, "garble")) rytm_garble = p;
+  else if (!strcmp(w1, "garblekit")) rytm_garblekit = p, sscanf(s + o, "%d %d", &rytm_at, &rytm_bits);
   else if (!strcmp(w1, "late")) rytm_late = p;
   else if (!strcmp(w1, "show")) show_pattern(p);
   else if (!strcmp(w1, "gives")) later(1, p);    // a dump nobody here asked for

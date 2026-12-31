@@ -200,7 +200,7 @@ void flush() {
   Engine& e = *E;
   while (e.out_at < e.out_n) {
     int n = e.out[e.out_at] << 8 | e.out[e.out_at + 1];
-    if (exb_box_midi(e.out + e.out_at + 2, n)) {
+    if (!stock_out(e.out + e.out_at + 2, n)) {
       if (!e.out_ms) e.out_ms = e.ms | 1;
       else if (e.ms - e.out_ms > kRefusedMs) {
         log("song: the box takes no MIDI: %d bytes dropped", e.out_n - e.out_at);

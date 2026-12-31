@@ -69,7 +69,8 @@ A TYPE the Pi can't play reads `!NAME`. BASE and WID are new on the box: 0.5.3 k
 **Where the values live.** The tracks' sends are expander-core's whole: page, values (the sound's index 0, as in 0.5.3), p-locks
 and sending (its docs/RYTM-LAYER.md). This mod only says that it has send FX (`xr_send_fx`). The effects' values are core-ar2 kit fields. TYPE, ROUT and
 P2..P4 travel with the kit everywhere. P5, BASE and WID did not fit a kit's 55 spare bits: they stay with the kit in its
-project, and read as their defaults (0, 0, 127) after a SysEx dump or a move to another project.
+project, and read as their defaults (0, 0, 127) after a SysEx dump or a move to another project. The dumps Play itself writes back (SONG's
+replay and undo, FILL) keep them (`pl_dump_in`).
 
 **P-locks**, as 0.5.3: P2..P5. TYPE, ROUT, BASE and WID take none.
 
@@ -375,7 +376,7 @@ list. E is DEC on 0.5.3 for DSP SAMPLE and SAMPLER and the width for GRANULAR, w
 
 **Where the values live.** Kit fields, one set for each of the eight voices (RS and CP share one, as do MT and HT, CH and OH,
 CY and CB), as in 0.5.3. They stay with the kit in its project, and read as their defaults (TRK, 100, C, 64) after a SysEx
-dump or a move to another project. They take no p-locks, as in 0.5.3. 0.5.3 kept them on the Pi's card and not in the Rytm's
+dump (not one Play writes back) or a move to another project. They take no p-locks, as in 0.5.3. 0.5.3 kept them on the Pi's card and not in the Rytm's
 kit, so a 0.5.3 project starts with the defaults.
 
 **The service.** One TRACK OUT (`trackout.exb`; ports and parameters in `services/README.md`) for each track on a Sidecar

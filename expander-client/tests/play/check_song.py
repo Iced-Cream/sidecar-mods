@@ -231,6 +231,42 @@ def replaying():
     return log
 
 
+def told_back(log):
+    """Each dump written to the Rytm, and the 64 01 05 straight before it: (its kind, whether that names it)."""
+    out, last = [], None
+    for w in log:
+        if w[1] == "tell":
+            last = w[2:]
+        elif w[1] in ("set", "write"):
+            kind = w[2] if w[1] == "set" else "54"
+            out.append((kind, bool(last and last[:4] == ["64", "01", "05", kind] and len(last) == 7)))
+            last = None
+    return out
+
+
+def numbers():
+    """core-ar2 gives a kit it takes other record numbers: that is no difference, everything next to them is."""
+    log = run("frames 1300000\n" + TAKE + REPLAY + "432000 play\n710000 edit song=undo\n")
+    b = told_back(log)
+    check("the mod is told of each kit and pattern straight before it is written back, in the replay and the undo",
+          [k for k, _ in b[:2]] == ["5a", "58"] and len(b) >= 7 and all(ok for k, ok in b if k != "5c"), b)
+    unpacked = {"a sound's number": (46 + 162 * 3 + 0x70, 0xFF, 0), "its last four bits": (46 + 162 * 3 + 0x71, 0xF0, 0), "the kit's number": (0x816, 0xFF, 0),
+                "its last bit": (0x817, 0x80, 0), "the bits after a sound's": (46 + 162 * 3 + 0x71, 0x0F, 1), "those after the kit's": (0x817, 0x7F, 1),
+                "the byte before a sound's": (46 + 0x6F, 0xFF, 1), "the byte before the kit's": (0x815, 0xFF, 1),
+                "the same place past the last sound": (46 + 162 * 12 + 0x70 - 0x40, 0xFF, 1), "the same place before the first": (46 + 0x70 - 162 + 60, 0xFF, 1)}
+    for what, (k, bits, differs) in unpacked.items():
+        for at, m in ((k // 7 * 8 + 1 + k % 7, bits & 127), (k // 7 * 8, (bits >> 7) << (6 - k % 7))):
+            for bit in (1 << i for i in range(7)):
+                if not m & bit:
+                    continue
+                # (the pattern, written first, takes no harm: the kit is the second dump written)
+                log = run("frames 420000\n" + TAKE + CHANGED + f"310000 edit song=replay\n312000 edit song=confirm\n310000 rytm garblekit 1 {at} {bit}\n")
+                bad = bool(said(log, "restore not verified: kit differs, pattern ok"))
+                if bad != bool(differs) or bool(said(log, "restored (kit and pattern verified)")) == bad:
+                    return check(f"{what} (byte {at}, bit {bit}): {'' if differs else 'not '}a difference", False, log[-6:])
+        check(f"{what}: {'a difference' if differs else 'no difference'}", True)
+
+
 def undoing():
     log = run("frames 1300000\n" + TAKE + REPLAY + "432000 play\n700000 rytm state 0\n710000 edit song=undo\n900000 rytm state 0\n")
     before, played, after = state(log, 0), state(log, 1), state(log, 2)
@@ -313,7 +349,7 @@ def main():
     opt = a.parse_args()
     with tempfile.TemporaryDirectory() as d:
         card = d + "/card"
-        for f in (recording, power_cut, card_trouble, replaying, undoing, refusing, reading):
+        for f in (recording, power_cut, card_trouble, replaying, numbers, undoing, refusing, reading):
             if not opt.parts or f.__name__ in opt.parts:
                 f()
     print(f"{failed} FAIL")

@@ -34,7 +34,8 @@ sidecar-firmware checkout and shows the difference against what is committed.
 - `patches/song.patch` (`core/song/`): a take, a text and a file's piece stand in memory the caller gives and do not grow;
   the recovery of a journal goes line by line; base64 and checksums are done in smaller pieces; a take keeps an index of
   its pattern changes and transport events, so a replay does not search 65536 events in one step. Same files, same replay
-  (compared with the unpatched code on 400 random takes).
+  (compared with the unpatched code on 400 random takes). A kit reads back as written whatever record numbers core-ar2 gave
+  it and its sounds (`same_dump`): 0.5.3 runs without that core.
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
 - `patches/menu-master.patch` (`core/ui/page_menu.cpp`): a row for MASTER, which 0.5.3 reaches by turning through its pages.

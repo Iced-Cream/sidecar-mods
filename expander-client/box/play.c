@@ -100,6 +100,7 @@ static struct {
   uint8_t way[39], way_due;             /* and the 2D 02 of a change under way */
   /* the pads (audio interrupt): the note a track holds + 1, and one whose end is still to be said */
   uint8_t held[12], owed[12];           /* hot.owe: some track's is */
+  uint8_t back[4];                      /* the MIDI task's: a dump of Play's comes next: its kind (0 none), number, checksum */
 } pl = { .inst = XW_NONE14, .pat = -1, .coming = -1, .seen_pat = -1 };
 
 /* what Play was last told: the length, then the bytes; length 0: say it */
@@ -775,6 +776,10 @@ static int pl_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
   case 0x62:
     if (n >= 9) pl_lock_in(b + 2);
     return 1;
+  case SC_SONG:                         /* 05 <kind> <number> <checksum, two bytes>: the dump that follows is Play's own */
+    if (n < 7 || b[2] != 5) return 0;
+    for (n = 0; n < 4; n++) pl.back[n] = b[3 + n];
+    return 1;
   case 0x4f:                            /* <status & 7F> <data> [<data>] */
     b[2] |= 0x80;
     if (n >= 4 && n <= 5) core_midi_din_try_send(n - 2, b + 2);
@@ -783,6 +788,26 @@ static int pl_msg_now(uint16_t inst, const uint8_t *packed, int len) {   /* the 
     return 0;
   }
 }
+/* ev_sysex_in (MIDI task): a kit or pattern of Play's own goes back where it was (SONG's replay and undo, FILL's write), so
+   what the mods keep with the kit, its sounds or the pattern there stays with it. Any other dump may be another project's:
+   core gives what that brings no records. */
+int32_t pl_dump_in(const unsigned char *d, int32_t len, int32_t iface);
+int32_t pl_dump_in(const unsigned char *d, int32_t len, int32_t iface) {
+  static const uint8_t head[6] = { 0xf0, 0, 0x20, 0x3c, 7, 0 };
+  uint8_t kind = pl.back[0];
+  void *item;
+  int k;
+  (void)iface;
+  if (!kind || len <= 15) return 0;
+  for (k = 0; k < 6; k++) if (d[k] != head[k]) return 0;
+  if (d[6] != kind || d[9] != pl.back[1] || d[len - 5] != pl.back[2] || d[len - 4] != pl.back[3]) return 0;
+  pl.back[0] = 0;
+  item = kind == 0x58 ? core_current_kit_item() : kind == 0x5a ? core_current_pattern_item()
+       : kind == 0x54 ? core_pattern_item(d[9] & 127) : 0;
+  if (item) core_ext_keep(kind == 0x58 ? STORE_KIT : STORE_PATTERN, item);
+  return 0;
+}
+
 /* A played chord into the step its last pad was recorded on (upstream 0026's pc_apply): <track> <root> <CHD> <INV> <SPR> <VOI>.
    The step's note becomes the root, and its locks of the sample words 21..24 the chord. Velocity, micro timing and length stay
    as stock recorded them. All four locks fit in the pattern's lock rows or nothing is written. Play is told how it went:
