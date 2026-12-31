@@ -92,6 +92,11 @@
    "fn": "pl_frame"
   },
   {
+   "event": "ev_sysex_in",
+   "fn": "pl_dump_in",
+   "order": 60
+  },
+  {
    "event": "ev_live_rec",
    "fn": "pl_live_rec"
   },

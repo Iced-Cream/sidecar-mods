@@ -307,6 +307,15 @@ int64_t stream_now() { return now_frame; }
 uint32_t now_us() { return (uint32_t)exb_now(); }
 uint32_t now_ms() { return (uint32_t)(step_us / 1000); }
 void tell(const uint8_t* m, int n) { exb_tell(m, n); }
+// A kit or pattern written back goes behind its number and checksum for the mod: the Rytm's core would take it for another
+// project's and drop what the mods keep with the kit, its sounds or the pattern it replaces
+bool stock_out(const uint8_t* m, int n) {
+  if (n > 15 && m[0] == 0xF0 && m[1] == 0 && (m[6] == 0x54 || m[6] == 0x58 || m[6] == 0x5A)) {
+    const uint8_t t[7] = {kSong, 1, kDumpBack, m[6], m[9], m[n - 5], m[n - 4]};
+    if (exb_tell(t, sizeof t) < 0) return false;
+  }
+  return exb_box_midi(m, n) == 0;
+}
 void to_rytm(const uint8_t* m, int n) {
   if (n < 1 || m[0] != 0xF0 || m[1] != 0x7D) return to_box(m, n);   // the box's own OS's (fill.cpp)
   if (n <= 5) return;

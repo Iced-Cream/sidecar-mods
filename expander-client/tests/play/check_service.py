@@ -451,6 +451,10 @@ def fills():
     a, b = pattern(log, 0), pattern(log)
     check("FILL: a track's trigs within its length get the values in order, with their banks, as the Rytm's own locks",
           b[0] == {"lock 2 11": ["1:3.16", "5:4.16", "9:5.16", "13:3.16"]}, b)
+    at = next(i for i, w in enumerate(log) if w[1] == "write")
+    before = [w[2:] for w in log[:at] if w[1] == "tell"][-1]
+    check("... the mod is told of it straight before, so the pattern keeps what is with it", before[:5] == ["64", "01", "05", "54", "00"] and
+          len(before) == 7, before)
     check("... every other byte of the pattern stays, and it is written once, by its number", a[1] == b[1] and writes(log) == ["0"], (a, b, writes(log)))
     check("... the mod hears that it runs, then what it did", [x[2] for x in ((b[1], b[2], bytes(b[4:]).decode()) for _, b in tells(log, "65"))] ==
           ["FILLING..", "FILLED 4: FN+NO UNDO"] and results(log) == [(1, 1, "FILLED 4: FN+NO UNDO")], tells(log, "65"))

@@ -17,6 +17,7 @@ namespace core {
 int64_t stream_next();                       // the first frame of the render instances' next block, as this step began
 int64_t stream_now();                        // the box's stream frame now
 void tell(const uint8_t* m, int n);          // bytes to the mod
+bool stock_out(const uint8_t* m, int n);     // a message for the Rytm's own OS; false: not taken, try again
 constexpr int kRequest0 = 0;                 // track r's render instances: part 0 of the mod's request r (Play's own is 12)
 constexpr int kAhead = 96;                   // frames the sequencer works ahead of that block: 2 ms, two late steps
 constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
@@ -24,7 +25,7 @@ constexpr int kNoItem = 0x3FFF;              // the box named no item (exb_live)
 // What Play adds to upstream's numbers on the way to the mod: <op> 01 ...
 enum : uint8_t { kEditLine = 0x60, kNameMe = 0x61, kRytmLock = 0x62, kSong = 0x64, kFillJob = 0x65, kTrackVoices = 0x66 };
 // The 64's kinds, both ways (README.md)
-enum : uint8_t { kSongProject = 1, kSongFx = 2, kSongFxOne = 3, kSongState = 4 };
+enum : uint8_t { kSongProject = 1, kSongFx = 2, kSongFxOne = 3, kSongState = 4, kDumpBack = 5 };
 
 // ---- voice.cpp
 namespace voice {

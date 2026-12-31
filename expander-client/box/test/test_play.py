@@ -56,6 +56,48 @@ def p(w):  # noqa: F811
     return w
 
 
+# --- Play's own dumps back into the Rytm (SONG's replay and undo, FILL) ------------------------------------------------
+
+STORE_KIT, STORE_PATTERN = 2, 5
+
+
+def dump(kind, number=0, n=40, fill=3):
+    body = bytes([fill]) * n
+    c = sum(body)
+    return bytes([0xF0, 0, 0x20, 0x3C, 7, 0, kind, 1, 1, number]) + body + bytes([c >> 7 & 127, c & 127, 0, n + 5, 0xF7])
+
+
+def back(w, d):
+    tell(w, 0x64, 1, 5, d[6], d[9], d[-5], d[-4])
+
+
+def take(w, d):
+    n = w.lib.sc_kept(-1)
+    assert w.lib.sc_dump(d, len(d)) == 0                          # stock takes it, whatever this says
+    return (w.lib.sc_kept(0), w.lib.sc_kept(1)) if w.lib.sc_kept(-1) > n else None
+
+
+def test_plays_own_dumps_keep_what_the_mods_have_there(p):
+    kit, now, third = dump(0x58), dump(0x5A), dump(0x54, 3)
+    assert take(p, kit) is None                                   # anyone's: core gives it no records
+    for d, kept in ((kit, (STORE_KIT, -1)), (now, (STORE_PATTERN, 0)), (third, (STORE_PATTERN, 3))):
+        back(p, d)
+        assert take(p, d) == kept
+        assert take(p, d) is None                                 # the next is somebody else's again
+
+
+def test_another_dump_in_between_is_not_plays(p):
+    kit = dump(0x58)
+    back(p, kit)
+    for other in (dump(0x58, fill=4), dump(0x5A), dump(0x58, 1), b"\xf0\x7e\x7f\x06\x01\xf7", kit[:12]):
+        assert take(p, other) is None
+    assert take(p, kit) == (STORE_KIT, -1)
+    back(p, kit)
+    back(p, dump(0x5A))                                           # said again, or the next one's: the last holds
+    assert take(p, kit) is None
+    assert take(p, dump(0x5A)) == (STORE_PATTERN, 0)
+
+
 # --- what Play is told -------------------------------------------------------------------------------------------------
 
 def test_play_is_asked_for_and_told_everything_once_it_answers(w):  # noqa: F811

@@ -115,6 +115,9 @@ many frames from now); `4F 01 <status & 7F> <data> [<data>]` (a channel message 
 `64 01 04 <state> <flags> <config problems> <show count> <takes> <text>` (SONG's state when it changes, at most every
 50 ms; flags: 1 an undo is offered, 2 the settings go too, 4 a take is there, 8 it was recovered, 16 the MIDI CONFIG was
 read).
+`64 01 05 <54, 58 or 5A> <number> <checksum, two bytes>` (straight before each kit or pattern dump that SONG or FILL writes to the
+Rytm: core-ar2 takes a received dump for another project's and gives it no records, so the mod has it keep those of the kit,
+its sounds or the pattern it replaces: inserts, LFOs, scenes, steps, TRACK OUT).
 A `4F` the runtime refuses is a loss: a second later the note-offs of the last minutes go again, as upstream's do.
 
 SONG's commands are `song=` and one of `arm`, `disarm`, `replay`, `confirm`, `cancel`, `stop`, `mark`, `undo`, `check`,

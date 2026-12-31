@@ -144,7 +144,7 @@ void ended() {
 void send() {
   // Never over what changed while it waited: the writer finds its write not taken then, and says so
   if (rytm_dump::switch_count() != out_switch || rytm_dump::dirty_count() != out_dirty || project_id() != out_project ||
-      now_ms() - out_ms > kSendMs || exb_box_midi(out, nout) == 0)
+      now_ms() - out_ms > kSendMs || stock_out(out, nout))
     out_ready = false, nout = 0;
 }
 }  // namespace
