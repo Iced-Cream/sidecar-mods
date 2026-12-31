@@ -131,6 +131,8 @@ void draw(const struct exb_canvas* c) {
   ms += 1000;
   if (front().which == kSong) draw_song(page, ms);
   else if (front().which == kFill) draw_fill(page, ms);
+  else if (front().which == kArp) draw_arp(page, ms);
+  else if (front().which == kPoly) draw_poly(page, ms);
   else ui::seq_draw(page, 0, 1, ms);
   rytm_font::show(page, *c);
 }

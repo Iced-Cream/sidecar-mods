@@ -1,0 +1,61 @@
+# The ARP page: every value turned to both ends, the footer, NO, another track selected, an analog and a MIDI machine's track
+machine 1 0x48
+machine 2 0x01
+machine 4 0x2a
+midi 9 6
+frames 1440000
+4800 hello                  # the mod keeps an arpeggiator with its sound
+9600 open 38                # no track selected on the box yet: BD's
++9600 shot no_track
++4800 select 2
++4800 shot opened
++24000 turn 0 1             # MODE
++4800 shot mode_1
++24000 turn 0 1
++24000 turn 0 1
++4800 shot mode_3
++24000 turn 0 -6
++4800 shot mode_back
++24000 turn 1 1             # SPD
++4800 shot spd
++24000 turn 1 -1
++24000 turn 1 -1
++24000 turn 1 -1
++4800 shot spd_low
++24000 turn 2 1             # RNG
++4800 shot rng
++24000 turn 3 1             # GATE
++4800 shot gate
++24000 turn 4 1             # SWNG
++4800 shot swng
++24000 turn 5 1             # nothing is on F
++4800 shot f
++4800 tap 40                # LEFT, RIGHT, DOWN, PAGE, YES do nothing
++4800 tap 41
++4800 tap 84
++4800 tap 44
++4800 shot keys
++4800 select 1              # another track: its own settings
++4800 shot track_1
++24000 turn 0 1
++4800 shot track_1_mode
++4800 select 2
++4800 shot track_2
++4800 select 4
++4800 shot track_4
++4800 select 9
++4800 shot midi
++4800 select 3              # an analog track
++4800 shot analog
++24000 turn 0 1
++4800 shot analog_turn
++4800 tap 45                # NO: out
++9600 open 38               # again: the value turned last is named no more
++4800 shot again
++4800 select 2
++4800 edit seq=track:2:on
++4800 edit seq=step:2:1:60:100
++4800 page 2
++9600 shot seq              # SEQ over it, and back
++4800 open 38
++9600 shot back

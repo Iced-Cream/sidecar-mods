@@ -67,14 +67,15 @@ def mask(w, *names):  # noqa: F811
 
 # --- the page and its shortcuts ------------------------------------------------------------------------------------------
 
-def test_up_with_trig_t6_and_right_ask_for_the_pages(q):
+def test_up_with_trig_t6_right_and_fltr_ask_for_the_pages(q):
     mark = len(q.box.sent)
     assert tap(q, "UP", "TRIG") == [STOCK, STACK]
     assert tap(q, "UP", "T6") == [STOCK, STACK]
     assert tap(q, "UP", "RIGHT") == [STOCK, MOD]
-    assert told(q, mark, SEQ) == [[0x13]] and told(q, mark, PAGE) == [[1, 6], [1, 16]]
+    assert tap(q, "UP", "FLTR") == [STOCK, STACK]
+    assert told(q, mark, SEQ) == [[0x13]] and told(q, mark, PAGE) == [[1, 6], [1, 16], [1, 38]]
     assert not keys(q, mark)
-    assert tap(q, "RIGHT") == tap(q, "T6") == tap(q, "TRIG") == [STOCK]
+    assert tap(q, "RIGHT") == tap(q, "T6") == tap(q, "TRIG") == tap(q, "FLTR") == [STOCK]
 
 
 def test_up_and_right_stay_the_rytms_in_a_menu_and_under_a_held_trig(q):
@@ -85,6 +86,38 @@ def test_up_and_right_stay_the_rytms_in_a_menu_and_under_a_held_trig(q):
     assert tap(q, "T3", "UP", "RIGHT") == [STOCK] * 3
     assert tap(q, "FUNC", "UP", "RIGHT") == [STOCK] * 3
     assert not told(q, mark, PAGE)
+
+
+def test_up_and_fltr_again_goes_to_arp_and_does_not_leave(q):
+    tap(q, "UP", "FLTR")
+    want(q)
+    mark = len(q.box.sent)
+    tap(q, "UP", "FLTR")
+    q.sim.run(100)
+    assert q.lib.sc_page_in() == ON_TOP and told(q, mark, PAGE) == [[1, 38]]
+
+
+def test_the_track_menus_row_asks_for_the_tracks_poly_config(q):
+    mark = len(q.box.sent)
+    assert q.lib.sc_track_menu() == b"closed"
+    q.sim.run(50)
+    assert told(q, mark, SEQ) == [[0x23]]
+    want(q)
+    q.lib.fc_select(5)
+    assert q.lib.sc_track_menu() == b"closed"                             # with a page of Play's open: it goes there
+    q.sim.run(50)
+    assert told(q, mark, SEQ) == [[0x23], [0x25]] and q.lib.sc_page_in() == ON_TOP
+
+
+def test_the_track_menus_row_says_why_not(q):
+    mark = len(q.box.sent)
+    q.lib.fc_select(12)
+    assert q.lib.sc_track_menu() == b"SOUND TRACKS ONLY"
+    q.lib.fc_select(3)
+    q.lib.fc_port(0)
+    q.sim.run(300)
+    assert q.lib.sc_track_menu() == b"NO SIDECAR"
+    assert not told(q, mark, SEQ)
 
 
 def test_play_opens_and_closes_its_page(q):

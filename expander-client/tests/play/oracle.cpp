@@ -194,7 +194,8 @@ void shot(const std::string& name) {
   rytm::SampleRamPool* const ram = psram;
   if (!psram) psram = (rytm::SampleRamPool*)fb;
   const char* title = ui::remote_page_title();
-  const ui::ExtraPage& page = title && !strcmp(title, "SONG") ? ui::kSongPage : title && !strcmp(title, "FILL") ? ui::kFillPage : ui::kSeqPage;
+  const auto is = [&](const char* t) { return title && !strcmp(title, t); };
+  const ui::ExtraPage& page = is("SONG") ? ui::kSongPage : is("FILL") ? ui::kFillPage : is("ARP") ? ui::kArpPage : is("POLY") ? ui::kPolyPage : ui::kSeqPage;
   page.draw(c, 0, 1, (uint32_t)now_ms());
   psram = ram;
   if (font.empty()) ui::preview(c, fb);
@@ -341,7 +342,14 @@ int main(int argc, char** argv) {
         knob[a - 1][b - 1] = x, sound(a - 1), sx(0x2A, {a - 1, b - 1, 1, x, 0});
       } else if (w == "open") {      // <page> by its keys' code (upstream's ui/page_keys.h)
         in >> a;
-        sx(0x49, {1, a});
+        if (a == 38) sx(0x30, {4, 1, 0});                             // ARP and POLY CONFIG: the port's numbers for the MENU's rows
+        else if (a == 39) ui::poly_page_open(-1, false), ui::remote_show_page("POLY");
+        else sx(0x49, {1, a});
+      } else if (w == "hello") {     // the mod's: it keeps the arpeggiators with the sounds
+        sx(0x35, {0, 0, 8});
+      } else if (w == "poly") {      // <track> its POLY CONFIG, from the box's track menu
+        in >> a;
+        sx(0x30, {0x1F + a, 1, 0});
       } else if (w == "row") {
         std::string r, name;
         in >> w >> r >> name, pool_row(w, r, name);

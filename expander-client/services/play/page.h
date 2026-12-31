@@ -3,10 +3,11 @@
 //
 // Upstream draws the page and changes the pattern in one thread. Here draw() runs beside step(), and is set aside at any
 // instruction, so it never looks at the sequencer: the step copies what the page shows into a Picture when that has
-// changed (seq.cpp picture(), song_page.cpp's and
-// fill_page.cpp's), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by one exchange
+// changed (seq.cpp picture(), and those of song_page.cpp,
+// fill_page.cpp, arp_page.cpp and poly_page.cpp), and draw() works on the newest whole one (page_draw.cpp). Three pictures, handed over by one exchange
 // each, so neither side ever waits.
 #pragma once
+#include "arp/arp.h"
 #include "inst_alloc.h"
 #include "play.h"
 #include "seq/filltargets.h"
@@ -29,7 +30,7 @@ struct Range {
   bool on;
   int lo, hi;
 };
-enum Which : uint8_t { kSeq, kSong, kFill };   // the page
+enum Which : uint8_t { kSeq, kSong, kFill, kArp, kPoly };   // the page
 struct FillPicture {                         // the FILL page
   int track, nd, cur;                        // its track, -1 none; how many targets that has, and the one shown
   filltargets::Def def;
@@ -42,9 +43,24 @@ struct FillPicture {                         // the FILL page
   char note[28];
   int slots, trigs;                          // ... its lock slots in use, the trigs a fill writes
 };
+struct ArpPicture {                          // the ARP page
+  int track, machine;                        // its track, and what that plays (remote_track_machine)
+  arp::Cfg cfg;
+  int touched;                               // the encoder whose value the bottom line names, -1 none
+};
+struct PolyPicture {                         // the POLY CONFIG page
+  int track, machine;
+  bool poly;                                 // Play sequences the track
+  seq::PolyCfg cfg;
+  int touched;
+  bool resolved;                             // what the config comes to on the machine
+  inst::Resolved notes;
+};
 struct Picture {
   Which which;
   FillPicture fill;
+  ArpPicture arp;
+  PolyPicture poly;
   song::Status song;                         // the SONG page: its state, and the MIDI CONFIG's how-to instead
   int song_question;
   // the SEQ page
@@ -73,6 +89,8 @@ const Picture& front();                      // draw()'s own, the newest
 void draw(const struct exb_canvas* c);
 void draw_song(ui::Canvas& c, uint32_t ms);  // song_draw.cpp
 void draw_fill(ui::Canvas& c, uint32_t ms);  // fill_draw.cpp
+void draw_arp(ui::Canvas& c, uint32_t ms);   // arp_draw.cpp
+void draw_poly(ui::Canvas& c, uint32_t ms);  // poly_draw.cpp
 
 // ---- page_svc.cpp
 void begin();
@@ -92,6 +110,10 @@ void open_fill();                            // on the track selected on the box
 void fill_reset();
 void fill_poll();                            // the pattern writer may have ended a job of the page's
 bool fill_picture(uint32_t ms, bool all);
+
+// ---- arp_page.cpp, poly_page.cpp
+bool arp_picture(bool all);
+bool poly_picture(bool all);
 }  // namespace page
 
 // ---- pool_rows.cpp: Library's POOL lists as FILL reads them (shim/lib/pools.h)

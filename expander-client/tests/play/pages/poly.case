@@ -1,0 +1,92 @@
+# The POLY CONFIG page: from the track menu and from the MENU, YES, every value, FUNC, whose track it is, what a machine cannot do
+machine 1 0x48
+machine 2 0x01
+machine 4 0x12              # 6-OP FM: a pool of its own
+machine 6 0x43
+midi 9 6
+frames 2400000
+4800 hello
+9600 select 2
++4800 poly 1                # the track menu's: BD, though SD is said to be selected
++9600 shot not_poly
++4800 turn 0 1              # nothing to turn yet
++4800 shot not_poly_turn
++4800 tap 44                # YES
++9600 shot made
++4800 tap 44
++4800 shot yes_again
++24000 turn 0 1             # VOICES
++4800 shot voices_1
++24000 turn 0 1
++24000 turn 0 1
++24000 turn 0 1
++4800 shot voices_4
++24000 turn 1 1             # ALLOCATION
++4800 shot alloc_1
++24000 turn 1 1
++4800 shot alloc_2
++24000 turn 2 1             # UNISON
++4800 shot unison
++24000 turn 3 5             # DETUNE
++4800 shot detune
++4800 key 80 1
++4800 turn 3 2
++4800 shot detune_func
++24000 turn 4 3             # SPREAD
++4800 shot spread_func
++4800 key 80 0
++24000 turn 4 -30
++4800 shot spread
++24000 turn 5 1             # GROUP
++4800 shot group
++24000 turn 6 1             # PAD OCT
++4800 shot oct_up
++24000 turn 6 -1
++24000 turn 6 -1
++4800 shot oct_down
++24000 turn 7 1             # CHORD REC
++4800 shot chord
++24000 turn 0 -1
++24000 turn 0 -1
++24000 turn 0 -1
++24000 turn 0 -1
++4800 shot auto
++4800 tap 40
++4800 tap 41
++4800 tap 84
++4800 shot keys
++4800 select 4              # a new selection wins over the menu's track
++4800 shot track_4
++4800 tap 44
++9600 shot track_4_made
++24000 turn 0 1
++4800 shot track_4_voices
++24000 turn 2 1             # VOICES only
++4800 shot track_4_unison
++4800 select 6
++4800 tap 44
++9600 shot track_6
++24000 turn 2 1
++4800 shot track_6_unison
++4800 select 9
++4800 shot midi
++4800 select 3
++4800 shot analog
++4800 tap 44
++4800 shot analog_yes
++4800 select 1
++4800 shot track_1
++4800 tap 45                # NO: out
++9600 open 39               # the MENU's: the selected track
++4800 shot menu
++24000 turn 0 1
++4800 shot menu_voices
++4800 open 38               # ARP over it, and back
++4800 shot arp
++4800 poly 2
++4800 shot track_2
++4800 edit seq=step:1:1:60:100
++4800 page 1
++9600 shot seq
++4800 poly 1
++9600 shot from_seq

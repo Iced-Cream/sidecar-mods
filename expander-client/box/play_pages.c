@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* box/play_pages.c - Play's pages on the Rytm: SEQ with NOTE EDIT, SONG and FILL (port plan WP3.2a), included by
+/* box/play_pages.c - Play's pages on the Rytm: SEQ with NOTE EDIT, SONG, FILL, ARP and POLY CONFIG (port plan WP3.2a, WP6.1), included by
  * sidecar.c after play.c.
  *
  * Replaces, for the expander, the key, encoder, LED and page half of upstream 0.5.3's sequencer link: sidecar-mods
- * a24720d mods/0026-remote-ui (30, 31, 32, 34, 2F, 49 and the held steps' 2D 0A). Which page shows is Play's to say
+ * a24720d mods/0026-remote-ui (30, 31, 32, 34, 2F, 49, the held steps' 2D 0A and the track
+ * menu's row). Which page shows is Play's to say
  * (services/play/page_svc.cpp), and expander-core's screen stack shows it (xb_screen.h): this file opens and closes
  * one page of the stack when Play asks, and sends Play
  *
- *   - the requests for a page: UP + TRIG the selected track's SEQ page (again: out), UP + T6 SONG, UP + RIGHT FILL;
+ *   - the requests for a page: UP + TRIG the selected track's SEQ page (again: out), UP + T6 SONG, UP + RIGHT FILL,
+ *     UP + FLTR ARP, and the row POLY CONFIG at the end of the Rytm's TRACK menu (FUNC + CHRO);
  *   - in SEQ mode, the keys and turns that are the steps' whether or not the page shows;
  *   - the copy, paste and clear of the held steps or of the page (FUNC, or UP with a step held, + RECORD, STOP, PLAY);
  *   - the Rytm's own font, once (services/common/rytm_font.h);
@@ -31,11 +33,14 @@
 #define PL_K_STOP 0x52
 #define PL_K_PUSH 0x70                  /* A..H */
 #define PL_K_PAGE 0x84
+#define PL_P_FLTR 24
 #define PL_P_TRIG 21                    /* the same keys in the profile's codes (expander-core box/ar2/profile.toml) */
 #define PL_P_T6 5
 #define PL_P_UP 29
 #define PL_CODE_SONG 6                  /* 49 01 */
 #define PL_CODE_FILL 16
+#define PL_CODE_ARP 38                  /* services/common/page_codes.h */
+#define PL_PAGE_POLY 0x20               /* 30, + the track */
 #define PL_FONT_FIRST 0x20
 #define PL_FONT_LAST 0x5f
 #define PL_FONT_COLS 7
@@ -130,7 +135,72 @@ static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
   if (pp_put(m, 3, PL_QN / 2)) pp.seq_view = 1;
 }
 #define PL_SHORTCUTS { PL_P_UP, PL_P_TRIG, XN_K_CALL, 0, pp_shortcut }, \
-                     { PL_P_UP, PL_P_T6, XN_K_CALL, PL_CODE_SONG, pp_shortcut }     /* sc_decl's */
+                     { PL_P_UP, PL_P_T6, XN_K_CALL, PL_CODE_SONG, pp_shortcut }, \
+                     { PL_P_UP, PL_P_FLTR, XN_K_CALL, PL_CODE_ARP, pp_shortcut }    /* sc_decl's */
+
+/* --- POLY CONFIG in the Rytm's TRACK menu -------------------------------------------------------------------------------
+ * core_menu_rows puts the row after the menu's four (mod.src.json). YES, as 0026's pm_pick: the menu closes and Play opens the
+ * page for the selected track, or a popup says why not and the menu stays. */
+extern void core_additem(void *menu, const void *row);
+extern void pp_poly_label(void);
+#ifdef SC_HOST
+void pp_poly_label(void) {}
+static void pp_popup(void *menu, const char *text);     /* the test's */
+#else
+/* a row's label: the std::string to build is at %a0, and %d0 returns it (as expander-core's box/ar2/menu.s) */
+__asm__(
+  "  .text\n"
+  "  .align 2\n"
+  "  .globl pp_poly_label\n"
+  "pp_poly_label:\n"
+  "  link %fp,#-4\n"
+  "  move.l %d2,-(%sp)\n"
+  "  move.l %a0,%d2\n"
+  "  pea -1(%fp)\n"
+  "  pea 1f\n"
+  "  move.l %d2,-(%sp)\n"
+  "  jsr 0x401bcff0\n"
+  "  lea 12(%sp),%sp\n"
+  "  move.l %d2,%d0\n"
+  "  move.l %d2,%a0\n"
+  "  move.l -8(%fp),%d2\n"
+  "  unlk %fp\n"
+  "  rts\n"
+  "1: .asciz \"POLY CONFIG\"\n"
+  "  .align 2\n");
+/* stock's message popup, which goes by itself, as expander-core's box/ar2/screen.c makes it: over a std::string, in a
+   shared_ptr, pushed on the view controller, the menu's own (+ 100) */
+static void pp_popup(void *menu, const char *text) {
+  uint32_t str, sp[2] = { 0, 0 };
+  char alloc;
+  void *win = (void *)((uint32_t (*)(uint32_t))0x40082a40u)(0xa0);
+  if (!win) return;
+  ((void (*)(void *, const char *, void *))0x401bcff0u)(&str, text, &alloc);
+  ((void (*)(void *, void *))0x40076754u)(win, &str);
+  ((void (*)(void *, void *))0x401832ecu)(sp, win);
+  ((int32_t (*)(void *, void *, int32_t))0x40079462u)(((void **)menu)[25], sp, 0);
+  if (sp[1]) ((void (*)(void *))0x40170bd8u)(&sp[1]);
+  ((void (*)(void *))0x401bb540u)(&str);
+}
+#endif
+static void pp_poly_pick(void **row) {
+  void *menu = row[0];
+  int t = core_current_track();
+  uint8_t m[3] = { 0x30, 1, (uint8_t)(PL_PAGE_POLY + t) };
+  if (t < 0 || t > 11) { pp_popup(menu, "SOUND TRACKS ONLY"); return; }
+  if (!hot.on || !pp_put(m, 3, PL_QN / 2)) { pp_popup(menu, "NO SIDECAR"); return; }
+  st_by_key();
+  pp.seq_view = 0;
+  (*(void (*const **)(void *))menu)[32](menu);          /* its own close, as SAVE TRACK's row does */
+}
+static int32_t pp_poly_none(void) { return 0; }
+void *pl_track_row(void *menu);
+void *pl_track_row(void *menu) {                        /* core_menu_rows': the row is added here */
+  static const void *const row[4] = { (const void *)pp_poly_label, (const void *)pp_poly_pick, (const void *)pp_poly_none,
+                                      (const void *)pp_poly_none };
+  core_additem(menu, row);
+  return 0;
+}
 
 /* --- keys and turns ------------------------------------------------------------------------------------------------------ */
 

@@ -3,7 +3,7 @@
 Port plan WP3.2a. One of the four control services Sidecar's control code splits into (decided 2026-12-21): Play,
 Modulation, Library and Display. Play has the poly sequencer, the arpeggiators, the allocation of a track's notes to
 instances, the chords and the pads, the MIDI machine, FILL, SONG, and the pages of the sequencer (with
-NOTE EDIT), of SONG and of FILL (WP6.1). It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
+NOTE EDIT), of SONG, of FILL, of the arpeggiator and of a track's poly config (WP6.1). It is one EXB (`play.exb`, a control blob with one instance), started by the mod.
 
 ```sh
 make -C .. EXPANDER_RUNTIME=<expander-runtime checkout> build/aarch64/play.exb
@@ -23,11 +23,12 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `fill.cpp` | FILL as the mod asks for it (`65`): what upstream's page does around the patch and the writer, a job, its result, the undo; and what feeds the writer, for the page's jobs too |
 | `../../upstream/core/song/`, `project_key.*` | SONG's take, its file, the recorder, the replay and the restore, with one patch (`../../upstream/UPSTREAM.md`) |
 | `song.cpp` | in place of `core/song/song.cpp`: the engine around them, with the runtime's clock, dumps and card |
-| `../../upstream/core/ui/` | upstream's SEQ page, NOTE EDIT and SONG page as they are drawn, the FILL page whole, its canvas, widgets and CC0 fonts; one patch |
+| `../../upstream/core/ui/` | upstream's SEQ page, NOTE EDIT and SONG page as they are drawn, the FILL, ARP and POLY CONFIG pages whole, its canvas, widgets and CC0 fonts; one patch |
 | `seq_page.h` | the page's half of upstream's `seq.cpp`: keys, encoders, questions, NOTE EDIT, undo, the LEDs. `seq.cpp` includes it at its end |
 | `page.h`, `page_draw.cpp` | the copy of what the page shows, and `draw()`, which runs upstream's page over that copy |
 | `song_page.cpp`, `song_draw.cpp` | the SONG page: its keys, LEDs and copy in the step, and its picture in `draw()` |
 | `fill_page.cpp`, `fill_draw.cpp` | the FILL page: upstream's page code in the step (keys, targets, jobs), and its picture in `draw()` |
+| `arp_page.cpp`, `arp_draw.cpp`, `poly_page.cpp`, `poly_draw.cpp` | the ARP and POLY CONFIG pages, the same way |
 | `pool_rows.cpp`, `fill_names.cpp` | the names FILL shows: the pool's rows, as Library sends them, and the built-in models and presets |
 | `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
 | `touch.cpp`, `song_lanes.h` | the touchscreen's SEQ, SONG and PAT pages: upstream's `seqed_pi.cpp`, `song_pi.cpp` and `rytmpat_pi.cpp`, what the two views hold, when they go and `seqed=`'s commands; and SONG's lanes, built in pieces |
@@ -134,7 +135,7 @@ With Library, which Play finds as request 14 of its own mod:
 | to it | `'B' 'S' <bits>` | the answer: 1 not all is saved yet, 2 a song take is being recorded |
 | from it | `'B' 'R'` | an import is over: Play reads the project's records and song takes again |
 
-## The pages: SEQ with NOTE EDIT, SONG, and FILL
+## The pages: SEQ with NOTE EDIT, SONG, FILL, ARP and POLY CONFIG
 
 Drawn through the runtime's SCREEN, 128 x 64 pixels of one bit. `draw()` runs beside the sequencer's step and can be set
 aside at any instruction, so it never looks at the pattern: the step copies what the page shows when that has changed,
@@ -143,8 +144,10 @@ and `draw()` works on the newest whole copy.
 | from the mod | bytes | what |
 |---|---|---|
 | `30` | `<10 + track>` | open that track's page |
+| `30` | `<20 + track>` | open that track's POLY CONFIG, as the Rytm's TRACK menu asks for it (upstream's). It follows the selection once that changes |
 | `49` | `01 06` | open the SONG page (upstream's code of its key, UP + T6), over the SEQ page too |
 | `49` | `01 16` | open the FILL page on the selected track (upstream's code of page 16, in its decimal digits). On an open page UP + RIGHT opens it, and closes it again, as upstream |
+| `49` | `01 26`, `01 27` | open ARP or POLY CONFIG on the selected track (the port's numbers, 38 and 39: `../common/page_codes.h`; upstream opens ARP with a `30 04`) |
 | `49` | `02 <track>` | the track selected on the box; the page follows a new one |
 | `31` | `<key, two bytes> <down>` | a key while the page is closed and SEQ mode is on: upstream's `31`. UP comes with the page open too, only for UP + RIGHT: the SEQ page leaves UP to the Rytm |
 | `32` | `<encoder> <turn + 64> <FUNC>` | a turn, likewise |
@@ -173,6 +176,9 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   - Opened before Library has sent the pool's rows, it sets its targets again once they are there.
   - The note under a job's result may go up to one picture earlier than upstream's: upstream counts its 2.5 seconds from
     the next picture, Play from the job's end.
+- **The ARP and POLY CONFIG pages** are upstream's code, unchanged. ARP is the selected track's MODE, SPD, RNG, GATE and SWNG, kept in
+  its sound by the mod (`45`). POLY CONFIG has the track's voices, allocation, unison, detune, spread, group, the pads' octave and chord
+  recording, kept in the pattern; YES makes a track a poly track. Both leave UP and DOWN to the Rytm; POLY CONFIG takes FUNC (steps of 8).
 - **The Rytm's own pattern** (PAT, and the locks on VOICE) is asked for only while one of the two pages shows, as often as upstream
   asks (`rytm_dump`): the Rytm is slow while it makes a dump, so an edit is read once it settles, and while it plays once in 4 s.
 - **The touchscreen's views** (SEQ, SONG and the play head) go to Display in pieces, 1000 bytes a step at most. A view is read

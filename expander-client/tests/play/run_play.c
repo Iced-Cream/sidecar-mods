@@ -524,6 +524,9 @@ int main(int argc, char** argv) {
       } else if (sscanf(s, "open %d", &p) == 1) {
         uint8_t d[] = {0x49, 1, 1, (uint8_t)p};
         msg(d, sizeof d);
+      } else if (sscanf(s, "poly %d", &p) == 1) {
+        uint8_t d[] = {0x30, 1, (uint8_t)(0x1F + p), 1, 0};
+        msg(d, sizeof d);
       } else if (sscanf(s, "select %d", &p) == 1) {
         uint8_t d[] = {0x49, 1, 2, (uint8_t)(p - 1)};
         msg(d, sizeof d);
