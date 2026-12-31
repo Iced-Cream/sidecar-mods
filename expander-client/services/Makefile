@@ -54,7 +54,10 @@ modulation_FLAGS := -Imodulation/shim -Ilibrary/shim -I../upstream/core -I../ups
   -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections
 modulation_CSRC := ../upstream/third_party/nam/embedded/namb/namb_reader.c
 modulation_AFLAGS := -mno-outline-atomics   # (pages.cpp's)
-plaits_SRC := plaits/plaits_svc.cpp $(PLAITS_ENG)
+# Plaits' virtual analog engine at -O3, as upstream's Pi build has it (HOT_O3): an object of its own
+PLAITS_HOT := $(ENG)/Plaits/plaits/dsp/engine/virtual_analog_engine.cc
+plaits_SRC := plaits/plaits_svc.cpp $(filter-out $(PLAITS_HOT),$(PLAITS_ENG))
+plaits_CSRC := $(PLAITS_HOT)
 juno_SRC := juno/juno_svc.cpp
 DAISY_ENG := $(ENG)/DaisySP/Filters/svf.cpp $(ENG)/DaisySP/Utility/dcblock.cpp
 daisy_SRC := daisy/daisy_svc.cpp $(DAISY_ENG)
@@ -100,25 +103,28 @@ md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 # The effects: upstream's DSP is header code (../upstream/core/fx), the glue in fx/. -DSVC_AMP=n: AMP with n captures
 # playing at once; -DSVC_SENDS: the send FX's TYPEs on the insert slots; SVC_NAME the blob's label
 FXINC := -Ifx -I../upstream/core -I$(NAM)
+# INSERT and MASTER at -O3, as upstream's Pi build has core/fx/insert.cpp and master.cpp (its HOT_O3). Without loop
+# unswitching: it copies the filters' loops, each copy rounds its last bits its own way, and it saves 1 to 3 %.
+HOT := -O3 -fno-unswitch-loops
 FX_GLUE := fx/amp_svc.cpp fx/sends.cpp
 insert_SRC := insert/insert_svc.cpp $(FX_GLUE)
-insert_FLAGS := $(FXINC) -DSVC_NAME='"INSERT"'
+insert_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"INSERT"'
 insertamp_SRC := $(insert_SRC)
-insertamp_FLAGS := $(FXINC) -DSVC_NAME='"INSERT AMP"' -DSVC_AMP=2
+insertamp_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"INSERT AMP"' -DSVC_AMP=2
 insertamp_CSRC := $(NAM)/nam_a2lite.c
 insertbus_SRC := $(insert_SRC)
-insertbus_FLAGS := $(FXINC) -DSVC_NAME='"INSERT BUS"' -DSVC_BUS -DSVC_SENDS
+insertbus_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"INSERT BUS"' -DSVC_BUS -DSVC_SENDS
 sendfx_SRC := sendfx/sendfx_svc.cpp $(FX_GLUE)
 sendfx_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX"' -DSVC_SENDFX
 sendfxins_SRC := $(sendfx_SRC)
 sendfxins_FLAGS := $(FXINC) -DSVC_NAME='"SEND FX INS"' -DSVC_SENDFX -DSVC_SENDS
 master_SRC := master/master_svc.cpp $(FX_GLUE)
-master_FLAGS := $(FXINC) -DSVC_NAME='"MASTER"'
+master_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"MASTER"'
 masteramp_SRC := $(master_SRC)
-masteramp_FLAGS := $(FXINC) -DSVC_NAME='"MASTER AMP"' -DSVC_AMP=2
+masteramp_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"MASTER AMP"' -DSVC_AMP=2
 masteramp_CSRC := $(NAM)/nam_a2lite.c
 masterfx_SRC := $(master_SRC)
-masterfx_FLAGS := $(FXINC) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
+masterfx_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"MASTER FX"' -DSVC_AMP=2 -DSVC_SENDS
 masterfx_CSRC := $(NAM)/nam_a2lite.c
 trackout_SRC := trackout/trackout_svc.cpp
 recorder_SRC := recorder/recorder_svc.cpp library/rec_engine.cpp play/libc.cpp
@@ -136,8 +142,8 @@ $(OV)/stamp: $(RT)/blob/exb.h $(RT)/tools/exbpack.py $(RT)/tools/exb.py common/a
 	touch $@
 
 define service
-$(1)_AOBJ := $$(patsubst $(NAM)/%.c,build/aarch64/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC)))
-$(1)_HOBJ := $$(patsubst $(NAM)/%.c,build/host/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC)))
+$(1)_AOBJ := $$(patsubst $(ENG)/%.cc,build/aarch64/obj/%.o,$$(patsubst $(NAM)/%.c,build/aarch64/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/aarch64/obj/%.o,$$($(1)_CSRC))))
+$(1)_HOBJ := $$(patsubst $(ENG)/%.cc,build/host/obj/%.o,$$(patsubst $(NAM)/%.c,build/host/obj/nam/%.o,$$(patsubst $(ENG)/%.c,build/host/obj/%.o,$$($(1)_CSRC))))
 build/aarch64/$(1).elf: $$($(1)_SRC) $$($(1)_AOBJ) $(COMMON_SRC) $(OV)/stamp $(wildcard common/*.h fx/*.h shim/*.h shim/*/*.h shim/*/*/*.h $(1)/*.h $(1)/shim/*.h $(1)/shim/*/*.h)
 	@mkdir -p build/aarch64
 	$(AARCH64_CXX) $(CXXFLAGS) $$($(1)_FLAGS) $$($(1)_AFLAGS) $(INC) $(LDFLAGS) -o $$@ $$($(1)_SRC) $(COMMON_SRC) $$($(1)_AOBJ)
@@ -155,9 +161,15 @@ build/gen/table_looks.h: library/table_looks_gen.cpp ../upstream/core/wavetable/
 build/aarch64/modulation.elf build/host/modulation.elf: $(wildcard library/pages.* library/shim/*/*.h ../upstream/core/ui/page_*.cpp ../upstream/pi/ui/*.h)   # (included)
 build/aarch64/play.elf build/host/play.elf: $(wildcard ../upstream/core/ui/page_*.cpp)   # (included)
 
+build/aarch64/obj/%.o: $(ENG)/%.cc $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(AARCH64_CXX) $(CXXFLAGS) -O3 $(INC) -c -o $@ $<
 build/aarch64/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
 	$(AARCH64_CC) $(CFLAGS) $(CINC) -c -o $@ $<
+build/host/obj/%.o: $(ENG)/%.cc $(OV)/stamp
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) $(CXXFLAGS) -O3 $(INC) -c -o $@ $<
 build/host/obj/%.o: $(ENG)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(CFLAGS) $(CINC) -c -o $@ $<
