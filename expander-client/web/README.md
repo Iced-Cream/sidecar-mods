@@ -81,6 +81,10 @@ From a service: `u8 from, u16 id, u8 kind`, then:
 | `d` | A piece of an answer: `u32` at, `u32` total, bytes |
 | `p` | A piece of a topic's news, JSON: `u8` length and the topic's name, then as `d`. The id numbers the push |
 
+A command's answer goes to the runtime's log, which the page shows beside its console; the `r` says only that it was taken, or
+why not. Play takes `seq`, `seqed`, `arp`, `midim` and `song`, Modulation `xy`, `scene`, `learn`, `ins`, `mfx` and `out`: the
+lines of upstream's console. Library's are in its hello (`../services/library/pool_page.h`).
+
 Pieces come in order; a push with a piece missing is dropped. The topic `status` needs no `s`: a service pushes its part of
 upstream's status when it changes and when a page opens, and the page puts the parts together. An answer has 4.5 s.
 

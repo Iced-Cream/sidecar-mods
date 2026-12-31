@@ -176,7 +176,6 @@ using rows::get14;
 using rows::kFromMod;
 using rows::put14;
 
-constexpr int kLogLine = 159;        // the runtime's log: the characters of a line
 constexpr int kNames = 240;          // a piece of a list's names, bytes
 constexpr uint32_t kSendUs = 2000;   // what the page has no room for yet: tried again
 
@@ -266,10 +265,7 @@ struct Library {
     if (!r) r = out.command(line, o);
     return r ? r : sedit_live::command(line, o);
   }
-  void log(txt::Out* o) {                    // cut in the middle: the page looks at both ends
-    if (o->n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + o->n - 56, 57);
-    exb_log(text);
-  }
+  void log(txt::Out* o) { web::log(text, o->n); }
   void touched(const uint8_t* d, uint32_t n) {   // a key on the touchscreen
     take(d, n);
     if (!touch::line(line, sizeof line)) return;

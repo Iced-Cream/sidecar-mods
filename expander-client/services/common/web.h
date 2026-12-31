@@ -10,7 +10,9 @@
 //
 // A page's subscription ends when it closes: EXB_WEB_CLOSE still comes to the service, which drops it there.
 // What is sent waits here while the runtime has no room and goes out in order. The text is not copied: it stays as it is
-// until pump() has sent it (busy()). No allocation, and of the C library memcpy and memset only.
+// until pump() has sent it (busy()). No allocation, and of the C library memcpy, memmove and memset only.
+// pump() may ask for a wake, and an instance has one: a service with wakes of its own asks for them after it, no later than
+// kAgainUs while busy().
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -18,6 +20,16 @@
 #include "exb.h"
 
 namespace web {
+
+constexpr int kLogLine = 159;            // the runtime's log: the characters of a line
+constexpr uint32_t kAgainUs = 2000;      // what the runtime has no room for yet: tried again
+
+// A console line's answer goes to the runtime's log, where upstream's page looks for it. A long one is cut in the middle, in
+// place: the page looks at both ends.
+inline void log(char* text, int n) {
+  if (n > kLogLine) memcpy(text + kLogLine - 59, "...", 3), memmove(text + kLogLine - 56, text + n - 56, 57);
+  exb_log(text);
+}
 
 enum Kind : char { kCommand = 'c', kQuery = 'q', kSubscribe = 's', kUnsubscribe = 'u' };
 
@@ -84,7 +96,7 @@ class Page {
       o.at += n;
       if (o.at >= o.n || o.kind == 'h' || o.kind == 'r') first_ = (first_ + 1) % kOut, --waiting_;   // (those two are one message)
     }
-    if (waiting_) exb_wake(2000);
+    if (waiting_) exb_wake(kAgainUs);
   }
 
  private:

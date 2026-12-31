@@ -193,7 +193,7 @@ class Lib(test_pages.Pages):
         self.asked = self.asked % 65535 + 1
         data = bytes([to, *self.asked.to_bytes(2, "little"), ord(kind)]) + text.encode()
         assert test_pages.send(self, self.token, self.secret, data, client=self.client).status == 200
-        got, mine = [], bytes([LIBRARY, *(b"\0\0" if not text else data[1:3])])
+        got, mine = [], bytes([to, *(b"\0\0" if not text else data[1:3])])
         for _ in range(wait // 10):                               # (the simulated control core passes every 10 ms)
             self.w.run(10)
             got += [m for m in self.heard() if m[:3] == mine]
@@ -213,19 +213,19 @@ class Lib(test_pages.Pages):
         assert got and int.from_bytes(got[0][8:12], "little") == len(text)
         return 200, json.loads(text)
 
-    def cmd(self, line):
+    def cmd(self, line, to=LIBRARY):
         """A command: (its code and words, what the runtime's log says of it)."""
         os.environ["PLAT_HOST_LOG"], err = "1", os.dup(2)         # the host build's log is its stderr
         with tempfile.TemporaryFile() as f:
             os.dup2(f.fileno(), 2)
             try:
-                got = self.to("c", line)
+                got = self.to("c", line, to=to)
             finally:
                 os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
             f.seek(0)
             log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
         assert len(got) == 1 and got[0][3:4] == b"r"
-        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U", "rec", "play", "samp", "asamp", "mac", "a4"))]
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U", "rec", "play", "samp", "asamp", "mac", "a4", "seq", "arp", "song", "midim", "xy", "scene", "learn", "ins", "mfx", "out"))]
 
     def bank(self, lst, bank):
         """The bank as the page gets it, its paths as they are on the card."""

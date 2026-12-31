@@ -71,11 +71,11 @@ void Mod::scene_line(int from, const char* l, int size, uint32_t now, Text& o, c
   } else if (x.is(0, "lock")) {
     if ((ok = x.n == 5 && x.dec(1, 1, kScenes, &a) && x.target(2, &t) && x.value(4, &b))) {
       if (!Scenes::target_ok(t)) {
-        o.s("scene: NOT A SCENE TARGET (");
+        no(o).s("scene: NOT A SCENE TARGET (");
         for (int i = 0; i < size && i < 60; ++i) o.c(l[i]);
         return o.c(')'), say(from, o);
       }
-      if (!core::scene::lock(a - 1, t, (uint16_t)b)) return o.s("scene: SCENE FULL (").d(kLocks).s(" locks)"), say(from, o);
+      if (!core::scene::lock(a - 1, t, (uint16_t)b)) return no(o).s("scene: SCENE FULL (").d(kLocks).s(" locks)"), say(from, o);
     }
   } else if (x.is(0, "unlock")) {
     ok = x.n == 4 && x.dec(1, 1, kScenes, &a) && x.target(2, &t) && core::scene::unlock(a - 1, t);
