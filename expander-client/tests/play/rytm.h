@@ -73,7 +73,7 @@ static void take_dump(const uint8_t* m) {
 }
 // ... and as far as SONG does: the working buffers (the 0x5A kind of dump, the payload as it is). Each pattern has its own
 // working pattern and the kit that names; a PC selects a pattern, while it plays at the next bar.
-enum { XKIT = 2988, XPAT = 14978, XSET = 1204, XGLOB = 92 };
+enum { XKIT = 2983, XPAT = 14973, XSET = 1204, XGLOB = 92 };
 static uint8_t xkit[8][XKIT], xpat[8][XPAT], xset[XSET], xglob[XGLOB];
 static int xnow, xnext = -1, xmutes, xanswers, playing, box_stop;
 static struct { int64_t at; int id; } xq[16];

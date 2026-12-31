@@ -341,7 +341,7 @@
 +// (the port: the Rytm's core gives what it takes new record numbers, so a kit reads back with others: 12 bits in each of
 +// its sounds, 9 in the kit, at these bytes of the stored kit. Only those bits, and the checksum over them, may differ)
 +namespace {
-+constexpr int kKitDump = 3003, kKitSounds = 46, kSoundSize = 162, kSoundNumber = 0x70, kKitNumber = 0x7C6 + 0x50;
++constexpr int kKitDump = 2998, kKitSounds = 46, kSoundSize = 162, kSoundNumber = 0x70, kKitNumber = 0x7C6 + 0x50;
 +int number_bits(int k) {   // of byte k of the kit
 +  if (k == kKitNumber) return 0xFF;
 +  if (k == kKitNumber + 1) return 0x80;

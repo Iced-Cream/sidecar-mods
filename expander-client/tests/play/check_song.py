@@ -85,11 +85,11 @@ def buffer(n, seed, first=None):
 
 
 def kit(seed):
-    return buffer(2988, seed)
+    return buffer(2983, seed)
 
 
 def pat(seed, links):
-    return buffer(14978, seed, links)
+    return buffer(14973, seed, links)
 
 
 def state(log, at=-1):
