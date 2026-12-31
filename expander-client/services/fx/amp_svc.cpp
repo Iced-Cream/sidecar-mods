@@ -19,10 +19,15 @@ void answer(int slot, int what) {
   const uint8_t d[3] = {kMsgPlay, (uint8_t)slot, (uint8_t)what};
   exb_send(EXB_CONTROL_OF(req::kModulation), EXB_EV_MSG, 0, 0, d, 3, 0);
 }
+// m frames of u into o, which holds a whole tile: the engine runs one 16-frame tile and moves on by m. Its loops for the
+// frames past a whole tile cost about as much a frame as a tile does, and the Rytm's block of 14 is never whole.
 void model(AmpInst& I, const float* u, float* o, int m) {
-  const float* in[1] = {u};
+  constexpr int kTile = NAM_A2LITE_MAX_BUFFER_SIZE;
+  float v[kTile] = {0};
+  memcpy(v, u, sizeof(float) * (size_t)m);
+  const float* in[1] = {v};
   float* out[1] = {o};
-  nam_a2lite_process(&I.e, in, out, m);
+  nam_a2lite_process_part(&I.e, in, out, kTile, m);
 }
 }  // namespace
 
@@ -167,7 +172,7 @@ void Amp::ready_all(uint32_t seed) {
 
 // one capture over u[m] (mono) into y: GAIN in front, the DC block, TONE and LEV after it
 void Amp::one(int k, const float* p, const float* u, float* y0, int m) {
-  float o[NAM_A2LITE_MAX_BUFFER_SIZE];
+  float o[NAM_A2LITE_MAX_BUFFER_SIZE];   // (model() writes all of it)
   Row& a = row[k];
   a.ran = true;
   if (a.next >= 0 && a.fade <= 0 && pool[a.next].warm >= AmpInst::kReady)

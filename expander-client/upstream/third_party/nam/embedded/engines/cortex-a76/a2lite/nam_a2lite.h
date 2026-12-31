@@ -120,6 +120,10 @@ void nam_a2lite_prewarm(nam_a2lite_t* inst);
 /* Process num_frames (<= NAM_A2LITE_MAX_BUFFER_SIZE) of audio */
 void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* const* output, int num_frames);
 
+/* The same, and the engine moves on by the first `keep` (<= num_frames) frames only: the rest, and their output, never
+   were. For a block that is no whole number of tiles: the tail's frame-by-frame path costs about a tile a frame. */
+void nam_a2lite_process_part(nam_a2lite_t* inst, const float* const* input, float* const* output, int num_frames, int keep);
+
 /* Pack a flat weight array (C++ set_weights_ order) into dst.
    Returns 0 on success, -1 on weight count mismatch (dst untouched). */
 int nam_a2lite_load_weights(nam_a2lite_weights_t* dst, const float* weights, int num_weights);

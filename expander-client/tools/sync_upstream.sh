@@ -12,7 +12,7 @@
 #   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
 #                      those include with services/display/lv_conf.h (asked of gcc -MM)
 #   upstream/teensy/libraries/RytmPlugins/src/   the user slots' map and resolver, the files listed in RMP below, unchanged
-#   upstream/third_party/nam/  the files listed in NAM_FILES below, unchanged
+#   upstream/third_party/nam/  the files listed in NAM_FILES below, then patches/nam-part.patch
 #   upstream/sdk/rmp/, upstream/plugins/   the plugin SDK and the plugins listed in PLUGINS below, unchanged (../plugins)
 #   upstream/third_party/mdkit/            mdkit's voices, for the mdkit plugin
 #   upstream/web-next/, upstream/web/lfo.js, upstream/VERSION   the web page and what it reads beside it, then the

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/fx/amp_svc.h - AMP (INSERT TYPE 9) in the effect services: replaces core/fx/amp.cpp of sidecar-firmware ace19d7.
-// The sound is upstream's to the bit: GAIN, TONE3000's A2-Lite engine (upstream/third_party/nam, unchanged), the capture's
+// The sound is upstream's to the bit: GAIN, TONE3000's A2-Lite engine (upstream/third_party/nam, with patches/nam-part.patch), the capture's
 // output for silence taken off, a 10 ms crossfade between captures, the DC block, TONE and LEV.
 //
 // What differs is where a capture comes from. Upstream's control core lists /NAM/, reads and parses a file and warms an

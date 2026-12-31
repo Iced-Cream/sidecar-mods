@@ -691,6 +691,8 @@ Ports and parameters are listed at the head of each source. The pieces that matt
   M2's). SRC only tells the stage whether trigs come: AINL, AINR and AINLR have none, so a level onset starts PUMP.
 - **AMP**: Modulation sends a capture's 1,871 weights and then says which slot plays them (`fx/amp_svc.h`). The
   capture is warmed up a block at a time and plays 0.13 s later, over upstream's 10 ms crossfade.
+  The engine always runs a whole 16-frame tile and moves on by the block's frames: its frames past a whole tile cost about
+  as much each as a tile does, and the Rytm's block is 14 (`../upstream/patches/nam-part.patch`; same samples).
 - **Send FX on PRE** stay in phase: SEND FX adds no delay and keeps the polarity, as 0.5.3.
 - **Latency**: 0, but MASTER's limiter delays POST by its 48 frames while the chain or SRC MIX is in (the header says 48).
   Upstream's master also waits 96 frames for another core; that is gone.

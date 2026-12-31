@@ -5550,7 +5550,7 @@ static inline unsigned long long nam_diag_now(void) { unsigned long long t; __as
 #else
   #define NAM_DIAG_T(i) do { } while (0)
 #endif
-void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* const* output, int num_frames) {
+void nam_a2lite_process_part(nam_a2lite_t* inst, const float* const* input, float* const* output, int num_frames, int keep) {
     nam_a2lite_state_t* const state = inst->state;
     const nam_a2lite_weights_t* const wt = inst->weights;
     const int nf = num_frames;
@@ -5635,30 +5635,30 @@ void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* co
         nam_la0_head(W + 1821, W + 1869, inst->la0_hbuf, (15 + NAM_A2LITE_MAX_BUFFER_SIZE), inst->la0_hout, nf);
         NAM_DIAG_T(3);
         for (int i = 0; i < 3; i++)
-            memmove(inst->la0_hbuf + i * (15 + NAM_A2LITE_MAX_BUFFER_SIZE), inst->la0_hbuf + i * (15 + NAM_A2LITE_MAX_BUFFER_SIZE) + nf, 15 * sizeof(float));
-        state->la0_l0_wp += nf; if (state->la0_l0_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l0_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l1_wp += nf; if (state->la0_l1_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l1_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l2_wp += nf; if (state->la0_l2_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l2_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l3_wp += nf; if (state->la0_l3_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l3_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l4_wp += nf; if (state->la0_l4_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l4_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l5_wp += nf; if (state->la0_l5_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l5_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l6_wp += nf; if (state->la0_l6_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l6_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l7_wp += nf; if (state->la0_l7_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l7_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l8_wp += nf; if (state->la0_l8_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l8_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l9_wp += nf; if (state->la0_l9_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l9_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l10_wp += nf; if (state->la0_l10_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l10_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l11_wp += nf; if (state->la0_l11_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l11_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l12_wp += nf; if (state->la0_l12_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l12_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l13_wp += nf; if (state->la0_l13_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l13_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l14_wp += nf; if (state->la0_l14_wp >= (14 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l14_wp -= (14 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l15_wp += nf; if (state->la0_l15_wp >= (182 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l15_wp -= (182 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l16_wp += nf; if (state->la0_l16_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l16_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l17_wp += nf; if (state->la0_l17_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l17_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l18_wp += nf; if (state->la0_l18_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l18_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l19_wp += nf; if (state->la0_l19_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l19_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l20_wp += nf; if (state->la0_l20_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l20_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l21_wp += nf; if (state->la0_l21_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l21_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
-        state->la0_l22_wp += nf; if (state->la0_l22_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l22_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
+            memmove(inst->la0_hbuf + i * (15 + NAM_A2LITE_MAX_BUFFER_SIZE), inst->la0_hbuf + i * (15 + NAM_A2LITE_MAX_BUFFER_SIZE) + keep, 15 * sizeof(float));
+        state->la0_l0_wp += keep; if (state->la0_l0_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l0_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l1_wp += keep; if (state->la0_l1_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l1_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l2_wp += keep; if (state->la0_l2_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l2_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l3_wp += keep; if (state->la0_l3_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l3_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l4_wp += keep; if (state->la0_l4_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l4_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l5_wp += keep; if (state->la0_l5_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l5_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l6_wp += keep; if (state->la0_l6_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l6_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l7_wp += keep; if (state->la0_l7_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l7_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l8_wp += keep; if (state->la0_l8_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l8_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l9_wp += keep; if (state->la0_l9_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l9_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l10_wp += keep; if (state->la0_l10_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l10_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l11_wp += keep; if (state->la0_l11_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l11_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l12_wp += keep; if (state->la0_l12_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l12_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l13_wp += keep; if (state->la0_l13_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l13_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l14_wp += keep; if (state->la0_l14_wp >= (14 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l14_wp -= (14 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l15_wp += keep; if (state->la0_l15_wp >= (182 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l15_wp -= (182 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l16_wp += keep; if (state->la0_l16_wp >= (5 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l16_wp -= (5 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l17_wp += keep; if (state->la0_l17_wp >= (15 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l17_wp -= (15 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l18_wp += keep; if (state->la0_l18_wp >= (35 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l18_wp -= (35 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l19_wp += keep; if (state->la0_l19_wp >= (85 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l19_wp -= (85 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l20_wp += keep; if (state->la0_l20_wp >= (205 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l20_wp -= (205 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l21_wp += keep; if (state->la0_l21_wp >= (505 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l21_wp -= (505 + NAM_A2LITE_MAX_BUFFER_SIZE);
+        state->la0_l22_wp += keep; if (state->la0_l22_wp >= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE)) state->la0_l22_wp -= (1195 + NAM_A2LITE_MAX_BUFFER_SIZE);
     }
 
     {
@@ -5823,4 +5823,8 @@ int nam_a2lite_load_weights(nam_a2lite_weights_t* dst, const float* weights, int
     nam_ld_copy(dst->la0_w + 1869, &w, 1);
     dst->head_scale = *w++;
     return 0;
+}
+
+void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* const* output, int num_frames) {
+    nam_a2lite_process_part(inst, input, output, num_frames, num_frames);
 }

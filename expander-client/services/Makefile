@@ -190,8 +190,8 @@ endef
 $(eval $(call display,aarch64,$(AARCH64_CC) -mno-outline-atomics,$(AARCH64_CXX) -mno-outline-atomics))
 $(eval $(call display,host,$(HOST_CC),$(HOST_CXX)))
 
-# NAM: the block upstream compiles it for (core/fx/amp.cpp), and its largest piece (ins::kChunk)
-NAMFLAGS := -DNAM_A2LITE_MAX_BUFFER_SIZE=16 -DNAM_A2LITE_BLOCK_HINT=12
+# NAM: its largest piece (ins::kChunk), and tiles of that size: fx/amp_svc.cpp always runs a whole one
+NAMFLAGS := -DNAM_A2LITE_MAX_BUFFER_SIZE=16 -DNAM_A2LITE_BLOCK_HINT=16
 build/aarch64/obj/nam/%.o: $(NAM)/%.c $(OV)/stamp
 	@mkdir -p $(dir $@)
 	$(AARCH64_CC) $(CFLAGS) $(NAMFLAGS) -c -o $@ $<
@@ -245,7 +245,10 @@ test-modulation: build/aarch64/modulation.exb build/aarch64/run_modulation build
 REFS ?= /mnt/project-files/wp1.1/seeded-refs
 FX_REFS ?= /mnt/project-files/sidecar-0.5.3-refs/renders
 FX_MORE ?= /mnt/project-files/wp4.1/refs
-test: all build/aarch64/run_service
+build/aarch64/nam_part: ../tests/refs/nam_part.c build/aarch64/obj/nam/nam_a2lite.o
+	$(AARCH64_CC) -static $(CFLAGS) $(NAMFLAGS) -I$(NAM) -o $@ $^ -lm
+test: all build/aarch64/run_service build/aarch64/nam_part
+	$(QEMU) build/aarch64/nam_part
 	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
 	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
