@@ -103,8 +103,9 @@ md_CSRC := $(ENG)/MDKit/mdk_builtin.c $(sort $(wildcard $(ENG)/MDKit/mdkit_*.c))
 # The effects: upstream's DSP is header code (../upstream/core/fx), the glue in fx/. -DSVC_AMP=n: AMP with n captures
 # playing at once; -DSVC_SENDS: the send FX's TYPEs on the insert slots; SVC_NAME the blob's label
 FXINC := -Ifx -I../upstream/core -I$(NAM)
-# INSERT and MASTER at -O3, as upstream's Pi build has core/fx/insert.cpp and master.cpp (its HOT_O3)
-HOT := -O3
+# INSERT and MASTER at -O3, as upstream's Pi build has core/fx/insert.cpp and master.cpp (its HOT_O3). Without loop
+# unswitching: it copies the filters' loops, each copy rounds its last bits its own way, and it saves 1 to 3 %.
+HOT := -O3 -fno-unswitch-loops
 FX_GLUE := fx/amp_svc.cpp fx/sends.cpp
 insert_SRC := insert/insert_svc.cpp $(FX_GLUE)
 insert_FLAGS := $(FXINC) $(HOT) -DSVC_NAME='"INSERT"'
