@@ -224,6 +224,8 @@ def test_a_sequenced_step_on_chop_plays_the_slice_of_its_note(w):
     w.sim.run(1000)
     assert w.said(0x2E)[-1][2:4] == [1 << SD, 0]
     w.tap("T1")
+    for k, v in enumerate(FOUR[CHOP]):                            # the sound has what its voice is given
+        w.lib.fc_word(SD, 9 + k, v << 8)
     w.lib.fc_voice(1, SD, 0, 0, 0, blk(*(v << 8 for v in FOUR[CHOP])), 60)
     w.sim.run(1500)                                               # the row is read
     at = len(w.pi.heard(0)[0])

@@ -14,7 +14,8 @@
 //     'R' '?'                  say how it is
 //     'R' 'M'                  say the box's peaks for two seconds from now: the REC page shows
 //     'R' 'X' tag, left, right, shift     for two seconds from now, the wave of these two inputs (the same one twice: that one, else
-//                              their mean) as 'R' 'W', a column the least and the most of 8 << shift frames. Another tag: from the start
+//                              their mean) as 'R' 'W', a column the least and the most of 8 << shift frames. Another tag: from the start.
+//                              Two at once: the touchscreen's has tags 0 to 127, the SCOPE page's on the box 128 to 255
 //     'R' 'T' seq, what, ..    the sampler's take: 0 drop it, 1 it ends now, 2 Arm below (said again: nothing new)
 //     'R' 'B' Preview          below: a file the browser plays, from LIBRARY's own pool (../library/file_preview.h)
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something

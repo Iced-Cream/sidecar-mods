@@ -41,3 +41,7 @@ $(B)/sedit_page_oracle: $(POOLS_TESTS)sedit_page_oracle.cpp $(CORE_OBJ) $(B)/lib
 # and the pictures over the Rytm's SRC page (test_src_page.py):  ... build/src_page_oracle
 $(B)/src_page_oracle: $(POOLS_TESTS)src_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and the SCOPE page's (test_scope_page.py), from its own file without the rest of the core:  ... build/scope_oracle
+$(B)/scope_oracle: $(POOLS_TESTS)scope_oracle.cpp ui/page_scope.cpp ui/canvas.cpp ui/widgets.cpp
+	@mkdir -p $(B)
+	$(CXX) -std=c++17 -O1 -w -DCORE_UI_TOOLS=1 -Dsniprintf=snprintf -I. -Ihost -o $@ $< ui/canvas.cpp ui/widgets.cpp

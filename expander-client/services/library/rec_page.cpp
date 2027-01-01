@@ -22,7 +22,6 @@ bool metered;
 uint64_t rec_error_at, play_error_at;        // when a refusal came, 0 none
 char rec_error[32], play_error[32];
 uint16_t peak[ui::kTapCh], touch_peak[ui::kTapCh];
-bool fx_in;                                  // AUDIO IN has the FX return
 
 void put(char* to, unsigned cap, const char* from) { sniprintf(to, cap, "%s", from); }
 // A take's name as the page can show it: its last 11 characters, where the number is. Upstream's page has the first 11,
@@ -87,7 +86,6 @@ void state(const recorder::Recorder& r) {
   put(i.take, sizeof i.take, tail(s.take));
   put(i.error, sizeof i.error, rec_error[0] ? rec_error : s.ready ? s.error : "THE RECORDER IS OFF");
   ui::remote_rec(i);
-  fx_in = s.fx;
 }
 void step(uint64_t now) {
   step_us = now;
@@ -150,7 +148,7 @@ void Meters::draw(Canvas& c, int y, int h, int slot0) const {
   }
   c.put_text(slot0, kRSmall, pos(0) + 7, y + h + 2, "MAIN", kAlignCentre);
   for (int v = 0; v < 8; ++v) c.put_text(slot0 + 1 + v, kRSmall, pos(2 + v) + 2, y + h + 2, kChName[v], kAlignCentre);
-  c.put_text(slot0 + 9, kRSmall, 118, y + h + 2, fx_in ? "FX" : "IN", kAlignCentre);
+  c.put_text(slot0 + 9, kRSmall, 118, y + h + 2, rec_->shown().fx ? "FX" : "IN", kAlignCentre);
 }
 }  // namespace ui
 }  // namespace core

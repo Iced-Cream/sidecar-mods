@@ -574,6 +574,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | --- | --- | --- |
 | SIDECAR, SYSTEM (`status_page.h`) | UP + YES or UP + T10, the Expander menu's SIDECAR row; LEFT and RIGHT | the port's, after `remote.cpp`'s StatusView, the same picture |
 | REC (`rec_page.h`) | UP + T7 | upstream's `page_rec.cpp`, unchanged |
+| SCOPE (`scope_page.h`) | UP + T9 | upstream's `page_scope.cpp`: its picture, window, AUTO gain and meters. RECORDER gathers the columns (`'R' 'X'`, `'R' 'W'`) only while the page shows, beside the touchscreen's own. 15 pictures a second at most, 5 while the Rytm plays, fewer if more than 900 tiles a second would change; a turn shows at once |
 | SAMPLE, AUTO (`samp_page.h`) | UP + T11, again for AUTO; LEFT and RIGHT, MENU | upstream's `page_samp.cpp` and `page_auto.cpp`, unchanged |
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |

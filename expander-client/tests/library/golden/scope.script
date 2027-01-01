@@ -1,0 +1,55 @@
+# SCOPE's pictures (scope_oracle.cpp draws them, test_scope_page.py plays them to the Library service)
+# click PERIOD AMP   one each PERIOD frames on the box's channel 0, which each input has at a gain of its own; 0: silence
+# turn KNOB COUNTS, wait MS, show NAME
+wait 600
+show silent
+click 512 -0.8
+wait 2500
+show main-43ms
+turn A 1
+wait 2500
+show bd-43ms
+turn B 1
+wait 2500
+show bd-85ms
+turn B -1
+turn B -1
+wait 2500
+show bd-21ms
+turn C 1
+wait 600
+show bd-x1
+turn C 1
+turn C 1
+turn C 1
+wait 600
+show bd-x8
+turn A 1
+turn A 1
+turn A 1
+wait 2500
+show bt-x8
+turn A 8
+turn A 8
+turn A 8
+turn A 8
+turn A 8
+turn A 8
+turn A 8
+wait 2500
+show in-r
+click 64 -0.8
+turn B 1
+turn B 1
+turn B 1
+wait 3000
+show in-r-171ms
+turn B 1
+turn B 1
+turn B 1
+turn C -1
+turn C -1
+turn C -1
+turn C -1
+wait 5000
+show in-r-1.4s
