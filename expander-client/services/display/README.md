@@ -33,13 +33,10 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 SAMPLE EDIT opens by itself while there is an edit, wherever it was opened, and goes when it is closed.
 
 **Not sent:** the looper's view, which says OFF: 0.5.3's own build leaves it out (`SIDECAR_LOOPER 0`).
-On the machine lists, GRANULAR has no outline and no grains, WAVETABLE's frame is the POS knob's and not the moving one, and
-MULTISAMPLE's keyboard does not show the keys that sound: the voices do not tell the Library these.
-On STATUS a voice has no load, and is never MUTED: the runtime keeps those figures to itself. LIVE IN has no level there and a voice no
-count of the sequencer's instances. USB-C is "sidecar" with the computer's switch while the port has an audio device (the Library's, `../library/outside.h`), else "-". FIFO, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
+On STATUS a voice has no count of the sequencer's instances. USB-C is "sidecar" with the computer's switch while the port has an audio device (the Library's, `../library/outside.h`), else "-". FIFO, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
 asked for, LIBRARY counts no duplicates or missing files, and its percentage is of files, not of bytes.
 
-A MULTISAMPLE's keyboard on VOICE shows no sounding keys either. HOME's tile of a voice that plays
+HOME's tile of a voice that plays
 the Rytm's own machine reads "-".
 
 The client mod (`box/display.c`) starts Display on an expander that has a display, turns its pages by UP + T1 to T10 and T12 to T14,
@@ -67,7 +64,9 @@ For this Display needs the runtime's WEB service, as Play, Library and Modulatio
   pages over all of it, to the nearest pixel; one between 800x480 and 1024x600 shows them in its middle.
 - **Views on change.** Upstream gives a page its view many times a second. Here it comes when it changed, and the last one
   is given again for 3 s after a finger or a page change, because some controls settle that way.
-- **Backlight.** The screen saver paints black. The runtime has no call for the backlight.
+- **Backlight.** The screen saver paints black and tells the runtime (`exb_panel_blank`, expander-runtime PR 150), which makes the
+  call to the firmware that 0.5.3 makes. Whether a panel's light goes out is the panel's, and needs `hdmi_blanking=1` in
+  `config.txt` on HDMI, as with 0.5.3. Not tried on a real display.
 - **No boot screen and no remote UI** (the Rytm as a terminal).
 - **A second mod with a display.** Each instance has its own pages; the one that asked last shows, and the other comes back
   where it was. LVGL's and the pages' globals exist once per loaded copy, so an instance that comes back starts from the

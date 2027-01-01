@@ -367,7 +367,7 @@ struct Wt {
   // LIBRARY's picture of it (look.h)
   struct {
     look::Asked a;
-    bool on;                // one is on its way: its frame is told, its columns go from `at` on
+    uint8_t st;             // one is on its way: 1 the page's columns, 2 the touchscreen's, from `at` on; 0 none
     uint8_t tag, at;
     int of;                 // the table, and POS, of the last one told
     float pos;
@@ -592,7 +592,7 @@ struct Wt {
     if (d[1] == 'N') forget(d[2]);
     else if (d[1] == 'T' && n >= 6) answer((d[2] | d[3] << 8) & (kCodes - 1), RowIs{d[4], d[5]});
   }
-  bool sounding() const { return live || to_tell() || pic.a.busy() || pic.on; }
+  bool sounding() const { return live || to_tell() || pic.a.busy() || pic.st; }
   void picture();                         // a message of it a chunk
 
   void render_add(float* out, int nfr);   // wavetable.cpp's render_add, for this voice
@@ -627,8 +627,11 @@ void Wt::picture() {
   uint32_t nf;
   const float* d = table(sel, &nf);
   const float pos = clamp01(live ? pos_s : k.pos);   // (upstream's glides to the knob with no note, too)
-  if (pic.on && (pic.of != sel || pic.frames != nf)) pic.on = false, pic.a.now = true;   // another table meanwhile
-  if (!pic.on) {
+  if (pic.st && (pic.of != sel || pic.frames != nf)) pic.st = 0, pic.a.now = true;   // another table meanwhile
+  const auto from = [&](uint8_t st) {        // the first of its columns, from `st` on, that somebody wants
+    return st <= 1 && pic.a.page() ? 1 : st <= 2 && pic.a.touch() && sel < kBuiltins ? 2 : 0;
+  };
+  if (!pic.st) {
     if (!pic.a.due()) return;
     if (!pic.a.now && pic.of == sel && pic.pos == pos && pic.frames == nf) return (void)(pic.a.stale = false);
     uint8_t m[12] = {'V', 'F', ++pic.tag};
@@ -636,21 +639,24 @@ void Wt::picture() {
     memcpy(m + 4, &f, 2), memcpy(m + 6, &t, 2), memcpy(m + 8, &pos, 4);
     if (!look::say(m, sizeof m)) return;
     pic.a.told(100);
-    pic.of = sel, pic.pos = pos, pic.frames = nf, pic.at = 0, pic.on = d != nullptr;
+    pic.of = sel, pic.pos = pos, pic.frames = nf, pic.at = 0, pic.st = (uint8_t)(d ? from(1) : 0);
     return;
   }
   const float *A, *B;   // upstream's viz_frame: level 0, between the two frames at POS
   float ft;
   frames_at(d, nf, pic.pos, level_off(0), &A, &B, &ft);
-  uint8_t m[4 + 2 * look::kWtPiece] = {'V', 'C', pic.tag, pic.at};
+  const int cols = pic.st == 1 ? look::kWtCols : look::kWtTouch;
+  uint8_t m[4 + 2 * look::kWtPiece] = {'V', (uint8_t)(pic.st == 1 ? 'C' : 'D'), pic.tag, pic.at};
   int n = 0;
-  for (; n < look::kWtPiece && pic.at + n < look::kWtCols; ++n) {
-    const int i = (pic.at + n) * kFrame / look::kWtCols;
+  for (; n < look::kWtPiece && pic.at + n < cols; ++n) {
+    const int i = (pic.at + n) * kFrame / cols;
     const float y = (A[i] + (B[i] - A[i]) * ft) / look::kWtScale;
     const int16_t q = (int16_t)(y > 32767.0f ? 32767 : y < -32767.0f ? -32767 : y + (y < 0 ? -0.5f : 0.5f));
     memcpy(m + 4 + 2 * n, &q, 2);
   }
-  if (look::say(m, 4 + 2 * n)) pic.at = (uint8_t)(pic.at + n), pic.on = pic.at < look::kWtCols;
+  if (!look::say(m, 4 + 2 * n)) return;
+  pic.at = (uint8_t)(pic.at + n);
+  if (pic.at >= cols) pic.at = 0, pic.st = (uint8_t)from((uint8_t)(pic.st + 1));
 }
 
 void Wt::render_add(float* out, int nfr) {

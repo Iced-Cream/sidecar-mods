@@ -4,7 +4,10 @@
 
 #include <string.h>
 
+#include "chop_page.h"
 #include "machines.h"
+#include "touch.h"
+#include "../common/look.h"
 #include "../common/send_names.h"
 #include "slots_page.h"
 #include "ui/widgets.h"
@@ -37,6 +40,13 @@ bool sounds(const struct exb_board& b) {     // it runs: a figure comes once a s
   if (b.blocks != blocks_) blocks_ = b.blocks, moved_ = now;
   return moved_ && now - moved_ < 2500000;
 }
+
+// What each of upstream's voices takes: its tracks' machines and their insert chains (upstream's render of a voice has both), in
+// thousandths of one render core over the runtime's last second
+struct { int load[kVoices]; bool muted[kVoices]; uint64_t at; } uses_;
+
+// LIVE IN's own word (../livein/livein_svc.cpp), by its instance
+struct Live { uint16_t who; int16_t db10; bool any, open, muted; } live_[req::kTracks];
 
 const char* machine(uint8_t m) {
   return m == kNoMachine ? "-" : machine_short(status_page::code_of(m));
@@ -135,7 +145,8 @@ const ui::ExtraPage kSystemX = {"SYSTEM", nullptr, system, nullptr, nullptr, 0xF
 namespace status_page {
 void begin(recorder::Recorder* r, const outside::Outside* o) {
   rec_ = r, out_ = o;
-  now_ = {}, blocks_ = 0, moved_ = 0;
+  now_ = {}, blocks_ = 0, moved_ = 0, uses_ = {};
+  for (Live& l : live_) l = {0xFFFF, 0, false, false, false};
   memset(now_.machine, kNoMachine, sizeof now_.machine);
 }
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
@@ -147,6 +158,12 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   for (int k = 0; k < 5; ++k) now_.ip |= (uint32_t)(a[k] & 127) << (7 * k);
   now_.tracks = n >= kSay + req::kTracks;
   if (now_.tracks) memcpy(now_.track, d + kSay, req::kTracks);
+  return true;
+}
+bool live(uint16_t who, const uint8_t* d, uint32_t n) {
+  if (who == kFromMod || n < 6 || d[0] != 'L' || d[1] != 'S') return false;
+  for (Live& l : live_)
+    if (l.who == who) l.db10 = (int16_t)(d[2] | d[3] << 8), l.open = d[4], l.muted = d[5], l.any = true;
   return true;
 }
 struct exb_board board() {
@@ -163,6 +180,47 @@ bool machine_on(int track, uint8_t* flag) {
 }
 int code_of(uint8_t flag) { return flag == kMidi ? kMidiMachine : flag == kSampler ? kSmplMachine : flag; }
 static const uint8_t kOutput[kVoices] = {0, 3, 1, 4, 6, 5, 7, 2};   // of upstream's voices BD BT SD LT CH/OH MT/HT CY/CB RS/CP
+
+static void uses(uint64_t now) {
+  if (uses_.at && now - uses_.at < 1000000) return;
+  uses_.at = now;
+  for (int n = 0; n < kVoices; ++n) uses_.load[n] = 0, uses_.muted[n] = false;
+  const auto add = [](int n, int r, int part) {
+    int first, count;
+    if (exb_part(r, part, &first, &count) != 0) return;
+    for (int i = first; i < first + count; ++i) {
+      struct exb_usage u;
+      if (exb_usage(i, &u) != 0) continue;
+      if (u.load > 0) uses_.load[n] += u.load;
+      uses_.muted[n] |= u.muted != 0;
+    }
+  };
+  for (int n = 0; n < kVoices; ++n)
+    for (int t = 0; t < req::kTracks; ++t) {
+      if (chop_page::output_of(t) != kOutput[n]) continue;
+      for (int p = 0; p < voices::kParts; ++p) add(n, t, p);
+      add(n, req::kInsert + t, 0);
+    }
+}
+
+// Upstream's core/livein/livein.cpp status_short
+static void live_name(int out, bool runs, char* b, int cap) {
+  for (int t = 0; t < req::kTracks; ++t) {
+    uint8_t flag = 0;
+    if (chop_page::output_of(t) != out || (machine_on(t, &flag) && code_of(flag) != kLiveMachine)) continue;
+    const int inst = touch_voice::inst_of(t, kLiveMachine);
+    if (inst < 0) continue;
+    Live& l = live_[t];
+    if (l.who != inst) l = {(uint16_t)inst, 0, false, false, false};
+    const uint8_t q[3] = {'V', 'L', (uint8_t)(look::kTouch | (l.any ? 0 : look::kAll))};
+    exb_send(inst, EXB_EV_MSG, 0, 0, q, sizeof q, 0);
+    if (!runs) return void(sniprintf(b, cap, "LIVE NO IN"));
+    if (!l.any) return;                      // (its name alone, until it has answered)
+    if (l.muted) return void(sniprintf(b, cap, "LIVE MUTED"));
+    if (!l.open) return void(sniprintf(b, cap, "LIVE GATED"));
+    return void(sniprintf(b, cap, "LIVE %dDB", l.db10 <= -990 ? -99 : (l.db10 - 5) / 10));
+  }
+}
 void json(txt::Out* o) {
   const auto name = [](uint8_t flag) { return flag == kNoMachine ? "RYTM" : user_slot_of(code_of(flag)) >= 0 ? "USER" : machine(flag); };
   o->raw("{\"machines\":[");
@@ -179,6 +237,8 @@ void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp 
     const uint8_t m = now_.machine[kOutput[n]];
     if (m != kNoMachine) sniprintf(v->track[n], sizeof v->track[n], "%s", user_slot_of(code_of(m)) >= 0 ? "USER" : machine(m));
   }
+  uses(exb_now());
+  for (int n = 0; n < kVoices; ++n) v->s.vload[n] = uses_.load[n], v->s.vmuted[n] = uses_.muted[n];
   char nm[16];
   for (int s = 0; s < kFx; ++s)
     sniprintf(v->s.fx_type[s], sizeof v->s.fx_type[s], "%s", type_name(now_.fx[s].type, nm, sizeof nm)), v->s.fx_post[s] = now_.fx[s].post;
@@ -209,12 +269,15 @@ void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index
   const struct exb_board b = board();
   memset(v, 0, sizeof *v);
   v->valid = b.cores != 0;
-  for (int n = 0; n < kVoices; ++n) sniprintf(v->mach[n], sizeof v->mach[n], "%s", home.track[n]), v->vload[n] = -1;
+  for (int n = 0; n < kVoices; ++n) sniprintf(v->mach[n], sizeof v->mach[n], "%s", home.track[n]), v->vload[n] = s.vload[n], v->muted[n] = s.vmuted[n];
+  const bool runs = sounds(b);
+  for (int n = 0; n < kVoices; ++n)
+    if (const uint8_t m = now_.machine[kOutput[n]]; m != kNoMachine && code_of(m) == kLiveMachine) live_name(kOutput[n], runs, v->mach[n], sizeof v->mach[n]);
   for (int c = 0; c < SST_CORES; ++c) v->load[c] = s.load[c];
   v->block_max_us = b.block_max_us, v->block_budget_us = b.block_us, v->pass_max_us = b.pass_us, v->underruns = b.underruns;
   v->temp_c = b.temp_c, v->temp_warn = b.hot, v->clock_low_mhz = b.low_mhz, v->cpu_mhz = b.mhz;
   memcpy(v->fx_type, s.fx_type, sizeof v->fx_type), memcpy(v->fx_post, s.fx_post, sizeof v->fx_post);
-  v->rytm = 1, v->ob = sounds(b), v->blocks = b.blocks;
+  v->rytm = 1, v->ob = runs, v->blocks = b.blocks;
   memcpy(v->link, s.link, sizeof v->link);
   sniprintf(v->gadget, sizeof v->gadget, "%s", s.gadget[0] ? s.gadget : "-"), v->mac = s.mac;
   v->net = b.net, v->wifi = b.via == EXB_VIA_WIFI;

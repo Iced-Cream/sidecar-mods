@@ -15,11 +15,14 @@
 // To the control instance, when it changed, at most every 0.3 s (upstream's status word and log):
 //   'L' 'S' i16 input peak after GAIN in dBFS x 10 (-1000 silent), u8 gate open, u8 muted by the guard, u16 the guard's
 //   trips so far, u16 its probes so far (little endian)
+// From it: 'V' 'L' (common/look.h) once a second while the touchscreen's STATUS shows: told again whether it changed or not, and
+// the input is listened to while the voice is silent, as upstream's always is.
 #include <new>
 #include <math.h>
 #include <string.h>
 
 #include "svc.h"
+#include "look.h"
 
 namespace {
 
@@ -67,6 +70,7 @@ struct Live {
   uint16_t probes, trips;
   uint8_t told[10];
   bool tell;
+  look::Asked asked;
   // the guard
   float blk_pow;
   float win_in, win_out;
@@ -108,9 +112,11 @@ struct Live {
     }
   }
   void settle() {}
-  void msg(int, const uint8_t*, int) {}
+  void msg(int, const uint8_t* d, int n) {
+    if (asked.msg(d, n) && asked.now) asked.now = false, memset(told, 0, sizeof told), tell = true;
+  }
   // MON TRIG with its envelope closed and the guard at rest is silent whatever comes in; else the input passes
-  bool sounding() const { return eng_zone(p[4], kMons) != kMonTrig || stage != 0 || gstate != 0; }
+  bool sounding() const { return eng_zone(p[4], kMons) != kMonTrig || stage != 0 || gstate != 0 || asked.on(); }
 
   void send_status() {
     uint8_t m[10] = {'L', 'S', (uint8_t)in_db10, (uint8_t)((unsigned)in_db10 >> 8), open, gstate == 2,

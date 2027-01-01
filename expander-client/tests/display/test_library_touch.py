@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The touchscreen's pages that the Library fills, as test_services.py has Play's and Modulation's: beside a CHOP, a GRANULAR,
-a WAVETABLE, a MULTISAMPLE, a 6-OP FM and a DAISYSP on tracks 1 to 6 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
+a WAVETABLE, a MULTISAMPLE, a 6-OP FM, a DAISYSP and a LIVE IN on tracks 1 to 7 and the RECORDER, with BOX POOL and a card. Run by `make test-display` in ../../services."""
 import ctypes
 import math
 import os
@@ -21,7 +21,9 @@ READ, BYTES = CODEC.const["INV_READ"], CODEC.const["INV_BYTES"]
 MACH, VOICE, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, PRESET, SEDIT, LOOP = 7, 8, 11, 12, 13, 14, 15, 17, 18, 21, 25
 SOUND, MAC_OFF, MAC_ON = 1, (87, 307), (254, 307)
 TRACKS = (("CHOP", "chop", 0x18), ("GRANULAR", "granular", 0x38), ("WAVETABLE", "wavetable", 0x28), ("MULTISAMPLE", "msamp", 0x30),
-          ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10))
+          ("6-OP FM", "fm", 0x48), ("DAISYSP", "daisy", 0x10), ("LIVE IN", "livein", 0x78))
+
+LIVE = 6
 
 
 def wav(pcm, rate=48000):
@@ -75,7 +77,8 @@ class Bench(test_services.Bench):
         """What clicks() puts on the box's channel 0 is on each of the RECORDER's first inputs, each quieter than the one before."""
         if RECORDER not in g or not sum(g[RECORDER].counts):
             return {}
-        return {10 + p: ((0, 0, 0), (1, g[RECORDER].handles(0)[0], p), UNITY * (24 - p) // 24) for p in range(12)}
+        r = {10 + p: ((0, 0, 0), (1, g[RECORDER].handles(0)[0], p), UNITY * (24 - p) // 24) for p in range(12)}
+        return {**r, **{30 + p: ((0, 0, 0), (1, g[LIVE].group, p), UNITY) for p in range(2)}} if LIVE in g and g[LIVE].group != NONE else r
 
     def clicks(self, period, amp=0.8, ms=500):
         self.pi.input(0, 0, period, int(amp * 2147483647))
@@ -93,6 +96,13 @@ class Bench(test_services.Bench):
     def knob(self, track, k, value):
         self.box.send("PARAM", inst=self.voice(track), stamp=NONE, first=k, n=1, value=[value])
         self.sim.run(300)
+
+    def note(self, track, note=60, velocity=100, ms=300):
+        self.box.send("TRIG", inst=self.voice(track), stamp=NONE, note=note, velocity=velocity, n=0, param=[], value=[])
+        self.sim.run(ms)
+
+    def off(self, track, ms=300):
+        self.note(track, velocity=0, ms=ms)
 
     def select(self, track):
         self.tell(LIBRARY, *b"LK", track)
@@ -146,6 +156,89 @@ def test_each_machine_shows_what_it_plays(b):
     assert b.picture() != moved
     b.knob(2, 0, 2 << 7), b.sim.run(1500)
     assert b.picture() == moved
+
+
+def machines(b, *who):
+    """What plays on tracks 1 to 12: the mod's word, by voice and by track."""
+    flags = [*who, *[0x7F] * (12 - len(who))]
+    b.tell(LIBRARY, *b"PT", flags[0], flags[1], flags[2], flags[4], flags[5], flags[6], flags[8], flags[10], *[0] * 9, *flags, ms=300)
+
+
+ALL = [f for _, _, f in TRACKS]
+
+
+def test_a_granular_shows_its_outline_and_its_grains(b):
+    machines(b, *ALL), b.select(1)
+    off = b.page(MACH, 2500)
+    b.sim.run(1000)
+    assert b.picture() == off                                   # nothing moves with no note
+    b.knob(1, 0, 1 << 7), b.sim.run(1500)                       # another file: another outline
+    other = b.picture()
+    b.knob(1, 0, 2 << 7), b.sim.run(1500)
+    assert other != off and b.picture() == off
+    b.note(1)
+    seen = {tuple(b.picture())}
+    for _ in range(4):
+        b.sim.run(250), seen.add(tuple(b.picture()))
+    assert len(seen) == 5 and tuple(off) not in seen            # its grains come and go
+    b.off(1, 6000)
+    assert b.picture() == off
+
+
+def test_a_wavetables_frame_moves_as_it_is_heard(b):
+    machines(b, *ALL), b.select(2)
+    for row in (2, 7):                                          # a built-in table, a file's
+        b.knob(2, 0, row << 7), b.knob(2, 1, 0), b.sim.run(1500)
+        still = b.page(MACH, 2500)
+        b.note(2)
+        b.box.send("PARAM", inst=b.voice(2), stamp=NONE, first=1, n=1, value=[127 << 7])
+        b.sim.run(1200)
+        assert b.picture() != still
+        b.knob(2, 1, 0), b.sim.run(1200)
+        assert b.picture() == still
+        b.off(2)
+
+
+@pytest.mark.parametrize("page", [MACH, VOICE])
+def test_the_keys_that_sound_on_a_multisample(b, page):
+    machines(b, *ALL), b.select(3)
+    none = b.page(page, 2500)
+    b.note(3, 40)
+    low = b.picture()
+    b.off(3, 1500)
+    assert differ(low, none) and not differ(b.picture(), none)
+    b.note(3, 72)
+    assert differ(b.picture(), none) and differ(b.picture(), low)
+
+
+def test_nothing_is_asked_of_the_voices_while_no_page_shows_them(b):
+    """An ask is answered whether or not anything changed, so what the Library gets a second says whether it asks."""
+    machines(b, *ALL), b.select(1)
+    b.page(0, 3000)
+    b.note(1)                                                   # (grains: a picture 12 times a second, were it asked for)
+    quiet = b.picture()
+    b.sim.run(1500)
+    assert not differ(b.picture()[800 * 40:], quiet[800 * 40:])
+
+
+def test_status_has_live_ins_level_and_the_voices_loads(b):
+    machines(b, *ALL), b.page(STATUS, 3000)
+    silent = b.picture()
+    b.clicks(48, ms=2500)
+    loud = b.picture()
+    assert differ(loud, silent)
+    b.clicks(48, amp=0.05, ms=2500)
+    soft = b.picture()
+    assert differ(soft, loud) and differ(soft, silent)
+    b.knob(LIVE, 2, 127 << 7), b.sim.run(2500)                  # GATE over it
+    assert differ(b.picture(), soft)
+    lib().plat_host_calls_take.argtypes = [ctypes.c_uint64]
+    idle = b.picture()
+    lib().plat_host_calls_take(4000)                            # each process() 4 us
+    b.sim.run(4000)
+    busy = b.picture()
+    lib().plat_host_calls_take(0)
+    assert differ(busy, idle)
 
 
 def test_a_row_picked_with_a_finger_is_the_mods_to_set(b):

@@ -9,7 +9,7 @@
 #include "../../upstream/core/lib/srclib.h"
 #include "../../upstream/core/poly.h"
 #include "../../upstream/core/seq/seq.h"
-#include "../common/look.h"
+#include "voice_words.h"
 #include "../common/rec_msg.h"
 #include "../common/requests.h"
 #include "bank_list.h"
@@ -53,27 +53,21 @@ uint32_t list_gen_;
 struct Notes { uint8_t n, note; uint64_t at; } notes[kInsts];   // at: the last trig, 0 none
 uint16_t head[kInsts];
 struct { uint8_t tag; int got; uint16_t frames, table, frames_in, table_in; float pos, pos_in; int16_t c[look::kWtCols], in[look::kWtCols]; bool any; } tabl;
-constexpr int kOwn = 64;
-struct Cloud {
-  uint8_t flags, n;
-  uint16_t source;
-  float head;
-  struct { uint16_t at; uint8_t amp, rev; } g[kOwn];
-};
-struct { Cloud c, in; uint8_t tag; int got, cols; int16_t o[look::kGrCols][2], oin[look::kGrCols][2]; bool any, outlined; } cloud[kInsts];
+using words::Cloud;
+words::CloudIn<look::kGrCols, 'O'> cloud[kInsts];
 struct { uint8_t flags, root, loads; core::poly::Chord c; uint64_t at; bool known; } play;   // at: its last note
 struct { int root; core::poly::Chord c; bool live; } chord;
 
 void forget() {
   memset(notes, 0, sizeof notes), memset(head, 0, sizeof head);
   tabl.any = false, tabl.got = -1, tabl.frames = 0;
-  for (auto& c : cloud) c.any = c.outlined = false, c.got = -1, c.in.n = 0;
+  for (auto& c : cloud) c.forget();
   play.known = false, play.flags = 0, play.at = 0, chord = {60, {0, 0, 0, 0}, false};
   asked = played = looked = 0, inst0 = -1, insts = 0, owes = 0, asks = 0, woken = false;
 }
-uint32_t r32(const uint8_t* d) { return d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24; }
-uint16_t r16(const uint8_t* d) { return (uint16_t)(d[0] | d[1] << 8); }
-float rf(const uint8_t* d) { const uint32_t u = r32(d); float f; return memcpy(&f, &u, 4), f; }
+using words::r16;
+using words::r32;
+using words::rf;
 
 bool chords() { return machine == core::kFm || machine == core::kMultiMachine; }
 void find() {
@@ -89,10 +83,10 @@ void find() {
 // where too much of it would leave no room for the trig. So every kWhole-th ask wants a whole answer, and one that owes it is not
 // asked again
 void ask(uint64_t now) {
-  const uint8_t m[3] = {'V', 'L', asks % kWhole == 0};
+  const uint8_t m[3] = {'V', 'L', (uint8_t)(asks % kWhole ? 0 : look::kAll)};
   asked = now, ++asks;
   for (int k = 0; k < insts; ++k)
-    if (!(owes >> k & 1) && exb_send(inst0 + k, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0 && m[2]) owes |= 1u << k;
+    if (!(owes >> k & 1) && exb_send(inst0 + k, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0 && m[2] & look::kAll) owes |= 1u << k;
 }
 void ask_play(uint64_t now) {
   int p, c;
@@ -139,26 +133,7 @@ bool from_voice(int k, const uint8_t* d, uint32_t n) {
       return true;
     default: break;
   }
-  auto& c = cloud[k];
-  if (d[1] == 'S') {
-    if (n < 12) return true;
-    c.tag = d[2], c.got = 0, c.cols = 0;
-    c.in.flags = d[3], c.in.n = d[4] < kOwn ? d[4] : kOwn, c.in.source = r16(d + 6), c.in.head = rf(d + 8);
-    return true;
-  }
-  if (n < 3 || d[2] != c.tag || c.got < 0) return true;
-  if (d[1] == 'G' && n >= 4 && d[3] == c.got)
-    for (uint32_t i = 4; i + 4 <= n && c.got < c.in.n; i += 4, ++c.got) c.in.g[c.got] = {r16(d + i), d[i + 2], d[i + 3]};
-  if (d[1] == 'O' && n >= 4 && d[3] == c.cols)
-    for (uint32_t i = 4; i + 4 <= n && c.cols < look::kGrCols; i += 4, ++c.cols) c.oin[c.cols][0] = (int16_t)r16(d + i), c.oin[c.cols][1] = (int16_t)r16(d + i + 2);
-  if (d[1] != 'E') return true;
-  if (c.got == c.in.n) {
-    if (c.cols == look::kGrCols) memcpy(c.o, c.oin, sizeof c.o), c.outlined = true;
-    else if (!c.any || c.in.source != c.c.source) c.outlined = false;
-    c.c = c.in, c.any = true;
-  }
-  c.got = -1;
-  return true;
+  return cloud[k].msg(d, n), true;
 }
 
 // ---- the page's values

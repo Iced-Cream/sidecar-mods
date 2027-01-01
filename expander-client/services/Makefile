@@ -81,7 +81,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/user_slots.cpp library/user_knobs.cpp library/user_presets.cpp library/known_plugins.cpp library/old_slots.cpp library/old_settings.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/outside.cpp library/fxin.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
-  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
+  library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_look.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/make_table.cpp library/sedit_engine.cpp library/sedit_io.cpp library/sedit_live.cpp library/sedit_page.cpp \
   library/src_page.cpp library/src_pages.cpp library/src_gfx.cpp library/src_wave.cpp library/src_grain.cpp library/bank_list.cpp library/file_preview.cpp play/chords.cpp \

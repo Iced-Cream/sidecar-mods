@@ -193,7 +193,7 @@ struct Display {
   }
   void set_blank(bool on) {
     const uint8_t b = on;
-    if (pipe.down.put(pipe::kBlank, &b, 1)) blank = on, want_draw = true;
+    if (pipe.down.put(pipe::kBlank, &b, 1)) blank = on, want_draw = true, exb_panel_blank(on);
   }
   void touch(const exb_event& e, uint64_t now) {
     const bool woke = blank && e.a != 2;
@@ -323,6 +323,7 @@ struct Display {
         case EXB_EV_PANEL:
           shown = e.b, drawing = false;
           if (shown) pipe.down.put(pipe::kRedraw, nullptr, 0), want_draw = true;
+          if (shown && blank) exb_panel_blank(1);    // (another's turn had put the light on)
           break;
       }
     }
