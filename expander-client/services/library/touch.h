@@ -14,9 +14,8 @@
 // Upstream fills a view in one go on a core with time to spare. Here it is filled a part a step, beside the service's work, and
 // goes out as it is whole.
 //
-// What a view does not have, because no control service can know it: GRANULAR's outline, its grains and a live source's ring,
-// WAVETABLE's place in its table as its envelope and LFOs move it (the knob's is shown), the keys that sound on a MULTISAMPLE. A
-// take's meters are the box's channels while none is made, and all its sources while one is.
+// What only a voice knows, its outline, grains, place and keys, the voices say while a view that shows it is made (touch_look.h).
+// A take's meters are the box's channels while none is made, and all its sources while one is.
 // The port has no looper: LOOP says so, and its lines do nothing.
 #pragma once
 #include "instruments.h"

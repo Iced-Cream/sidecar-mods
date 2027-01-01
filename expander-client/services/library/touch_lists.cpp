@@ -15,6 +15,7 @@
 #include "status_page.h"
 #include "table_looks.h"
 #include "touch.h"
+#include "touch_look.h"
 #include "touch_zones.h"
 #include "wavetable/wavetable.h"
 
@@ -44,6 +45,7 @@ int kind_of(int t, int part, int* inst) {    // a machine's, by the names of its
   if (!strncmp(p.name, "INST", sizeof p.name)) return WGV_MULTISAMPLE;
   return !strncmp(p.name, "SRC", sizeof p.name) && exb_param_info(first, 1, &p) == 0 && !strncmp(p.name, "POS", sizeof p.name) ? WGV_GRANULAR : WGV_NONE;
 }
+using touch_look::machine;                   // what the voices say of themselves
 int flag_of(int kind) { return kind == WGV_GRANULAR ? core::kGranMachine : kind == WGV_WAVETABLE ? core::kWaveMachine : core::kMultiMachine; }
 // A track keeps the machines it played before: the mod's word on the voice decides, and where two tracks are one voice and it is
 // neither's of these, any there is will do (as chop_page.cpp)
@@ -91,6 +93,13 @@ int knob(int p) {                            // 0..127, as the box holds it
 int row_picked(int p) {                      // the code in a knob of 14 bits (sample_rows.h)
   const int v = exb_param_value(now_.inst, p);
   return v < 0 ? -1 : pools::code((v & 127) >> 4, v >> 7);
+}
+
+void listen() {                              // ... which is asked for as long as the view is made
+  uint8_t flag = 0;
+  const int m = now_.kind == WGV_NONE ? -1 : flag_of(now_.kind);
+  const bool current = m >= 0 && status_page::machine_on(now_.track, &flag) && status_page::code_of(flag) == m;
+  machine.follow(m, now_.track, now_.inst, current, exb_now());
 }
 
 // ---- a row
@@ -221,7 +230,8 @@ bool table(sidecar_wg_view_t* o, int c) {
   const Entry* e = c >= 0 ? &x.lists->e[pools::kTables][c] : nullptr;
   const int s = e && pools::has_file(*e) ? x.tabs->resident(c) : -1;
   const bool own = e && e->type == pools::kBuiltin && e->id < looks::kTables;
-  o->pos = knob(kPos) / 127.0f;
+  const auto& said = machine.tabl;           // (a voice that has not said yet: the knob)
+  o->pos = !said.any || !said.frames ? knob(kPos) / 127.0f : said.pos < 0 ? 0.0f : said.pos > 1 ? 1.0f : said.pos;
   o->frames = s >= 0 ? x.tabs->slot[s].frames : own ? looks::kFrames : 0;
   if (!o->frames) return o->ncols = 0, table_shown = -1, true;
   o->ncols = WGV_COLS;
@@ -239,14 +249,36 @@ bool table(sidecar_wg_view_t* o, int c) {
     if (at < WGV_STACK) return frame((float)at / (WGV_STACK - 1), o->stack[at]), ++at, false;
     table_shown = c, table_stamp = stamp;
   }
-  return frame(o->pos, o->cur), true;
+  if (!own || !said.drawn || said.table != e->id) return frame(o->pos, o->cur), true;
+  static_assert(look::kWtTouch == WGV_COLS, "look.h's");
+  for (int k = 0; k < WGV_COLS; ++k) o->cur[k] = said.c[k] * look::kWtScale;
+  return true;
 }
-void grains(sidecar_wg_view_t* o, int c) {   // without the outline and the grains themselves
+void grains(sidecar_wg_view_t* o, int c) {   // upstream's core::gr::viz(), of what the track's voices said
   static const char* const kCycle[8] = {"8BAR", "4BAR", "2BAR", "1BAR", "1/2", "1/4", "1/8", "1/16"};
   constexpr int kFreeze = 120;               // upstream's kHoldFreeze
   const int hold = knob(kHold), anim = knob(kAnim);
   o->live = c > 0 && x.lists->e[pools::kSamples][c].type == pools::kInput, o->frozen = hold >= kFreeze;
-  o->head = knob(kPos) / 127.0f, o->anim = 0;
+  o->head = knob(kPos) / 127.0f, o->anim = anim / 127.0f, o->n = o->ncols = 0;
+  if (int k = machine.first_cloud(); k >= 0) {
+    const words::Cloud& f = machine.cloud[k].c;
+    o->live = (f.flags & look::kGrLive) != 0, o->frozen = (f.flags & look::kGrFrozen) != 0;
+    for (int i = k; i < machine.insts; ++i)  // the head: of a note that sounds, if any does
+      if (machine.cloud[i].any && machine.cloud[i].c.n) { k = i; break; }
+    o->head = machine.cloud[k].c.head;
+    for (int i = 0; i < machine.insts; ++i) {
+      const auto& v = machine.cloud[i];
+      for (int g = 0; v.any && g < v.c.n && o->n < WGV_GRAINS; ++g, ++o->n)
+        o->gpos[o->n] = v.c.g[g].at / 65535.0f, o->gamp[o->n] = v.c.g[g].amp / 255.0f, o->grev[o->n] = v.c.g[g].rev;
+    }
+    for (int i = 0; i < machine.insts && !o->ncols; ++i) {
+      const auto& v = machine.cloud[i];
+      if (!v.any || !v.outlined) continue;
+      static_assert(look::kGrTouch == WGV_COLS, "look.h's");
+      o->ncols = WGV_COLS;
+      for (int x = 0; x < WGV_COLS; ++x) o->wmn[x] = v.o[x][0] / 32768.0f, o->wmx[x] = v.o[x][1] / 32768.0f;
+    }
+  }
   memset(o->hold_text, 0, sizeof o->hold_text), memset(o->anim_text, 0, sizeof o->anim_text);
   if (o->frozen) sniprintf(o->hold_text, sizeof o->hold_text, "FRZ");
   else sniprintf(o->hold_text, sizeof o->hold_text, "%d", hold * 99 / (kFreeze - 1));
@@ -272,7 +304,7 @@ bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing) {
   switch (stage) {
     case kHead: {
       const int was = o->kind;
-      now_ = find(of.voice, of.selected);
+      now_ = find(of.voice, of.selected), listen();
       const int c = now_.kind == WGV_NONE ? -1 : row_picked(0);
       o->kind = now_.kind, o->track = now_.track, o->voice = now_.track < 0 ? 0 : recmsg::kVoiceOfTrack[now_.track];
       memset(o->name, 0, sizeof o->name);
@@ -306,6 +338,7 @@ bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing) {
   o->tbl_file = o->kind == WGV_WAVETABLE && *core::wt::entry_path(c);   // (its EDIT opens the file in SAMPLE EDIT)
   if (o->kind == WGV_WAVETABLE && !table(o, c)) return false;
   if (o->kind == WGV_MULTISAMPLE && !touch::zones(*x.ins, o, c, &at)) return false;
+  if (o->kind == WGV_MULTISAMPLE) machine.keys(o->ms_keys);
   if (o->kind == WGV_GRANULAR) grains(o, c);
   // the rest of the list, and what the voice plays of it
   o->list = l, o->bank = of.bank < 0 || of.bank > 7 ? 0 : of.bank;

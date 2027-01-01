@@ -111,7 +111,7 @@ is the control service's (WP5.2), which these messages are the seam to:
 | GRANULAR | `'G' 'K'` what a SRC row is (a file, a live source, PAD, BELLS) | - |
 | CHOP | `'C' 'B'`, `'C' 'S'`, `'C' 'E'` a slice map; `'C' 'K'` it has the row's, or there is none; `'C' 'X'` maps to drop; `'C' 'A'` an audition; `'C' 'L'` LAZY on, off or a tap | `'C' 'R'` the row it has, and which map; `'C' 'T'` a LAZY tap |
 | MULTISAMPLE | `'M' 'B'`, `'M' 'S'`, `'M' 'R'`, `'M' 'E'` an instrument; `'M' 'X'` taken back; `'M' 'A'` LIBRARY's answer | `'M' 'W'` the row it has, and whether its instrument is here |
-| LIVE IN | - | `'L' 'S'` input level, gate, guard |
+| LIVE IN | `'V' 'L'` (`common/look.h`) while STATUS shows: say it again, and listen while silent | `'L' 'S'` input level, gate, guard |
 
 GRANULAR's inputs are the box's AUDIO IN L and R (0, 1, the same ports as LIVE IN's, because a voice group's machines share the
 numbers), MAIN L and R, then the eight voices. All are `EXB_PORT_LATER`: recorded, and played back only as grains, so the runtime
@@ -607,12 +607,18 @@ web page's, and its answer goes to the log. A row picked for a machine goes to t
 sets the knob. `'L' 'K' <track>` from the mod is the track selected on the Rytm. The touchscreen browses the card's folders and
 asks CHOP for its outline for itself, apart from the Rytm's pages. WAVETABLE's built-in tables are drawn from pictures made at
 the build (`table_looks_gen.cpp`).
+What only a voice knows it says itself, in the words of the SRC page's picture (`common/look.h`, `touch_look.h`), asked once a second while a
+view that shows it is made: GRANULAR its outline at 200 columns, its head and its grains, 12 times a second at most; WAVETABLE its place
+in the table as its envelope and LFOs move it, 10 times a second, with the frame there when the table is a built-in one; MULTISAMPLE
+the keys that sound, as they change, for the machine view and VOICE. A voice of a built-in WAVETABLE sends up to 180 messages of 28
+bytes a second, a GRANULAR on a live source up to 560 for its outline: one a 12-frame chunk. Asked by nobody they send nothing.
 VOICE (`touch_voice.cpp`, `fm_panel.cpp`) is upstream's `voice_pi.cpp`: a machine's values are its service's own, the Rytm's come from
 the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mod as `'P' 'W'`. SCOPE and VOICE's scope (`touch_scope.cpp`) are drawn
 from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
-PR 137 or later) and the card's index.
+PR 137 or later) and the card's index. A voice's load and MUTED, there and on HOME, are its tracks' machines and INSERT chains added up, once a
+second (`exb_usage`, expander-runtime PR 150 or later: an older runtime refuses Library and Display; the Library may pass 1 MB, which needs PR 151).
 **The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
 track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
