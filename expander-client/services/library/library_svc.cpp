@@ -34,6 +34,7 @@
 //                                  piece starts (0x3FFF: this was the last), then each row before that that holds
 //                                  something: u14 code, type, its name's length, its name. list 3 and 4 are JUNO's and
 //                                  6-OP FM's presets, a code their row, which is PAT; none at all: PAT picks the built-ins
+//     'P' 'E' list, bank           from the mod: the names of a bank for the Rytm's own pages (row_names.h)
 //   to the mod and to Play:
 //     'P' 'S' lists                the lists that changed, a bit each (3 JUNO's presets, 4 FM's): rows shown are to be asked for
 //                                  again
@@ -162,6 +163,7 @@
 #include "project_page.h"
 #include "rec_page.h"
 #include "recorder.h"
+#include "row_names.h"
 #include "samp_page.h"
 #include "sampler.h"
 #include "sedit_live.h"
@@ -205,7 +207,8 @@ struct Library {
   box_browser::Browser browse;    // the card in the Rytm's browser
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
-  uint32_t untold;                 // the lists that changed since Play was told
+  uint32_t untold, unsaid;         // the lists that changed since Play was told, and the mod
+  row_names::Names names_box;      // for the Rytm's own pages
   bool adopted;                    // it was asked for since this instance started
   bool ready;                      // the lists were, at the last step
   uint32_t sample_bytes;           // the sample block's
@@ -253,6 +256,7 @@ struct Library {
       const int k = (int)strlen(e.name);
       memcpy(m + 9, e.name, (size_t)k);
       answer(who, m, 9 + k);
+    } else if (who == kFromMod && names_box.msg(d, n)) {
     } else if (d[1] == 'N' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       names(who, d[2], (int)get14(d + 3));
     } else if (d[1] == 'N' && n >= 5 && d[2] < pools::kLists + presets::kKinds && get14(d + 3) < (uint32_t)presets::kRows && pre.lists.ready()) {
@@ -368,8 +372,9 @@ struct Library {
   void changes() {   // once a step, however much an edit changed
     const uint32_t c = (lists.ready() ? lists.take_changed() : 0) | pre.changed << pools::kLists;
     pre.changed = 0;
-    const uint8_t m[3] = {'P', 'S', (uint8_t)c};
-    if (c) exb_tell(m, sizeof m), src_page::lists_changed();
+    if (c) src_page::lists_changed();
+    const uint8_t m[3] = {'P', 'S', (uint8_t)(unsaid |= c)};
+    if (unsaid && exb_tell(m, sizeof m) == 0) unsaid = 0;
     if (!(untold |= c)) return;
     const uint8_t p[3] = {'P', 'S', (uint8_t)untold};
     int play, count;
@@ -447,6 +452,7 @@ struct Library {
     if (bun) bun->step(&web, now, playing());
     browse.step(now, playing());
     changes();
+    names_box.step();
     pool.step(&web, lists, vs.ram);
     shown.step(&web, now);
     web.pump();
@@ -486,10 +492,12 @@ struct Library {
     if (r < at) at = r;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
+    const uint32_t e = names_box.due();
+    if (e < at) at = e;
     const uint32_t u = shown.until(now);
     if (u < at) at = u;
     if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
-    else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
+    else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold || unsaid) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
   }
   static int vs_users(void* x, int list, int code) {
@@ -549,6 +557,7 @@ void* make(const struct exb_make* m) {
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
   x->browse.init(&x->idx, &x->lists, &x->pre);
+  x->names_box.init(&x->lists, &x->pre);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));
@@ -557,7 +566,7 @@ void* make(const struct exb_make* m) {
   x->pool.init();
   x->out.init();
   x->sample_bytes = m->sample_bytes;
-  x->adopt = -1, x->adopted = x->ready = x->stepped = false, x->untold = 0;
+  x->adopt = -1, x->adopted = x->ready = x->stepped = false, x->untold = x->unsaid = 0;
   return x;
 }
 void step(void* inst, const struct exb_step* s) { static_cast<Library*>(inst)->step(s); }

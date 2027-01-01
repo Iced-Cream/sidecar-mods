@@ -232,6 +232,39 @@ def test_the_names_of_a_list_come_in_pieces(x):
     assert x.tell(bytes([*b"PN", 5, *u14(0)])) == [] == x.tell(b"PN") == x.tell(bytes([*b"PN", 0, *u14(1024)]))
 
 
+def bank_names(x, lst, bank):
+    """'P' 'E', as the Rytm's own pages ask: every row's name, '' for none"""
+    got, rows, total = [m for m in x.tell(bytes([*b"PE", lst, bank]), 400) if m[:2] == b"PE"], [], None
+    for m in got:
+        assert m[2:4] == bytes([lst, bank]) and m[5] == len(rows) and total in (None, m[4]) and len(m) <= 240
+        total, k = m[4], 7
+        for _ in range(m[6]):
+            rows.append(m[k + 1:k + 1 + m[k]].decode())
+            k += 1 + m[k]
+        assert k == len(m)
+    assert got and len(rows) == total
+    return rows
+
+
+def test_a_banks_names_go_to_the_rytms_pages(x):
+    put(x, "A001", KICK)
+    put(x, "C127", SNARE)
+    a, c, h = (bank_names(x, 0, b) for b in (0, 2, 7))
+    assert len(a) == 128 and (a[0], a[1], a[2], c[127], h[3]) == ("", "KICK", "", "SNARE", "BD")
+    assert a.count("") == 127 == c.count("")
+    assert all(len(n) <= 9 and n == n.upper() for n in h)
+    assert bank_names(x, 1, 0)[1:4] == ["BASIC", "PWM", "VOCAL"]    # WAVETABLES: the built-in tables
+    assert set(bank_names(x, 2, 0)) == {""}
+    assert x.tell(bytes([*b"PE", 5, 0])) == [] == x.tell(b"PE\0") == x.tell(bytes([*b"PE", 0, 8])) == x.tell(bytes([*b"PE", 3, 1]))
+
+
+def test_a_missing_file_has_its_mark_there(x, tmp_path):
+    put(x, "A001", KICK)
+    next(tmp_path.rglob("kick.wav")).unlink()
+    x.rescan()
+    assert bank_names(x, 0, 0)[1] == "!KICK"
+
+
 def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
     assert x.tell(b"PCseq=1") == [] == x.tell(b"XY") == x.tell(b"P")
 

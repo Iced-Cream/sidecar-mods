@@ -67,7 +67,7 @@ static int sm_here(void) { int m = sm_machine(sm_sound(core_current_track())); r
 
 /* --- the four's second page, and what their values read ------------------------------------------------------------------ */
 
-enum { V_LOOK, V_NUM, V_BI, V_ROW, V_ONOFF, V_LOOP, V_CHD, V_INV, V_SPR, V_VOI, V_WIN, V_FRZ, V_ANIM, V_INPT, V_MON, V_GATE,
+enum { V_LOOK, V_NUM, V_BI, V_ROW, V_TABLE, V_INSTR, V_ONOFF, V_LOOP, V_CHD, V_INV, V_SPR, V_VOI, V_WIN, V_FRZ, V_ANIM, V_INPT, V_MON, V_GATE,
        V_SLC, V_SEMI, V_PCT, V_SEED, V_STUT, V_OWN, V_TAPE, V_DIR, V_CLOOP, V_DEC, V_FTYP, V_ENGINE, V_TYPE };
 /* value v (8.8) as 0.5.3 writes it (0026's cu_text); V_LOOK: the look's own */
 static int sm_value(int kind, int32_t v, char *buf) {
@@ -88,10 +88,14 @@ static int sm_value(int kind, int32_t v, char *buf) {
     v = kind == V_BI ? v - 64 : v >= 64 ? ((v - 64) * 48 + 63) / 126 : -(((64 - v) * 48 + 63) / 126);
     if (v) buf[n++] = v < 0 ? '-' : '+';
     return sc_num(buf, n, v < 0 ? -v : v, 1);
-  case V_ROW:                                           /* bank A..H and its index; the rows' names are to come */
+  case V_ROW: case V_TABLE: case V_INSTR: {             /* a row's name, or its bank A..H and index while it has none */
+    const char *name;
     if (!v) return sc_put(buf, onoff[0]);
+    name = rn_name(kind - V_ROW, bank, v, 0);
+    if (name) return sc_put(buf, name);
     buf[0] = (char)('A' + bank);
     return sc_num(buf, 1, v, 3);
+  }
   case V_ONOFF: return sc_put(buf, onoff[v >= 64]);
   case V_LOOP: return sc_put(buf, loop[(v * 3) >> 7]);
   case V_CHD: return sc_put(buf, chd[v < 16 ? v : 0]);
@@ -162,7 +166,7 @@ static const struct sm_knob sm_plaits[8] = {
 static const struct sm_knob sm_wavetable[8] = {
   { "ATK", "Attack", LOOK_DIAL, V_NUM, 0, 127 }, { "DEC", "Decay", LOOK_DIAL, V_NUM, 64, 127 },
   { "SUS", "Sustain", LOOK_DIAL, V_NUM, 100, 127 }, { "ENV", "Env>Pos", SM_LOOK_BI, V_BI, 64, 127 },
-  { "TBLB", "Table B", SM_LOOK_NAME, V_ROW, 0, 127 }, { "POSB", "Position B", LOOK_DIAL, V_NUM, 0, 127 },
+  { "TBLB", "Table B", SM_LOOK_NAME, V_TABLE, 0, 127 }, { "POSB", "Position B", LOOK_DIAL, V_NUM, 0, 127 },
   { "MIX", "Mix A-B", LOOK_DIAL, V_NUM, 0, 127 }, { "FTYP", "Filter Type", SM_LOOK_NAME, V_FTYP, 0, 127 } };
 static const struct sm_knob sm_md[8] = {
   { "ENG", "Engine", SM_LOOK_NAME, V_ENGINE, 0, 127 }, { "TYPE", "Type", SM_LOOK_NAME, V_TYPE, 0, 127 },
@@ -299,7 +303,7 @@ static const struct core_knob_face *sm_face(int32_t id, void *sound) {
     static struct core_knob_face own[8];
     const struct sm_knob *n = &sm_second(m)[k];
     own[k].label = n->label; own[k].name = n->name; own[k].look = n->look;
-    if (n->text == V_ROW) return sm_banked(&own[k], snd, 17 + k, n->def);
+    if (n->text == V_TABLE) return sm_banked(&own[k], snd, 17 + k, n->def);
     own[k].min = 0; own[k].max = n->max << 8; own[k].def = n->def << 8;
     return &own[k];
   }

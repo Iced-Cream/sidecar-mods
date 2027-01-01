@@ -16,11 +16,12 @@ is host-tested the same way, with the test in the service's place; neither an em
 | --- | --- | --- |
 | Machines | `sidecar.c` | PLAITS, JUNO, DAISYSP, 6-OP FM, MD, WAVETABLE, DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE as core-ar2 machines on every track, in 0.5.3's slots (PLAITS 44, JUNO 41, DAISYSP 51, 6-OP FM 40, MD 42, WAVETABLE 46, DSP SAMPLE 45, SAMPLER 43, GRANULAR 47, LIVE IN 48, CHOP 49, MULTISAMPLE 52) so 0.5.3 kits load with the same machines (decided 2026-12-20), engine expander-core's `xr_engine` |
 | P1..P8 | `sidecar.c` | Each machine's knobs A..H as upstream 0.5.3's pages; sound index 9 (H) carries upstream's P8, 10..16 carry P1..P7, and `param` maps them back to the services' parameters 0..7. Each entry sets core-ar2 0.38's `CORE_MACHINE_ORDER`, so the hidden slots 40, 41 and 42 show A..H in that order too, where their stock machines shuffle A..G, and (0.42) CC 16..23 and NRPN 1:0..7 move A..H as on 0.5.3 |
-| Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, 6-OP FM's voice number, WAVETABLE's bank and table, its warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
+| Looks and names | `sidecar.c` | Each knob draws as on 0.5.3's page (a dial, a centred dial, a level bar) through core-ar2's `CORE_MACHINE_LOOKS`, and ENG, PAT, INP, TBL and WARP read as names in place of the dial through 0.38's `CORE_MACHINE_FNS` (PLAITS' 17 models, DAISYSP's models and inputs, JUNO's factory patches A11..B88, WAVETABLE's warp modes), so a TEST slot's records no longer draw as the test machine's (WAVETABLE's CUT read ERR, SUB a number) |
 | Sample machines (WP5.1, WP5.2) | `samples.c`, `sidecar.c` | The pages of DSP SAMPLE, SAMPLER, GRANULAR, LIVE IN, CHOP and MULTISAMPLE, P9..P16 in the sound's sample words, the box sample pool, the Rytm's channels into GRANULAR and LIVE IN: see "The sample machines" |
 | User slots (WP5.2, D7) | `users.c` | U1 to U5 as machines 35 to 39 and UFX1 to UFX4 as send FX TYPEs, each playing the plugin the Library has for it: see "The user slots" |
 | Bundles (WP5.2) | `names.c` | Tells the Library which records belong to which pattern and kit, and carries the kit's own part of the INSERT settings: see "Pattern and kit names for bundles" |
 | The card browser (WP5.3) | `browse.c` | The folder SIDECAR in GLOBAL > SETTINGS > SAMPLES, the samples and presets on the Expander's card, and LOAD TO PROJ there: see "The card browser" |
+| Rows' names | `row_names.c` | SMP, SRC, TBL, TBLB and INST read the name of their row, and PAT the preset's in the project's JUNO and 6-OP FM lists: see "The rows' names" |
 | Voice requests | `sidecar.c` | One voice-group request per track, ranked 16 + track (Q33: the highest track shed first); the core writes the parts (Q30) and keeps a track's machines loaded over kits without them. Request numbers: tracks 0..11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17, TRACK OUT 18..29, the recorder 30, the send FX's user plugins 31 and 32, the auto sampler's machine 33, INSERT 34..45, INSERT BUS 46, MASTER 47 |
 | Track OUT (WP4.3) | `trackout.c` | A track's way out (TRK, PRE, POST) with LEV, PAN and WID, its service, routes, kit data and page: see "Track OUT" |
 | Insert effects (WP4.2) | `inserts.c` | Each Sidecar track's INSERT between its machine and its TRACK OUT, the sidechains' sources, the send FX's own chains, and the INSERT page's key: see "The insert effects" |
@@ -446,9 +447,6 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 - **MD's old sounds**: only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20).
-- **Knob names**: JUNO's and 6-OP FM's
-  project patch names and WAVETABLE's table names are on the picture over the SRC page, which Library draws; stock's page under it
-  reads PAT and TBL as 0.5.3 does with no host.
 
 ## Build (PC)
 
@@ -519,7 +517,7 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | 6-OP FM (40) | its P1..P8, on records of its own | E..H: CHD INV SPR VOI. A..D are empty; 0.5.3 leaves stock's sample knobs there, which are not heard |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
-  the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
+  the index and keeps the bank, at both ends of the range too. It reads the row's name (`A001` until Library has told it); 0 is OFF. It goes to the Pi at the value it is set
   to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
   WAVETABLE's TBL and TBLB, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
 - **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
@@ -558,10 +556,19 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 - **CHOP's RSET**, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
-- The rows' names, and the sample list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes
+- The list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes
   from the web page's list, the POOL page or a 0.5.3 sound.
 - DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.
 - Emulator, listening check and unit run.
+
+## The rows' names (`row_names.c`)
+
+A knob whose value is a row of a list reads its name, as on 0.5.3: 9 characters, in capitals for the lists of files, `!KICK` while the
+file is missing and `~KICK` when it is another now. An empty row reads `A005`. PAT reads `---` there, and the last preset past the
+list's end, as it plays; JUNO's factory patches stay A11..B88. 0.5.3's host sends its names unasked. Here the first knob that wants
+one asks Library for that bank (`'P' 'E'`), and reads the row's number until the names are in. Two banks are kept, 2.8 KB from stock's
+heap at the first use, and a list that changed is asked for again (`'P' 'S'`) once a knob shows it. All of it runs in the UI task; with
+nothing to ask a tick costs a few compares.
 
 ## Pattern and kit names for bundles (`names.c`)
 

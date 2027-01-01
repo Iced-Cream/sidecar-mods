@@ -141,6 +141,7 @@ class Box:
         if self.n % 5 == 0:
             self.lib.usr_tick(None)                   # ev_tick: the client's, then the box layer's pass (its order is 76)
             self.lib.bw_tick(None)
+            self.lib.rn_tick(None)
             self.lib.sfx_tick(None)
             self.lib.trk_tick(None)
             self.lib.pl_tick(None)

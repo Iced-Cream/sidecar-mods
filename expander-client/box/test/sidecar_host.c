@@ -103,7 +103,13 @@ static uint8_t sc_heard[12][152];
 /* browse.c's: stock's heap */
 static int sc_heap_out;
 static uint64_t sc_heap[4096];
-#define BW_NEW(n) (sc_heap_out || (n) > sizeof sc_heap ? 0 : (uintptr_t)sc_heap)
+static unsigned sc_heap_used;                           /* of its words: nothing is given back */
+static uintptr_t sc_new(unsigned n) {
+  if (sc_heap_out || sc_heap_used + (n + 7) / 8 > sizeof sc_heap / 8) return 0;
+  sc_heap_used += (n + 7) / 8;
+  return (uintptr_t)(sc_heap + sc_heap_used - (n + 7) / 8);
+}
+#define BW_NEW(n) sc_new(n)
 /* play_pages.c's: the LEDs a frame sets, and a font whose characters are 4 pixels and one between (W 9 and one), column k of
  * c the bits (c + k) & 31 */
 #include <analog-rytm-mk2/screen.h>
