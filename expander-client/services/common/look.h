@@ -3,7 +3,8 @@
 // LIBRARY asks with 'V' 'L' once a second while the picture shows, and a voice answers for the next 1.5 s, by messages of 32
 // bytes at most, one a 12-frame chunk. Asked by nobody, a voice does a compare a chunk. Little endian; floats as they are.
 //
-//   'V' 'L' u8 all                            the question, to every instance the track has; 1: answer whether it changed or not
+//   'V' 'L' u8 all                            the question, to every instance the track has; 1 (every eighth): answer whether it
+//                                             changed or not. One that has not is not asked again: it rests
 //   DSP SAMPLE, SAMPLER
 //     'V' 'H' u16 place                       where it reads, 1 + 0..65534 of the file, 0 nowhere: as it moves, 20 times a second
 //   6-OP FM, MULTISAMPLE

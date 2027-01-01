@@ -220,6 +220,7 @@ struct Runner {
     // again here. Kept on the old frames, it would play every event late by the time it was not called.
     if (!started || b->frame != after) {
       started = true, next = b->frame, pos = have = 0;
+      ctx.frame = next;                 // (a message that woke it is taken before the first chunk)
       memset(tail, 0, sizeof tail);
     }
     after = b->frame + b->frames;
