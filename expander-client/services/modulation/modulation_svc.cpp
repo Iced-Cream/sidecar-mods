@@ -940,7 +940,10 @@ void Mod::step(const exb_step* st) {
     else if (v.type == EXB_EV_MSG && v.n >= 3 && d[0] == dpy::kWants && d[1] == 1) want(v.a, d, (int)v.n);
     else if (v.type != EXB_EV_MSG || v.n < 3) {
       if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'M') scene_msg(v.a, d, 2, st);
-      else if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'B' && d[1] == 'R' && v.a != 0x3FFF) live(st, true);   // Library: an import wrote the records
+      else if (v.type == EXB_EV_MSG && v.n == 2 && d[0] == 'B' && d[1] == 'R' && v.a != 0x3FFF) {   // Library: an import wrote the records
+        if (!learn.n && !learn.dirty && !learn_locked) learn_read = false;   // (the controllers too, where there were none)
+        live(st, true);
+      }
     } else if (d[0] == kRytmMsg) {
       if (v.a == 0x3FFF && d[1] == 1 && d[2] == kOpBox) {
         if (v.n > 3 && d[3]) notes = false, feed_fx.ask_again();   // a new link: the mod has forgotten what it was told

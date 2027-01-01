@@ -4,6 +4,7 @@
 
 #include "../modulation/kit_records.h"
 #include "../modulation/chains.h"
+#include "../modulation/learn.h"
 #include "../play/settings_rec.h"
 #include "ins_text.h"
 #include "text.h"
@@ -341,6 +342,60 @@ int record(What w, const char* text, uint32_t n, uint8_t rec[kRecord]) {
     if (w == kTracks) tracks_line(l.b, rec);
   }
   return w == kLfo ? put_lfos(lfos, rec) : w == kScene ? put_scenes(scenes, rec) : w == kXy ? put_pad(s, hold, rec) : w == kInserts ? ins_text::end(rec) : sr::kBytes;
+}
+
+// ---- the learned controllers: QP muted|off|always, R port channel controller fader|a|b|TARGET [depth]
+int learned(const char* text, uint32_t n, uint8_t rec[kLearnBytes], int* qp, int* bad) {
+  static_assert(kLearnBytes == 4 + kRoutes * (int)sizeof(Route));
+  static const char* const kModes[] = {"muted", "off", "always"};   // (learn_msg::QpMode)
+  Lines l = {text, n, 0, {}};
+  int routes = 0;
+  *qp = -1, *bad = 0;
+  if (version_of(text, n, "learn") > 1) return 0;
+  memset(rec, 0, kLearnBytes);
+  auto take = [&] {
+    const char* p = l.b;
+    char w[32];
+    if (txt::starts(p, "QP ")) {
+      for (int m = 0; m < 3; ++m)
+        if (txt::same(p + 3, kModes[m])) return *qp = m, true;
+      return false;
+    }
+    if (!txt::starts(p, "R ")) return false;
+    int n[3], i = 0;                                  // (spaces alone part the words here, as in upstream's take_line)
+    ++p;
+    for (int& v : n) {
+      p = blanks(p);
+      if (!digit(*p) || !number(&p, &v, false)) return false;
+    }
+    if (n[0] > 4 || n[1] < 1 || n[1] > 16 || n[2] > 127) return false;
+    for (p = blanks(p); *p && *p != ' ' && i < (int)sizeof w - 1;) w[i++] = *p++;
+    w[i] = 0, p = blanks(p);
+    const char* deep = *p ? p : nullptr;
+    Route r = {(uint8_t)n[0], (uint8_t)(n[1] - 1), (uint8_t)n[2], kTarget, 0, 0, 0};
+    for (int k = kFader; k < kTarget; ++k)
+      if (txt::same(w, k == kFader ? "fader" : k == kA ? "a" : "b")) r.what = (uint8_t)k;
+    if (r.what != kTarget) {
+      if (deep) return false;
+    } else {
+      const char* c = txt::find(w, ':');
+      if (const char* d = c ? txt::find(c + 1, ':') : nullptr) {   // NAME:DEPTH, as its console has it
+        if (deep) return false;
+        i = (int)(d - w), deep = d + 1;
+      }
+      if (!modsvc::parse(w, i, &r.t)) return false;
+      int depth = 32;
+      if (deep && (*deep == '+' || !number(&deep, &depth) || *deep || depth < -64 || depth > 63)) return false;
+      r.depth = (int8_t)depth;
+    }
+    for (int k = 0; k < routes; ++k)
+      if (!memcmp(rec + 4 + k * (int)sizeof r, &r, 3)) return true;   // (0.5.3 plays the first)
+    if (routes == kRoutes) return false;
+    return memcpy(rec + 4 + routes++ * (int)sizeof r, &r, sizeof r), true;
+  };
+  while (l.next()) *bad += !take();
+  rec[0] = 1, rec[1] = (uint8_t)routes;               // (modulation_svc.cpp's kLearnVersion)
+  return 4 + routes * (int)sizeof(Route);
 }
 
 }  // namespace kit_texts
