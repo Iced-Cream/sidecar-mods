@@ -225,6 +225,34 @@ void picture(uint64_t now) {
   else if (owed) owed = exb_page_dirty() != 0;
   drawn_at = now, pic_fresh = false;
 }
+
+// ---- the map of the shortcuts while UP is held alone (upstream's keys_map; the mod says when: ../../box/up_map.c). Over an open
+// page that one is only put aside, and comes back as it was; a page that UP scrolls keeps UP
+int under = -1;                              // that page, -1 none
+bool under_shortcut;
+void up_map(bool on) {
+  if (!on) {
+    const bool shows = open_ && ui::keys_map_on() && kPages[at] == &menu_page::kKeys;
+    if (under >= 0) {
+      if (ui::keys_map_over(false) && here(under)) at = under, shortcut = under_shortcut, fresh = touched = true;
+      else if (shows) out();                 // (the page under it has gone meanwhile)
+      under = -1;
+    } else if (ui::keys_map_on()) {
+      ui::keys_map_drop();
+      if (shows) ui::remote_request(false);
+      else if (!open_) at = 0, shortcut = asked = false, exb_page(0);   // (let go before the box opened it)
+    }
+    return;
+  }
+  if (under >= 0 || ui::keys_map_on()) return;
+  if (!open_) return ui::keys_map(true);
+  const ui::ExtraPage& x = now_x();
+  if (x.updown && !x.key_up) return;
+  release();
+  under = at, under_shortcut = shortcut;
+  ui::keys_map_over(true);
+  rep_code = -1;
+}
 #endif
 void page_up() {
   if (open_) return;
@@ -236,6 +264,9 @@ void page_gone() {                           // covered or closed: what is held 
   release(), leds(false);
   if (kPages[at]->left) kPages[at]->left();
   open_ = func = false, over = -1;
+#ifndef PAGES_LIST
+  if (under >= 0 || ui::keys_map_on()) ui::keys_map_drop(), under = -1, at = 0, shortcut = false;
+#endif
   if (leaving) at = 0, shortcut = leaving = false;
 }
 }  // namespace
@@ -328,6 +359,9 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
       }
     return true;
   }
+#ifndef PAGES_LIST
+  if (n >= 3 && d[0] == 'P' && d[1] == 'M') return up_map(d[2] != 0), true;
+#endif
   if (n < 2 || d[0] != rytm_font::kOp || d[1] != 1) return false;
   if (rytm_font::take(d + 2, (int)n - 2)) any = false, touched = true;   // the page again, in it
   return true;

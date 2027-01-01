@@ -28,6 +28,10 @@ int extra_pages();
 const ExtraPage& extra_page(int i);
 bool extra_for_box(const char* title);
 extern const ExtraPage kMenuPage, kKeysPage, kSlotsPage;
+void keys_map(bool on);                      // page_menu.cpp's: KEYS as the map of the shortcuts, while UP is held alone
+bool keys_map_on();
+bool keys_map_over(bool on);
+void keys_map_drop();
 void menu_open();
 // Pages the MENU opens by a call of their own: FILL and POLY CONFIG are PLAY's
 void fill_page_open(int track);

@@ -164,6 +164,9 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 #define core_text_draw sc_text_draw
 #define core_font_height(f) ((void)(f), 5)
 #define core_led sc_led_set
+/* up_map.c's: stock's number 100 is the panel's LED 55, and the others none */
+static int32_t um_panel[193];
+#define UM_PANEL um_panel
 /* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
 static int32_t sc_src_ids[53][8] = { [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 } };
 #define SM_SRC_IDS(m) sc_src_ids[m]
@@ -548,6 +551,7 @@ int fc_key(uint32_t code, uint32_t down);
 int fc_enc(int32_t idx, int32_t delta);
 int sc_key(int code, int down) {
   uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
+  um_key(0, ev);
   if (sl_key(0, ev)) return 1;
   usr_key(0, ev);
   return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
@@ -563,6 +567,8 @@ int sc_led(int led) {                                   /* the colour the mod sh
   rec_leds();
   md_leds();
   sl_leds();
+  for (k = 0; k < 193; k++) um_panel[k] = k == 100 ? 55 : -1;
+  um_leds();
   return sc_leds[led];
 }
 /* the TRACK menu: core builds the mod's row, and YES on it. A popup's text, "closed" once the menu closed itself, or nothing */
