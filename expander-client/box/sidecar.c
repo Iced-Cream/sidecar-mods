@@ -178,6 +178,7 @@ extern struct xr_mod sc_xr;
 #include "scene_lock.c"
 #include "status.c"
 #include "src_view.c"
+#include "juno.c"
 #include "up_map.c"
 
 /* --- each audio block ------------------------------------------------------------------------------------------------------
@@ -263,7 +264,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !jn_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;

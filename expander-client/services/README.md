@@ -653,8 +653,9 @@ voices their slots.
 - **Play has the rows' names from it** for the FILL page, and can ask for the presets' too (lists 3 and 4) (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
   a list changed (`'P' 'S'`), again until its queue takes it.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
-  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
-- **Not wired into the client yet**: the INVITE below, and the six knobs. The client asks for this service (request 14).
+  with the voice's handle. The mod says which PAT a hand chose (`'J' 'H'`, to the voice) and sets the six knobs (`../box/juno.c`). A list changed by an edit,
+  not read with its project (`'J' 'U' 1`), does it for the row that plays too.
+- **Not wired into the client yet**: the INVITE below. The client asks for this service (request 14).
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
@@ -665,7 +666,7 @@ browser.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
-made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+made again, a track that goes; `../tests/pool/test_juno_knobs.py`: JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
 `../tests/pool/test_resample.py`: RESAMPLE;
 `../tests/pool/test_another_machine.py`: another machine picked on the track, and the project changed meanwhile;

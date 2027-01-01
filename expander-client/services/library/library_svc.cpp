@@ -75,8 +75,8 @@
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
 //     'S' 'P' u14 slot             it plays this pool slot from now on (0x3FFF: none)
 //     'S' 'G' n5 frames            DSP SAMPLE, SAMPLER: so long was it silent, since it last said, because a read came late
-//     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
-//                                  the same bytes once they are on their way to the mod
+//     'J' 'K' k0..k5, u8 pat       JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these, pat's own (+ 0x80: its
+//                                  row was edited); answered with the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
 //     'S' 'S' u14 row, u14 slot, n5 frames, n5 length, u8 whole     where the row is (0x3FFF: nowhere yet, or no longer),
 //                                  and each time that changes. frames: held there; length: the file's. whole 0: only the
@@ -109,12 +109,12 @@
 //     'C' 'A', 'C' 'L'             an audition; LAZY starts, ends or is tapped
 //   JUNO's and 6-OP FM's, who 'J' or 'F' (the bytes: ../common/preset_list.h):
 //     who 'W'                      from a voice: a piece of the project's list, asked until it has the whole -> who 'L'
-//     who 'U'                      the list is another now
+//     who 'U' u8 by_hand           the list is another now: 1 by an edit, 0 as the project's own was read
 //     who 'Q'                      what do you play -> 'J' 'V' pat, k0..k5 or 'F' 'V' pat: only from a machine that plays
 //   to every voice of the tracks, once, when this instance starts:
 //     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
 //   to the mod:
-//     'J' 'K' u14 voice, k0..k5    set that voice's six knobs
+//     'J' 'K' u14 voice, k0..k5, u8 pat     set the six knobs of that voice's track, while its PAT is that one (box/juno.c)
 //   to and from BOX POOL: services/boxpool/boxpool.c in expander-core. The mod opens this instance to the box for bytes
 //   (INVITE), or the pool cannot answer.
 //

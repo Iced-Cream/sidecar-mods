@@ -134,9 +134,9 @@ def cases(service, refs):
             p = list(MID)
             p[0] = zone_value(z, 17)
             out.append((f"machines/plaits_m{z:02d}_{PLAITS_MODELS[z]}", 36000, report(0, p, 48) + ["release 24000 48"], 1))
-    if service == "juno":   # PAT, the knobs on their own (64), LEN 127 until the note-off
-        for pat in range(0, 128, 8):
-            out.append((f"machines/juno_pat{pat:03d}", 36000, no_list(service) + report(0, [pat, 64, 64, 64, 64, 64, 64, 127], 60) + ["release 24000 60"], 1))
+    if service == "juno":   # PAT, the knobs on their own (64), LEN 127 until the note-off. 0.5.3 took a first report for a
+        for pat in range(0, 128, 8):   # choice of its PAT, so the patch's own six played: here the mod says it was one ('J' 'H')
+            out.append((f"machines/juno_pat{pat:03d}", 36000, no_list(service) + [f"msg 0 4a48{pat:02x}"] + report(0, [pat, 64, 64, 64, 64, 64, 64, 127], 60) + ["release 24000 60"], 1))
     if service == "daisy":   # ENG in 3 zones, INP 0; no note-off
         for z in range(3):
             p = list(MID)
