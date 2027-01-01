@@ -203,6 +203,34 @@ def test_a_trig_and_its_release_leave_by_midi_out(m):
     assert m.din()[6:] == [0xC0, 9, 0x90, 60, 80]
 
 
+def test_the_rytms_clock_goes_on_to_usb_a_while_the_machine_sends_there(m):
+    pi, u32 = rtloop.lib(), ctypes.c_uint32
+    pi.plat_host_midi_plug.argtypes, pi.plat_host_midi_plug.restype = [u32, u32, ctypes.c_char_p], None
+    pi.plat_host_midi_take.argtypes, pi.plat_host_midi_take.restype = [ctypes.POINTER(u32), ctypes.c_char_p], ctypes.c_int
+    pi.plat_host_midi_plug(1, 0xFF, b"Synth")
+
+    def clock():
+        """what a USB-A device gets of a START and two clocks of the Rytm's"""
+        sent = bytes([0xFA, 0xF8, 0xF8])
+        pi.plat_host_link_put(0, sent, len(sent))
+        m.sim.run(100)
+        got, dev, ev = [], u32(), ctypes.create_string_buffer(4)
+        while pi.plat_host_midi_take(ctypes.byref(dev), ev) == 1:
+            got.append(ev.raw[1])
+        return [b for b in got if b >= 0xF8]
+    try:
+        set_all(m, [96] + [0] * 15)                                   # DST USB-A
+        block(m, [96] + [0] * 15, 60, 80)
+        m.sim.run(300)
+        assert clock() == [0xFA, 0xF8, 0xF8]
+        set_all(m, [32] + [0] * 15)                                   # the Rytm's own MIDI OUT
+        block(m, [32] + [0] * 15, 60, 80)
+        m.sim.run(300)
+        assert clock() == []
+    finally:
+        pi.plat_host_midi_plug(1, 0xFF, None)
+
+
 def test_a_sequenced_track_plays_from_the_first_step(s):
     assert steps(s, 34) == [0, 4, 16, 20, 32]
 
@@ -1094,7 +1122,7 @@ def test_a_master_set_on_its_page_is_heard(w):
     out = note()
     plain = out[0]
     assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 8, ("YES",)):
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 9, ("YES",)):
         w.tap(*keys)
         w.sim.run(300)
     w.sim.run(500)

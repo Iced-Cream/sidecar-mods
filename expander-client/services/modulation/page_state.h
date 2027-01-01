@@ -204,7 +204,7 @@ const char* param_label(Tid t, char* b, int cap) {
   modsvc::Text o(b, cap);
   if (!modsvc::valid(t)) return b;
   if (kind_of(t) != kV) return it->rytm.param_label(t, o), b;
-  if (it->voice_inst(index_of(t)) >= 0 && it->voice_used(index_of(t)) >> param_of(t) & 1) it->voice_name(index_of(t), param_of(t), b, cap < 5 ? cap : 5);
+  if (it->voice_plays(index_of(t)) && it->voice_used(index_of(t)) >> param_of(t) & 1) it->voice_name(index_of(t), param_of(t), b, cap < 5 ? cap : 5);
   else o.c('-');
   return b;
 }
@@ -262,7 +262,7 @@ int remote_track_voice(int t) { return kTrackVoice[t]; }
 int remote_track_machine(int t) {                // whether one of Sidecar's plays it: 0x7F none, as upstream's voice byte
   for (const Group& x : it->g[t])
     if (x.first >= 0) return 0;
-  return 0x7F;
+  return it->midi_tracks >> t & 1 ? 0 : 0x7F;
 }
 int out_route(int v) {                           // TRACK OUT's fourth parameter, 1 + the route
   for (int t = 0; t < kTracks; ++t)

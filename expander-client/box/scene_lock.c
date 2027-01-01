@@ -191,7 +191,8 @@ static int sl_param(int t, int32_t id) {
       if (p == XR_PNONE || x->jumps >> (w - 9) & 1 || (p == 0 && (k == SC_JUNO || k == SC_FM))) return 0;
       return SL_OWN | (int)p;
     }
-  return m == MI_SLOT || xr_track(t, 0, 0) ? 0 : w;     /* MIDI's, another mod's */
+  if (m == MI_SLOT) return SL_OWN | (w == 9 ? 7 : w < 17 ? w - 10 : w - 9);   /* mi_word's other way: every knob of MIDI's */
+  return xr_track(t, 0, 0) ? 0 : w;                     /* another mod's */
 }
 int sl_turn(void *view, int32_t id, int32_t delta, int32_t knob);
 int sl_turn(void *view, int32_t id, int32_t delta, int32_t knob) {   /* ev_param_turn; delta 8.8 */

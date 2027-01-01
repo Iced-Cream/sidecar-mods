@@ -79,6 +79,9 @@ extern Stats st;
 namespace midi {
 void reset();
 bool on(int r);                                 // track r plays the MIDI machine
+void grants();                                  // Modulation may have come or gone
+bool modulated(int who, const uint8_t* d, int n);   // what it moves the words by (../common/midi_mod.h); false: another's message
+void realtime(int status);                      // the Rytm's own F8, FA, FB or FC
 void machine(int r, bool midi, int vi);         // the 33 said what track r plays, and on which voice
 void words(int r, const uint8_t* p);            // P1..P16 as the box has them: 16 x two bytes, high then low
 void coming(int r, const uint8_t* p);           // ... the coming pattern's, from its first step on

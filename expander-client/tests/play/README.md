@@ -11,12 +11,12 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
 - `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken, UNISON, the effects' locks, MIDI keyboards,
   recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
   dumps (`rytm.h`). Its MIDI machine checks expect the bytes upstream's own test does
-  (`core/tests/test_midim.cpp`).
+  (`core/tests/test_midim.cpp`). What FILL's page offers is checked by what its YES writes.
 - `check_song.py` has SONG: recording, a power cut at each stage, a card that fails or is late, the replay, the undo, what
   is refused, and a take of 65536 events, against a stand-in Rytm that answers with its working buffers and a folder as
   the card (`run_play`'s `--card`).
 - `test_runtime.py` runs the service on the runtime's own C build with a folder as the card: a take, from arming to its
-  file, and the FILL page beside the real Library, whose rows it names.
+  file, the FILL page beside the real Library, whose rows it names, and the MIDI machine beside the real Modulation, which moves its knobs.
 - `check_page.py` runs each case in `pages/` and compares every picture of the SEQ page, NOTE EDIT, the SONG, FILL, ARP and POLY CONFIG pages with upstream's,
   pixel by pixel, with the trig and PAGE LEDs and the keys the page takes. Upstream's are kept in `pages/*.shots`. Two
   differences are let through: the playhead one pixel to the side, since the two programs do not draw on the same
@@ -87,6 +87,9 @@ line a command, `FRAME COMMAND`:
 | `name TEXT`, `fx INDEX VALUE` | the project's name, one of the send FX |
 | `card late MS`, `card fail N`, `card cut BYTES` | file jobs end that late, the next N fail, the power goes that many bytes into the next writes |
 | `row LIST ROW NAME` | that row changes, and Library says so; `-` as NAME empties it |
+| `row juno ROW NAME`, `row fm ROW NAME` | the same of a preset list; as a line with no frame too |
+| `quick TRACK LIST FIRST LAST`, `upreset NAME` | Library says a track's last quick load (rows as numbers); one more preset of the plugin in U1, whose knobs are `my_view`'s |
+| `mod` and hex bytes | a message of Modulation's, which is there with a line `modulation` |
 | `page TRACK`, `open PAGE`, `select TRACK` | the SEQ page opened, another page by its key's code (6 SONG, 16 FILL; 38 ARP, 39 POLY CONFIG), the track selected on the box |
 | `poly TRACK`, `hello` | its POLY CONFIG, as the TRACK menu opens it; the mod's hello, after which upstream's ARP page says no more that nothing is saved |
 | `key CODE DOWN`, `tap CODE`, `turn ENCODER N` | a key by upstream's code (hex), an encoder |

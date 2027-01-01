@@ -38,6 +38,7 @@
 //                                  6-OP FM's presets, a code their row, which is PAT; none at all: PAT picks the built-ins
 //     'P' 'E' list, bank           from the mod: the names of a bank for the Rytm's own pages (row_names.h)
 //   to the mod and to Play:
+//     'P' 'Q' track, list, u14 first, u14 last    to Play: the track's last quick load, which FILL starts from (bank_list.cpp)
 //     'P' 'S' lists                the lists that changed, a bit each (3 JUNO's presets, 4 FM's): rows shown are to be asked for
 //                                  again
 //     'U' 'S' slot, state, u16 version, u16 tag, 32 bytes, label, name     (little endian; a text is its length and its bytes)
@@ -54,7 +55,7 @@
 //     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
 //     'U' 'D' 'U' 'N' 'U' 'L'      what the knobs of a slot's plugin are, its lists' names, the labels that follow its TYPE ->
 //                                  'U' 'K', 'U' 'N', 'U' 'L' (../../box/knobs.c, user_knobs.cpp)
-//     'U' 'Q' slot, from           the names of its presets -> 'U' 'F' (user_presets.h)
+//     'U' 'Q' slot, from           the names of its presets -> 'U' 'F' (user_presets.h); Play asks too
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R

@@ -212,14 +212,16 @@ void event(const struct exb_event& e) {
   switch (e.type) {
     case EXB_EV_MSG:
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
+      else if (midi::modulated((int)e.a, (const uint8_t*)e.data, (int)e.n)) return;
       else if (touch::from(e.a)) from_display((const uint8_t*)e.data, (int)e.n);
-      else if (!from_library((int)e.a, (const uint8_t*)e.data, (int)e.n)) pools::message((const uint8_t*)e.data, (int)e.n);
+      else if (!from_library((int)e.a, (const uint8_t*)e.data, (int)e.n) && !um::message((int)e.a, (const uint8_t*)e.data, (int)e.n)) pools::message((const uint8_t*)e.data, (int)e.n);
       return;
     case EXB_EV_CLOCK:
       return clock_now();
     case EXB_EV_GRANT:
-      pools::grants();
-      return voice::grants();
+      pools::grants(), midi::grants();
+      voice::grants();
+      return um::grants();
     case EXB_EV_PROJECT:
       fill::project();
       return seq::project();
@@ -227,6 +229,7 @@ void event(const struct exb_event& e) {
       fill::answer((const uint8_t*)e.data, (int)e.n);
       return song::sysex((const uint8_t*)e.data, (int)e.n);
     case EXB_EV_MIDI:                    // the mod's note route from the box's own port, and the core's from the keyboards
+      if ((e.b & 0xFF) >= 0xF8) return midi::realtime(e.b & 0xFF);
       (e.b >> 24 == kFromBox) ? song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127)
                               : kbd::midi((int)(e.b >> 24), e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
       return;
@@ -250,7 +253,7 @@ void begin(void* song_mem) {
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = mk.on = false;
   midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), kbd::reset(), fill::reset(), song::begin(song_mem), page::begin();
-  pools::reset(), pools::grants(), touch::reset();
+  pools::reset(), pools::grants(), um::reset(), um::grants(), midi::grants(), touch::reset();
   hungry = 0;
   web_page.init(req::kPlay, kHello), web_view::begin(&web_page);
   voice::grants(), seq::project(), clock_now();
@@ -286,7 +289,7 @@ void step(void* inst, const struct exb_step* s) {
     for (bool first = true; seq::behind() && (first || time_left(kStepUs)); first = false) seq::pre_block();
   midi::tick(ms);
   fill::tick(ms);
-  pools::tick(ms);
+  pools::tick(ms), um::tick(ms);
   song::tick(ms);
   bool jobs = true;
   if (!seq::behind() || seq::waiting())
@@ -302,7 +305,7 @@ void step(void* inst, const struct exb_step* s) {
   else if (!i->idle) exb_wake(kPlayUs);
   else {
     uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), soonest(touch::wake_us(), web_view::wake_us(ms)));
-    if ((seq::watch() || page::busy() || pools::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
+    if ((seq::watch() || page::busy() || pools::busy() || um::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
     if (web_page.busy() && (!us || us > web::kAgainUs)) us = web::kAgainUs;
     if (us) exb_wake(us);
   }

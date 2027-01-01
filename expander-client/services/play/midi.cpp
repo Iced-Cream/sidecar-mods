@@ -7,9 +7,11 @@
 // exb_midi_out has no time in it, so what has a frame waits here until that frame is the next to be rendered.
 #include "exb.h"
 #include "inst.h"
+#include "midi_mod.h"
 #include "midim/midim.h"
 #include "play.h"
 #include "poly.h"
+#include "requests.h"
 #include "ui/remote.h"
 
 extern "C" void* memset(void*, int, size_t);
@@ -57,6 +59,18 @@ Track tk[kTracks];
 Voice vo[kVoices];
 uint32_t busy_ms, again_ms;
 bool busy_, again;
+// What Modulation moves the voices' words by: its LFOs, MORPH, learned controllers and the XY pad (../common/midi_mod.h)
+struct Move {
+  uint16_t scale;
+  int16_t offset;
+};
+Move moves[kVoices][16];
+uint16_t moved;                          // the voices with a word moved otherwise since their last report, a bit each
+int modulation = -1;                     // its handle, -1 not there
+bool tell_tracks;                        // it is to hear which tracks are on the machine,
+uint8_t tell_words;                      // and these voices' words
+uint8_t voices;                          // the voices with a track on it
+uint16_t struck;                         // the tracks that got a note since it was last told
 
 void stir() { busy_ = true, busy_ms = now_ms(); }
 bool out(int dest, const uint8_t* m, int n) {
@@ -66,16 +80,45 @@ void report(int r, int note, int vel) {
   Track& t = tk[r];
   t.stale = false;
   float p[16];
-  for (int k = 0; k < 16; ++k) p[k] = (float)(t.mask >> k & 1 ? t.val[k] : t.word[k]) / 128.0f;
-  vo[t.vi].track = r;
+  for (int k = 0; k < 16; ++k) {
+    const Move& m = moves[t.vi][k];      // (as the runtime moves an instance's parameter)
+    const int x = ((t.mask >> k & 1 ? t.val[k] : t.word[k]) * m.scale + EXB_MOD_ONE / 2) / EXB_MOD_ONE + m.offset;
+    p[k] = (float)(x < 0 ? 0 : x > 0x3FFF ? 0x3FFF : x) / 128.0f;
+  }
+  vo[t.vi].track = r, moved &= (uint16_t)~(1u << t.vi);
   midim::report(t.vi, note, vel, p);
   stir();
+}
+void hit(int r) { struck |= (uint16_t)(1u << r); }
+void still(int vi) {
+  for (Move& m : moves[vi]) m = {EXB_MOD_ONE, 0};
+}
+bool say(const uint8_t* m, int n) { return exb_send(modulation, EXB_EV_MSG, 0, 0, m, n, 0) == 0; }
+// To Modulation: which tracks, a voice's words, and the notes since the last step
+void to_modulation() {
+  if (modulation < 0) return void(struck = tell_words = 0);
+  if (tell_tracks) {
+    uint16_t on = 0;
+    for (int r = 0; r < kTracks; ++r) on |= (uint16_t)(tk[r].midi << r);
+    const uint8_t m[4] = {midi_mod::kOp, midi_mod::kTracks, (uint8_t)on, (uint8_t)(on >> 8)};
+    if (!say(m, sizeof m)) return;
+    tell_tracks = false, tell_words |= voices;
+  }
+  if (const int v = tell_words ? __builtin_ctz(tell_words) : -1; v >= 0) {   // (one a step)
+    int r = vo[v].track;
+    for (int k = 0; k < kTracks && (r < 0 || !tk[r].midi || tk[r].vi != v); ++k) r = k;
+    uint8_t m[3 + 32] = {midi_mod::kOp, midi_mod::kWords, (uint8_t)v};
+    for (int k = 0; k < 16; ++k) m[3 + 2 * k] = (uint8_t)tk[r].word[k], m[4 + 2 * k] = (uint8_t)(tk[r].word[k] >> 8);
+    if (!(voices >> v & 1) || say(m, sizeof m)) tell_words &= (uint8_t)~(1u << v);
+  }
+  const uint8_t m[4] = {midi_mod::kOp, midi_mod::kNotes, (uint8_t)struck, (uint8_t)(struck >> 8)};
+  if (struck && say(m, sizeof m)) struck = 0;
 }
 bool take_coming(int r) {                // false: newer words came
   Track& t = tk[r];
   if (t.nx != kPut) return false;
   for (int k = 0; k < 16; ++k) t.word[k] = t.next[k];
-  t.nx = kNot;
+  t.nx = kNot, tell_words |= (uint8_t)(1u << t.vi);
   return t.stale = true;
 }
 void run(const Op& o) {
@@ -97,12 +140,14 @@ void run(const Op& o) {
       for (int k = 0; k < 16; ++k) tk[o.r].val[k] = o.val[k];
       return report(o.r, -1, 0);
     case kTrig:
+      hit(o.r);
       return report(o.r, o.note, o.vel);
     case kTrigOff:
       midim::note_off(t.vi);
       break;
     case kOn:
       if (t.stale || vo[t.vi].track != o.r) report(o.r, -1, 0);
+      hit(o.r);
       midim::live_on(t.vi, o.note, o.vel, o.ch, o.note);
       break;
     case kOff:
@@ -164,18 +209,51 @@ void reset() {
   w0 = nw = 0, busy_ = again = false, kit_nx = kNot;
   for (int k = 0; k < kWait; ++k) spare[k] = (uint8_t)k;
   midim::reset(), midim::set_out(out), midim::link_state(true);
+  for (int v = 0; v < kVoices; ++v) still(v);
+  modulation = -1, tell_tracks = false, tell_words = voices = 0, moved = struck = 0;
 }
+// A grant: Modulation may have come, gone, or be another on the same handle. What it said holds until it answers
+void grants() {
+  int first, count;
+  modulation = exb_part(req::kModulation, -1, &first, &count) == 0 && count > 0 ? first : -1;
+  tell_tracks = modulation >= 0;
+  if (modulation >= 0) return;
+  for (int v = 0; v < kVoices; ++v) still(v);
+  moved = 0xFF;
+}
+bool modulated(int who, const uint8_t* d, int n) {
+  if (who != modulation || n < 3 || d[0] != midi_mod::kOp || d[1] != midi_mod::kMoves) return false;
+  if (d[2])
+    for (int v = 0; v < kVoices; ++v) still(v), moved |= (uint16_t)(1u << v);
+  for (int i = 3; i + (int)sizeof(midi_mod::Entry) <= n; i += (int)sizeof(midi_mod::Entry)) {
+    midi_mod::Entry e;
+    __builtin_memcpy(&e, d + i, sizeof e);
+    const int v = e.at >> 4 & 7;
+    if (!(voices >> v & 1) || e.scale > EXB_MOD_ONE) continue;
+    moves[v][e.at & 15] = {e.scale, e.offset}, moved |= (uint16_t)(1u << v);
+  }
+  return true;
+}
+// The Rytm's own clock, start, continue and stop: on to USB-A while a voice sends there
+void realtime(int status) { midim::realtime((uint8_t)status); }
 bool on(int r) { return r >= 0 && r < kTracks && tk[r].midi; }
 void machine(int r, bool midi, int vi) {
   Track& t = tk[r];
   if (t.midi) settle(r), midim::live_off(t.vi, kPadCh + r, -1), stir();
   t.midi = midi, t.vi = (uint8_t)(vi & 7), t.mask = 0;
+  uint8_t now = 0;
+  for (const Track& x : tk)
+    if (x.midi) now |= (uint8_t)(1u << x.vi);
+  tell_tracks = modulation >= 0;
+  for (int v = 0; v < kVoices; ++v)
+    if (voices >> v & 1 && !(now >> v & 1)) still(v);
+  voices = now;
 }
 int word(int r, int k) { return tk[r].word[k & 15]; }
 void words(int r, const uint8_t* p) {
   Track& t = tk[r];
   for (int k = 0; k < 16; ++k) t.word[k] = (uint16_t)((p[2 * k] & 0x7F) << 7 | (p[2 * k + 1] & 0x7F));
-  t.stale = true, t.nx = kNot;
+  t.stale = true, t.nx = kNot, tell_words |= (uint8_t)(1u << t.vi);
 }
 // The box has the coming pattern's kit up to a step before it sounds: its words wait for the switch, which is a frame when
 // seq has predicted it, else the box's word that it has come
@@ -270,6 +348,10 @@ void refused() { again = true, again_ms = now_ms(); }
 void tick(uint32_t ms) {
   if (int64_t f = seq::switch_frame(); f >= 0) place_coming(f);
   while (nw > w0 && wait[w0].f <= stream_next()) run(take(w0));
+  for (int v = 0; moved && v < kVoices; ++v)   // (a note or a lock has taken them along; the rest once a step, a millisecond)
+    if (moved >> v & 1 && vo[v].track >= 0 && tk[vo[v].track].midi && tk[vo[v].track].vi == v) report(vo[v].track, -1, 0);
+  moved = 0;
+  to_modulation();
   if (again && ms - again_ms >= kAgainMs) again = false, midim::resync(), stir();
   midim::tick(ms);
   if (busy_ && ms - busy_ms > kBusyMs) busy_ = false;
@@ -279,7 +361,7 @@ bool sounding(int vi) {
     if (tk[ops[wait[i].op].r].vi == vi) return true;
   return midim::voice_notes(vi) > 0;
 }
-bool work() { return nw > w0 || busy_ || again; }
+bool work() { return nw > w0 || busy_ || again || tell_tracks || tell_words || struck; }
 bool command(const char* line, char* out, int cap) { return midim::command(line, out, cap); }
 }  // namespace midi
 }  // namespace core

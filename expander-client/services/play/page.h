@@ -125,5 +125,19 @@ void tick(uint32_t ms);
 bool ready();                                // every list is in as Library said last
 bool busy();                                 // an answer is awaited
 void ask_again();                            // however often it was asked in vain
+uint32_t changes();                          // counts what came in
+struct Batch { int kind, first, last; };
+Batch batch(int track);                      // the last quick load on a track's list (Library's), kind -1 none
 }  // namespace pools
+
+// ---- user_slots.cpp: what FILL has of the machine in a user slot
+namespace um {
+void reset();
+void grants();
+bool message(int who, const uint8_t* d, int n);   // Library's 'U' 'F'; false: another message
+void tick(uint32_t ms);
+void opened();                               // FILL's page opens: the names of the presets it needs are asked for again
+uint32_t changes();
+bool busy();                                 // an answer is awaited
+}  // namespace um
 }  // namespace core

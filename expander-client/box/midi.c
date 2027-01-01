@@ -154,6 +154,7 @@ static unsigned mi_tracks(void) {       /* UI task, each time a 33 is made */
   mi.is = (uint16_t)is;
   return is;
 }
+static int mi_any(void) { return mi.is != 0; }
 static void mi_told(int again) {        /* Play has the 33 */
   unsigned on = mi.is, fresh;
   int t, k, w = 0, was, differs;

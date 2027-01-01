@@ -65,6 +65,7 @@ static void pp_gone(void);
 static int pp_msg(const uint8_t *b, int n);
 /* midi.c: the tracks on the MIDI machine */
 static unsigned mi_tracks(void);
+static int mi_any(void);
 static void mi_told(int again);
 static void mi_give(void);
 

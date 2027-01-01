@@ -109,3 +109,42 @@ def test_the_fill_page_has_the_rows_of_library(tmp_path, monkeypatch):
     tell(library, *b"PCpool=smp:clear:A001:yes", ms=500)
     assert opened() == before
     assert w.pi.inst()["calls_refused"] == w.pi.inst()["steps_muted"] == 0
+
+
+def test_modulation_moves_the_midi_machine_s_knobs():
+    """Beside the real Modulation: an LFO's and MORPH's values go out as the controller they move, and a note
+    starts the LFO again."""
+    blobs = [(CODEC.kind.BLOB, "PLAY", BLOB.read_bytes(), 1),
+             (CODEC.kind.BLOB, "MODULATION", BLOB.with_name("modulation.exb").read_bytes(), 1)]
+    mod = Mod(3, items=blobs, requests=[ModReq(12, [], control="PLAY"), ModReq(13, [], control="MODULATION")])
+    w = running(mod, services=(CLOCK, RECORDS, FILES, SCREEN, WEB, NOTES))
+    play, modulation = (w.box.mods[0].grants[r].control for r in (12, 13))
+
+    def tell(inst, *data, ms=100):
+        mark = len(w.box.mods[0].msgs)
+        w.box.send("MSG", inst=inst, stamp=NONE, data=bytes(data))
+        w.run(ms)
+        return [bytes(m[2:]) for _, m in w.box.mods[0].msgs[mark:] if m[0] == 0x4F]   # for the Rytm's MIDI OUT
+
+    words = [32, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 75, 0, 0, 0]               # DIN, VAL1 10 on controller 74
+    block = [x for v in words for x in (v, 0)]
+    track, voice, val1 = 2, 7, 1 << 11 | 7 << 5 | 8
+    tell(play, 0x33, 1, *[0x7F] * 12, 0, 1 << track)
+    tell(play, 0x43, 1, track, *block)
+    tell(modulation, *b"ML", 0, val1 & 255, val1 >> 8, 50 * 128 & 255, 50 * 128 >> 8)
+    got = tell(modulation, *b"MA", 0, 255)
+    assert [m[1:] for m in got if m[1:2] == bytes([74])][-1:] == [bytes([74, 50])], got   # the fader at A
+    got = tell(modulation, *b"MF", 16383 & 255, 16383 >> 8, 1)
+    assert [m[1:] for m in got if m[1:2] == bytes([74])][-1:] == [bytes([74, 10])], got   # at the other end: the box's
+    got = []
+    for m in ((0, 0, 4), (0, 1, 48), (0, 3, 1), (0, 4, 32)):                  # SQR, one a few seconds, on TRIG, a depth
+        got += tell(modulation, *b"LS", *m)
+    got += tell(modulation, *b"LT", 0, val1 & 255, val1 >> 8)
+    for _ in range(200):                                                      # until its second half
+        if got and got[-1][1] == 74 and got[-1][2] == 0:
+            break
+        got += tell(modulation, *b"LS", 0, 3, 1, ms=20)
+    assert got[-1][1:] == bytes([74, 0]), got
+    got = tell(play, 0x44, 1, track, 60, 100, 0, *block, ms=40)
+    assert got[-1][1:] == bytes([74, 42]), got                                # the note began it again
+    assert w.pi.inst()["calls_refused"] == w.pi.inst()["steps_muted"] == 0

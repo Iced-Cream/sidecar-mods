@@ -30,7 +30,7 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `song_page.cpp`, `song_draw.cpp` | the SONG page: its keys, LEDs and copy in the step, and its picture in `draw()` |
 | `fill_page.cpp`, `fill_draw.cpp` | the FILL page: upstream's page code in the step (keys, targets, jobs), and its picture in `draw()` |
 | `arp_page.cpp`, `arp_draw.cpp`, `poly_page.cpp`, `poly_draw.cpp` | the ARP and POLY CONFIG pages, the same way |
-| `pool_rows.cpp`, `fill_names.cpp` | the names FILL shows: the pool's rows, as Library sends them, and the built-in models and presets |
+| `pool_rows.cpp`, `user_slots.cpp`, `fill_names.cpp` | what FILL shows: the project's lists (the pool's rows, JUNO's and 6-OP FM's presets) and the last quick load, as Library sends them; the knobs and presets of a user slot's machine; the built-in models and presets |
 | `page_svc.cpp` | in place of `core/ui/remote.cpp`: which page shows, opening and closing, which keys it takes, when it is drawn |
 | `touch.cpp`, `song_lanes.h` | the touchscreen's SEQ, SONG and PAT pages: upstream's `seqed_pi.cpp`, `song_pi.cpp` and `rytmpat_pi.cpp`, what the two views hold, when they go and `seqed=`'s commands; and SONG's lanes, built in pieces |
 | `../../upstream/pi/ui/seq_touch.*` | upstream's undo and redo of a pattern's edits, which its page on the Rytm and the touchscreen share |
@@ -79,10 +79,16 @@ Where it works differently from upstream, on purpose:
   the computer and for USB-A go through the runtime's NOTES (`exb_midi_out`), which also drops a note that comes straight
   back; those for the Rytm's MIDI OUT go to the mod (`4F`). `exb_midi_out` has no time in it, so a note planned ahead
   waits here for its block and goes out in the 1 ms step that reaches it, as early before the sound as upstream's.
+  - **The Rytm's clock, start, continue and stop** go on to USB-A while a voice sends there, as upstream, in the 1 ms step
+    after they arrive. The mod makes a note route for them alone (channel `7E`) while a track is on the machine, so
+    without one the 24 messages a beat do not come.
+  - **LFOs, MORPH, learned controllers and the XY pad** move its words. The runtime puts modulation on a render instance and
+    this machine has none, so Modulation sends what moves them (`../common/midi_mod.h`), and `midi.cpp` works the values
+    out as the runtime would, once a step at most. A note takes along what has come, so it is never a step behind its values.
 - **FILL** changes the Rytm's own pattern: read as a stock dump, patched, written back by its number and read again, with
   upstream's guards (`../../upstream/core/seq/patwrite.h`). The dumps go through the runtime (`exb_box_midi`,
   `EXB_EV_BOX_SYSEX`). As upstream, it is refused while the Rytm plays. Asked for by message (`65`), which targets a machine
-  has and which values lie between FROM and TO is the sender's to say. The page works them out itself, from the pool's rows.
+  has and which values lie between FROM and TO is the sender's to say. The page works them out itself, from Library's lists and the plugin's own knobs.
 - **SONG** records a performance, replays it into the Rytm after a confirmation and undoes the replay, as upstream. A take
   is upstream's own JSON file on the card (decided 2026-12-22), in the mod's folder under `songs/<project>/`, and the
   web page can download it. While it records, a journal (`take-NNN.jsonl`) grows every bar or 64 events, so a power cut
@@ -145,13 +151,16 @@ mod makes a note route from the box to Play.
 The client mod's half is `../../box/play.c`, `play_pages.c` for the pages and `midi.c` for the MIDI machine's `43` and
 `44`. It does not send the console's `60` yet. `65` it has no use for: FILL's page does it.
 
-With Library, which Play finds as request 14 of its own mod:
+With Modulation, request 13, it has the messages of `../common/midi_mod.h`. With Library, which Play finds as request 14 of its own mod:
 
 | | bytes | what |
 |---|---|---|
-| to it | `'P' 'N' <list> <row, u14>` | the names of a pool list from that row on. No answer in a second: asked again, five times, then when the page opens |
+| to it | `'P' 'N' <list> <row, u14>` | the names of a pool list, or of JUNO's (3) or 6-OP FM's (4) presets, from that row on. No answer in a second: asked again, five times, then when the page opens |
 | from it | `'P' 'N' <list> <row, u14> <next, u14> <row, u14, type, length, name>...` | a piece of them, 240 bytes at most; next is `3FFF` in the last one. These two and the length are low byte first, as all of Library's |
 | from it | `'P' 'S' <lists>` | those lists changed, a bit each: Play reads them again |
+| from it | `'P' 'Q' <track> <list> <first, u14> <last, u14>` | the track's last quick load (RIGHT in its list's files): FILL's FROM and TO |
+| to it | `'U' 'Q' <slot> <from>` | the names of the presets of the plugin in a user slot, as FILL opens on a track with it; asked again as the rows are |
+| from it | `'U' 'F' <slot> <rev> <all> <from> <n>`, then n names | eight of them at most; n 0 of some: that list changed, and Play asks again |
 | from it | `'B' 'S'` | a project bundle is to be written: what is edited is saved now, without the usual wait |
 | to it | `'B' 'S' <bits>` | the answer: 1 not all is saved yet, 2 a song take is being recorded |
 | from it | `'B' 'R'` | an import is over: Play reads the project's records and song takes again |
@@ -194,7 +203,10 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
   (twice where something is there already), CLEAR and UNDO. It takes all page keys, FUNC and the encoders' pushes that
   mean something on it.
   - The page and a `65` each have an undo of their own. One that finds the target changed since does nothing.
-  - Opened before Library has sent the pool's rows, it sets its targets again once they are there.
+  - Opened before Library has sent the lists, or before a user slot's machine plays, it sets its targets again once they are there.
+  - A user slot's machine has the targets upstream gives it: the knobs that are lists, its presets, its sample, VELOCITY. They
+    come from the plugin's text views (`../../plugins/README.md`), read when the page opens or an instance changes.
+  - FROM and TO follow the last quick load when the page opens on another track or after NO, as upstream.
   - The note under a job's result may go up to one picture earlier than upstream's: upstream counts its 2.5 seconds from
     the next picture, Play from the job's end.
 - **The ARP and POLY CONFIG pages** are upstream's code, unchanged. ARP is the selected track's MODE, SPD, RNG, GATE and SWNG, kept in
@@ -214,7 +226,8 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
 
 Play says lock and unlock (`exb_lock`), and the runtime keeps the lock in force, between the box's value and the
 modulation (decided 2026-12-21). A knob turned under a lock is heard when the lock ends. This needs an expander-runtime
-with `exb_lock` (main from 2026-12-21). FILL and SONG need one with `exb_box_midi`
+with `exb_lock` (main from 2026-12-21). The MIDI machine's clock needs one that takes a note route for channel `7E` (PR 149).
+FILL and SONG need one with `exb_box_midi`
 (expander-runtime PR 107), and SONG one with the file jobs and `exb_file_append` (PR 109). SONG's memory is
 5 MB of the instance.
 
@@ -243,14 +256,8 @@ cases do.
 
 ## Not here
 
-- **On FILL's page**: the targets of a user slot's machine (user slots are not here yet, such a track has VELOCITY
-  only), a project's own JUNO and DX7 presets (the built-in names show; Library has them, `'P' 'N'` lists 3 and 4), FROM and TO set from the Rytm's last quick load,
-  and the console's `fill=`. The samples a fill names are not loaded ahead, as upstream does after one: a voice loads its
+- **On FILL's page**: the console's `fill=`. The samples a fill names are not loaded ahead, as upstream does after one: a voice loads its
   row when it is first played.
-- **The Rytm's clock, start and stop to USB-A** while a MIDI machine sends there: the runtime does not pass the Rytm's
-  realtime bytes on.
-- **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has
-  none. Its locks work.
 - **A UNISON stack on a track the Rytm sequences**: its own trigs reach one instance without Play, in tune and in the middle, as
   upstream's play the voice's own engine.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
