@@ -23,6 +23,15 @@
  *   49       SRC SLC TUNE MRPH SEED NBR VEL LEV     STUT SLEN TAPE TTIM / ATK DEC DIR LOOP
  *   52       INST VEL LEV RTRG ATK DEC SUS REL      TUNE FINE STRT LOOP / CHD INV SPR VOI
  *
+ * So do three that play no sample:
+ *
+ *   44       PLAITS                                 TMD MMD FM AUX / FIN VEL GLD VOL (P12 P13 P9 P11 P10 P14 P15 P16)
+ *   46       WAVETABLE                              ATK DEC SUS ENV / TBLB POSB MIX FTYP
+ *   42       MD, the TYPE's own eight controls      ENG TYPE LEV
+ *
+ * A machine gets such a page by a table in sm_second and a page in sm_info, its P9..P16 in sidecar.c (nparam 16) and a kind of
+ * sample words in midi.c's mi_kind.
+ *
  * 6-OP FM (40) has the same chord on its SMPL page's E..H, as 0.5.3, and nothing on A..D: 0.5.3 leaves stock's sample knobs
  * there, which are not heard on this machine.
  *
@@ -35,6 +44,9 @@
 #define SM_CHOP 49
 #define SM_MSAMP 52
 #define SM_FM 40
+#define SM_PLAITS 44
+#define SM_MD 42
+#define SM_WAVETABLE 46
 #define SM_REC 39                       /* stock's SMPL page records 39..46: the sound's words 17..24 in order */
 #ifndef SM_SRC_IDS                      /* machine m's record ids on the SRC page's A..H (core-ar2 machines.c); the host test gives its own */
 #define SM_SRC_IDS(m) ((int32_t *)(0x40288028u + 0x24u * (unsigned)(m) + 4))
@@ -44,7 +56,8 @@
 #endif
 
 static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }          /* P11 is SMP */
-static int sm_own(int m) { return m == SM_GRANULAR || m == SM_LIVEIN || m == SM_CHOP || m == SM_MSAMP || m == SM_FM; }
+static const struct sm_knob *sm_second(int m);
+static int sm_own(int m) { return sm_second(m) != 0; }     /* a second page and sample words of its own */
 static int sm_machine(const void *snd) { return snd ? ((const uint8_t *)snd)[SC_LIVE_MACHINE] : -1; }
 static const uint8_t *sm_sound(int t) {
   void *pat = core_current_pattern_item();
@@ -55,7 +68,7 @@ static int sm_here(void) { int m = sm_machine(sm_sound(core_current_track())); r
 /* --- the four's second page, and what their values read ------------------------------------------------------------------ */
 
 enum { V_LOOK, V_NUM, V_BI, V_ROW, V_ONOFF, V_LOOP, V_CHD, V_INV, V_SPR, V_VOI, V_WIN, V_FRZ, V_ANIM, V_INPT, V_MON, V_GATE,
-       V_SLC, V_SEMI, V_PCT, V_SEED, V_STUT, V_OWN, V_TAPE, V_DIR, V_CLOOP, V_DEC };
+       V_SLC, V_SEMI, V_PCT, V_SEED, V_STUT, V_OWN, V_TAPE, V_DIR, V_CLOOP, V_DEC, V_FTYP, V_ENGINE, V_TYPE };
 /* value v (8.8) as 0.5.3 writes it (0026's cu_text); V_LOOK: the look's own */
 static int sm_value(int kind, int32_t v, char *buf) {
   static const char onoff[2][4] = { "OFF", "ON" }, loop[3][5] = { "AUTO", "OFF", "ON" };
@@ -65,6 +78,7 @@ static int sm_value(int kind, int32_t v, char *buf) {
   static const char inpt[4][4] = { "L", "R", "L+R", "STR" }, mon[2][5] = { "ALW", "TRIG" };
   static const char tape[4][5] = { "SLC", "OFF", "STOP", "SPIN" }, dir[3][4] = { "SLC", "FWD", "REV" };
   static const char cloop[4][5] = { "SLC", "OFF", "FWD", "PING" };
+  static const char ftyp[8][5] = { "DJ", "LP12", "LP24", "BP12", "BP24", "HP12", "HP24", "LDR" };
   int bank = v >> 5 & 7, n = 0;
   if (v < 0) v = 0;
   v = v >> 8 > 127 ? 127 : v >> 8;
@@ -111,6 +125,8 @@ static int sm_value(int kind, int32_t v, char *buf) {
   case V_TAPE: return sc_put(buf, tape[v >> 5]);
   case V_DIR: return sc_put(buf, dir[(v * 3) >> 7]);
   case V_CLOOP: return sc_put(buf, cloop[v >> 5]);
+  case V_FTYP: return sc_put(buf, ftyp[v >> 4]);
+  case V_ENGINE: return sc_put(buf, mdt_engine_names[v * MDT_ENGINES >> 7]);
   }
   return 0;
 }
@@ -119,6 +135,7 @@ static int sm_value(int kind, int32_t v, char *buf) {
 struct sm_knob { char label[5], name[13]; uint16_t look; uint8_t text, def, max; };
 #define SM_LOOK_BI 40
 #define SM_LOOK_NAME 41
+#define SM_LOOK_LEVEL 101
 #define SM_CHORD { "CHD", "Chord", SM_LOOK_NAME, V_CHD, 0, 15 }, { "INV", "Inversion", SM_LOOK_NAME, V_INV, 0, 3 }, \
                  { "SPR", "Spread", SM_LOOK_NAME, V_SPR, 0, 2 }, { "VOI", "Voices", SM_LOOK_NAME, V_VOI, 0, 6 }
 #define SM_UNUSED { "-", "-", LOOK_DIAL, V_NUM, 0, 127 }
@@ -136,9 +153,32 @@ static const struct sm_knob sm_msamp[8] = {
   { "TUNE", "Tune", SM_LOOK_BI, V_BI, 64, 127 }, { "FINE", "Fine Tune", SM_LOOK_BI, V_BI, 64, 127 },
   { "STRT", "Start", LOOK_DIAL, V_NUM, 0, 127 }, { "LOOP", "Loop", SM_LOOK_NAME, V_LOOP, 0, 127 }, SM_CHORD };
 static const struct sm_knob sm_fm[8] = { SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_CHORD };
+/* by the words, P9 first (0021's ext_n9..; the page's order is sm_plaits_page's) */
+static const struct sm_knob sm_plaits[8] = {
+  { "FM", "Pitch Env", SM_LOOK_BI, V_BI, 64, 127 }, { "FIN", "Fine Tune", SM_LOOK_BI, V_BI, 64, 127 },
+  { "AUX", "Aux Mix", LOOK_DIAL, V_NUM, 0, 127 }, { "TMD", "Timbre Env", LOOK_DIAL, V_NUM, 0, 127 },
+  { "MMD", "Morph Env", LOOK_DIAL, V_NUM, 0, 127 }, { "VEL", "Velocity", LOOK_DIAL, V_NUM, 120, 127 },
+  { "GLD", "Glide", LOOK_DIAL, V_NUM, 0, 127 }, { "VOL", "Volume", SM_LOOK_LEVEL, V_NUM, 100, 127 } };
+static const struct sm_knob sm_wavetable[8] = {
+  { "ATK", "Attack", LOOK_DIAL, V_NUM, 0, 127 }, { "DEC", "Decay", LOOK_DIAL, V_NUM, 64, 127 },
+  { "SUS", "Sustain", LOOK_DIAL, V_NUM, 100, 127 }, { "ENV", "Env>Pos", SM_LOOK_BI, V_BI, 64, 127 },
+  { "TBLB", "Table B", SM_LOOK_NAME, V_ROW, 0, 127 }, { "POSB", "Position B", LOOK_DIAL, V_NUM, 0, 127 },
+  { "MIX", "Mix A-B", LOOK_DIAL, V_NUM, 0, 127 }, { "FTYP", "Filter Type", SM_LOOK_NAME, V_FTYP, 0, 127 } };
+static const struct sm_knob sm_md[8] = {
+  { "ENG", "Engine", SM_LOOK_NAME, V_ENGINE, 0, 127 }, { "TYPE", "Type", SM_LOOK_NAME, V_TYPE, 0, 127 },
+  { "LEV", "Level", LOOK_DIAL, V_NUM, MDT_LEVEL_DEFAULT, 127 }, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED, SM_UNUSED };
 static const struct sm_knob *sm_second(int m) {
-  return m == SM_GRANULAR ? sm_granular : m == SM_LIVEIN ? sm_livein : m == SM_CHOP ? sm_chop : m == SM_MSAMP ? sm_msamp :
-         m == SM_FM ? sm_fm : 0;
+  switch (m) {
+  case SM_GRANULAR: return sm_granular;
+  case SM_LIVEIN: return sm_livein;
+  case SM_CHOP: return sm_chop;
+  case SM_MSAMP: return sm_msamp;
+  case SM_FM: return sm_fm;
+  case SM_PLAITS: return sm_plaits;
+  case SM_WAVETABLE: return sm_wavetable;
+  case SM_MD: return sm_md;
+  }
+  return 0;
 }
 
 /* --- the pages ---------------------------------------------------------------------------------------------------------- */
@@ -149,27 +189,38 @@ static const struct core_page sm_sampler_page = { 4, "SAMPLER", { 0, 0, 0, 0, 0,
 static const struct core_page sm_granular_page = SM_PAGE("GRANULAR"), sm_chop_page = SM_PAGE("CHOP"), sm_msamp_page = SM_PAGE("MULTISAMP");
 static const struct core_page sm_fm_page = { 4, "6-OP FM", { 0, 0, 0, 0, SM_REC + 4, SM_REC + 5, SM_REC + 6, SM_REC + 7 } };
 static const struct core_page sm_livein_page = { 4, "LIVE IN", { SM_REC, 0, 0, 0, 0, 0, 0, 0 } };
+static const struct core_page sm_plaits_page = { 4, "PLAITS PAGE 2", { SM_REC + 3, SM_REC + 4, SM_REC, SM_REC + 2, SM_REC + 1, SM_REC + 5, SM_REC + 6, SM_REC + 7 } };
+static const struct core_page sm_wavetable_page = SM_PAGE("WAVETABLE");
+static const struct core_page sm_md_page = { 4, "MD", { SM_REC, SM_REC + 1, SM_REC + 2, 0, 0, 0, 0, 0 } };
 static const struct core_page *sm_info(int32_t page) {
-  int m = sm_here();
   (void)page;
-  if (m == SM_GRANULAR) return &sm_granular_page;
-  if (m == SM_LIVEIN) return &sm_livein_page;
-  if (m == SM_CHOP) return &sm_chop_page;
-  if (m == SM_MSAMP) return &sm_msamp_page;
-  if (m == SM_FM) return &sm_fm_page;
-  return m == SM_DSPS ? &sm_dsps_page : m == SM_SAMPLER ? &sm_sampler_page : 0;
+  switch (sm_here()) {
+  case SM_GRANULAR: return &sm_granular_page;
+  case SM_LIVEIN: return &sm_livein_page;
+  case SM_CHOP: return &sm_chop_page;
+  case SM_MSAMP: return &sm_msamp_page;
+  case SM_FM: return &sm_fm_page;
+  case SM_PLAITS: return &sm_plaits_page;
+  case SM_WAVETABLE: return &sm_wavetable_page;
+  case SM_MD: return &sm_md_page;
+  case SM_DSPS: return &sm_dsps_page;
+  case SM_SAMPLER: return &sm_sampler_page;
+  }
+  return 0;
 }
 const struct core_page_fn sm_page = { 4, sm_info }, sm_page2 = { 5, sm_info };
 
 /* The SRC pages, at the first tick: the core has placed the machines' own records by then, flashed and from the +Drive. SMP
    goes on DSP SAMPLE's A, and ENG, which the core put there, on its SMPL page. WAVETABLE's TBL has a bank in its fraction
    too, so its record gets the fine flag (0.5.3's CU_KEEP); it is that machine's alone. */
+static int32_t sm_md_ids[8];           /* MD's own records on A..H */
 static void sm_pages(void) {
   static const uint8_t order[8] = { 2, 4, 5, 3, 0, 1, 6, 7 };   /* SMP STRT END PLAY TUNE FINE LOOP LEV */
   int32_t *dsps = SM_SRC_IDS(SM_DSPS), *sampler = SM_SRC_IDS(SM_SAMPLER);
   int k;
   if (dsps[0] == SM_REC + 2) return;
   if (SM_SRC_IDS(SC_SLOT(SC_WAVETABLE))[0] > 0) SM_FINE(SM_SRC_IDS(SC_SLOT(SC_WAVETABLE))[0]) = 1;
+  for (k = 0; k < 8; k++) sm_md_ids[k] = SM_SRC_IDS(SM_MD)[k];
   sm_dsps_page.ids[3] = dsps[0];
   dsps[0] = SM_REC + 2;
   for (k = 0; k < 8; k++) sampler[k] = SM_REC + order[k];
@@ -221,6 +272,23 @@ static const struct core_knob_face *sm_banked(struct core_knob_face *f, const ui
   f->min = bank; f->max = 127 << 8 | bank; f->def = def << 8;
   return f;
 }
+/* MD's drum: its ENGINE (P9) and, in that engine's zones, its TYPE (P10), as the service reads them */
+static int sm_md_engine(const uint8_t *snd) { return sc_zone(sm_word(snd, 17) & ~0xff, MDT_ENGINES); }
+static int sm_md_set(const uint8_t *snd) {
+  int e = sm_md_engine(snd);
+  return mdt_base[e] + sc_zone(sm_word(snd, 18) & ~0xff, mdt_count[e]);
+}
+/* P1..P8 of MD are the drum's: a control it lacks is an empty place on the SRC page, as on 0.5.3. Each tick, for the selected track */
+static void sm_md_row(void) {
+  const uint8_t *snd = sm_sound(core_current_track());
+  int32_t *ids = SM_SRC_IDS(SM_MD);
+  int k, set;
+  if (sm_machine(snd) != SM_MD) return;
+  for (k = 0, set = sm_md_set(snd); k < 8; k++) {
+    int32_t id = mdt_label[set][k][1][0] ? sm_md_ids[k] : 0;
+    if (ids[k] != id) ids[k] = id;
+  }
+}
 static int sm_mode(const uint8_t *snd) { return sc_zone(sm_word(snd, 20) & ~0xff, 7); }   /* DSP SAMPLE's mode */
 static const struct core_knob_face *sm_face(int32_t id, void *sound) {
   static struct core_knob_face f[3];
@@ -231,6 +299,7 @@ static const struct core_knob_face *sm_face(int32_t id, void *sound) {
     static struct core_knob_face own[8];
     const struct sm_knob *n = &sm_second(m)[k];
     own[k].label = n->label; own[k].name = n->name; own[k].look = n->look;
+    if (n->text == V_ROW) return sm_banked(&own[k], snd, 17 + k, n->def);
     own[k].min = 0; own[k].max = n->max << 8; own[k].def = n->def << 8;
     return &own[k];
   }
@@ -257,7 +326,12 @@ const struct core_knob_faces sm_faces = { SM_REC, SM_REC + 7, sm_face };
 
 static int sm_text(struct core_text *c) {
   int m = sm_here(), k = c->id - SM_REC, v = c->value;
-  if (m && sm_own(m) && k >= 0 && k <= 7) return sm_value(sm_second(m)[k].text, v, c->buf);
+  if (m && sm_own(m) && k >= 0 && k <= 7) {
+    int kind = sm_second(m)[k].text, e;
+    if (kind != V_TYPE) return sm_value(kind, v, c->buf);
+    e = sm_md_engine(0);
+    return sc_put(c->buf, mdt_type_names[mdt_base[e] + sc_zone(v & ~0xff, mdt_count[e])]);
+  }
   if (!m || k < 2 || k > 6) return CORE_TEXT_PASS;
   if (v < 0) v = 0;
   if (k == 2) return sm_value(V_ROW, v, c->buf);

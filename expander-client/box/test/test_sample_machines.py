@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""GRANULAR, LIVE IN, CHOP and MULTISAMPLE (box/samples.c, sidecar.c): their two pages, defaults and texts against 0.5.3's
+"""GRANULAR, LIVE IN, CHOP and MULTISAMPLE, and PLAITS', WAVETABLE's and MD's second pages (box/samples.c, sidecar.c): their two pages, defaults and texts against 0.5.3's
 own tables (mods/0026-remote-ui/rui.c), their sixteen values to the services, and the inputs of the two that hear the Rytm.
 Flashed and on the +Drive."""
 import ctypes
@@ -15,10 +15,15 @@ from test_play import p, told  # noqa: F401
 GRANULAR, LIVEIN, CHOP, MSAMP = 8, 9, 10, 11            # their places among the machines
 TABLES = {GRANULAR: ("cu_grk", "cu_grp2k"), LIVEIN: ("cu_lik", "cu_lip2k"), CHOP: ("cu_cpk", "cu_cpp2k"), MSAMP: ("cu_srck", "cu_p2k")}
 FM = 3                                                  # 6-OP FM: MULTISAMPLE's second page, its chord alone
-SECOND = {**{m: names[1] for m, names in TABLES.items()}, FM: "cu_p2k"}
+PLAITS, MD, WAVETABLE = 0, 4, 5
+SECOND = {**{m: names[1] for m, names in TABLES.items()}, FM: "cu_p2k", WAVETABLE: "cu_wtp2k", PLAITS: None, MD: None}
+SHOWN = {LIVEIN: [0], FM: [None] * 4 + [4, 5, 6, 7], MD: [0, 1, 2], PLAITS: [3, 4, 0, 2, 1, 5, 6, 7]}   # the word on each knob
 SMPL = 39                                               # stock's records of the sample page
 SHARE = 0x0020                                          # CORE_MACHINE_SHARE
-RUI = (Path(__file__).resolve().parents[3] / "mods" / "0026-remote-ui" / "rui.c").read_text()
+MODS = Path(__file__).resolve().parents[3] / "mods"
+RUI = (MODS / "0026-remote-ui" / "rui.c").read_text()
+EXT = (MODS / "0021-ext" / "ext.c").read_text()
+MDT = (Path(__file__).resolve().parents[2] / "upstream" / "engines" / "MDKit" / "glue" / "md_tables.h").read_text()
 
 
 def table(name):
@@ -29,6 +34,26 @@ def table(name):
     rows = re.findall(row, body.replace("CU_CHORD", chord))
     assert len(rows) == 8, name
     return [(a, b, look, int(kind), int(d), 0xB80 if s == "CU_BANKED" else int(s, 0)) for a, b, look, kind, d, s in rows]
+
+
+def strings(name):
+    return re.findall(r'"([^"]*)"', re.search(rf"{name}\[[^=]*= \{{(.*?)\}};", MDT, re.S).group(1))
+
+
+DRUMS = strings("mdt_type_names")                       # FM's eight, PI's nine, TRX's thirteen
+LABELS = [[(t[2 * k], t[2 * k + 1]) for k in range(8)] for t in (lambda s: [s[i:i + 16] for i in range(0, len(s), 16)])(strings("mdt_label"))]
+ENGINES = [("FM", 0, 8), ("PI", 8, 9), ("TRX", 17, 13)]
+
+
+def rows(m):
+    """a second page's knobs in the words' order, as table() has them. PLAITS' are 0021's own records, MD's its host's labels"""
+    if m == PLAITS:
+        text = lambda c, n: re.search(rf'ext_{c}{n}\[\] EXT3 = "([^"]+)"', EXT).group(1)
+        looks = ["BIPOLAR", "BIPOLAR", "DIAL", "DIAL", "DIAL", "DIAL", "DIAL", "LEVEL"]
+        return [(text("n", 9 + k), text("s", 9 + k), looks[k], 0, d, 0) for k, d in enumerate([64, 64, 0, 0, 0, 120, 0, 100])]
+    if m == MD:
+        return [("Engine", "ENG", "DIAL", 99, 0, 0x103), ("Type", "TYPE", "DIAL", 98, 0, 0x108), ("Level", "LEV", "DIAL", 0, 100, 0)] + [("-", "-", "DIAL", 0, 0, 0)] * 5
+    return table(SECOND[m])
 
 
 def words(name):
@@ -53,12 +78,13 @@ def reads(kind, value):
             16: lambda: str(v // 2 + 1), 18: lambda: f"{(v * 100 + 63) // 127}%", 19: lambda: str(v) if v else "OFF",
             20: lambda: f"X{(v >> 3) + 1}" if v >> 3 else "SLC", 22: lambda: zone("tape", 4), 23: lambda: zone("dir", 3),
             24: lambda: zone("cloop", 4), 25: lambda: str(v) if v else "SLC",
+            34: lambda: zone("ftyp", 8), 99: lambda: ENGINES[v * 3 >> 7][0], 98: lambda: DRUMS[v * 8 >> 7],
             26: lambda: "HOLD" if v == 127 else str(v) if v else "SLC"}[kind]()
 
 
 @pytest.fixture
 def lib(p):  # noqa: F811
-    for f in ("sc_smpl_label", "sc_smpl_text", "sc_smpl_name", "sc_mach_name", "sc_mach_text"):
+    for f in ("sc_smpl_label", "sc_smpl_text", "sc_smpl_name", "sc_mach_name", "sc_mach_text", "sc_mach_face_text"):
         getattr(p.lib, f).restype = ctypes.c_char_p
     p.lib.mi_tick(0)
     p.lib.fc_select(TRACK)
@@ -86,16 +112,16 @@ def test_the_src_page_is_0_5_3s(lib, m):
 @pytest.mark.parametrize("m", SECOND)
 def test_the_smpl_page_is_0_5_3s_second_page(lib, m):
     lib.sc_set_machine(TRACK, SLOTS[m])
-    shown = range(1) if m == LIVEIN else range(4, 8) if m == FM else range(8)
+    shown = SHOWN.get(m, range(8))
     for page in (4, 5):
-        assert [lib.sc_smpl_id(page, k) for k in range(8)] == [SMPL + k if k in shown else 0 for k in range(8)]
-    for k, (name, label, look, kind, default, steps) in enumerate(table(SECOND[m])):
+        assert [lib.sc_smpl_id(page, k) for k in range(8)] == [0 if w is None else SMPL + w for w in [*shown, *[None] * 8][:8]]
+    for k, (name, label, look, kind, default, steps) in enumerate(rows(m)):
         if m == FM and k not in shown:                              # stock's sample knobs in 0.5.3, not heard
             continue
         i, end = SMPL + k, (steps & 0xFF) - 1 if steps & 0x400 else 127
         assert (lib.sc_smpl_name(i).decode(), lib.sc_smpl_label(i, None, 0).decode()) == (name, label)
         assert (lib.sc_smpl_face(i, 3), lib.sc_smpl_face(i, 1), lib.sc_smpl_face(i, 2)) == (0, end << 8, default << 8), label
-        assert lib.sc_smpl_face(i, 0) == (41 if steps or label == "ANIM" else 40 if look == "BIPOLAR" else 410), label
+        assert lib.sc_smpl_face(i, 0) == (41 if steps or label == "ANIM" else {"BIPOLAR": 40, "LEVEL": 101}.get(look, 410)), label
         for v in range(end + 1):
             plain = signed(v - 64) if look == "BIPOLAR" else str(v)
             assert lib.sc_smpl_text(i, v << 8).decode() == (reads(kind, v << 8) or plain), (label, v)
@@ -103,13 +129,21 @@ def test_the_smpl_page_is_0_5_3s_second_page(lib, m):
     assert lib.sc_smpl_id(4, 0) == -1 and lib.sc_smpl_label(SMPL, None, 0) is None and lib.sc_smpl_text(SMPL, 256) is None
 
 
-@pytest.mark.parametrize("m,index", [(GRANULAR, 10), (CHOP, 10), (MSAMP, 10)])
+@pytest.mark.parametrize("m,index", [(GRANULAR, 10), (CHOP, 10), (MSAMP, 10), (WAVETABLE, 10)])
 def test_the_row_stays_in_its_bank_at_both_ends(lib, m, index):
     lib.sc_set_machine(TRACK, SLOTS[m])
     for bank in (0, 2, 7):
         lib.core_param_set(TRACK, index, 5 << 8 | bank << 5, 0)
         assert (lib.sc_mach_face(m, 1, 0), lib.sc_mach_face(m, 1, 1)) == (bank << 5, 127 << 8 | bank << 5)
     assert lib.sc_mach_face(m, 2, 0) == -1
+
+
+def test_table_b_stays_in_its_bank_too(lib):
+    lib.sc_set_machine(TRACK, SLOTS[WAVETABLE])
+    for bank in (0, 2, 7):
+        lib.core_param_set(TRACK, 21, 5 << 8 | bank << 5, 0)
+        assert (lib.sc_smpl_face(SMPL + 4, 3), lib.sc_smpl_face(SMPL + 4, 1)) == (bank << 5, 127 << 8 | bank << 5)
+        assert lib.sc_smpl_text(SMPL + 4, 5 << 8 | bank << 5).decode() == f"{'ABCDEFGH'[bank]}005"
 
 
 @pytest.mark.parametrize("m,first", [(GRANULAR, 10 << 8), (CHOP, 10 << 8), (MSAMP, 0)])
@@ -122,10 +156,38 @@ def test_a_machine_starts_in_bank_a_whatever_the_one_before_left(lib, m, first):
     assert lib.sc_mach_face(m, 1, 0) == 2 << 5
 
 
+def test_plaits_second_page_is_in_0_5_3s_order():
+    order = [int(n) for n in re.search(r"ext_p2_order\[8\] EXT3 = \{([^}]*)\}", EXT).group(1).split(",")]
+    assert [n - 422 for n in order] == SHOWN[PLAITS]
+
+
+@pytest.mark.parametrize("engine", range(3))
+def test_mds_knobs_are_the_drums(lib, engine):
+    lib.sc_set_machine(TRACK, SLOTS[MD])
+    name, base, count = ENGINES[engine]
+    lib.core_param_set(TRACK, 17, (engine * 128 + 2) // 3 << 8, 0)
+    assert lib.sc_smpl_text(SMPL, lib.core_param_word(TRACK, 17)).decode() == name
+    for v in range(128):
+        drum = base + (v * count >> 7)
+        lib.core_param_set(TRACK, 18, v << 8 | 0xFF, 0)                # the fraction picks nothing
+        assert lib.sc_smpl_text(SMPL + 1, v << 8).decode() == DRUMS[drum]
+        for p, (long, short) in enumerate(LABELS[drum]):
+            k = (p + 1) & 7
+            assert (lib.sc_mach_face_text(MD, k, 1).decode(), lib.sc_mach_face_text(MD, k, 0).decode()) == (long or "-", short or "-")
+        lib.mi_tick(0)
+        assert [lib.sc_src_id(42, p) for p in range(8)] == [390 + p if LABELS[drum][p][1] else 0 for p in range(8)]
+
+
+def test_md_starts_as_0_5_3s_fm_bd(lib):
+    first = [int(n) for n in re.search(r"mdt_default\[[^=]*= \{\s*\{([^}]*)\}", MDT).group(1).split(",")]
+    assert [lib.sc_mach_knob(MD, (p + 1) & 7, 0) for p in range(8)] == first
+    assert second(MD)[:3] == [0, 0, 100 << 8]
+
+
 # --- the words ------------------------------------------------------------------------------------------------------------
 
 def second(m):
-    return [row[4] << 8 if m != FM or k > 3 else 0 for k, row in enumerate(table(SECOND[m]))]
+    return [row[4] << 8 if m != FM or k > 3 else 0 for k, row in enumerate(rows(m))]
 
 
 @pytest.mark.parametrize("m", [*SECOND, None])
@@ -176,7 +238,7 @@ def test_a_trig_on_6_op_fm_carries_its_chord_and_no_sample_words(w):  # noqa: F8
     assert dict(zip(t.param, t.value)) == want
 
 
-@pytest.mark.parametrize("m", TABLES)
+@pytest.mark.parametrize("m", [*TABLES, PLAITS, WAVETABLE, MD])
 def test_a_trig_carries_both_pages(w, m):  # noqa: F811
     on(w, 0, m)
     assert w.lib.sc_req(0, 0) & REQ_GRANTED
@@ -186,21 +248,21 @@ def test_a_trig_carries_both_pages(w, m):  # noqa: F811
     w.lib.fc_voice(0, 0, 1, 100, 0, blk(*values), 60)
     t = w.box.of("TRIG", mark)[-1]
     want = {7: values[0] >> 1, **{k: values[k + 1] >> 1 for k in range(7)}, **{8 + k: values[8 + k] >> 1 for k in range(8)}}
-    if m == LIVEIN:
-        want = {k: v for k, v in want.items() if k <= 8}
+    if m in (LIVEIN, MD):
+        want = {k: v for k, v in want.items() if k <= (8 if m == LIVEIN else 10)}
     assert dict(zip(t.param, t.value)) == want
     assert w.lib.sc_muted(0) == 1                                    # the Rytm's own sample stays silent
 
 
-@pytest.mark.parametrize("m", [GRANULAR, CHOP, MSAMP])
-def test_the_row_goes_out_without_the_glide(w, m):  # noqa: F811
+@pytest.mark.parametrize("m,index,p", [(GRANULAR, 10, 0), (CHOP, 10, 0), (MSAMP, 10, 0), (WAVETABLE, 10, 0), (WAVETABLE, 21, 12)])
+def test_the_row_goes_out_without_the_glide(w, m, index, p):  # noqa: F811
     on(w, 0, m)
-    w.lib.fc_glide(0, 10, 0x0A00, 0x0990)
+    w.lib.fc_glide(0, index, 0x0A00, 0x0990)
     mark = len(w.box.sent)
     w.lib.fc_voice(0, 0, 1, 100, 0, blk(*[0x0990] * 16), 60)
     t = w.box.of("TRIG", mark)[-1]
     got = dict(zip(t.param, t.value))
-    assert got.pop(0) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}
+    assert got.pop(p) == 0x0A00 >> 1 and set(got.values()) == {0x0990 >> 1}
 
 
 def told_src(w, mark=0):  # noqa: F811

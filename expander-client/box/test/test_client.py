@@ -270,7 +270,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
 
 
 def test_a_trig_carries_upstreams_p1_to_p8_and_a_turn_sends_param(w):
-    on(w, 0, 0)
+    on(w, 0, 1)                                                   # JUNO: no second page
     member = w.lib.sc_req(0, 5)
     mark = len(w.box.sent)
     # the block's words are sound indices 9..16: index 9 is H (P8, LEV), 10..16 are A..G (P1..P7)

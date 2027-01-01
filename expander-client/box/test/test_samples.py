@@ -120,7 +120,7 @@ def test_smp_is_no_slot_of_the_projects(p, lib):  # noqa: F811
     lib.mi_tick(0)
     assert lib.sc_list_track() == -1 and sample_words(p) == FRESH
     snd = (ctypes.c_uint8 * 152)()
-    for slot, own in ((45, 1), (43, 1), (44, 0), (3, 0)):
+    for slot, own in ((45, 1), (43, 1), (44, 1), (41, 0), (3, 0)):
         snd[104] = slot
         assert lib.mi_no_sample(snd) == own
 
