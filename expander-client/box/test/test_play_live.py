@@ -39,6 +39,7 @@ from sim.link import Link, Sim  # noqa: E402
 
 DESC, PROFILE, _ = profile_tool.build(CORE / "box" / "ar2")
 GRID, MIDI, PLAITS = 1, 50, 0
+PAGE2 = [v << 8 for v in (64, 64, 0, 0, 0, 120, 0, 100)]          # PLAITS' P9..P16 as the machine list sets them: VOL 0 is silent
 SD, SD_VOICE = 1, 1
 STEP = 125                                                        # ms, a sixteenth at 120 BPM
 
@@ -703,7 +704,7 @@ def test_a_sequenced_voice_track_is_heard(w):
     w.sim.run(1000)
     assert w.said(0x2E)[-1][2:4] == [1 << SD, 0]
     w.tap("T1")
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
     w.lib.fc_voice(1, SD, 0, 0, 0, knobs, 60)
     w.sim.run(500)
     at = len(w.pi.heard(0)[0])
@@ -893,7 +894,7 @@ def test_an_insert_set_on_its_page_is_heard(w):
     w.lib.fc_select(SD)
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])
@@ -929,7 +930,7 @@ def test_sends_and_levels_are_moved_and_heard(w):
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.lib.fc_word(SD, 0, 0)                                       # neither SEND FX
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
     voice = 2                                                     # upstream's V3
 
     def say(*b):
@@ -976,7 +977,7 @@ def test_an_amp_set_on_its_page_plays_its_capture(w):
     w.lib.fc_select(SD)
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])
@@ -1024,7 +1025,7 @@ def test_a_master_set_on_its_page_is_heard(w):
     for _ in range(40):                                           # the audio interrupt's part of box/trackout.c
         audio_block(w)
         w.sim.run(40)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])

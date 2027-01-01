@@ -165,7 +165,7 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 #define core_font_height(f) ((void)(f), 5)
 #define core_led sc_led_set
 /* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
-static int32_t sc_src_ids[53][8] = { [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 } };
+static int32_t sc_src_ids[53][8] = { [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 }, [42] = { 390, 391, 392, 393, 394, 395, 396, 397 } };
 #define SM_SRC_IDS(m) sc_src_ids[m]
 static int32_t sc_fine_flag[469];
 #define SM_FINE(id) sc_fine_flag[id]
@@ -657,6 +657,10 @@ const char *sc_smpl_label(int id, void *sound, int dst) {
 int sc_mach_face(int m, int k, int what) {              /* the machine's own face of knobs[k]: its range */
   const struct core_knob_face *f = sc_entries[m]->fns->face ? sc_entries[m]->fns->face(k, 0) : 0;
   return !f ? -1 : what ? f->max : f->min;
+}
+const char *sc_mach_face_text(int m, int k, int name) { /* its label or long name for the current track's sound */
+  const struct core_knob_face *f = sc_entries[m]->fns->face(k, 0);
+  return name ? f->name : f->label;
 }
 /* the machine's knobs[k] as its entry has them: the long name; its default, look and flags; value's text, 0 for the look's own */
 const char *sc_mach_name(int m, int k) { return sc_entries[m]->knobs[k].name; }
