@@ -173,10 +173,10 @@ def test_the_screen_saver_and_the_touch_that_only_wakes(bench):
     lit = b.picture()
     assert colours(lit) > 8
     b.sim.run(7_000)
-    assert set(b.picture()) == {0}
+    assert set(b.picture()) == {0} and b["blank"] == 1          # black, and the display told
     b.tap(88, 150)                                              # on a key: it wakes the screen and presses nothing
     b.sim.run(500)
-    assert b.picture() == lit and b.lines() == []
+    assert b.picture() == lit and b.lines() == [] and b["blank"] == 0
     b.tap(88, 150)
     b.sim.run(100)
     assert b.lines() == ["notes=0"]

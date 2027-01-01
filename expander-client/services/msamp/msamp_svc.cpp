@@ -123,6 +123,7 @@ struct Note {
   Start st;                               // the newest start
   bool posted, kill, rel;                 // since the last chunk (rel: until it is taken)
   bool held;
+  bool rtrig;                             // a release region's
   uint8_t key;
   uint32_t order;
   bool on, r_rel, sounded;                // the player's
@@ -390,12 +391,12 @@ struct Multi {
     x.dcoef = dec <= 0 ? 0 : coef(dec);
     x.sus = sus < 0 ? 0 : sus > 1 ? 1 : sus;
     x.rcoef = coef(rel);
-    post(x, key, !x.one_shot && !rtrig);
+    post(x, key, !x.one_shot && !rtrig, rtrig);
   }
-  void post(const Start& x, int key, bool held) {
+  void post(const Start& x, int key, bool held, bool rtrig) {
     Note& n = note[pick()];
     n.st = x, n.posted = true, n.kill = n.rel = false;
-    n.held = held;
+    n.held = held, n.rtrig = rtrig;
     n.key = (uint8_t)key;
     n.order = ++order_n;
   }
@@ -686,8 +687,13 @@ struct Multi {
     tell();
     if (pic.a.till) {
       int k = 0;
-      for (const Note& n : note) k += !n.free();
-      pic.step(k);
+      uint8_t keys[16] = {};
+      for (const Note& n : note) {
+        if (n.free()) continue;
+        ++k;
+        if (!n.rtrig) keys[n.key >> 3 & 15] |= (uint8_t)(1u << (n.key & 7));
+      }
+      pic.step(k, keys);
     }
     streams();
     float a[kN] = {0}, b[kN] = {0};
@@ -731,7 +737,7 @@ void stress(void* inst) {
     x.pl = x.pr = x.wd = 1, x.pos = k * 500, x.inc = 0.9f + 0.05f * k, x.gain = 0.3f;
     x.loop_s = 100 * k, x.loop_e = noise::kFrames - 100, x.mode = 1;
     x.sus = 0.5f, x.dcoef = 1.0f - 1e-7f, x.rcoef = 0.99f;
-    v.post(x, 40 + k, true);
+    v.post(x, 40 + k, true, false);
   }
 }
 

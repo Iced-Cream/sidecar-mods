@@ -8,6 +8,7 @@
 #include "machines.h"
 #include "status_page.h"
 #include "touch.h"
+#include "touch_look.h"
 #include "touch_zones.h"
 #include "../common/requests.h"
 #include "../common/stock_machines.h"
@@ -225,6 +226,7 @@ bool fill(sidecar_voice_view_t* v) {
   if (v->mode == SVV_DAISY) daisy(v);
   if (v->mode != SVV_MULTI) return true;
   multi(v, instrument(inst));
+  touch_look::voice.follow(m, t, inst, false, exb_now()), touch_look::voice.keys(v->ms_keys);
   zone_at = 0, zoning = true;                // the rest at the next call
   return false;
 }

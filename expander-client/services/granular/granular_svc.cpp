@@ -226,9 +226,10 @@ struct Gran {
     look::Asked a;
     float head, back;               // upstream's g_head, g_back
     float a_pos;                    // ANIM's now
-    uint8_t st, tag, at, n;         // st: 0 nothing, 1 the outline, 2 the grains, 3 the end
-    bool redo;                      // another source: its outline once more
-    Source of;                      // whose outline LIBRARY has
+    uint8_t st, tag, at, n;         // st: 0 nothing, 1 the outline, 2 the touchscreen's, 3 the grains and the end
+    bool redo, redo_wide;           // the outline, the touchscreen's: once more
+    bool wide;                      // the touchscreen's is due after the other
+    Source of, page_of, wide_of;    // the picture's source; those whose outlines LIBRARY has
     uint32_t w, filled;             // the live ring as the outline is read
     uint32_t sum;                   // of the last picture
     struct { uint16_t at; uint8_t amp, rev; } g[kGrains];
@@ -243,7 +244,7 @@ struct Gran {
     for (int i = 0; i < kLive + 2; ++i) kind[7 * 127 + 1 + i] = (uint8_t)(kLive0 + i);
     p[0] = 11 + (7 << 4) / 128.0f, p[3] = 64, p[4] = 64;
     wid = 64;
-    sel = last = old = pic.of = Source{kNothing, 0, 0};
+    sel = last = old = pic.of = pic.page_of = pic.wide_of = Source{kNothing, 0, 0};
     rnd = 0x2545f491u, pan_rnd = 0x9e3779b9u;
     ring_src = -1;
     head.g = 1.0f;
@@ -356,7 +357,11 @@ struct Gran {
     trig_seen = false, pic.a.stale = true;
   }
   void msg(int, const uint8_t* d, int n) {
-    if (pic.a.msg(d, n)) return (void)(pic.redo = pic.redo || d[2]);
+    if (pic.a.msg(d, n)) {
+      const bool all = d[2] & look::kAll, touch = d[2] & look::kTouch;
+      pic.redo |= all && !touch, pic.redo_wide |= all && touch;
+      return;
+    }
     if (n >= 5 && d[0] == 'G' && d[1] == 'K') {
       const uint32_t row = rows::get14(d + 2);
       if (row >= 1 && row <= (uint32_t)rows::kRows && d[4] <= kEmpty) kind[row] = d[4];
@@ -544,23 +549,25 @@ struct Gran {
     if (pic.st && !(pic.of == sel)) pic.st = 0, pic.a.now = true;   // another source meanwhile
     if (!pic.st) {
       if (!pic.a.due()) return;
-      const bool other = pic.redo || !(pic.of == sel);
-      begin_picture(live, d, other);
+      begin_picture(live, d, pic.a.page() && (pic.redo || !(pic.page_of == sel)), pic.a.wide() && (pic.redo_wide || !(pic.wide_of == sel)));
       if (!pic.st) pic.a.told(83);
       return;
     }
     uint8_t m[32] = {'V', 0, pic.tag, pic.at};
-    if (pic.st == 1) {
-      m[1] = 'O';
+    if (pic.st < 3) {
+      const int cols = pic.st == 1 ? look::kGrCols : look::kGrTouch;
+      m[1] = pic.st == 1 ? 'O' : 'W';
       int k = 0;
-      for (; k < look::kGrPiece && pic.at + k < look::kGrCols; ++k) {
+      for (; k < look::kGrPiece && pic.at + k < cols; ++k) {
         int16_t e[2];
-        column(live, d, pic.at + k, e);
+        column(live, d, pic.at + k, cols, e);
         memcpy(m + 4 + 4 * k, e, 4);
       }
       if (!look::say(m, 4 + 4 * k)) return;
       pic.at = (uint8_t)(pic.at + k);
-      if (pic.at >= look::kGrCols) pic.st = 2, pic.at = 0;
+      if (pic.at < cols) return;
+      (pic.st == 1 ? pic.page_of : pic.wide_of) = sel;
+      pic.st = pic.st == 1 && pic.wide ? 2 : 3, pic.at = 0;
     } else if (pic.at < pic.n) {
       m[1] = 'G';
       const int k = pic.n - pic.at < look::kGrPiece ? pic.n - pic.at : look::kGrPiece;
@@ -571,7 +578,7 @@ struct Gran {
       if (look::say(m, 3)) pic.st = 0;
     }
   }
-  void begin_picture(bool live, const Data& d, bool outline) {
+  void begin_picture(bool live, const Data& d, bool outline, bool wide) {
     bool notes_on = false;
     for (const Note& n : note) notes_on |= n.on;
     if (!live && d.len && !notes_on) {       // no note: where the next would start
@@ -604,18 +611,21 @@ struct Gran {
     const auto mix = [&](uint32_t v) { sum = (sum ^ v) * 16777619u; };
     mix(m[3] | (uint32_t)m[4] << 8 | (uint32_t)src << 16), mix((uint32_t)(h * 4096.0f));
     for (int i = 0; i < pic.n; ++i) mix(pic.g[i].at | (uint32_t)pic.g[i].amp << 16 | (uint32_t)pic.g[i].rev << 24);
-    outline = outline || (live && !k.freeze);
-    if (sum == pic.sum && !outline && !pic.a.now) return;   // as the last one
+    if (live && !k.freeze) outline = pic.a.page(), wide = pic.a.wide();
+    outline = outline && there, wide = wide && there;
+    if (sum == pic.sum && !outline && !wide && !pic.a.now) return;   // as the last one
     if (!look::say(m, sizeof m)) return;
-    pic.sum = sum, ++pic.tag, pic.at = 0, pic.st = outline && there ? 1 : 2, pic.of = sel, pic.redo = false;
+    pic.sum = sum, ++pic.tag, pic.at = 0, pic.st = outline ? 1 : wide ? 2 : 3, pic.wide = wide, pic.of = sel;
+    if (outline) pic.redo = false;
+    if (wide) pic.redo_wide = false;
     pic.a.told(83);
   }
-  void column(bool live, const Data& d, int c, int16_t e[2]) const {
+  void column(bool live, const Data& d, int c, int cols, int16_t e[2]) const {
     constexpr uint32_t kPeek = 48;           // upstream's: frames looked at a column
     const uint32_t len = live ? pic.filled : d.len;
     e[0] = e[1] = 0;
     if (!len) return;
-    uint32_t a = (uint32_t)((uint64_t)len * c / look::kGrCols), b = (uint32_t)((uint64_t)len * (c + 1) / look::kGrCols);
+    uint32_t a = (uint32_t)((uint64_t)len * c / cols), b = (uint32_t)((uint64_t)len * (c + 1) / cols);
     if (b <= a) b = a + 1;
     const uint32_t step = (b - a) / kPeek ? (b - a) / kPeek : 1;
     float lo = 1, hi = -1;

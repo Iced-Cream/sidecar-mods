@@ -13,6 +13,7 @@
 #include "rec_page.h"
 #include "sedit_live.h"
 #include "status_page.h"
+#include "touch_look.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);   // ../play/libc.cpp
 
@@ -219,12 +220,13 @@ void begin(const Parts& p) {
   project_feed.reset(), project_feed.only(0, sizeof project), project_out = project_shows = false;
   memset(&took, 0, sizeof took), rec_feed.reset(), rec_feed.only(0, sizeof took), rec_out = rec_shows = false, rec_at = rec_error_at = 0;
   sizes.st = Sizes::kIdle, sizes.job = 0, sizes.any = false;
-  touch_lists::begin(p), touch_voice::begin(p), touch_scope::begin(p);
+  touch_lists::begin(p), touch_look::begin(), touch_voice::begin(p), touch_scope::begin(p);
 }
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (who == kFromMod && n >= 3 && d[0] == 'L' && d[1] == 'K') return selected = d[2] < req::kTracks ? d[2] : -1, touch_voice::select(selected), voice.at = 0, true;
   if (who == kFromMod && n >= 3 && d[0] == 'P' && d[1] == 'K') return touch_voice::word(d + 2, n - 2), voice.at = 0, true;
   if (touch_scope::msg(who, d, n)) return true;
+  if (who != kFromMod) touch_look::hear(who, d, n);   // (and the Rytm's page too)
   if (n < 3 || d[0] != dpy::kWants || d[1] != 1) return false;
   dpy::Wants w;
   if (n != 2 + sizeof w) return true;
