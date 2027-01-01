@@ -36,6 +36,7 @@ void at(int64_t frame);                      // what follows is sent for this st
 void track(int vi, int r);                   // voice vi's next notes are track r's
 int on(int vi);                                 // the track whose notes voice vi plays, -1 none
 int part(int r, int* first);                 // track r's instances now
+int sounds(int r);                           // how many of track r's instances a held note sounds on
 int held(int r, int k);                      // machine parameter k as the box holds it, 0..16383, -1 none
 int playing(int r, int k);                   // the same, a lock over it
 const char* label(int r, int k, char* b, int cap);   // machine parameter k's name on the Rytm (labels.cpp), "" unused

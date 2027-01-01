@@ -27,7 +27,7 @@ struct ExtraPage {   // (each page fills it by position)
 int extra_pages();
 const ExtraPage& extra_page(int i);
 bool extra_for_box(const char* title);
-extern const ExtraPage kMenuPage, kKeysPage, kSlotsPage;
+extern const ExtraPage kMenuPage, kKeysPage, kUsbPage, kSlotsPage;
 void keys_map(bool on);                      // page_menu.cpp's: KEYS as the map of the shortcuts, while UP is held alone
 bool keys_map_on();
 bool keys_map_over(bool on);

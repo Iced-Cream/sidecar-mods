@@ -53,7 +53,7 @@ and a Display made again gets every page again. What the pages say was compared 
 running it beside; the pages' drawing is upstream's own (above).
 VOICE for each machine, for the Rytm's own as the mod tells it and for MIDI, a knob turned there, HOME's tiles and names, SCOPE of a track and of
 another channel, and STATUS as the board's figures change. GRANULAR's outline and grains, WAVETABLE's place as it glides, the keys that
-sound on a MULTISAMPLE, LIVE IN's level and gate, and the voices' loads.
+sound on a MULTISAMPLE, LIVE IN's level and gate, the voices' loads, and the count of a track's instances.
 
 ## The web page (`test_web.py`)
 

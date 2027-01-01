@@ -33,7 +33,7 @@ upstream's console lines (`seq=step:1:5:60:100`), and goes to the service that o
 SAMPLE EDIT opens by itself while there is an edit, wherever it was opened, and goes when it is closed.
 
 **Not sent:** the looper's view, which says OFF: 0.5.3's own build leaves it out (`SIDECAR_LOOPER 0`).
-On STATUS a voice has no count of the sequencer's instances. USB-C is "sidecar" with the computer's switch while the port has an audio device (the Library's, `../library/outside.h`), else "-". FIFO, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
+On STATUS the INST line counts the instances that the box gave its chord tracks (0.5.3: a pool of their own) and does not say their memory. USB-C is "sidecar" with the computer's switch while the port has an audio device (the Library's, `../library/outside.h`), else "-". FIFO, the two drives and Circle's version are "-" or NONE, PAIR has the code only while one is
 asked for, LIBRARY counts no duplicates or missing files, and its percentage is of files, not of bytes.
 
 HOME's tile of a voice that plays

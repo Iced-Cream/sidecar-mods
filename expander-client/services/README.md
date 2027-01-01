@@ -588,7 +588,8 @@ instrument for MULTISAMPLE, `/MULTISAMPLE/<name>/<name>.sfz` with its samples, w
 **The pages** on the Rytm's screen (`pages.h`): an instance has one page on the box, so Library's are views of it, as upstream's are of its one
 remote page. `pages.cpp` replaces upstream's `core/ui/remote.cpp`: which page shows, its keys, turns and LEDs, LEFT and RIGHT to its neighbours, NO
 back, a held arrow that repeats, and the title bar's dots. The pages are upstream's `ExtraPage`s, drawn by upstream's code in the step, and only
-when something was pressed or the page's own time is up. `draw()` gets a whole canvas and sets its words in the Rytm's font. A new page is a
+when something was pressed or the page's own time is up. LEFT and RIGHT go on to MASTER (MODULATION's) and SONG (Play's) behind USER SLOTS, in 0.5.3's order and
+counted among its dots, while they have something to show (`../common/library_link.h`): the next page opens first, then the one before closes. `draw()` gets a whole canvas and sets its words in the Rytm's font. A new page is a
 file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages' state is in the blob's globals, so Library is loaded once a box.
 
 | Page | Opens with | Whose drawing |
@@ -600,11 +601,12 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
 | PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
-| MENU, KEYS (`menu_page.h`) | YES on SIDECAR; UP held alone brings KEYS as a map | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
+| MENU, KEYS (`menu_page.h`) | YES on SIDECAR; UP held alone brings KEYS as a map | upstream's `page_menu.cpp` and its table of keys, all rows but UP + LEFT's, which only names a later release; the list's OFF is FUNC + UP here. The touchscreen's keys are on the map while there is one |
+| USB-C (`menu_page.h`) | MENU | upstream's, with other words: CLASS COMPLIANT or OVERBRIDGE, and NOW. YES has the runtime store it (`exb_usb_c`, expander-runtime PR 153 or later), and it counts from the Expander's next start. NOT HERE NOW on a runtime without settings |
 | WEB UI (`pair_page.h`) | MENU | the port's |
 | CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
 | SAMPLE EDIT (`sedit_page.h`) | a push of B on the SRC page of DSP SAMPLE, SAMPLER or WAVETABLE; POOL's EDIT; MENU | upstream's `page_sedit.cpp`, unchanged |
-| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
+| MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN, and LAST, where the last key of a keyboard went. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
 **The picture over the Rytm's SRC page** (`src_page.h`) goes the same way to the glass but takes no key or turn: the mod says the track, the machine and P1 to P16
 (`'P' 'X'`), Library draws with upstream's page code (`pages.cpp`, `page_gfx.cpp`, `page_wave.cpp`, `page_wavegrain.cpp`, `page_chop.cpp`) and the box shows it in the place
@@ -639,12 +641,16 @@ from what RECORDER hears of the box's channels, gathered to the columns the page
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
 PR 137 or later) and the card's index. A voice's load and MUTED, there and on HOME, are its tracks' machines and INSERT chains added up, once a
-second (`exb_usage`, expander-runtime PR 150 or later: an older runtime refuses Library and Display; the Library may pass 1 MB, which needs PR 151).
+second (`exb_usage`, expander-runtime PR 150 or later; the same figures give STATUS's INST line, the instances of the tracks that have more than one, and the "x4" at their names: an older runtime refuses Library and Display; the Library may pass 1 MB, which needs PR 151).
 **The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
 track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG, FILL, ARP and POLY CONFIG are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
-the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
+the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. MASTER has no row there, as in 0.5.3: LEFT and RIGHT reach it.
+
+**Messages in a box** (`msg_box.h`) come over the Rytm's screen for 0.8 s, as 0.5.3's popups: TOUCH: and the page that a key turned the touchscreen to, NOT HERE NOW for
+a shortcut's page that is not there, SIDECAR AUDIO DROPOUT with the load once a session, and the temperature past its limit, again only once it has cooled. Library
+draws them and the mod shows them (`../box/msg_box.c`). The two warnings are offered again each second while a page keeps the screen.
 
 As in 0.5.3, a page takes TRIG to LFO, FX, SONG and CHAIN and does nothing with them. GLOBAL, QPER, SAMPLER and PLAYMODE differ: they stay the
 Rytm's, whose screen covers the page until it closes.
@@ -665,7 +671,7 @@ Rytm's, whose screen covers the page until it closes.
   stay as they are: the voice is told the row (`'M' 'P'`) and has its knobs back after the note, or at the track's next trig.
 - **AUTO differs from 0.5.3**: every source is recorded in real time, so the title says RUNNING, never OFFLINE.
 - **SYSTEM** has the runtime's figures of the last second (`exb_board`): the cores' load, the underruns, and OB OK while the box's sound
-  runs. It has no card test's verdict, and says USB for a network over the computer's cable.
+  runs. The card's line is the verdict of the last card test, which the web page starts (`sdtest.h`). It says USB for a network over the computer's cable.
 - **SAMPLE EDIT** gives the same pictures as 0.5.3's for the same keys and turns, pixel by pixel (`../tests/library/test_sedit_page.py`). It goes back to
   the page it was opened over (`pages::Page::leaves`): POOL, SIDECAR from the MENU, else the Rytm's own screen. On a WAVETABLE track whose table is
   built in it asks for a sample in POOL first. The editor behind it is the touchscreen's too, so both show the same edit.
@@ -989,7 +995,7 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **The INSERT and MASTER pages** (`ins_page.cpp`, `mfx_page.cpp`: upstream's `page_ins.cpp` and `page_mfx.cpp`, unedited, over `shim/fx/`). UP + FX
   opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
   SIDECHAIN. They differ from 0.5.3 in this: HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages.
-  MASTER opens from the MENU: 0.5.3 has it only among the pages one turns through.
+  MASTER is reached with LEFT and RIGHT through Library's pages, as in 0.5.3.
 - **AMP's captures** (`captures.h`, `nam_file.h`) are the `.namb` and `.nam` files in the card's `Expander/shared/NAM`, in 0.5.3 `/NAM`; ones already there
   have to be moved by hand. 48 kHz and NAM A2-Lite only, as in 0.5.3, whose texts MODL has: LOADING, NO NAM, NOTLITE, BADFILE, NOT 48K. The folder is
   read again when a slot is set to AMP. The kit keeps the file's name, so MODL finds the same capture when others come or go. There is no MAX 6: the

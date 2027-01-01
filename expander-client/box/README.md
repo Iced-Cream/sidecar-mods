@@ -193,7 +193,15 @@ Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR.
 The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T1 to T14 still open pages and set no step.
 
 While the expander has a display, UP + T6, T7, T9 (SCOPE), T10 (its STATUS), T12 and T13 bring their page up there instead of on the Rytm's screen (UP + YES still opens SIDECAR here), UP + T14 on both,
-and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX and T8 SET are the touchscreen's alone, as in 0.5.3. Without one those six do nothing.
+and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX and T8 SET are the touchscreen's alone, as in 0.5.3. The Rytm says TOUCH: and the page's name then. Without one those six say that the page is NOT HERE NOW.
+
+### Messages in a box (`msg_box.c`)
+
+Library draws them (`services/library/msg_box.h`) and the mod shows them over the Rytm's screen for 0.8 s, with every key the Rytm's own, in the same `xb_picture` as the
+SRC page's. A page of an expander's keeps the screen: the box is refused. A shortcut with no Expander connected says NO SIDECAR, and NOT HERE NOW without Library, in
+stock's own popup. In the UI task: a few compares a tick, nothing in the audio interrupt.
+
+- **Differs from 0.5.3**: the box waits for its first frame, so it comes up a few ticks after the key.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
 
@@ -264,7 +272,7 @@ over a page of Sidecar's, which is there again afterwards. Library draws it (`'P
 | UP + FX | INSERT: the selected track's two slots; YES the buses' chains, and again INSERT OUT; RIGHT the POST EQ, DOWN there the SIDECHAIN |
 | UP + T14 | MORPH: A the fader; T1 to T12 select a scene, held they show its locks, with ADD after the last; T15 or T16 held with one of them makes it scene A or B |
 
-LFO, MORPH and MASTER are rows of the MENU, over SIDECAR; MASTER has no key of its own. The same keys again, or NO, close the page.
+LFO and MORPH are rows of the MENU, over SIDECAR; MASTER has no key of its own and is reached with LEFT and RIGHT from SIDECAR's pages, as SONG is. The same keys again, or NO, close the page.
 
 **The QUICK PERF knob** moves the MORPH fader while its macros are muted (FUNC + QPER), or always, or never: QPERF FADER on the MIDI page. The audio interrupt
 reads stock's own position of it and says it when it changes, at most once in 8 ms. Nothing of stock's is changed, so with ALWAYS it moves its macros too, as in 0.5.3.

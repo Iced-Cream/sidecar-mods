@@ -73,7 +73,7 @@ static int dsp_page(uint8_t code) {                     /* 1: the page of UP + T
   dsp.due = 1;
   return 1;
 }
-static void dsp_key(uint8_t code) { dsp_page(code); }   /* the core eats both keys; without a display they do nothing, as 0.5.3's */
+static void dsp_key(uint8_t code) { if (dsp_page(code)) mb_touch(code); else mb_no(code); }   /* the core eats both keys */
 #define DSP_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), dsp_key }
 #define DSP_SHORTCUTS DSP_KEY(1), DSP_KEY(2), DSP_KEY(3), DSP_KEY(4), DSP_KEY(5), DSP_KEY(8)     /* sc_decl's */
 

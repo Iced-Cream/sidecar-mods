@@ -29,6 +29,6 @@ extern const ExtraPage kSongDrawn;
 
 namespace core {
 namespace page {
-void draw_song(ui::Canvas& c, uint32_t ms) { ui::kSongDrawn.draw(c, 0, 1, ms); }
+void draw_song(ui::Canvas& c, uint32_t ms) { ui::kSongDrawn.draw(c, front().song_page, front().song_pages, ms); }
 }  // namespace page
 }  // namespace core

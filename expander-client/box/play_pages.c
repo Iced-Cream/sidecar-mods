@@ -126,11 +126,14 @@ static void pp_gone(void) {             /* Play went, or starts over: it shows n
 
 static void st_by_key(void);            /* status.c */
 static int dsp_page(uint8_t code);      /* display.c */
+static void mb_touch(uint8_t code);     /* msg_box.c */
+static void mb_no(uint8_t code);
+static int mb_open(void);
 static void pp_shortcut(uint8_t arg) {  /* the core eats both keys */
   int t = core_current_track();
   uint8_t m[3] = { 0x30, 1, (uint8_t)(0x10 + (t >= 0 && t < 12 ? t : 0)) };
-  if (arg && dsp_page(arg)) return;     /* SONG: the touchscreen has it */
-  if (!hot.on) return;
+  if (arg && dsp_page(arg)) { mb_touch(arg); return; }   /* SONG: the touchscreen has it */
+  if (!hot.on) { mb_no(arg); return; }
   st_by_key();
   if (arg) { pp_ask(arg); return; }
   if (pp.seq_view && pl_page.in) { pp_close(); return; }
@@ -148,6 +151,7 @@ extern void pp_poly_label(void);
 #ifdef SC_HOST
 void pp_poly_label(void) {}
 static void pp_popup(void *menu, const char *text);     /* the test's */
+static void pp_popup_on(void *ctrl, const char *text);
 #else
 /* a row's label: the std::string to build is at %a0, and %d0 returns it (as expander-core's box/ar2/menu.s) */
 __asm__(
@@ -171,19 +175,22 @@ __asm__(
   "1: .asciz \"POLY CONFIG\"\n"
   "  .align 2\n");
 /* stock's message popup, which goes by itself, as expander-core's box/ar2/screen.c makes it: over a std::string, in a
-   shared_ptr, pushed on the view controller, the menu's own (+ 100) */
-static void pp_popup(void *menu, const char *text) {
+   shared_ptr, pushed on the view controller */
+static void pp_popup_on(void *ctrl, const char *text) {
   uint32_t str, sp[2] = { 0, 0 };
   char alloc;
-  void *win = (void *)((uint32_t (*)(uint32_t))0x40082a40u)(0xa0);
+  void *win;
+  if (!ctrl) return;
+  win = (void *)((uint32_t (*)(uint32_t))0x40082a40u)(0xa0);
   if (!win) return;
   ((void (*)(void *, const char *, void *))0x401bcff0u)(&str, text, &alloc);
   ((void (*)(void *, void *))0x40076754u)(win, &str);
   ((void (*)(void *, void *))0x401832ecu)(sp, win);
-  ((int32_t (*)(void *, void *, int32_t))0x40079462u)(((void **)menu)[25], sp, 0);
+  ((int32_t (*)(void *, void *, int32_t))0x40079462u)(ctrl, sp, 0);
   if (sp[1]) ((void (*)(void *))0x40170bd8u)(&sp[1]);
   ((void (*)(void *))0x401bb540u)(&str);
 }
+static void pp_popup(void *menu, const char *text) { pp_popup_on(((void **)menu)[25], text); }   /* the menu's own (+ 100) */
 #endif
 static void pp_poly_pick(void **row) {
   void *menu = row[0];

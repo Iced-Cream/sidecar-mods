@@ -35,6 +35,8 @@ box pool, is checked by sound in `../pool`.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
+- `test_ring.py` has LEFT and RIGHT through Library's pages, MASTER and SONG with the real MODULATION and PLAY, the title bar's dots, and the last key of a keyboard.
+- `test_msg_box.py` has the boxes over the Rytm's screen with the test in the mod's place (the mod's half: `../../box/test/test_msg_box.py`), the USB-C page, and KEYS' rows.
 - `test_up_map.py` has the map of the shortcuts while UP is held alone: over the Rytm's screen, over a page, and over one that UP scrolls.
 - `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
   bundle exported and imported from the box.

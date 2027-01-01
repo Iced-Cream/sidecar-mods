@@ -462,7 +462,7 @@ static void trk_draw(void *bmp) {
     trk_flip(90, 59, (v * 34 + 63) / 127, 1);
   } else
     trk_text(CORE_FONT_LIST, 2, 57, CORE_ALIGN_LEFT, out == OUT_PRE ? "PRE: 2/3, MASTER FX ON" :
-             out == OUT_POST ? "POST: 0/1, NOTHING AFTER" : "A: TRK PRE POST  NO: BACK");
+             out == OUT_POST ? "POST: 0/1, NOTHING AFTER" : "A: TRK PRE POST  YES: BACK");
   trk_flip(0, 55, 128, 9);
   for (k = 0; k < 256; k++) to[k] = trk_bits[k];
 }

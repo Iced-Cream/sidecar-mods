@@ -59,11 +59,12 @@ static void st_wanted(uint16_t inst, int open) {   /* sc_page_want's, after the 
 
 static void st_open(uint8_t code) {     /* the core eats both keys */
   uint8_t m[3] = { 'P', 'O', code };
+  if (!mb_open() || lib.inst == XW_NONE14) { mb_no(code); return; }
   st_by_key();
   usr_send(m, 3);
 }
 static void st_page(uint8_t code) {
-  if (!dsp_page(code)) st_open(code);   /* (else the touchscreen has it) */
+  if (dsp_page(code)) mb_touch(code); else st_open(code);
 }
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
 #define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_open }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SCOPE), ST_KEY(ST_CODE_SIDECAR), \

@@ -40,6 +40,7 @@ class Test {
   bool done(const struct exb_event& e);          // EXB_EV_DONE: false: not its job
   void step(uint64_t now);
   uint32_t due(uint64_t now) const;              // microseconds until step() has work, ~0u: with its next event
+  void line(char* b, int cap) const;             // upstream's, for SYSTEM: "SD OK 24", "SD 24 NR" (not with the recorder), "SD SLOW", "SD 40%", "SD -"
   void json(txt::Out* o) const;                  // upstream's member of the status
   bool take_changed() { const bool c = changed_; return changed_ = false, c; }
 

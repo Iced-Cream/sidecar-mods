@@ -5,6 +5,7 @@
 
 #include "box_keys.h"
 #include "exb.h"
+#include "library_link.h"
 #include "page.h"
 #include "page_codes.h"
 #include "rytm_font.h"
@@ -18,6 +19,7 @@ using box_keys::kDown;
 using box_keys::kFunc;
 using box_keys::kKeys;
 using box_keys::kNo;
+using box_keys::kPage;
 using box_keys::kRight;
 using box_keys::kUp;
 constexpr uint8_t kTrigLeds = 0x34;          // to the mod: the trig keys' LEDs
@@ -31,6 +33,8 @@ bool lit_on = false;
 uint32_t ticks = 0;
 int selected = -1;                           // the track selected on the box, as it said last
 uint32_t moves = 0;                          // and how often that has changed
+library_link::Link library;
+int place_page = 0, place_n = 1;             // SONG's, as LIBRARY said
 int wanted = -1;                             // what the last key mask was made from
 
 // The keys the page takes now. YES, UP and DOWN are the box's own but while the page asks for them (seq.h); so are the
@@ -101,6 +105,7 @@ bool picture(uint32_t ms) {                  // a new one is ready, of the page 
   if (over == &ui::kFillPage) return page::fill_picture(ms, all);
   if (over == &ui::kArpPage) return page::arp_picture(all);
   if (over == &ui::kPolyPage) return page::poly_picture(all);
+  page::back().song_page = place_page, page::back().song_pages = place_n;
   return page::song_picture(ms, all);
 }
 
@@ -113,6 +118,7 @@ void key(int code, bool down) {
   if (!own && seq::ui_key(code, down, open_ && !x)) return;
   if (x && !down && x->key_up) x->key_up(code);
   if (x && down && x->key(code)) return;
+  if (x == &ui::kSongPage && down && (code == kRight || code == kRight - 1 || code == kDown || code == kPage)) return library.turn(code == kRight - 1 ? -1 : 1);
   if (open_ && down && code == kNo) ui::remote_request(false);   // NO that the page has no use for: out
 }
 }  // namespace
@@ -136,6 +142,7 @@ namespace page {
 void begin() {
   open_ = func = up = lit_on = false, over = nullptr, wanted = selected = -1;
   keys.reset();
+  place_page = 0, place_n = 1, library.begin(page_codes::kSong);
   fill_reset();
 }
 bool event(const struct exb_event& e) {
@@ -187,18 +194,37 @@ bool from_mod(int op, const uint8_t* b, int n) {
   }
 }
 uint32_t steps() { return ticks; }
+void grants() { library.grants(); }
+void key_played(int track, bool here) { library.key(track, here); }
+bool from_library(int who, const uint8_t* d, int n) {
+  if (!library.is(who) || n < 2 || d[0] != 'P') return false;
+  if (d[1] == 'I') {
+    uint8_t m[2 + seq::kRytmTracks] = {'K', 'I'};
+    for (int r = 0; r < seq::kRytmTracks; ++r) m[2 + r] = (uint8_t)voice::sounds(r);
+    return library.send(m, sizeof m), true;
+  }
+  if (d[1] != 'R' || n < 3) return false;
+  if (d[2] == library_link::kPlace && n >= 5) {
+    if (d[3] != place_page || d[4] != place_n) all = true;
+    place_page = d[3], place_n = d[4];
+  }
+  if (d[2] == library_link::kOpen) song::show(), show(&ui::kSongPage);
+  if (d[2] == library_link::kClose && over == &ui::kSongPage) exb_page(0);   // (it may be under LIBRARY's already)
+  return true;
+}
 void hello() { lit_on = false; }
 int selected_track() { return selected; }
 void tick(uint32_t ms) {
   ++ticks;
   if (keys.reading()) keys.read(), wanted = -1;
   else mask();
+  library.shown(song::page_shown()), library.step();
   if (open_ && over) leds();
   if (!open_ || !picture(ms)) return;
   all = false;
   publish();
   exb_page_dirty();
 }
-bool busy() { return keys.reading() || wanted < 0 || (open_ && over) || seq::page_busy(); }
+bool busy() { return keys.reading() || library.owes() || wanted < 0 || (open_ && over) || seq::page_busy(); }
 }  // namespace page
 }  // namespace core

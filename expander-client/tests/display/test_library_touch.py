@@ -48,6 +48,7 @@ class Heard(list):
 
 class Bench(test_services.Bench):
     names = {LIBRARY: "LIBRARY", DISPLAY: "DISPLAY"}
+    chords = {}                                                   # the instances of a track, where the mod asks for more than one
 
     def __init__(self, card):
         sounds = card / "Expander/shared/Samples"
@@ -71,7 +72,7 @@ class Bench(test_services.Bench):
         items = [(K.BLOB, n, (test_services.BUILD / f"{f}.exb").read_bytes(), 1) for n, f, _ in (*TRACKS, ("RECORDER", "recorder", 0))]
         core = Mod(5, items=[(K.BLOB, "BOX POOL", (CORE / "boxpool_small.exb").read_bytes(), 1)], requests=[ModReq(0, [], control="BOX POOL")],
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
-        return (items, [ModReq(t, [[n, 1, 1]], plays=1) for t, (n, _, _) in enumerate(TRACKS)] + [ModReq(RECORDER, [["RECORDER", 1, 1]])],
+        return (items, [ModReq(t, [[n, self.chords.get(t, 1), self.chords.get(t, 1)]], plays=1) for t, (n, _, _) in enumerate(TRACKS)] + [ModReq(RECORDER, [["RECORDER", 1, 1]])],
                 lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {}, [core])
 
     @staticmethod
@@ -241,6 +242,19 @@ def test_status_has_live_ins_level_and_the_voices_loads(b):
     busy = b.picture()
     lib().plat_host_calls_take(0)
     assert differ(busy, idle)
+
+
+def test_status_counts_what_the_sequencer_plays_chords_on(tmp_path):
+    """A track with four instances: "GRAN x4" in place of its name, and how many there are in a line of its own."""
+    os.environ["PLAT_HOST_MEMORY"] = "256"
+    seen = []
+    for chords in ({}, {1: 4}):
+        b = type("Chords", (Bench,), {"chords": chords})(tmp_path / str(len(seen)))
+        machines(b, *ALL)
+        seen.append(b.page(STATUS, 3000))
+        b.pi.close()
+    lib().rt_test_loop_display(0, 0, 0), lib().rt_test_loop_full(0)
+    assert differ(*seen)
 
 
 def test_a_row_picked_with_a_finger_is_the_mods_to_set(b):
@@ -448,6 +462,16 @@ def test_scope_on_the_rytm_beside_the_touchscreens(tmp_path, monkeypatch):
     px = [glass.px[16 * 16 + x // 8] >> (7 - x % 8) & 1 for x in range(128)]                     # a row above the trace's middle
     assert sum(on and not px[x - 1] for x, on in enumerate(px)) in (4, 5)
     assert len(trace(b.picture())) in (8, 9)
+
+
+def test_ups_map_lights_the_touchscreens_keys(b):
+    """T1 to T5 and T8 are pages that only the touchscreen has; SONG, REC, SCOPE, STATUS, PROJECT and POOL go there too, SAMPLE stays."""
+    b.told(b"\x34"), b.tell(LIBRARY, *b"PM", 1, ms=500)
+    b.box.send("PAGE_TOP", inst=b.mods[0].grants[LIBRARY].control, where=0, page=0x7F, views=0, view=[], columns=[], lines=[])
+    b.sim.run(800)
+    led = b.told(b"\x34\1\1")[-1][3:]
+    blue = led[0]
+    assert blue and {k + 1 for k, c in enumerate(led) if c == blue} == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13}
 
 
 def test_voice_has_the_tracks_scope_and_level(b):

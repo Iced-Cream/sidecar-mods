@@ -197,8 +197,7 @@ To the mod: `34` (the trig keys' LEDs) and `2F` (the PAGE LEDs), as upstream's.
 - **The SONG page** is upstream's: T1 ARM or DISARM, T2 REPLAY (YES restores and arms it, NO cancels) or replay off, T3
   MARK, T4 the MIDI CONFIG's how-to, T5 UNDO REPLAY while it is offered. It takes T1 to T4 or T5 and all the page keys, and
   the rest of the trig keys stay the Rytm's. While a take runs it moves about once a second, as upstream's. NO leaves it.
-  LEFT, RIGHT, DOWN and PAGE do nothing on it yet: they step through Sidecar's pages, which other services draw, so that
-  belongs to the mod's MENU navigation (port plan D4).
+  LEFT, RIGHT, DOWN and PAGE go to its neighbours among Sidecar's pages, which Library opens (`../common/library_link.h`).
 - **The FILL page** is upstream's code, unchanged: its targets, FROM and TO, orders, the count of what it would write, YES
   (twice where something is there already), CLEAR and UNDO. It takes all page keys, FUNC and the encoders' pushes that
   mean something on it.

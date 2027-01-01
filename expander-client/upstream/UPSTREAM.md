@@ -39,7 +39,10 @@ sidecar-firmware checkout and shows the difference against what is committed.
   it and its sounds (`same_dump`): 0.5.3 runs without that core.
 - `patches/seq-page-lanes.patch` (`core/ui/page_seq.cpp`): the lane of a note is set to none before it is looked for.
   Upstream reads it unset for a very short note that ends just before the steps shown.
-- `patches/menu-master.patch` (`core/ui/page_menu.cpp`): a row for MASTER, which 0.5.3 reaches by turning through its pages.
+- `patches/usb-restart.patch` (`core/ui/page_menu.cpp`): the USB-C page says that a mode counts from the next start, and that OS updates are held
+  back unless the runtime lets them pass.
+- `patches/keys-list-off.patch` (`core/ui/page_keys.h`): the bank list's OFF is FUNC + UP in the port.
+- `patches/status-inst.patch` (`pi/ui/sidecar_status.c`): the INST line without the memory of an instance, which the port does not know.
 - `patches/wavegrain-banks.patch` (`core/ui/page_wavegrain.cpp`): the list that its own keys page through (the Rytm's message 4A, with
   its file browser) is left out unless `SIDECAR_BANK_LIST` is set. Library sets it (`../services/library/bank_list.h`).
 - `patches/seq-touch.patch` (`pi/ui/seq_touch.cpp`): the history stands in memory of the blob, not from `new`. Same edits.

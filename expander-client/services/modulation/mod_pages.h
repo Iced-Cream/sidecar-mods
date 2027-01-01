@@ -7,6 +7,7 @@
 // controller) is shown 20 times a second while the box stands still and 5 times while it plays, as upstream does; a key and a
 // turn show at once, and the QUICK PERF knob on MORPH 20 times a second.
 #pragma once
+#include "../common/library_link.h"
 #include "../common/page_codes.h"
 #include "../library/pages.h"
 #include "ui/extra.h"
@@ -16,4 +17,6 @@ constexpr uint8_t kLfoCode = page_codes::kLfo, kMorphCode = page_codes::kMorph;
 constexpr uint32_t kStill = 50000, kPlaying = 200000;
 constexpr uint32_t kKnobMs = 300;               // the knob is turning until this long after its last report
 extern pages::Page lfo, morph, insert, master;
+extern library_link::Link library;              // MASTER's neighbours are LIBRARY's pages and SONG
+bool from_library(int who, const uint8_t* d, uint32_t n);   // false: another message
 }  // namespace mod_pages

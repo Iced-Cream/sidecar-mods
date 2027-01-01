@@ -1,0 +1,21 @@
+--- a/core/ui/page_menu.cpp
++++ b/core/ui/page_menu.cpp
+@@ -424,7 +424,8 @@
+   // what the row under the cursor is; OVERBRIDGE's warning whenever it is under the cursor or set
+   const bool ob = M.ucur == kObRow || mode == kObRow;
+   const char* d[3] = {"AUDIO 12 IN/OUT + MIDI", "THE SIDECAR'S OWN DEVICE", nullptr};
+-  if (ob) d[0] = "OB: THE BOX ITSELF", d[1] = "ITS REQUESTS UNFILTERED", d[2] = "OS UPDATES CAN REACH IT";
++  if (ob) d[0] = "OB: THE BOX ITSELF", d[1] = "OS UPDATES HELD BACK";
++  if (ob && h->os && h->os()) d[1] = "ITS REQUESTS UNFILTERED", d[2] = "OS UPDATES CAN REACH IT";
+   for (int i = 0; i < 3; ++i) c.put_text(kSlotFree + 2 * kUsbRows + i, kRSmall, 2, kRowY + (kUsbRows + i) * kRowH, d[i]);
+   if (M.uconfirm) footer(c, "YES: OVERBRIDGE  NO: KEEP");
+   else if (M.wnote_new || (M.wnote_ms && ms - M.wnote_ms < 2000)) footer(c, M.note);
+@@ -462,7 +463,7 @@
+   else {
+     M.uconfirm = false;
+     if (h->set_mode) h->set_mode(M.ucur);
+-    web_note(M.ucur == kObRow ? "OVERBRIDGE: REPLUGS" : "CLASS: REPLUGS");
++    web_note(M.ucur == kObRow ? "OVERBRIDGE: AT RESTART" : "CLASS: AT RESTART");
+   }
+   return true;
+ }

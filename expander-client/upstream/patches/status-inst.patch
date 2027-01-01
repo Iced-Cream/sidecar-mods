@@ -1,0 +1,13 @@
+--- a/pi/ui/sidecar_status.c
++++ b/pi/ui/sidecar_status.c
+@@ -311,7 +311,10 @@
+ 	set (s_Clock, b, v->clock_low_mhz > 0 ? (v->temp_warn ? al : ink) : dim);
+ 	// E0: the sequencer's instances: in use of the pool, one's measured cost (% of a core) and RAM
+ 	if (!v->inst_total) b[0] = 0;
++	else if (v->inst_cpu100 < 0 && !v->inst_kb) lv_snprintf (b, sizeof b, O ? "INST %d/%d" : "Instances %d/%d", v->inst_used, v->inst_total);
+ 	else if (v->inst_cpu100 < 0) lv_snprintf (b, sizeof b, O ? "INST %d/%d %uK" : "Instances %d/%d, %u KB", v->inst_used, v->inst_total, v->inst_kb);
++	else if (!v->inst_kb) lv_snprintf (b, sizeof b, O ? "INST %d/%d %d.%02d%%" : "Instances %d/%d, %d.%02d%%", v->inst_used, v->inst_total,
++			  v->inst_cpu100 / 100, v->inst_cpu100 % 100);   // (the port: an instance's memory is not known)
+ 	else lv_snprintf (b, sizeof b, O ? "INST %d/%d %d.%02d%% %uK" : "Instances %d/%d, %d.%02d%%, %u KB", v->inst_used, v->inst_total,
+ 			  v->inst_cpu100 / 100, v->inst_cpu100 % 100, v->inst_kb);
+ 	set (s_Inst, b, v->inst_total && v->inst_used >= v->inst_total ? al : dim);

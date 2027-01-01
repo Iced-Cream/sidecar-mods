@@ -90,6 +90,7 @@ static void set_up_rows(void) {
 static int row_code(const char* s) { return (s[0] - 'A') * 128 + atoi(s + 1); }   // "A001"
 static int list_of(const char* s) { return s[0] == 's' ? 0 : s[0] == 'w' ? 1 : s[0] == 'j' ? 3 : s[0] == 'f' ? 4 : 2; }
 static void ask_library(const uint8_t* d, int n) {
+  if (n >= 2 && d[0] == 'K') return;                            // (library_link.h: SONG's place, and the keyboards' keys)
   if (n == 4 && d[0] == 'U' && d[1] == 'Q' && nsaid < 8) {
     uint8_t* m = said[nsaid].b;
     int k = 7, e = d[3], all = d[2] ? 0 : nupreset;

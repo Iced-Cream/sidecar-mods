@@ -63,6 +63,7 @@ struct Picture {
   PolyPicture poly;
   song::Status song;                         // the SONG page: its state, and the MIDI CONFIG's how-to instead
   int song_question;
+  int song_page, song_pages;                 // its place among the pages
   // the SEQ page
   seq::View w;                               // its pointers are the step's: has_track and has_msg say what is here
   bool has_track, has_msg;
@@ -99,6 +100,9 @@ bool from_mod(int op, const uint8_t* b, int n);
 void tick(uint32_t ms);
 bool busy();                                 // wake again soon
 void hello();                                // the box forgot its LEDs
+void grants();                               // LIBRARY may be there now, or another
+bool from_library(int who, const uint8_t* d, int n);   // ../common/library_link.h. false: another message
+void key_played(int track, bool here);       // a keyboard's
 int selected_track();                        // the track selected on the box, -1 not said
 uint32_t steps();                            // counts the ticks
 

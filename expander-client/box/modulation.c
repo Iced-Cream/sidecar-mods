@@ -152,6 +152,7 @@ static int md_there(void) { return md.inst != XW_NONE14; }
 static int dsp_page(uint8_t code);
 static void md_shortcut(uint8_t code) {                 /* MORPH: on the touchscreen too, as 0.5.3's */
   if (code == MD_CODE_MORPH) dsp_page(code);
+  if (!mb_open() || !md_there()) { mb_no(code); return; }
   st_by_key();
   md_ask(code);
 }

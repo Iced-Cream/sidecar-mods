@@ -1044,14 +1044,15 @@ struct Mod {
 
 namespace {
 void Mod::step(const exb_step* st) {
-  if (it != this) it = this, pages::begin();
+  if (it != this) it = this, pages::begin(), mod_pages::library.begin(page_codes::kMaster);
   if (!asked) asked = exb_trigs(1) == 0;
   if (!loaded && !ticked) live(st, true);     // the first step: the records may be in already
   catch_up(st);
   for (uint32_t i = 0; i < st->n_events; ++i) {
     const exb_event& v = st->events[i];
     const uint8_t* d = (const uint8_t*)v.data;
-    if (pages::event(v) || (v.type == EXB_EV_MSG && pages::msg(v.a, d, v.n))) continue;
+    if (pages::event(v) || (v.type == EXB_EV_MSG && (pages::msg(v.a, d, v.n) || mod_pages::from_library(v.a, d, v.n)))) continue;
+    if (v.type == EXB_EV_GRANT) mod_pages::library.grants();
     if (v.type == EXB_EV_DONE && captures::done(v.a, (int)v.b, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && meter(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
@@ -1092,12 +1093,14 @@ void Mod::step(const exb_step* st) {
   mod_pages::lfo.frame = playing ? mod_pages::kPlaying : mod_pages::kStill;
   mod_pages::morph.frame = playing && !knob ? mod_pages::kPlaying : mod_pages::kStill;
   pages::step(st->now_us);
+  mod_pages::library.shown(core::master::on()), mod_pages::library.step();
   save();                                     // (an arrow held)
   const bool leased = chains::end_mons(ms(st));
   to_effects();
   ask_notes();
   idle = !busy();
   uint32_t wait = pages::due(st->now_us);
+  if (mod_pages::library.owes() && wait > 10000) wait = 10000;
   if (!idle || sending || morph_sending || ins_making || ins_sending || mfx_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
   if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
