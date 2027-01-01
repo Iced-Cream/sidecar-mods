@@ -24,7 +24,21 @@ others are byte-identical to the WP0.1 set. The tool and the renders are in the 
 
 GRANULAR, CHOP, MULTISAMPLE and LIVE IN have cases of their own (`sampled_cases.py`), each rendered in a process of its
 own. Their inputs (samples, live audio, slice maps and instruments as numbers) are beside the renders in `inputs/`.
-`check_unison.py` checks DETUNE, SIDE and SHARE of PLAITS, DAISYSP and JUNO, and that they change nothing at their defaults. It needs no references.
+`check_unison.py` checks DETUNE, SIDE and POOL of PLAITS, DAISYSP and JUNO, and that they change nothing at their defaults. It needs no references.
+
+## Chords
+
+`check_chords.py` plays chords, overlapping notes and UNISON stacks on several instances, added up as the runtime adds a voice group's, and
+compares their level with the same notes in upstream's own core, every 25 ms, to 0.15 dB. MULTISAMPLE needs an instrument, so its lone notes
+are held against upstream's rule instead. The other side is `chord_oracle.cpp`, built in a sidecar-firmware checkout at ace19d7 with its engines:
+
+```bash
+make -C <sidecar-firmware>/core -f Makefile -f <this folder>/chord_oracle.mk build/chord_oracle
+python3 check_chords.py --oracle <sidecar-firmware>/core/build/chord_oracle
+```
+
+On Linux upstream's core needs `sed -i ''` as `sed -i` in its engine scripts, `uc_mcontext.gregs[REG_RIP]` for the program counter in
+`core/host/um_host.cpp`, and `CXX="g++ -include cstring -include strings.h -include cmath -include cstdlib -include cstdio"`.
 `check_messages.py` checks what has no reference: the messages to and from the control service and the least memory.
 
 The renders are `render_voices`' rows after `kVoiceGain` (0.35 in Q15). A service stops before the INSERT chain and

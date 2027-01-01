@@ -96,20 +96,20 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 STUTTER plays in one slot at a time, FX 1 first; the other reads `!STUTTER`, as in 0.5.3.
 
 **The FX return on AUDIO IN.** On, AUDIO IN's two channels of the stream to the Pi carry the Rytm's delay and reverb
-return. The Rytm's own input, sampler and outputs do not change. A service of this mod switches it with a MSG:
+return. The Rytm's own input, sampler and outputs do not change. Library switches it with a MSG:
 
 | Bytes | Way | Meaning |
 | --- | --- | --- |
 | `26 00`, `26 01`, `26 02` | to the Rytm | off, on, ask |
 | `27 00`, `27 01` | the answer to each | off, on |
 
-It is off at boot and whenever the session closes, so a service asks again after each start.
+It is off at boot and whenever the session closes. Library has the user's choice (`../services/README.md`, "IN L/R") and asks again
+whenever the mod's `'R' 'V'` ("The recorder") says otherwise, which a new session always sends.
 
 **Not there yet**
 - Pages 2 and 3 (WP8).
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
-- Any service that asks for the FX return.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
 ## Play (`play.c`)

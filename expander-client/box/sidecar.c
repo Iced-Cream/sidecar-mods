@@ -264,7 +264,8 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 }
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
-  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !jn_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len) && !dsp_msg(inst, packed, len)) fxin_msg(inst, packed, len);
+  /* usr_msg takes whatever else Library says, so it comes after the others of Library's */
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !jn_msg(inst, packed, len) && !fxin_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len)) dsp_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
