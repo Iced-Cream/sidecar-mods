@@ -1034,7 +1034,7 @@ def test_a_master_set_on_its_page_is_heard(w):
     out = note()
     plain = out[0]
     assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 6, ("YES",)):
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 8, ("YES",)):
         w.tap(*keys)
         w.sim.run(300)
     w.sim.run(500)
