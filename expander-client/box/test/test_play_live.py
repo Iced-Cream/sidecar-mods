@@ -1102,7 +1102,7 @@ def test_an_amp_set_on_its_page_plays_its_capture(w):
 
 
 def test_a_master_set_on_its_page_is_heard(w):
-    """the real Library, Modulation and MASTER, box/master.c: a track on POST, the MENU's MASTER row, SLOT 1's TYPE to FILTER, CUT down"""
+    """the real Library, Modulation and MASTER, box/master.c: a track on POST, LEFT from SIDECAR to MASTER, SLOT 1's TYPE to FILTER, CUT down"""
     assert w.sim.until(lambda: w.lib.sc_md() != NONE14, 30_000)
     scale(w)
     w.lib.fc_select(SD)
@@ -1122,10 +1122,12 @@ def test_a_master_set_on_its_page_is_heard(w):
     out = note()
     plain = out[0]
     assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 9, ("YES",)):
-        w.tap(*keys)
-        w.sim.run(300)
-    w.sim.run(500)
+    w.tap("UP", "YES")
+    w.sim.run(300)
+    for _ in range(2):                                            # the last page but SONG, which is there only with a song
+        if w.lib.sc_md_page() != 2:
+            w.tap("LEFT")
+            w.sim.run(800)
     assert w.lib.sc_md_page() == 2
     w.lib.sc_enc(5, 1)
     w.sim.run(200)

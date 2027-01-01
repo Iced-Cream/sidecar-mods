@@ -89,10 +89,15 @@ def test_both_go_through_master(x):
     to a voice does not"""
     assert x.sim.until(lambda: x.lib.sc_md() != NONE14, 30_000)
     live.scale(x)
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 9, ("YES",)):
-        x.tap(*keys)
-        x.sim.run(300)
-    x.sim.run(500)
+    x.lib.fc_select(live.SD)
+    x.lib.fc_machine(live.SD, live.SLOTS[live.PLAITS])            # MASTER is among the pages with a machine of Sidecar's on a track
+    x.sim.run(2500)
+    x.tap("UP", "YES")
+    x.sim.run(300)
+    for _ in range(2):                                            # the last page but SONG, which is there only with a song
+        if x.lib.sc_md_page() != 2:
+            x.tap("LEFT")
+            x.sim.run(800)
     assert x.lib.sc_md_page() == 2
     pc.lib().rt_test_loop_plays(0, 5000.0, LEVEL)
     says(x, "a4=on")
