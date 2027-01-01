@@ -228,6 +228,13 @@ void track(int vi, int r) {
 }
 int on(int vi) { return on_voice[vi & 7]; }
 int part(int r, int* first) { return *first = tk[r].first, tk[r].count; }
+int sounds(int r) {                      // (its tails are not known here)
+  const Tk& t = tk[r];
+  if (t.mono >= 0) return t.unison;
+  int n = 0;
+  for (int l = 0; l < t.a.lanes; ++l) n += t.a.lane[l].held;
+  return n * t.unison;
+}
 int held(int r, int k) { return midi::on(r) ? midi::word(r, k) : r >= 0 && r < kTracks && tk[r].count > 0 ? exb_param_value(tk[r].first, k) : -1; }
 int playing(int r, int k) { return r >= 0 && r < kTracks && tk[r].locked >> k & 1 ? tk[r].val[k] : held(r, k); }
 void lock(int r, uint16_t mask, const uint16_t* val) {

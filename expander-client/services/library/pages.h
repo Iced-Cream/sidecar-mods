@@ -41,6 +41,7 @@ struct Page {
   void (*step)(uint64_t now);                // each step while it shows, after the events
   bool (*leaves)();                          // asked each step while it shows. true: it closes. A page that has this goes back to
                                              // the one it was opened over, also at NO and when a key left it with nothing to show
+  void (*turn)(int dir);                     // of a page whose neighbours are another service's: a LEFT or RIGHT it has no use for
 };
 
 void begin();                                // the instance's first step
@@ -50,6 +51,9 @@ void step(uint64_t now);
 uint32_t due(uint64_t now);
 void draw(const struct exb_canvas* c);
 
+void placed(int page, int n);                // where such a page stands, for its title bar
+const char* name_of(uint8_t code);           // LIBRARY's: of PLAY's and MODULATION's pages, by page_codes.h; "SEQ" for the rest
 void changed();                              // what the page shows is another: drawn soon, not at its next frame
+bool is_at(const char* title);               // it is that page's turn, covered or not
 const Page* shown();                         // null: none is on the box's screen
 }  // namespace pages

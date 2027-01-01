@@ -20,7 +20,7 @@ GOLDEN = {n: bytes.fromhex(h) for n, h in map(str.split, open(HERE / "sedit_page
 FLAG = {"DSP SAMPLE": 0x20, "SAMPLER": 0x21, "WAVETABLE": 0x28}
 POOL, SEDIT, NONE = 13, 37, 0x7F
 ACTION = 3                                                        # POOL's knob
-MENU_FROM_BELOW = 8                                               # PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+MENU_FROM_BELOW = 9                                               # PROJECT STATUS SYSTEM USER SLOTS FILL MIDI USB-C WEB UI KEYS
 
 
 class Editor(Pages):

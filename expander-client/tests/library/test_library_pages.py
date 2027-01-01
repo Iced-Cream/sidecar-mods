@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Library's pages on the box's screen besides REC (test_rec_page.py), SAMPLE and AUTO (test_samp_pages.py): which shows and how one leads to another, SIDECAR,
-SYSTEM and USER SLOTS against 0.5.3's own pictures (golden/pages.txt, pages_oracle.cpp), the MENU and KEYS, and a browser
+SYSTEM and USER SLOTS against 0.5.3's own pictures (golden/pages.txt, pages_oracle.cpp), the MENU and KEYS, USB-C, and a browser
 paired with the code on the screen."""
 import hashlib
 import hmac
 import os
+import struct
 import urllib.parse
 from pathlib import Path
 
+import crt
 import pytest
 import test_pages                                                 # expander-runtime's
 
@@ -55,6 +57,11 @@ class Pages(Page):
         for blocks in (1, 2):
             self.w.pi.board(blocks=blocks, **figures)
             self.w.run(1000)
+
+    def usb_c(self, mode, now, os=0):
+        """exb_board with the USB-C port's mode (1 cmdline.txt's, 2 class, 3 the mirror), what it is now (EXB_USB_C_SHOWS_*) and whether OS updates pass."""
+        crt.lib().rt_test_board(self.w.pi.rt, 0, struct.pack("<4B9h3H6I4B", *bytes(4), *[-1] * 9, *bytes(3), *bytes(6), mode, now, os, 0))
+        self.w.run(1000)
 
     def told(self, head):
         return [bytes(m) for _, m in self.mod.msgs if bytes(m[:len(head)]) == head]
@@ -104,10 +111,9 @@ def test_system_is_0_5_3s_page(x):
     slots(x)
     x.rytm(ip=192 << 24 | 168 << 16 | 1 << 8 | 20)
     x.press("RIGHT")
-    figures = [(86, 128, 37, 42)]                                 # the card's test
     said = dict(net=2, via=1, underruns=3, load=(-1, 120, 640, 55))
     x.board(**said)
-    same(x.picture(), "system", but=figures)
+    same(x.picture(), "system")
     x.w.run(3000)
     assert x.rows(37, 42) != GOLDEN["system"][16 * 37:16 * 42]    # OB STOP: its blocks stand still
     x.board(**{**said, "via": 0})
@@ -119,7 +125,7 @@ def test_system_is_0_5_3s_page(x):
     x.open(REC), x.press("YES")                                   # a take
     x.board(**said)
     x.open(SIDECAR_CODE), x.press("RIGHT")
-    same(x.picture(), "recording", (0, 28), figures), same(x.picture(), "recording", (28, 34), [(82, 128, 28, 34)])   # less its time
+    same(x.picture(), "recording", (0, 28)), same(x.picture(), "recording", (28, 34), [(82, 128, 28, 34)])   # less its time
 
 
 def test_user_slots_is_0_5_3s_page_and_sets_a_slot(x):
@@ -172,6 +178,7 @@ def test_the_box_opens_it_unasked_as_the_expander_menu_does(x):
 
 def test_the_menu_leads_to_every_page_and_to_plays(x):
     first = x.picture()
+    x.usb_c(2, 1)                                                 # (a runtime with the setting)
     x.press("YES")
     menu, seen = x.picture(), []
     assert menu != first
@@ -182,7 +189,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 19                                             # POLY CONFIG ARP SAMPLE AUTO SONG REC SCOPE LFO MORPH MASTER SAMPLE EDIT PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+    assert rows == 19                                             # POLY CONFIG ARP SAMPLE AUTO SONG REC SCOPE LFO MORPH SAMPLE EDIT PROJECT STATUS SYSTEM USER SLOTS FILL MIDI USB-C WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -190,18 +197,18 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        others = {0: 39, 1: 38, 4: 6, 7: 33, 8: 14, 9: 36, 15: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
+        others = {0: 39, 1: 38, 4: 6, 7: 33, 8: 14, 14: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
         if n in others:
             assert x.told(b"PO")[before:] == [bytes([*b"PO", others[n]])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 12:
+            if n != 11:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 12 and shown[6] == first
+    assert len(set(shown)) == 13 and shown[6] == first
     x.press("NO", "NO")
     assert x.closed()
 

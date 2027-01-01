@@ -33,6 +33,10 @@ struct Told {
 Told now_;
 recorder::Recorder* rec_;
 const outside::Outside* out_;
+const sdtest::Test* card_;
+struct { int8_t track; bool here; } key_;    // where the keyboards' last key went, as PLAY says; track -1 none yet
+uint8_t held_[req::kTracks];                 // PLAY's: the instances that a held note sounds on
+bool held_said_;
 uint32_t blocks_;                            // of the box's sound, when they last moved
 uint64_t moved_;                             // 0: they never did
 bool sounds(const struct exb_board& b) {     // it runs: a figure comes once a second
@@ -87,7 +91,8 @@ void sidecar(ui::Canvas& c, int page, int npages, uint32_t) {
     sniprintf(b, sizeof b, "PAIR %s", remote_pair_code_now());
     c.put_text(kSlotFree + 22, kRSmall, 64, 31, b, kAlignCentre);
   }
-  footer(c, "YES: MENU  NO: LEAVE");
+  if (status_page::keyboard(b, sizeof b)) footer(c, b);
+  else footer(c, "YES: MENU  NO: LEAVE");
 }
 
 void system(ui::Canvas& c, int page, int npages, uint32_t) {
@@ -115,6 +120,8 @@ void system(ui::Canvas& c, int page, int npages, uint32_t) {
   c.put_text(kSlotFree + 6, kRSmall, 2, 37, sounds(bd) ? "OB OK" : "OB STOP");
   sniprintf(b, sizeof b, "UND %lu", (unsigned long)bd.underruns);
   c.put_text(kSlotFree + 7, kRSmall, 44, 37, b);
+  card_->line(b, sizeof b);
+  c.put_text(kSlotFree + 11, kRSmall, 86, 37, b);
   for (int k = 0; k < 3; ++k) {
     const Rect o = {(int16_t)(2 + 42 * k), 46, 18, 5};
     const int pct = percent(bd.load[k + 1]);           // (core 0 takes the interrupts)
@@ -143,8 +150,9 @@ const ui::ExtraPage kSystemX = {"SYSTEM", nullptr, system, nullptr, nullptr, 0xF
 }  // namespace
 
 namespace status_page {
-void begin(recorder::Recorder* r, const outside::Outside* o) {
-  rec_ = r, out_ = o;
+void begin(recorder::Recorder* r, const outside::Outside* o, const sdtest::Test* t) {
+  rec_ = r, out_ = o, card_ = t;
+  key_ = {-1, false}, held_said_ = false;
   now_ = {}, blocks_ = 0, moved_ = 0, uses_ = {};
   for (Live& l : live_) l = {0xFFFF, 0, false, false, false};
   memset(now_.machine, kNoMachine, sizeof now_.machine);
@@ -160,6 +168,19 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   if (now_.tracks) memcpy(now_.track, d + kSay, req::kTracks);
   return true;
 }
+bool from_play(uint16_t who, const uint8_t* d, uint32_t n) {
+  if (who == kFromMod || n < 2 || d[0] != 'K') return false;
+  if (d[1] == 'N' && n >= 4 && d[2] < req::kTracks) key_ = {(int8_t)d[2], d[3] != 0}, pages::changed();
+  else if (d[1] == 'I' && n >= 2 + req::kTracks) memcpy(held_, d + 2, sizeof held_), held_said_ = true;
+  else return false;
+  return true;
+}
+bool keyboard(char* b, int cap) {            // upstream's core/keys.cpp line(), less the keyboard's name
+  static const char* const kName[req::kTracks] = {"BD", "SD", "RS", "CP", "BT", "LT", "MT", "HT", "CH", "OH", "CY", "CB"};
+  if (key_.track < 0) return false;
+  sniprintf(b, cap, "KEYS > %s %s", kName[key_.track], key_.here ? "POLY" : "RYTM");
+  return true;
+}
 bool live(uint16_t who, const uint8_t* d, uint32_t n) {
   if (who == kFromMod || n < 6 || d[0] != 'L' || d[1] != 'S') return false;
   for (Live& l : live_)
@@ -173,6 +194,7 @@ struct exb_board board() {
   for (auto& l : b.load) l = -1;
   return b;
 }
+bool plays(int voice) { return now_.machine[voice & 7] != kNoMachine; }
 uint8_t machine_of(int voice) { return now_.machine[voice & 7]; }
 bool machine_on(int track, uint8_t* flag) {
   if (now_.tracks) *flag = now_.track[track];
@@ -288,6 +310,27 @@ void health(sidecar_status_view_t* v, const dpy::Status& home, const card::Index
   const bool runs = sounds(b);
   for (int n = 0; n < kVoices; ++n)
     if (const uint8_t m = now_.machine[kOutput[n]]; m != kNoMachine && code_of(m) == kLiveMachine) live_name(kOutput[n], runs, v->mach[n], sizeof v->mach[n]);
+  // Upstream's pi/engine/status_pi.cpp: what the sequencer plays chords on. Its instances are a pool of their own there; here the
+  // box asks for more than one on a track that does, and those are counted
+  int load = 0, sounds_on = 0;
+  for (int t = 0; t < req::kTracks; ++t) {
+    int first, count, all = 0;
+    for (int p = 0; p < voices::kParts; ++p) {
+      if (exb_part(t, p, &first, &count) != 0) continue;
+      all += count;
+      for (int i = first; i < first + count && count > 1; ++i)
+        if (struct exb_usage u; exb_usage(i, &u) == 0 && u.load > 0) load += u.load;
+    }
+    if (all < 2) continue;
+    v->inst_total += all, sounds_on += held_said_ ? held_[t] : 0;
+    for (int n = 0; n < kVoices; ++n)
+      if (uint8_t flag = 0; chop_page::output_of(t) == kOutput[n] && machine_on(t, &flag) && flag != kNoMachine && flag == now_.machine[kOutput[n]])
+        sniprintf(v->mach[n], sizeof v->mach[n], "%.6s x%d", home.track[n], all);
+  }
+  v->inst_used = sounds_on, v->inst_cpu100 = sounds_on ? load * 10 / sounds_on : -1;
+  int play, count;
+  const uint8_t ask[2] = {'P', 'I'};
+  if (v->inst_total && exb_part(req::kPlay, -1, &play, &count) == 0) exb_send(play, EXB_EV_MSG, 0, 0, ask, sizeof ask, 0);
   for (int c = 0; c < SST_CORES; ++c) v->load[c] = s.load[c];
   v->block_max_us = b.block_max_us, v->block_budget_us = b.block_us, v->pass_max_us = b.pass_us, v->underruns = b.underruns;
   v->temp_c = b.temp_c, v->temp_warn = b.hot, v->clock_low_mhz = b.low_mhz, v->cpu_mhz = b.mhz;

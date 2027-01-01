@@ -84,6 +84,14 @@ void Test::load() {
 
 // ---- the run
 uint32_t Test::random() { return rnd_ = rnd_ * 1664525u + 1013904223u, rnd_ >> 4; }
+void Test::line(char* b, int cap) const {
+  const int n = ver_.level == 2 ? ver_.voices_rec : ver_.voices;
+  if (state_ == kRunning) sniprintf(b, cap, "SD %d%%", progress());
+  else if (!have_) sniprintf(b, cap, "SD -");
+  else if (ver_.level == 2) sniprintf(b, cap, "SD OK %d", n > 99 ? 99 : n);
+  else if (ver_.level == 1) sniprintf(b, cap, "SD %d NR", n > 99 ? 99 : n);
+  else sniprintf(b, cap, "SD SLOW");
+}
 int Test::progress() const {
   if (state_ == kDone) return 100;
   if (state_ != kRunning) return 0;

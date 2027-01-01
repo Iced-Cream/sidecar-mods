@@ -45,7 +45,6 @@ UI_ROM const Entry kEntries[] = {
 #if SIDECAR_MORPH
     {"MORPH", "MORPH"},   // 0.5.0: off (sidecar_features.h)
 #endif
-    {"MASTER", "MASTER"},   // the port's: 0.5.3 has it on the page ring only
 #if SIDECAR_LOOPER
     {"LOOP", "LOOP"},   // 0.5.0 (core/ui/page_loop.cpp): no UP shortcut (it would need the Rytm mod)
 #endif
@@ -425,7 +424,8 @@ CORE_COLD void usb_draw(Canvas& c, int page, int npages, uint32_t ms) {
   // what the row under the cursor is; OVERBRIDGE's warning whenever it is under the cursor or set
   const bool ob = M.ucur == kObRow || mode == kObRow;
   const char* d[3] = {"AUDIO 12 IN/OUT + MIDI", "THE SIDECAR'S OWN DEVICE", nullptr};
-  if (ob) d[0] = "OB: THE BOX ITSELF", d[1] = "ITS REQUESTS UNFILTERED", d[2] = "OS UPDATES CAN REACH IT";
+  if (ob) d[0] = "OB: THE BOX ITSELF", d[1] = "OS UPDATES HELD BACK";
+  if (ob && h->os && h->os()) d[1] = "ITS REQUESTS UNFILTERED", d[2] = "OS UPDATES CAN REACH IT";
   for (int i = 0; i < 3; ++i) c.put_text(kSlotFree + 2 * kUsbRows + i, kRSmall, 2, kRowY + (kUsbRows + i) * kRowH, d[i]);
   if (M.uconfirm) footer(c, "YES: OVERBRIDGE  NO: KEEP");
   else if (M.wnote_new || (M.wnote_ms && ms - M.wnote_ms < 2000)) footer(c, M.note);
@@ -463,7 +463,7 @@ CORE_COLD bool usb_key(int code) {
   else {
     M.uconfirm = false;
     if (h->set_mode) h->set_mode(M.ucur);
-    web_note(M.ucur == kObRow ? "OVERBRIDGE: REPLUGS" : "CLASS: REPLUGS");
+    web_note(M.ucur == kObRow ? "OVERBRIDGE: AT RESTART" : "CLASS: AT RESTART");
   }
   return true;
 }

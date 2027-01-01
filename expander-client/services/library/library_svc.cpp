@@ -67,6 +67,8 @@
 //     'P' 'O' 37 track             SAMPLE EDIT with that track's sample: sedit_page.h
 //     'P' 'X' ...                  the Rytm's SRC page of a track is up, and the values on it: src_page.h
 //     'P' 'B' ...                  the list that knob A opens there, its keys and turns; and to the mod whether it has files open: bank_list.h
+//     'K' ...                      from Play and Modulation: their pages among these, the keyboards' last key, sounding voices: ../common/library_link.h
+//     'P' 'Z' ...                  a message in a box on the Rytm's screen: msg_box.h
 //     'V' ...                      from a voice and from Play, what sounds, for the picture there: ../common/look.h
 //   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
 //   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen.
@@ -164,6 +166,7 @@
 #include "lists_page.h"
 #include "menu_page.h"
 #include "midi_page.h"
+#include "msg_box.h"
 #include "old_lists.h"
 #include "old_settings.h"
 #include "outside.h"
@@ -257,7 +260,7 @@ struct Library {
     if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
-    if (status_page::live(who, d, n) || touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || scope_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (status_page::from_play(who, d, n) || msg_box::msg(who, d, n) || status_page::live(who, d, n) || touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || scope_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (card_test.msg(d, n) || asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -409,7 +412,7 @@ struct Library {
     const bool first = !stepped;
     if (first) {                   // (make() may not write globals)
       stepped = true;
-      pages::begin(), rec_page::begin(&rec), scope_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec, &out), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
+      pages::begin(), rec_page::begin(&rec), scope_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec, &out, &card_test), slots_page::begin(&um), menu_page::begin(), msg_box::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
       src_page::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});

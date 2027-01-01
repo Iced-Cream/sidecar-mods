@@ -121,7 +121,7 @@ static const sc_combo_t sc_rytm_mk2_combos[] = {
 	/* 0.5.0 the sample browser (core/ui/page_wavegrain.cpp; the 0.5.0 0026: FUNC in its list, hello caps bit 5) */
 	{0, "LIST: RIGHT", "FILES AFTER LAST", 0, 0, 0},
 	{0, "LIST: FUNC+L/R", "BANK - / +", 0, 0, 0},
-	{0, "LIST: FUNC+NO", "TO OFF (YES SETS)", 0, 0, 0},
+	{0, "LIST: FUNC+UP", "TO OFF (YES SETS)", 0, 0, 0},
 	{0, "FILE: RIGHT", "LOAD, NEXT EMPTY", 0, 0, 0},
 	{0, "FILE: FUNC+YES", "PREVIEW (HOLD)", 0, 0, 0},
 	{0, "FILE: KNOB H", "PREVIEW LEVEL", 0, 0, 0},	/* a Sidecar setting; the 0026 forwards knob H in the browser */

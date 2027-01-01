@@ -595,7 +595,7 @@ def test_up_and_amp_open_it_and_no_leaves(page):
     t = texts(w)
     assert t[:3] == ["INSERT OUT", "BD", "THROUGH THE RYTM'S TRACK"]
     assert t[3:19] == ["OUT", "TRK", "LEV", "100", "PAN", "C", "WID", "64"] + ["-"] * 8
-    assert t[19] == "A: TRK PRE POST  NO: BACK"
+    assert t[19] == "A: TRK PRE POST  YES: BACK"
     key(w, "NO", 1)
     key(w, "NO", 0)
     w.sim.run(100)

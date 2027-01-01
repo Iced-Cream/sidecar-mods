@@ -214,12 +214,13 @@ void event(const struct exb_event& e) {
       if (e.a == 0x3FFF) from_mod((const uint8_t*)e.data, (int)e.n);
       else if (midi::modulated((int)e.a, (const uint8_t*)e.data, (int)e.n)) return;
       else if (touch::from(e.a)) from_display((const uint8_t*)e.data, (int)e.n);
+      else if (page::from_library((int)e.a, (const uint8_t*)e.data, (int)e.n)) return;
       else if (!from_library((int)e.a, (const uint8_t*)e.data, (int)e.n) && !um::message((int)e.a, (const uint8_t*)e.data, (int)e.n)) pools::message((const uint8_t*)e.data, (int)e.n);
       return;
     case EXB_EV_CLOCK:
       return clock_now();
     case EXB_EV_GRANT:
-      pools::grants(), midi::grants();
+      pools::grants(), midi::grants(), page::grants();
       voice::grants();
       return um::grants();
     case EXB_EV_PROJECT:

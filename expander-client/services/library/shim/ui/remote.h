@@ -28,16 +28,17 @@ struct RemoteWebUi {                         // upstream's WEB UI page's; here o
   void (*forget)();
 };
 const RemoteWebUi* remote_webui();
-struct RemoteUsb {                           // USB-C's mode is the runtime's setting: the web page's Settings has it, the Rytm's menu no such page
+struct RemoteUsb {                           // the USB-C page's: the runtime's setting (../../menu_page.cpp)
   int (*mode)();
   unsigned (*modes)();
   int (*shown)();
   void (*set_mode)(int mode);
   const char* (*no_ob)();
+  bool (*os)();                              // the port's: an OS update passes to the box
 };
-inline const RemoteUsb* remote_usb() { return nullptr; }
-inline bool remote_display_present() { return false; }   // (the touchscreen's pages have no keys on the Rytm yet)
-inline bool remote_display_owned(int) { return false; }
+const RemoteUsb* remote_usb();               // null: the runtime has no settings
+bool remote_display_present();               // there is a touchscreen
+bool remote_display_owned(int page);         // it has that page, so UP + T(page) turns it there (box/display.c)
 
 struct RemoteSlots {
   int (*machines)();                         // the installed ones, the newest of each

@@ -109,6 +109,7 @@ void note_on(Src& s, int ch, int note, int vel) {
   if (!k) release(*(k = held));
   const int fwd = by_channel ? ch : kAutoCh;
   *k = {true, r >= 0 && r < seq::kRytmTracks && plays_here(r), false, (uint8_t)src, (uint8_t)ch, (uint8_t)note, (int8_t)r, -1};
+  if (r >= 0 && r < seq::kRytmTracks) page::key_played(r, k->here);
   if (!k->here) {
     k->fwd = (int8_t)fwd;
     return forward(0x90 | fwd, note, vel);

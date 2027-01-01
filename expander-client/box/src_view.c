@@ -55,7 +55,9 @@ static struct {
   uint16_t val[SV_N];                                   /* as it has them */
 } sv = { .lib = XW_NONE14 };
 
-static void sv_over(void *bmp) { sl_draw(bmp, 0); }     /* a scene's lock is named in the header, as on stock's pages */
+static int mb_up(void);                                 /* msg_box.c: what is up is a box, not this view */
+static void mb_tick(void *ctrl);
+static void sv_over(void *bmp) { if (!mb_up()) sl_draw(bmp, 0); }     /* a scene's lock is named in the header, as on stock's pages */
 static struct xb_picture sv_pic = { .page = { .inst = XW_NONE14, .page = 0x7f }, .covered = sv_covered, .over = sv_over };
 
 static int sv_has(uint8_t flag) {                       /* DAISYSP, MD, the user slots and MIDI have none: stock's page, as on 0.5.3 */
@@ -102,7 +104,7 @@ static void sv_say(void *view, const struct xr_machine *m, int all) {
   sv.on = 1;
 }
 static void sv_end(int why) {
-  xb_picture_close(&sv_pic);
+  if (!mb_up()) xb_picture_close(&sv_pic);
   if (sv.on) { sv.owed = 1; sv.why = (uint8_t)why; }
   sv.on = 0;
 }
@@ -114,7 +116,7 @@ void sv_tick(void *ctrl) {
   const struct xr_machine *m = 0;
   uint8_t flag = PL_NONE;
   void *view = 0;
-  (void)ctrl;
+  mb_tick(ctrl);
   if (!open || sv.lib != lib.inst) {                    /* (a Library that starts over knows of none) */
     xb_picture_close(&sv_pic);
     sv.on = sv.owed = 0;

@@ -6,6 +6,6 @@
 #include "pages.h"
 
 namespace menu_page {
-extern const pages::Page kMenu, kKeys;
+extern const pages::Page kMenu, kUsb, kKeys;
 void begin();                                // the instance's first step
 }  // namespace menu_page

@@ -80,10 +80,10 @@ def x(tmp_path):
 
 
 def off(name, got):
-    """The pixels that differ, less the title bar's dots."""
+    """The pixels that differ, less the title bar's dots: on MASTER they are LIBRARY's (test_ring.py)."""
     want = GOLDEN[name]
     return [(c, y) for y in range(64) for c in range(128)
-            if (want[16 * y + c // 8] ^ got[16 * y + c // 8]) >> (7 - c % 8) & 1 and not (y < 9 and 78 <= c < 92)]
+            if (want[16 * y + c // 8] ^ got[16 * y + c // 8]) >> (7 - c % 8) & 1 and not (y < 9 and (50 if name.startswith("master") else 78) <= c < (128 if name.startswith("master") else 92))]
 
 
 def test_every_picture_is_0_5_3s(x):

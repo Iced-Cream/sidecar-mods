@@ -6,13 +6,14 @@
 
 #include "../common/learn_msg.h"
 #include "../common/requests.h"
+#include "status_page.h"
 #include "ui/widgets.h"
 
 using namespace core;
 
 namespace {
 enum : int { kYes = 0x44, kNo = 0x45, kUp = 0x42, kDown = 0x43 };
-enum : int { kQp = learn_msg::kWhats, kLearn, kRows };        // the rows before QPERF FADER: a What each
+enum : int { kQp = learn_msg::kWhats, kLearn, kLast, kRows };   // the rows before QPERF FADER: a What each
 constexpr int kRowY = 11, kRowH = 7;
 constexpr uint32_t kFrameUs = 200000, kNoteMs = 2000;
 
@@ -65,12 +66,15 @@ void qperf(int dir) {
 }
 
 void row_text(int i, const char** name, char* v, int cap) {
-  static const char* const kName[kRows] = {"LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN"};
+  static const char* const kName[kRows] = {"LEARN FADER", "LEARN SCENE A", "LEARN SCENE B", "QPERF FADER", "MIDI LEARN", "LAST"};
   *name = kName[i];
   if (i == kQp) sniprintf(v, cap, "%s", !there ? "-" : st.qperf == learn_msg::kQpOff ? "OFF" : st.qperf == learn_msg::kQpAlways ? "ALWAYS" : "MUTED ONLY");
   else if (i < kQp) {
     if (st.waiting == i + 1) sniprintf(v, cap, "MOVE IT");
     else if (!route(i, v, cap)) sniprintf(v, cap, "-");
+  } else if (i == kLast) {
+    char l[24];
+    sniprintf(v, cap, "%s", status_page::keyboard(l, sizeof l) ? l + 5 : "-");   // (less "KEYS ")
   } else if (st.waiting) sniprintf(v, cap, "WAITING");
   else if (!st.n) sniprintf(v, cap, "NONE");
   else if (st.locked) sniprintf(v, cap, "%d LOCKED", st.n);
@@ -94,6 +98,7 @@ void draw(ui::Canvas& c, int page, int npages, uint32_t ms) {
   else if (note_new || (note_ms && ms - note_ms < kNoteMs)) ui::footer(c, note_);
   else if (cur == kQp) ui::footer(c, "YES / B: SET  NO: BACK");
   else if (cur < kQp) ui::footer(c, st.waiting == cur + 1 ? "MOVE A CONTROL  YES: STOP" : "YES: LEARN  NO: BACK");
+  else if (cur == kLast) ui::footer(c, "NO: BACK");
   else if (st.waiting) ui::footer(c, "YES: STOP LEARN  NO: BACK");
   else if (st.n && !st.locked) ui::footer(c, "YES TWICE: CLEAR ALL");
   else ui::footer(c, "NO: BACK");
@@ -122,7 +127,7 @@ bool key(int code) {
   if (!there) return true;
   if (cur == kLearn) learn_yes();
   else if (cur == kQp) qperf(0);
-  else learn_row(cur);
+  else if (cur != kLast) learn_row(cur);
   return true;
 }
 bool shown() { return on; }

@@ -592,7 +592,10 @@ int sc_led(int led) {                                   /* the colour the mod sh
 }
 /* the TRACK menu: core builds the mod's row, and YES on it. A popup's text, "closed" once the menu closed itself, or nothing */
 static const char *sc_menu_did;
+static const char *sc_popup_text = "";
 static void pp_popup(void *menu, const char *text) { if (menu) sc_menu_did = text; }
+static void pp_popup_on(void *ctrl, const char *text) { (void)ctrl; sc_popup_text = text; }
+const char *sc_popup(void) { const char *t = sc_popup_text; sc_popup_text = ""; return t; }   /* the last one since the last call */
 static void sc_menu_close(void *menu) { if (menu) sc_menu_did = "closed"; }
 const char *sc_track_menu(void) {
   extern int fc_settings_rows(void);
