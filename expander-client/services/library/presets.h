@@ -69,10 +69,16 @@ struct Presets {
   // -1: not now
   int load(int folder, int row, txt::Out* o);
   int load_end(txt::Out* o);
+  // The same from the list on knob A (bank_list.h): the row it went to, or kAdd* (kReading: list_added() says it then, once).
+  // `to`: the row of a full list that gives way, -1 none
+  int list_add(int kind, int folder, int row, int to, bool* there);
+  bool list_added(int* slot, bool* there);
   int names(int k, int* row, uint8_t* m, int n, int cap) const;   // rows from *row on for 'P' 'N', after m's n bytes: its
                                                                   // length then, *row the next or -1
 
  private:
+  uint32_t list_seq;                              // the add before the one list_added() waits for; list_waits: it does
+  bool list_waits;
   // The last add's end, from whoever asked (upstream's Result)
   enum : int { kReading = -4, kBusy = -3, kFull = -2, kNo = -1 };
   struct Result { uint32_t seq; int kind, slot; bool there, forced; } res;

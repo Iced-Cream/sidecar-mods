@@ -40,8 +40,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
   Upstream reads it unset for a very short note that ends just before the steps shown.
 - `patches/menu-master.patch` (`core/ui/page_menu.cpp`): a row for MASTER, which 0.5.3 reaches by turning through its pages.
 - `patches/wavegrain-banks.patch` (`core/ui/page_wavegrain.cpp`): the list that its own keys page through (the Rytm's message 4A, with
-  its file browser) is left out unless `SIDECAR_BANK_LIST` is set. It edits the pools by 0.5.3's own library; the pictures and the
-  list that shows while P1 turns are unchanged.
+  its file browser) is left out unless `SIDECAR_BANK_LIST` is set. Library sets it (`../services/library/bank_list.h`).
 - `patches/seq-touch.patch` (`pi/ui/seq_touch.cpp`): the history stands in memory of the blob, not from `new`. Same edits.
 - `patches/rytmpat-trigs.patch` (`pi/ui/rytm_pattern.c`): a step's trig bits are read three bytes at a time instead of one bit. Same
   pattern (compared with the unpatched code on 2,000 random records).

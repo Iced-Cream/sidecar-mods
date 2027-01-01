@@ -1,0 +1,196 @@
+# the list that knob A opens on the Rytm's SRC page, machine by machine: its keys and turns (src_page_oracle.cpp, test_bank_list.py)
+# list P with-files, files (FUNC + YES on a row), key CODE DOWN (40 LEFT 41 RIGHT 42 UP 43 DOWN 44 YES 45 NO; 2: with FUNC), knob E TURN FUNC, close YES, card: its folders and presets are read. GRANULAR last: rows are changed there
+card
+row smp A001 hits.wav
+row smp A002 long.wav
+row smp B003 soft.wav
+row wt B001 morph.wav
+row wt B002 two.wav
+row inst A001 keys.sfz
+# (GRANULAR has loaded the rows by then: their lengths show)
+machine 38
+set 1 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 2000
+set 3.16 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 2000
+machine 18
+set 1 64 0 64 0 0 0 64 0 0 0 0 0 0 0 0
+wait 3000
+list 0 0
+show chop
+close 0
+machine 20
+set 45 64 64 64 0 64 64 100 64 64 1 0 0 120 0 100
+wait 3000
+list 10 0
+show dsps
+close 0
+machine 21
+set 0 0 0 0 0 0 0 0 64 64 3.16 0 30 90 64 100
+wait 3000
+list 10 0
+show sampler
+key 42 2
+list 10 1
+wait 500
+show sampler_files
+close 0
+machine 28
+set 1.16 64 0 64 0 0 127 0 0 0 0 0 2.16 64 64 0
+wait 3000
+list 0 0
+show wt
+close 0
+list 12 0
+show wt_b
+knob 4 2 0
+show wt_b_turned
+close 0
+machine 30
+set 1 64 100 0 10 64 100 30 0 0 0 0 0 0 0 0
+wait 3000
+list 0 0
+show msamp
+close 0
+machine 8
+set 20 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 1000
+list 0 0
+show juno
+key 43 1
+key 41 1
+show juno_moved
+files
+wait 200
+show juno_files
+key 41 1
+show juno_factory
+key 43 1
+key 45 1
+show juno_root
+key 45 1
+show juno_back
+close 0
+machine 48
+set 30 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 1000
+list 0 0
+show fm
+files
+wait 200
+key 44 1
+show fm_rom
+key 43 1
+key 43 1
+key 44 1
+wait 100
+show fm_added
+close 0
+machine 38
+set 1 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 1000
+show gran_before
+list 0 0
+show gran
+key 43 1
+show gran_down
+key 43 0
+key 43 2
+show gran_func_down
+key 42 2
+show gran_off
+key 45 2
+show gran_off_asks
+key 41 2
+key 43 1
+key 43 1
+key 43 1
+wait 2500
+show gran_b
+key 40 2
+knob 0 2 0
+knob 0 2 0
+show gran_turned
+knob 0 2 1
+show gran_turned_func
+key 42 2
+key 43 1
+key 43 1
+key 43 1
+show gran_empty
+files
+wait 500
+show gran_files
+key 43 1
+key 43 1
+key 43 1
+show gran_files_down
+key 41 1
+wait 500
+show gran_folder
+key 43 1
+key 43 1
+key 41 2
+show gran_menu
+key 43 1
+key 43 1
+show gran_menu_down
+key 45 1
+show gran_menu_gone
+key 41 2
+key 43 1
+key 43 1
+key 43 1
+key 43 1
+key 44 1
+wait 500
+show gran_info
+wait 2500
+key 42 2
+knob 7 -2 0
+show gran_level
+wait 2500
+key 43 1
+key 43 1
+key 44 1
+show gran_in_pool
+key 44 0
+wait 2500
+show gran_in_pool_after
+key 43 1
+key 41 1
+wait 500
+show gran_files_again
+key 45 1
+wait 500
+show gran_root
+key 43 1
+key 41 1
+key 41 1
+show gran_loaded
+key 42 1
+key 41 1
+wait 500
+show gran_after_last
+key 44 1
+show gran_bells
+wait 2500
+files
+show gran_built_in
+close 0
+list 0 0
+files
+wait 500
+key 45 1
+wait 500
+key 43 1
+key 43 1
+key 41 1
+wait 500
+show gran_over
+key 44 1
+show gran_over_asks
+key 44 1
+wait 1200
+show gran_over_done
+close 0

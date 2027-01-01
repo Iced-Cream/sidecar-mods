@@ -18,6 +18,7 @@ int entry_lib(int e);
 const char* entry_note(int e, char* b, int cap);
 uint32_t list_gen();
 int src_entry(int vi, int v);
+void preview(int vi, int e);                  // ../../bank_list.cpp
 int voice_entry(int vi);
 float viz_pos(int vi, int* frames);
 int viz_frame(int vi, float pos, int cols, float* y);

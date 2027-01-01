@@ -7,6 +7,7 @@
 #include "../../upstream/core/lib/srclib.h"
 #include "../../upstream/core/samp/sedit.h"
 #include "../common/rec_msg.h"
+#include "file_preview.h"
 #include "lib/library.h"
 #include "pool/pcache.h"
 #include "sedit_side.h"
@@ -18,6 +19,7 @@
 namespace {
 constexpr uint32_t kShare = 25;               // us of a step
 constexpr int kBlocks = 16, kFirstSlot = tables::kFileSlot + 1;   // a block's pool slot, while voices may play it
+static_assert(file_preview::kSlot >= kFirstSlot + kBlocks, "a slot of its own");
 constexpr uint32_t kAt = (tables::kBlock + 63) & ~63u;
 
 sedit_live::Parts x;
@@ -88,9 +90,9 @@ int track_of(int vi, bool table, int* inst) {
     if (has(t)) return t;
   return -1;
 }
-bool write(int t, int k, uint32_t v) {
-  const uint8_t m[6] = {'P', 'W', (uint8_t)t, (uint8_t)k, (uint8_t)(v & 127), (uint8_t)(v >> 7 & 127)};
-  return exb_tell(m, sizeof m) == 0;
+bool write(int t, int k, uint32_t v, int held = 0) {   // held: on the steps that were held at YES in the list on knob A, if any were
+  const uint8_t m[7] = {'P', 'W', (uint8_t)t, (uint8_t)k, (uint8_t)(v & 127), (uint8_t)(v >> 7 & 127), (uint8_t)held};
+  return exb_tell(m, held ? 7 : 6) == 0;
 }
 
 char asked[card::kPath];                      // the file whose content is to be known
@@ -177,7 +179,8 @@ bool pick(int vi, int e) {
 }  // namespace wt
 
 namespace lib {
-bool ref_for_path(const char* path, Ref*) {
+bool ref_for_path(const char* path, Ref* out) {
+  out->path = path;
   txt::copy(asked, sizeof asked, path);
   if (gen()) return true;
   const int i = x.idx->find(path);
@@ -206,7 +209,7 @@ int remote_track_src14_fresh(int t) {         // SMP, or TBL: the box's knob is 
   const int m = machine_on(t, &inst);
   return inst < 0 ? -1 : exb_param_value(inst, m == kWaveMachine ? 0 : 10);
 }
-bool remote_track_write(int t, int k, int value, int lo, int) { return write(t, k, (uint32_t)value << 7 | (uint32_t)lo); }
+bool remote_track_write(int t, int k, int value, int lo, int held) { return write(t, k, (uint32_t)value << 7 | (uint32_t)lo, held); }
 int remote_track_write_answer(int, int) { return -2; }   // (the mod sets it, and does not answer)
 }  // namespace ui
 

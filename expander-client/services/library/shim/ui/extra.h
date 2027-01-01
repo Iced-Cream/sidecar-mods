@@ -137,6 +137,19 @@ constexpr uint32_t kListMs = 2000, kSettleMs = 300;
 const Page* src_list_page(const Page* p, const Source& s);
 void src_list_quiet();                       // P1's next value is no turn: a kit's, or another track's
 const char* src_value_name(const Page& p, int param, const Source& s);   // P1's row by name, null: no list's
+// The list that knob A opens in its place (../../bank_list.h)
+struct BankListState {
+  bool on;
+  int track, machine, bank, row, commits;
+  bool browse;
+  int cur, assigns, refusals, menu, param;
+};
+void src_bank_list(int t, int vi, int machine, int code, int on, int why, int param = 0);   // on: 1 opens, 0 closes (why 1: with YES), 3 its files
+bool src_bank_key(int code, int down);
+bool src_bank_enc(int e, int delta, bool func);
+const Page* src_bank_page(int t, int machine);   // null: none is open there
+BankListState src_bank_state();
+bool fill_batch(int t, int kind, int* first, int* last);   // the rows its last quick loads went to
 // A file's overview, a column a call
 void wave_idle(uint32_t ms);
 uint32_t wave_take_us();
