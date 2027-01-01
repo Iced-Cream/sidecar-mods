@@ -471,9 +471,9 @@ SC_ENTRY(sc_machine_juno, SC_JUNO, sc_looks_juno, &sc_fns_juno, K("Gate", "LEN",
 SC_ENTRY(sc_machine_daisysp, SC_DAISYSP, sc_looks_daisysp, &sc_fns_daisysp, K("Level", "LEV", 100),
          K("Engine", "ENG", 45), K("Structure", "STR", 64), K("Brightness", "BRI", 64), K("Damping", "DMP", 64),
          K("Input", "INP", 64), K("Exciter", "EXC", 64), KC("Tune", "TUN", 64));
-SC_ENTRY(sc_machine_fm, SC_FM, sc_looks_fm, &sc_fns_fm, K("Length", "LEN", 64),
-         K("Patch", "PAT", 45), K("Timbre", "TIM", 64), K("Morph", "MOR", 64), K("Decay", "DEC", 64),
-         K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64), K("Level", "LEV", 100));
+SC_ENTRY(sc_machine_fm, SC_FM, sc_looks_fm, &sc_fns_fm, K("Gate", "LEN", 64),
+         K("Voice", "PAT", 45), K("Timbre", "TIM", 64), K("Morph", "MOR", 64), K("Decay", "DEC", 64),
+         K("LPG Col", "LPG", 64), KC("Tune", "TUN", 64), K("Level", "LEV", 100));
 SC_ENTRY(sc_machine_md, SC_MD, sc_looks_md, &sc_fns_md, K("Param 8", "P8", 24),   /* FM BD, as 0.5.3 starts it */
          K("Param 1", "P1", 0), K("Param 2", "P2", 64), K("Param 3", "P3", 32), K("Param 4", "P4", 127),
          K("Param 5", "P5", 35), K("Param 6", "P6", 14), K("Param 7", "P7", 64));

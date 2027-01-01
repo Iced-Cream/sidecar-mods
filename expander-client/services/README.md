@@ -954,10 +954,14 @@ offsets, the messages, the record keys and where each target is are at the top o
   send FX, bus 3 and MASTER, once for a burst (100 ms). The voices play on, as on 0.5.3 with the mod on the Rytm. It needs the Rytm's MIDI to go out by USB, as there.
 - **The XY pad** is upstream's page on the Display service, which sends its lines here (60, `xy=...`) and gets what it shows
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
-  A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
-  where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+  A voice's parameters have the names of the service that plays it. An effect's are named by its TYPE, as in 0.5.3
+  (`CUT` of a send FX, `ACUT` of slot A, `QHPF`, `STHR`; `Mod::param_label`), a user slot's by its plugin. The looper is not offered, as in 0.5.3.
 - **The web page's Modulation and Mix** are `web_status.h`: the members `lfo`, `ins` and `fx` of the status, each sent only when it changed, and
   the topic `levels`. TRACK OUT, the inserts, the send FX and MASTER measure only while a page wants the meters. `lfo=` and `killfx` come from there.
+- **The spectrum on Mix** is the topic `spectrum` (`spectrum.h`): the strip a page shows, as 40 bands by upstream's `pi/engine/spectrum.h`, 20 times a
+  second at most. The samples come from the services that play the strip (`common/tap.h`: asked with `'K' 'S'`, read with `exb_view`), one service a
+  step and the transform in a step of its own. Not asked, such a service does one compare a block. One strip for all pages, the last one picked. M is
+  MASTER's POST pair; without MASTER, what the voices, the send FX and bus 3 put on POST, before the box return's limit.
 - **The web page's console** takes the same lines (`xy`, `scene`, `learn`, `ins=`, `mfx=`, `out=`). Their answers go to the runtime's log; a line
   that does nothing is refused with its answer.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
@@ -981,8 +985,7 @@ offsets, the messages, the record keys and where each target is are at the top o
   draw its whole screen, so what moves by itself is shown 20 times a second at rest and 5 while the Rytm plays; a key, a turn and the QUICK PERF knob on MORPH show at once.
 - **The QUICK PERF knob** is the MORPH fader as in 0.5.3 (`'M' 'Q'`, from `box/modulation.c`): while its macros are muted (FUNC + QPER), or always, or never, by the
   MIDI page's QPERF FADER row. It keeps moving its macros as stock has it.
-- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices, their OUT and levels, the tracks' sends, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`); and an effect's parameters
-  go by number.
+- **The pages differ from 0.5.3** in this: TGT lists the targets an LFO moves here, the eight voices, their OUT and levels, the tracks' sends, FX1, FX2, B1 and B2, and the other effects while the box has them (`Mod::offers`).
 - **The INSERT and MASTER pages** (`ins_page.cpp`, `mfx_page.cpp`: upstream's `page_ins.cpp` and `page_mfx.cpp`, unedited, over `shim/fx/`). UP + FX
   opens INSERT for the selected track; YES the buses' chains, and YES again the Rytm's INSERT OUT page; RIGHT the POST EQ and DOWN there the
   SIDECHAIN. They differ from 0.5.3 in this: HPF and LPF of buses 1 and 2 are the kit's BASE and WID on the SEND FX pages.

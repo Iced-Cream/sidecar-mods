@@ -147,9 +147,7 @@ def test_the_rytm_s_own_pattern_is_asked_for_and_shown(bench):
     assert [m for _, m in b.pi.own] == [bytes([0xF0, 0, 0x20, 0x3C, 7, 0, 0x64, 1, 1, 3, 0, 0, 0, 5, 0xF7])]
     dump = pattern(3, {1: (1, 5, 9, 13), 3: (5, 13)})
     assert len(dump) == 14988
-    for at in range(0, len(dump), 600):
-        lib().plat_host_link_put(0, dump[at:at + 600], len(dump[at:at + 600]))
-        b.sim.run(1)
+    lib().plat_host_link_put(0, dump, len(dump))                # in one piece: a frame of the mod's in between would end it
     b.sim.run(1500)
     shown = b.picture()
     assert sum(x != y for x, y in zip(waits, shown)) > 2000 and len(b.pi.own) == 1

@@ -118,6 +118,8 @@ static void show(int ms, const sidecar_xy_view_t* v) {          // the same word
       printf(" %d:%s=%s%+d", k, v->s[k / SXY_SLOTS][k % SXY_SLOTS].name, v->s[k / SXY_SLOTS][k % SXY_SLOTS].label,
              v->s[k / SXY_SLOTS][k % SXY_SLOTS].depth);
   for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
+  for (int k = 0; k < 2 * 4; ++k) printf(" %s", v->fl[k / 4][k % 4]);
+  for (int k = 0; k < 13 * 12; ++k) printf(" %s", v->il[k / 12][k % 12]);
   printf("\n");
 }
 static void show_morph(int ms, const sidecar_morph_view_t* v) {
@@ -297,6 +299,9 @@ int main(int argc, char** argv) {
     } else if (!strcmp(w, "effect")) {               // a send FX's P2 + K
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       effects(), fx::set_knob_base(a, 2 + b, (uint8_t)c);
+    } else if (!strcmp(w, "type")) {                 // a send FX's TYPE
+      CHECK(sscanf(q, "%d %d", &a, &b) == 2);
+      effects(), fx::set_knob_base(a, 0, (uint8_t)b);
     } else if (!strcmp(w, "chain")) {                // a chain's knob, as kIns counts them
       CHECK(sscanf(q, "%d %d %d", &a, &b, &c) == 3);
       effects();

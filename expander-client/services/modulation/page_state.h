@@ -203,7 +203,7 @@ const char* name(Tid t, char* b, int cap) {
 const char* param_label(Tid t, char* b, int cap) {
   modsvc::Text o(b, cap);
   if (!modsvc::valid(t)) return b;
-  if (kind_of(t) != kV) return it->rytm.param_label(t, o), b;
+  if (kind_of(t) != kV) return it->param_label(t, o), b;
   if (it->voice_plays(index_of(t)) && it->voice_used(index_of(t)) >> param_of(t) & 1) it->voice_name(index_of(t), param_of(t), b, cap < 5 ? cap : 5);
   else o.c('-');
   return b;

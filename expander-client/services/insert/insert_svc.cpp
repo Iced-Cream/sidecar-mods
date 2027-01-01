@@ -21,6 +21,7 @@
 #endif
 #ifdef SVC_BUS
 #include "meters.h"
+#include "tap.h"
 #endif
 
 namespace {
@@ -47,6 +48,7 @@ struct Inst {
 #ifdef SVC_BUS
   float limit;                // 0 none
   meters::Peaks peaks;        // of what the voices send into the bus, upstream's meter of B3
+  tap::Tap tap;               // for the web page's spectrum: the chain's output, before LIMIT; of POST, after it
 #endif
 };
 
@@ -69,7 +71,7 @@ int process(void* inst, const exb_block* b) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
 #ifdef SVC_BUS
-      if (x.peaks.asked(e)) continue;
+      if (x.peaks.asked(e) || x.tap.asked(e)) continue;
 #endif
       x.c.msg((const uint8_t*)e.data, (int)e.n);
 #ifdef SVC_SENDS
@@ -113,6 +115,7 @@ int process(void* inst, const exb_block* b) {
     if (x.stereo)
       for (uint32_t i = 0; i < n; ++i) r[i] = knee(r[i]);
 #else
+    if (x.tap.on(tap::kStrip)) x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (l[i] + r[i]); });
     for (uint32_t i = 0; x.limit > 0.0f && i < n; ++i)
       l[i] = core::fx::soft_limit(l[i], x.limit), r[i] = core::fx::soft_limit(r[i], x.limit);
 #endif
@@ -123,6 +126,12 @@ int process(void* inst, const exb_block* b) {
     memset(l, 0, sizeof(float) * n), memset(r, 0, sizeof(float) * n);
 #endif
   }
+#ifdef SVC_BUS
+  if (x.tap.left) {
+    if (x.tap.on(tap::kPost)) x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (l[i] + r[i]); });
+    x.tap.block(n);
+  }
+#endif
   const bool work = x.c.end((int)n);
   return x.quiet.live(sounds || work, n);
 }
@@ -144,7 +153,13 @@ void stress(void* inst) {
 #endif
 }
 
-const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
+#ifdef SVC_BUS
+int view(void* inst, int id, struct exb_view* v) { return ((const Inst*)inst)->tap.view(id, v); }
+#else
+constexpr auto view = nullptr;
+#endif
+
+const exb_render kRender = {EXB_IF, nullptr, make, process, stress, view};
 
 #ifdef SVC_BUS
 constexpr uint32_t kBytes = sizeof(Inst) + sizeof(core::fx::SendFx) + 256;
