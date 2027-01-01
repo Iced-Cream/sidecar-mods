@@ -230,7 +230,7 @@ def messages():
     check("the clock's lead is the latency Play plans with", [o[0] for o in ons(log)] == [(4800 + 4 * 5760 - 1000 + 6) // 12 * 12], ons(log))
     log = run(head + "bpm 125\n480 edit seq=track:1:on\n480 edit seq=step:1:1:48:100\n480 edit seq=lock:1:1:3:9\n"
               "4800 play\n10800 knob 1 3 33\n90000 stop\n")
-    p = [(float(w[4])) for w in log if w[1] == "param" and w[5] == "@1.0"]
+    p = [(float(w[4])) for w in log if w[1] == "param" and w[3] == "2" and w[5] == "@1.0"]
     check("the box's own turn of a locked knob does not undo the lock, and is what comes back after it", p[0] == 9 and p[1] == 33, p)
     log = run(head + "480 edit seq=track:1:on\n480 edit seq=step:1:1:48:100\n4800 play\n5400 reset\n6000 stop\n")
     check("a RESET ends what sounds", len(offs(log)) == 1 and offs(log)[0][0] <= 5400 + 60, log)
@@ -582,6 +582,9 @@ def unison():
     last = [o for o in ons(log, "1.") if o[0] > 12000]
     check("UNISON back at 1: one instance, in tune, in the middle and at full level", last and all(o[3] == "@1.0" for o in last) and
           told(log, "1.0", last[0][0]) == {17: 8192, 18: 8192, 19: 16383}, log)
+    log = run(head + "voices 1 3\n" + cfg + "4800 play\n12000 stop\n14400 grant 1 1\n14400 edit seq=track:1:off\n")
+    after = [(int(w[3]), float(w[4])) for w in log if w[1] == "param" and int(w[0]) >= 14400]
+    check("the instance a smaller grant keeps is told again, for the Rytm's own trigs", sorted(after) == [(17, 64), (18, 64), (19, 127.9922)], after)
 
 
 def keyboards():

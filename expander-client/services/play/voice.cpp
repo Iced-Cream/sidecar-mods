@@ -37,7 +37,7 @@ struct Tk {
   int lanes;                             // the notes at once as last resolved; 1: `mono` is the note
   int unison;                            // the instances a note, as last resolved
   int mono;                              // -1 none
-  uint16_t stack[inst::kMaxInst][svc::kStackParams];   // what each was told
+  uint16_t stack[inst::kMaxInst][svc::kStackParams];   // what each was told, FFFF not known (one kept in a new grant has its old values)
   inst::Alloc a;
   uint32_t off_ms[inst::kMaxInst];       // when the lane's note ended
   uint32_t last_ms;                      // the last note on or off, 0 none yet
@@ -64,7 +64,13 @@ void lock_now(int r, int k) {
   for (int i = 0; i < t.count; ++i) exb_lock(t.first + i, k, value, delay());
 }
 constexpr uint16_t kPlain[svc::kStackParams] = {8192, 8192, 16383};
-void stack(Tk& t, int i, const uint16_t* want) {   // instance i's place in a stack, for its next trig
+bool stacks(int r) {                     // the machines whose services take it: elsewhere these numbers are other knobs
+  const int m = ui::remote_track_machine(r);
+  return m == kPlaits || m == kJuno || m == kDaisy;
+}
+void stack(int r, int i, const uint16_t* want) {   // instance i's place in a stack, for its next trig
+  Tk& t = tk[r];
+  if (!stacks(r)) return;
   for (int k = 0; i < t.count && k < svc::kStackParams; ++k)
     if (t.stack[i][k] != want[k] && !exb_send(t.first + i, EXB_EV_PARAM, svc::kStackParam + k, want[k], nullptr, 0, delay()))
       t.stack[i][k] = want[k];
@@ -92,7 +98,7 @@ void look(int r) {                       // the instances granted now
   if (first == t.first && count == t.count) return;
   t.first = first, t.count = count;      // (instances that went took their notes and locks along)
   t.mono = -1, t.lanes = 0, t.unison = 1, inst::reset(t.a, 1);
-  for (auto& s : t.stack) memcpy(s, kPlain, sizeof s);
+  memset(t.stack, 0xFF, sizeof t.stack);
   memset(t.slices, 0, sizeof t.slices);
   for (int k = 0; k < 16; ++k)
     if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
@@ -166,7 +172,7 @@ void reset() {
   memset(tk, 0, sizeof tk), memset(v, 0, sizeof v), memset(on_voice, -1, sizeof on_voice);
   for (Tk& t : tk) {
     t.vb = t.first = t.mono = -1, t.unison = 1, inst::reset(t.a, 1);
-    for (auto& s : t.stack) memcpy(s, kPlain, sizeof s);
+    memset(t.stack, 0xFF, sizeof t.stack);
   }
   memset(send_fx, -1, sizeof send_fx), memset(plugin, -1, sizeof plugin), memset(insert, -1, sizeof insert);
   memset(fx_want, -1, sizeof fx_want), memset(ins_want, -1, sizeof ins_want);
@@ -187,7 +193,7 @@ void machines(const uint8_t* b, int n) {
     if (!was || plays) release_track(r);
     if (tk[r].chd_off) tk[r].chd_off = false, lock_now(r, kChd);
     if (plays && (was || mi >> r & 1)) on_voice[vi] = -1;
-    tk[r].vb = vb;
+    tk[r].vb = vb, memset(tk[r].stack, 0xFF, sizeof tk[r].stack);
     midi::machine(r, mi >> r & 1, vb & 7);
     if (was) {                           // the voice's last track on the machine: its words are forgotten
       bool any = false;
@@ -244,7 +250,7 @@ void trig(int r, int note, int vel) {
   track(t.vb & 7, r);
   chord_words_off(r, false);
   if (t.lanes > 1 || t.unison > 1) release_track(r);
-  stack(t, 0, kPlain);
+  stack(r, 0, kPlain);
   t.lanes = t.unison = 1, t.mono = note, t.last_ms = now_ms();
   send(t.first, EXB_EV_TRIG, note, vel);
 }
@@ -254,11 +260,11 @@ void trig_off(int r) {
 }
 void own_trigs(int r) {
   Tk& t = tk[r];
-  if (!t.chd_off && !memcmp(t.stack[0], kPlain, sizeof kPlain)) return;
+  if (!t.chd_off && (t.count <= 0 || !stacks(r) || !memcmp(t.stack[0], kPlain, sizeof kPlain))) return;
   const int64_t was = frame;
   frame = tk[r].chd_at;                  // not before that note, which may still be ahead
   chord_words_off(r, false);
-  stack(t, 0, kPlain);                   // (what sounds keeps its own)
+  stack(r, 0, kPlain);                   // (what sounds keeps its own)
   frame = was;
 }
 bool busy(int vi, uint32_t ms) {
@@ -327,7 +333,7 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
       const int at[3] = {8192 + (int)roundf(cents * 81.92f), 8192 + (int)roundf(pan * 8192.0f), (int)roundf(16383.0f / sqrtf((float)unison))};
       uint16_t v[3];
       for (int j = 0; j < 3; ++j) v[j] = (uint16_t)(at[j] > 16383 ? 16383 : at[j]);
-      stack(t, lane * unison + k, v);
+      stack(r, lane * unison + k, v);
     }
     note_to(t, lane, EXB_EV_TRIG, play, vel);
   };
