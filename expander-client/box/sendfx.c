@@ -258,13 +258,20 @@ static void sfx_route(int n, int on, struct xw_end src, struct xw_end dst) {
   xl_route(&xb_link, sc_decl.place, (uint16_t)(SFX_ROUTE + n));
 }
 
+/* the instance that stutters: its STEMS take the box's stems, and the feed of a track on PRE or POST (trackout.c) */
+static uint16_t sfx_stutter(void) {
+  void *kit = SFX_AUDIO_KIT();
+  int s;
+  for (s = 0; s < SFX_SLOTS; s++) if (sfx_plays(kit, s) == T_STUTTER) return sfx[s].inst;
+  return XW_NONE14;
+}
+
 /* the routes follow the instances, BOX RETURN's and which slot stutters */
 static struct xw_end mst_way(int k, struct xw_end ch);   /* master.c */
 static void bus_routes(void);                            /* buses.c */
 static void ext_routes(void);                            /* outside.c */
 static void sfx_routes(void) {
-  void *kit = SFX_AUDIO_KIT();
-  uint16_t ret = xr_return(), stutter = XW_NONE14;
+  uint16_t ret = xr_return(), stutter = sfx_stutter();
   int s, k;
   for (s = 0; s < SFX_SLOTS; s++) {
     uint16_t inst = sfx[s].inst;
@@ -276,7 +283,6 @@ static void sfx_routes(void) {
       struct xw_end ch = { 0, (uint16_t)((k < 2 ? SFX_CH_FX : SFX_CH_MAIN) + (k & 1)), 0 };
       sfx_route(n + 1 + k, inst != XW_NONE14, out, mst_way(k, ch));
     }
-    if (sfx_plays(kit, s) == T_STUTTER) stutter = inst;
     n = SFX_ROUTE_USER - SFX_ROUTE + s * SFX_USER_ROUTES;
     in.id = sfx[s].user;
     sfx_route(n, sfx[s].user != XW_NONE14 && ret != XW_NONE14, bus, in);

@@ -23,9 +23,9 @@ def put(w, field, voice, value):
 
 
 def routes(w, t):
-    """track t's routes on the model runtime: IN L, IN R, then its outs, TRK, PRE L R, FEED, POST L R; None where there is none"""
+    """track t's routes on the model runtime: IN L, IN R, then its outs, TRK, PRE L R, FEED, POST L R, FEED into STUTTER; None where there is none"""
     have = {r[1]: v for r, v in w.port.sess.routes.items() if r[0] == 0}
-    return [have.get(n) for n in (t, 102 + t, *range(30 + 6 * t, 36 + 6 * t))]
+    return [have.get(n) for n in (t, 114 + t, *range(30 + 7 * t, 37 + 7 * t))]
 
 
 def ends(w, t):
@@ -55,7 +55,7 @@ def test_trk_runs_through_the_service_into_the_tracks_own_channel(w, track):
     group, stage, _ = handles(w, track)
     assert NONE14 not in (group, stage)
     assert ends(w, track) == [((1, group, 0), (1, stage, 0)), ((1, group, 1), (1, stage, 1)),
-                              ((1, stage, 0), (0, 4 + UNIT[track], 0))] + [None] * 5
+                              ((1, stage, 0), (0, 4 + UNIT[track], 0))] + [None] * 6
     assert params(w, stage)[-1] == (0, values(TRK))
 
 
@@ -65,7 +65,7 @@ def test_pre_and_post_leave_by_box_return_with_the_feed(w, track, out, at, port)
     on(w, track, 5)
     put(w, OUT, UNIT[track], out)
     group, stage, ret = handles(w, track)
-    want = [((1, group, 0), (1, stage, 0)), ((1, group, 1), (1, stage, 1)), ((1, stage, 0), (0, 4 + UNIT[track], 0))] + [None] * 5
+    want = [((1, group, 0), (1, stage, 0)), ((1, group, 1), (1, stage, 1)), ((1, stage, 0), (0, 4 + UNIT[track], 0))] + [None] * 6
     want[5] = ((1, stage, 3), (1, ret, RET_STEM + UNIT[track]))
     want[2 + at] = ((1, stage, at), (1, ret, port))
     want[3 + at] = ((1, stage, at + 1), (1, ret, port + 1))
@@ -75,7 +75,7 @@ def test_pre_and_post_leave_by_box_return_with_the_feed(w, track, out, at, port)
     put(w, OUT, UNIT[track], TRK)
     assert params(w, stage)[-1] == (0, values(TRK))
     w.sim.run(15_000)                                             # no kit names it any more: its routes go
-    assert ends(w, track)[3:] == [None] * 5
+    assert ends(w, track)[3:] == [None] * 6
 
 
 def test_only_the_outs_a_voices_kits_name_have_routes(w):
@@ -85,7 +85,7 @@ def test_only_the_outs_a_voices_kits_name_have_routes(w):
     w.sim.run(15_000)
     _, stage, ret = handles(w, 0)
     assert ends(w, 0)[3:] == [None, None, ((1, stage, 3), (1, ret, RET_STEM)), ((1, stage, 4), (1, ret, RET_POST)),
-                              ((1, stage, 5), (1, ret, RET_POST + 1))]
+                              ((1, stage, 5), (1, ret, RET_POST + 1)), None]
 
 
 def test_no_route_carries_the_insert_flag(w):
@@ -93,7 +93,7 @@ def test_no_route_carries_the_insert_flag(w):
     for out in (TRK, PRE, POST):
         put(w, OUT, 0, out)
         assert not [m for m in w.box.of("ROUTE") if m.flags]
-        assert all(w.lib.sc_route(n, 4) in (0, 1) for n in range(114))         # XL_RT_ON or off
+        assert all(w.lib.sc_route(n, 4) in (0, 1) for n in range(138))         # XL_RT_ON or off
 
 
 def test_the_machine_renders_in_stereo_on_pre_and_post_only(w):
@@ -150,7 +150,7 @@ def test_a_shed_service_leaves_the_voice_on_its_track_at_the_voice_gain(w):
     w.sim.run(500)
     group = w.lib.sc_req(0, 1)
     assert w.lib.sc_trk(0, 0) == NONE14 and group != NONE14
-    assert routes(w, 0) == [None, None, ((1, group, 0), (0, 4, 0), DRY_GAIN)] + [None] * 5
+    assert routes(w, 0) == [None, None, ((1, group, 0), (0, 4, 0), DRY_GAIN)] + [None] * 6
     assert params(w, member)[-1] == (OUT_ST, [0])
     w.lib.fc_mutes(1)
     w.sim.run(300)
@@ -170,7 +170,7 @@ def test_a_rebooted_runtime_gets_the_routes_and_values_again(w):
     group, stage, ret = handles(w, 0)
     assert ends(w, 0) == [((1, group, 0), (1, stage, 0)), ((1, group, 1), (1, stage, 1)),
                           ((1, stage, 0), (0, 4, 0)), None, None, ((1, stage, 3), (1, ret, RET_STEM)),
-                          ((1, stage, 4), (1, ret, RET_POST)), ((1, stage, 5), (1, ret, RET_POST + 1))]
+                          ((1, stage, 4), (1, ret, RET_POST)), ((1, stage, 5), (1, ret, RET_POST + 1)), None]
     assert params(w, stage, mark)[-1] == (0, values(POST, 33))
     assert (OUT_ST, [16383]) in params(w, w.lib.sc_trk(0, 1), mark)
 
@@ -511,10 +511,29 @@ def test_a_mute_takes_the_pair_and_the_feed(w):
     put(w, OUT, 0, PRE)
     w.lib.fc_mutes(1)
     w.sim.run(300)
-    assert [r and r[2] for r in routes(w, 0)] == [GAIN_UNITY] * 2 + [0] * 4 + [None] * 2
+    assert [r and r[2] for r in routes(w, 0)] == [GAIN_UNITY] * 2 + [0] * 4 + [None] * 3
     w.lib.fc_mutes(0)
     w.sim.run(300)
-    assert [r and r[2] for r in routes(w, 0)] == [GAIN_UNITY] * 6 + [None] * 2
+    assert [r and r[2] for r in routes(w, 0)] == [GAIN_UNITY] * 6 + [None] * 3
+
+
+@pytest.mark.parametrize("out", [PRE, POST])
+def test_stutter_hears_a_track_past_the_rytm_s_channel(w, out):
+    on(w, 1, 0)
+    w.lib.sc_field_set(0, 15)                                     # SEND FX 1 on STUTTER
+    w.sim.run(1000)
+    stutter = w.lib.sc_sfx(0, 0)
+    assert stutter != NONE14 and routes(w, 1)[8] is None          # on TRK the Rytm's own stem has it
+    put(w, OUT, 1, out)
+    assert routes(w, 1)[8] == ((1, w.lib.sc_trk(1, 0), 3), (1, stutter, 1), GAIN_UNITY)
+    w.lib.fc_mutes(2)
+    w.sim.run(300)
+    assert routes(w, 1)[8][2] == 0
+    w.lib.fc_mutes(0)
+    w.sim.run(300)
+    w.lib.sc_field_set(0, 1)                                      # another TYPE: it goes
+    w.sim.run(1000)
+    assert routes(w, 1)[8] is None and routes(w, 1)[5][2] == GAIN_UNITY
 
 
 def test_an_out_changed_while_muted_stays_silent(w):
@@ -523,7 +542,7 @@ def test_an_out_changed_while_muted_stays_silent(w):
     w.sim.run(300)
     mark = len(w.box.sent)
     put(w, OUT, 0, POST)
-    sent = [m for m in w.box.of("ROUTE", mark) if m.route in range(30, 36)]
+    sent = [m for m in w.box.of("ROUTE", mark) if m.route in range(30, 37)]
     assert len(sent) == 3 and all(m.gain == 0 for m in sent)
     w.lib.fc_mutes(0)
     w.sim.run(300)

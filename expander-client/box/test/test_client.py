@@ -33,7 +33,7 @@ RS_UP, REQ_GRANTED = 8, 8
 GAIN_UNITY = 8192
 PLAY_REQ, MOD_REQ, LIB_REQ, REC_REQ, SPARE_REQ = 12, 13, 14, 30, 33
 ALWAYS = {PLAY_REQ, MOD_REQ, LIB_REQ, REC_REQ}         # asked for from the start
-REC_ROUTE = 120                              # the recorder's routes, from the start too: test_recorder.py
+REC_ROUTE = 132                              # the recorder's routes, from the start too: test_recorder.py
 PAYLOAD_ID = 0x5C1D0001
 SLOTS = [44, 41, 51, 40, 42, 46, 45, 43, 47, 48, 49, 52]     # 0.5.3's slots, in LABELS' order
 LABELS = ["PLAITS", "JUNO", "DAISYSP", "6-OP FM", "MD", "WAVETABLE", "DSP SAMPLE", "SAMPLER",
@@ -264,7 +264,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     stage = w.lib.sc_trk(track, 0)                               # its TRACK OUT, between the group and the voice's input
     assert w.lib.sc_route(track, 0) & RS_UP
     assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, stage)
-    out = 30 + 6 * track
+    out = 30 + 7 * track
     assert w.lib.sc_route(out, 0) & RS_UP
     assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
     assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold

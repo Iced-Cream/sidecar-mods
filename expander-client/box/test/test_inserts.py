@@ -10,7 +10,7 @@ from test_pages import STACK, tap
 from test_trackout import DRY_GAIN, LEV, OUT, PAN, POST, PRE, TRK, UNIT, params, put, routes, values
 
 INS, OUT_ST = 34, 25
-INS_OUT, SM, KEY = 171, 207, 351                                  # the routes out of the INSERTs, and the sidechains'
+INS_OUT, SM, KEY = 183, 219, 363                                  # the routes out of the INSERTs, and the sidechains'
 RANK = 48
 PLAIN, WITH_AMP = 19, 23                                         # the builds, as items.toml has them
 BASE, WID, ROUT, TYPE = 2, 3, 1, 0
@@ -34,7 +34,7 @@ def ends(w, n):  # noqa: F811
 
 def way(w, t):  # noqa: F811
     """track t's group, its way through its INSERT, and its TRACK OUT's first output"""
-    return [ends(w, n) for n in (t, 102 + t, INS_OUT + 2 * t, INS_OUT + 2 * t + 1, 30 + 6 * t)]
+    return [ends(w, n) for n in (t, 114 + t, INS_OUT + 2 * t, INS_OUT + 2 * t + 1, 30 + 7 * t)]
 
 
 def inst(w, t):  # noqa: F811
@@ -83,7 +83,7 @@ def test_only_the_routes_out_of_an_insert_have_the_flag(m):  # noqa: F811
     need(m, [0])
     flagged = {x.route for x in m.box.of("ROUTE") if x.flags}
     assert way(m, 0) == through(m, 0) and {INS_OUT, INS_OUT + 1} <= flagged
-    assert flagged - {INS_OUT, INS_OUT + 1} <= {132, 133}         # the recorder's of this voice, which comes after its INSERT too
+    assert flagged - {INS_OUT, INS_OUT + 1} <= {144, 145}         # the recorder's of this voice, which comes after its INSERT too
 
 
 def test_the_voice_is_never_without_a_way_as_it_comes(m):  # noqa: F811
@@ -91,8 +91,8 @@ def test_the_voice_is_never_without_a_way_as_it_comes(m):  # noqa: F811
     on(m, 0, 0)
     mark = len(m.box.sent)
     need(m, [0])
-    order = [x.route for x in m.box.sent[mark:] if x.name == "ROUTE" and x.route in (0, 102, INS_OUT, INS_OUT + 1)]
-    assert order[:2] == [INS_OUT, INS_OUT + 1] and set(order[2:]) == {0, 102}
+    order = [x.route for x in m.box.sent[mark:] if x.name == "ROUTE" and x.route in (0, 114, INS_OUT, INS_OUT + 1)]
+    assert order[:2] == [INS_OUT, INS_OUT + 1] and set(order[2:]) == {0, 114}
 
 
 def test_a_kit_without_it_leaves_it_in_place(m):  # noqa: F811
@@ -153,7 +153,7 @@ def test_an_amp_brings_the_build_that_has_it(m):  # noqa: F811
     need(m, [0, 2], amps=[0])
     assert [m.lib.sc_ins(t, 2) for t in (0, 1)] == [WITH_AMP, PLAIN] and asked(m, mark) == [0]
     assert way(m, 0) == through(m, 0) and to_modulation(m, b"IG", mark) == [[INS]]
-    order = [x.route for x in m.box.sent[mark:] if x.name == "ROUTE" and x.route in (0, 102, INS_OUT, INS_OUT + 1)]
+    order = [x.route for x in m.box.sent[mark:] if x.name == "ROUTE" and x.route in (0, 114, INS_OUT, INS_OUT + 1)]
     assert order.index(INS_OUT) < len(order) - 1 - order[::-1].index(0)      # its way out, then the voice into it
     mark = len(m.box.sent)
     need(m, [0, 2])                                               # another kit: it stays
@@ -194,7 +194,7 @@ def test_a_shed_one_is_passed_dry_on_its_routes(m):  # noqa: F811
     m.pi.shed(1)
     m.sim.run(1000)                                               # (the runtime's own tests have what it passes; the model has none of that)
     assert m.lib.sc_ins(0, 1) == 1 and all(m.lib.sc_route(n, 0) & 64 for n in (INS_OUT, INS_OUT + 1))        # XL_RS_DRY
-    assert not [x for x in m.box.sent[mark:] if x.name in ("ROUTE", "UNROUTE") and x.route in (0, 102, 30, INS_OUT, INS_OUT + 1)]
+    assert not [x for x in m.box.sent[mark:] if x.name in ("ROUTE", "UNROUTE") and x.route in (0, 114, 30, INS_OUT, INS_OUT + 1)]
     put(m, OUT, 0, PRE)                                           # nothing of its way changes with this
     assert m.lib.sc_ins(0, 1) == 1
     m.pi.shed(1)                                                  # TRACK OUT too: no route can be made to the dropped one

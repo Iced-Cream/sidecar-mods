@@ -773,7 +773,7 @@ Ports and parameters are listed at the head of each source. The pieces that matt
   Upstream's master also waits 96 frames for another core; that is gone.
 - **Limits**: each SEND FX and bus 3 limits its own return, where upstream limits those on a pair together. The PRE and POST limits after the
   mix are the box return's (expander-core `services/boxreturn`), as are the send buses.
-- **All Sound Off** is the one-byte message `01`.
+- **All Sound Off** is the one-byte message `01`, from MODULATION, to SEND FX, INSERT BUS and MASTER.
 - **User send FX** (TYPE 64 to 67): the plugin is an instance of its own; its return comes in by SEND FX's inputs USER L and R and
   takes the TYPE fade, the return's chain, BASE, WIDTH, ROUTE and the limit (`../tests/refs/check_user_fx.py`).
 - **The sends**: a track's into FX1 and FX2 are levels of the box return, a voice's into buses 1 to 3 are TRACK OUT's.
@@ -923,6 +923,8 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **MIDI learn** hears what the client mod's two note routes bring: the Rytm's own controllers (port 0) and those of every
   USB-A device (port 1 up: the runtime's number + 1, where 0.5.3 had four ports). It is armed and read by upstream's console
   lines (message 60: `learn=V3:P5:20`, then move the control), and for the fader and its scenes by Library's MIDI page. A list too long for one message goes on in the next.
+- **All Sound Off**: CC 120 from the Rytm, which a second STOP sends on channels 1 to 13, or `killfx` ends the tails of the
+  send FX, bus 3 and MASTER, once for a burst (100 ms). The voices play on, as on 0.5.3 with the mod on the Rytm. It needs the Rytm's MIDI to go out by USB, as there.
 - **The XY pad** is upstream's page on the Display service, which sends its lines here (60, `xy=...`) and gets what it shows
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)

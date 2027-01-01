@@ -88,13 +88,16 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 | --- | --- |
 | Parameters, 0..127 | 0 TYPE (upstream's ids), 1 ROUTE (64 up is POST), 2..5 P2..P5, 6 BASE, 7 WIDTH: one PARAM of eight when one changes |
 | Input 0 | the slot's bus of BOX RETURN, and the voices' levels into it (`buses.c`) |
-| Input 1 | the eight voice stems at unity, only while TYPE is STUTTER |
+| Input 1 | the eight voice stems at unity and the FEED of each Sidecar track on PRE or POST (`trackout.c`), whose stem is silent; only while TYPE is STUTTER |
 | Input 2 | the sidechain key of the return's chain (`inserts.c`) |
 | Inputs 3 and 4 | the return of the user slot's plugin, only while TYPE is UFX1..UFX4 |
 | Outputs 0..3 | PRE L R to MAIN FX, POST L R to MAIN |
 | Tempo | the runtime's CLOCK |
 
 STUTTER plays in one slot at a time, FX 1 first; the other reads `!STUTTER`, as in 0.5.3.
+
+**All Sound Off** (STOP pressed again while stopped) ends the effects' tails, as 0.5.3. The Rytm says it by MIDI, CC 120, which Modulation
+hears by its note route (`../services/README.md`); nothing in the mod sends it.
 
 **The FX return on AUDIO IN.** On, AUDIO IN's two channels of the stream to the Pi carry the Rytm's delay and reverb
 return. The Rytm's own input, sampler and outputs do not change. Library switches it with a MSG:
@@ -109,8 +112,6 @@ whenever the mod's `'R' 'V'` ("The recorder") says otherwise, which a new sessio
 
 **Not there yet**
 - Pages 2 and 3 (WP8).
-- The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
-- All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
 ## Play (`play.c`)
@@ -304,16 +305,16 @@ upstream's 0026.
 
 RECORD, PLAY and STOP stay the Rytm's.
 
-**The routes**, from number 120, follow the instances:
+**The routes**, from number 132, follow the instances:
 
 | Route | From | To |
 | --- | --- | --- |
-| 120 to 131 | the box's twelve channels | IN 0 to 11 |
-| 132 + 2t, 133 + 2t | the voice group of track t, L and R, at the voice gain (0.35) | its voice's input, by upstream's order of the voices. R on PRE and POST only |
-| 156 to 163 | each send FX's PRE and POST pairs | FX1 and FX2 |
-| 164 to 167 | BOX RETURN's PRE and POST pairs | PRE and POST |
-| 168, 169 | the take that plays | MAIN |
-| 170 | the auto sampler's machine | IN 36 |
+| 132 to 143 | the box's twelve channels | IN 0 to 11 |
+| 144 + 2t, 145 + 2t | the voice group of track t, L and R, at the voice gain (0.35) | its voice's input, by upstream's order of the voices. R on PRE and POST only |
+| 168 to 175 | each send FX's PRE and POST pairs | FX1 and FX2 |
+| 176 to 179 | BOX RETURN's PRE and POST pairs | PRE and POST |
+| 180, 181 | the take that plays | MAIN |
+| 182 | the auto sampler's machine | IN 36 |
 
 A track on a user slot with nothing to play isn't recorded: its routes go once the screen's side has the kit too, and come back
 with the next kit that plays.
@@ -321,7 +322,7 @@ with the next kit that plays.
 The mod tells Library (`'R' 'V'`) which voices are on PRE or POST, whose files are stereo, and whether AUDIO IN has the FX
 return.
 
-It needs an expander-runtime with 256 routes a box: this mod's own up to the recorder's end at number 170, and GRANULAR's and LIVE IN's follow ("The sample machines"). And one that knows `EXB_PORT_TAP`: an
+It needs an expander-runtime with 256 routes a box: this mod's own up to the recorder's end at number 182, and GRANULAR's and LIVE IN's follow ("The sample machines"). And one that knows `EXB_PORT_TAP`: an
 older one refuses the two routes to MAIN as a loop, because MAIN is also recorded, and takes play in silence.
 
 **Differences from 0.5.3**
@@ -348,10 +349,10 @@ A Sidecar track's insert chain, as 0.5.3's INSERT page sets it. The settings, th
 
 | Route | From | To |
 | --- | --- | --- |
-| t, 102 + t | the voice group, L and R | INSERT's IN L and IN R, once the two below are up |
-| 171 + 2t, 172 + 2t | INSERT's L and R, flagged | TRACK OUT's IN L and IN R |
-| 351 + 4t .. 354 + 4t | the sidechain's source: a track of the Rytm's, AUDIO IN, or a voice of Sidecar's before its chain | INSERT's KEY |
-| 399 .. 406 | the same for bus 1 and 2 | SEND FX's KEY |
+| t, 114 + t | the voice group, L and R | INSERT's IN L and IN R, once the two below are up |
+| 183 + 2t, 184 + 2t | INSERT's L and R, flagged | TRACK OUT's IN L and IN R |
+| 363 + 4t .. 366 + 4t | the sidechain's source: a track of the Rytm's, AUDIO IN, or a voice of Sidecar's before its chain | INSERT's KEY |
+| 411 .. 418 | the same for bus 1 and 2 | SEND FX's KEY |
 
 **Buses 1 and 2** have their chain inside SEND FX. A kit with a send TYPE on one of its slots gets the file `sendfxins` (SEND FX INS: the
 same ports and parameters, twice the memory) instead, until that slot's service goes. Their HPF and LPF are the kit's BASE and WID.
@@ -373,11 +374,11 @@ and the mod makes the routes. `'I' 'N'` says which voice has a level into which 
 
 | Route | From | To |
 | --- | --- | --- |
-| 419 + 6t, 420 + 6t | TRACK OUT's BUS 1 | SEND FX 1's input 0, its plugin's |
-| 421 + 6t, 422 + 6t | TRACK OUT's BUS 2 | the same of SEND FX 2 |
-| 423 + 6t, 424 + 6t | TRACK OUT's BUS 3 | INSERT BUS's IN L and IN R |
-| 491, 492 | INSERT BUS's L and R | MAIN FX or MAIN, or MASTER |
-| 415 .. 418 | the sidechain's source | INSERT BUS's KEY |
+| 431 + 6t, 432 + 6t | TRACK OUT's BUS 1 | SEND FX 1's input 0, its plugin's |
+| 433 + 6t, 434 + 6t | TRACK OUT's BUS 2 | the same of SEND FX 2 |
+| 435 + 6t, 436 + 6t | TRACK OUT's BUS 3 | INSERT BUS's IN L and IN R |
+| 503, 504 | INSERT BUS's L and R | MAIN FX or MAIN, or MASTER |
+| 427 .. 430 | the sidechain's source | INSERT BUS's KEY |
 
 ## The master (`master.c`)
 
@@ -394,9 +395,9 @@ page. It needs expander-core 0.16.0 (`xr_return_to`).
 
 | Route | From | To |
 | --- | --- | --- |
-| 195 .. 198 | MASTER's POST L R, PRE L R, flagged | MAIN L/R, MAIN FX L/R |
-| 199 .. 206 | the Rytm's stems, with SRC MIX | MASTER's STEM 1..8 |
-| 407 .. 414 | the sidechains' sources | MASTER's KEY 1 and 2 |
+| 207 .. 210 | MASTER's POST L R, PRE L R, flagged | MAIN L/R, MAIN FX L/R |
+| 211 .. 218 | the Rytm's stems, with SRC MIX | MASTER's STEM 1..8 |
+| 419 .. 426 | the sidechains' sources | MASTER's KEY 1 and 2 |
 
 ## The computer and the Analog Four (`outside.c`)
 
@@ -405,12 +406,12 @@ settings are Library's (`services/library/outside.h`): it is told whether the po
 
 | Route | From | To |
 | --- | --- | --- |
-| 493, 494 | two channels in a row of the other box, at the gain set (6 dB down) | MAIN FX L/R, or MASTER |
-| 495 .. 506 | the Rytm's twelve channels: MAIN, the voices, AUDIO IN | the computer's IN 1..12 |
-| 507 .. 518 | the computer's OUT 1..12 | the Rytm's twelve: MAIN and MAIN FX, or MASTER, then the voices' ways in |
+| 505, 506 | two channels in a row of the other box, at the gain set (6 dB down) | MAIN FX L/R, or MASTER |
+| 507 .. 518 | the Rytm's twelve channels: MAIN, the voices, AUDIO IN | the computer's IN 1..12 |
+| 519 .. 530 | the computer's OUT 1..12 | the Rytm's twelve: MAIN and MAIN FX, or MASTER, then the voices' ways in |
 
 - **The computer's OUT** plays from each start, as in 0.5.3, and `mac=off` ends it. What it records does not stop.
-- **No device on the port** (`usb=mirror`, `off`): the runtime refuses route 495, which is the only one asked for until it is up. That
+- **No device on the port** (`usb=mirror`, `off`): the runtime refuses route 507, which is the only one asked for until it is up. That
   is how the mod knows.
 - **The Analog Four** is off until Library says `a4=on`. The wire does not say which model the other box is, so any box
   beside the Rytm plays there. It needs no mod of its own, and is silent while it is away.
@@ -449,15 +450,16 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
 
 | Route | From | To |
 | --- | --- | --- |
-| t, 102 + t | the voice group, L and R | the service's IN L and IN R, or the track's INSERT ("The insert effects") |
-| 30 + 6t | TRK | the voice's own input |
-| 31 + 6t, 32 + 6t | PRE L and R | BOX RETURN's PRE pair |
-| 33 + 6t | FEED | BOX RETURN's stem of the voice, for its SEND FX 1 and 2 |
-| 34 + 6t, 35 + 6t | POST L and R | BOX RETURN's POST pair |
+| t, 114 + t | the voice group, L and R | the service's IN L and IN R, or the track's INSERT ("The insert effects") |
+| 30 + 7t | TRK | the voice's own input |
+| 31 + 7t, 32 + 7t | PRE L and R | BOX RETURN's PRE pair |
+| 33 + 7t | FEED | BOX RETURN's stem of the voice, for its SEND FX 1 and 2 |
+| 34 + 7t, 35 + 7t | POST L and R | BOX RETURN's POST pair |
+| 36 + 7t | FEED | SEND FX's STEMS, while a slot is on STUTTER |
 
 - OUT is the service's parameter, and the machine is told to render in stereo or mono (its parameter 16). A route is there for
   each OUT that some kit of the project gives the voice (the mod looks through one kit a tick), since a kit's first note can't wait
-  for one. Twelve tracks that each use all three OUTs, with both send FX, take 126 of the box's 256 routes.
+  for one. Twelve tracks that each use all three OUTs, with both send FX, take 126 of the box's 256 routes, and 12 more while one is on STUTTER.
 - **A kit change** (decided 2026-12-23): a track keeps the old kit's OUT, LEV, PAN and WID until its first note in the new kit,
   so a note that still rings stays where it is. The new values go ahead of that note's TRIG in the same audio block, marked as
   a hit's (`services/README.md`, HIT). 0.5.3 took them up to 50 ms after the change. They count at once when no such note
@@ -465,7 +467,7 @@ machine, on TRK too: it applies the voice gain and the track's limit. Request 18
   stopped (a keyboard's notes don't pass here), and a knob turned on the page.
 - **A kit without a Sidecar machine on the track** leaves the machine and its TRACK OUT loaded (expander-core 0.11.0). At the track's
   first trig there the core sends the note's release and the service shuts its outputs; the first note back opens them.
-- A track mute takes the outs to 0 together (`xr_outs`), so the feed goes with them.
+- A track mute takes the outs to 0 together (`xr_outs`), so the feeds go with them.
 - No route carries the INSERT flag. If the runtime refuses or sheds the service, the voice plays straight into its track with
   a route gain of 0.35: at its usual level on TRK, without the limit.
 - PRE and POST need BOX RETURN. While the Pi has not granted it, the track plays on TRK.
@@ -580,11 +582,11 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   track's machine (core-ar2's `CORE_MACHINE_SHARE`), as 0.5.3 does with records it writes over. Names, looks, ranges, defaults and
   value texts are 0.5.3's (`test/test_sample_machines.py` reads them from its source); a list reads as a name in place of the dial.
 - **GRANULAR and LIVE IN hear the Rytm** (`smp_routes`). While a track has one loaded, AUDIO IN L and R go to ports 0 and 1 of its voice
-  group, and for GRANULAR also MAIN L and R (2, 3) and the eight voices (4 to 11). Routes 171 + 12 x track up. SRC picks one of
+  group, and for GRANULAR also MAIN L and R (2, 3) and the eight voices (4 to 11). Routes 219 + 12 x track up. SRC picks one of
   them when its row is a live source (`pool=smp:input:A001:MAIN`). GRANULAR may hear MAIN or its own track, as on 0.5.3, so what it
   plays can come round. That needs an expander-runtime that knows `EXB_PORT_LATER`: an older one refuses those routes as a loop, and
   such a row is silent.
-- **How many.** The rest of the mod uses 189 of the 256 routes at the very most, and GRANULAR 12 a track that has it loaded. Past
+- **How many.** The rest of the mod uses 201 of the 256 routes at the very most, and GRANULAR 12 a track that has it loaded. Past
   the 256th the highest tracks' GRANULAR lacks channels; their files play.
 - **CHOP and the sequencer.** A trig of the Rytm's plays slice SLC and the notes above 60 the ones after it. A step of Play's plays
   the slice of its note, and a step's notes are a chord of slices (Play sets the service's LANE around them), as on 0.5.3.
