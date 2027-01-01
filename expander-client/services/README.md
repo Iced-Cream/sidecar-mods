@@ -618,7 +618,7 @@ from what RECORDER hears of the box's channels, gathered to the columns the page
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
 PR 137 or later) and the card's index. A voice's load and MUTED, there and on HOME, are its tracks' machines and INSERT chains added up, once a
-second (`exb_usage`, expander-runtime PR 150 or later: an older runtime refuses Library and Display).
+second (`exb_usage`, expander-runtime PR 150 or later: an older runtime refuses Library and Display; the Library may pass 1 MB, which needs PR 151).
 **The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
 track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
