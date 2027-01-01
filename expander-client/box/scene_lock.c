@@ -164,7 +164,7 @@ static int32_t sl_press(unsigned code, const uint32_t *e) {
   return 0;
 }
 int32_t sl_key(void *brain, void *ev);
-int32_t sl_key(void *brain, void *ev) {                 /* before every other of the mod's: order 2 */
+int32_t sl_key(void *brain, void *ev) {                 /* before every other of the mod's but bl_key, which wants PAGE to close its list: order 3 */
   const uint32_t *e = (const uint32_t *)ev;
   unsigned code = e[3] & 0xff;
   (void)brain;
@@ -212,7 +212,7 @@ int sl_turn(void *view, int32_t id, int32_t delta, int32_t knob) {   /* ev_param
   return 1;
 }
 int32_t sl_enc(void *brain, void *ev);
-int32_t sl_enc(void *brain, void *ev) {                 /* before every other of the mod's: order 3. A..H */
+int32_t sl_enc(void *brain, void *ev) {                 /* before every other of the mod's but bl_enc, which leaves it a held side: order 3. A..H */
   int k = ((const int32_t *)ev)[3];
   (void)brain;
   if (!sl.side || k < 0 || k > 7 || sl_knob(k) <= PARAM_STOCK_LAST) return 0;
