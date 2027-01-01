@@ -20,6 +20,10 @@ extern const pages::Page kPage;
 void begin(slices::Slices* s);               // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);   // true: it was the page's
 
+// ---- the picture over the Rytm's SRC page (src_page.h), which the editor is never open beside
+void src_track(int track);                   // upstream's calls mean this track until they are told -1
+void src_step(int track, uint64_t now);      // each step while it shows: the outline and the playheads
+
 // ---- the touchscreen's CHOP page (touch.h), which shows one of upstream's voices, 0..7
 int output_of(int track);                    // the Rytm's output a track is on (status_page.h)
 int track_of(int voice, int selected);       // the track to show: the one selected on the Rytm, else that (upstream's) voice's, else any; -1 no CHOP

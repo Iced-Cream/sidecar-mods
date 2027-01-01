@@ -56,6 +56,8 @@
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
 //     'P' 'O' 37 track             SAMPLE EDIT with that track's sample: sedit_page.h
+//     'P' 'X' ...                  the Rytm's SRC page of a track is up, and the values on it: src_page.h
+//     'V' ...                      from a voice and from Play, what sounds, for the picture there: ../common/look.h
 //   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
 //   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
@@ -163,6 +165,7 @@
 #include "sedit_page.h"
 #include "slices.h"
 #include "slots_page.h"
+#include "src_page.h"
 #include "status_page.h"
 #include "tables.h"
 #include "text.h"
@@ -223,7 +226,7 @@ struct Library {
     if (n >= 3 && d[0] == dpy::kLine && d[1] == 1 && who != kFromMod) return touched(d + 2, n - 2);
     if (out.msg(who, d, n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
-    if (touch::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -358,7 +361,7 @@ struct Library {
     const uint32_t c = (lists.ready() ? lists.take_changed() : 0) | pre.changed << pools::kLists;
     pre.changed = 0;
     const uint8_t m[3] = {'P', 'S', (uint8_t)c};
-    if (c) exb_tell(m, sizeof m);
+    if (c) exb_tell(m, sizeof m), src_page::lists_changed();
     if (!(untold |= c)) return;
     const uint8_t p[3] = {'P', 'S', (uint8_t)untold};
     int play, count;
@@ -370,6 +373,7 @@ struct Library {
       stepped = true;
       pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec, &out), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
+      src_page::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       sedit_live::begin({&lists, &idx, &vs, take_file, this, sample_bytes});
     }
@@ -397,7 +401,7 @@ struct Library {
         sedit_live::project_changed();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();

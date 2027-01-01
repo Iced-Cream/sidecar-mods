@@ -72,6 +72,10 @@
    "fn": "sl_tick"
   },
   {
+   "event": "ev_tick",
+   "fn": "sv_tick"
+  },
+  {
    "event": "ev_seq_step",
    "fn": "pl_step"
   },

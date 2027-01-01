@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "svc.h"
+#include "look.h"
 #include "row_slots.h"
 #include "daisy_engine.h"
 #include "sample_modes.h"
@@ -130,6 +131,7 @@ struct Dsps {
     uint32_t frames;
     bool whole;
   } edit;
+  look::Head pic;             // LIBRARY's picture of it (look.h)
   bool pv, pv_next;           // the note that plays is a preview; the trig in hand is one
   uint32_t pv_a, pv_b;
 
@@ -163,6 +165,7 @@ struct Dsps {
     eng.Init(1);   // (voice 0's seed: voices_init's i + 1)
     memset(pluck, 0, sizeof pluck);
     eng.AttachPluck(pluck);
+    pic = look::Head{};
     edit = Edit{0, kNoSlot, 0, false}, pv = pv_next = false, pv_a = pv_b = 0;
     src_row = src_gen = 0;
     prep_row = kNotPrepared, prep_sta = 0, want_row = want_sta = 0;
@@ -407,16 +410,18 @@ struct Dsps {
       if (d[1] == 'N') edit.slot = kNoSlot;
       edited(d, n);
     }
+    if (pic.a.msg(d, n)) return;
     const int row = rs.msg(d, n);
     if (row && rs.file_of[row] == kNoSlot) file_gone(row);
   }
-  bool sounding() const { return live || rs.to_tell() || stream.underruns() != gaps_told || (prep_pending && rs.file_of[want_row] != kNoSlot); }
+  bool sounding() const { return live || pic.busy() || rs.to_tell() || stream.underruns() != gaps_told || (prep_pending && rs.file_of[want_row] != kNoSlot); }
   bool render(int16_t* l, int16_t* r, bool st) {
     wait_step();
     wait_frames += svc::kBlock;
     stream_step();
     rs.tell();
     tell_gaps();
+    pic.step(!live ? -1.0f : from_ram ? eng.Progress() : stream.progress());
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;

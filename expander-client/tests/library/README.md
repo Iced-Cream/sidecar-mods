@@ -41,6 +41,9 @@ box pool, is checked by sound in `../pool`.
   Its INSERT and MASTER pages the same way: `golden/fx_pages.script`, 71 pictures (`golden/fx_pages.txt`), and with captures on the card
   `golden/amp_pages.script`, 15 (`golden/amp_pages.txt`). Left out are H of a voice's view, which reads `-` here,
   and the footer of `sc_duck`.
+- `test_src_page.py` has the picture over the Rytm's SRC page with each machine's real voice: the rows, values and turns of `golden/src_page.script`, 45 pictures of
+  10 machines compared pixel by pixel with those 0.5.3's own code draws for them (`golden/src_page.txt`, from `src_page_oracle.cpp`), a note and the pads' chord
+  showing, and a page opened over it. Each grain's place is random, so the running ones are only seen to move.
 - `test_sedit.py` has the sample editor: the lines of `golden/sedit.script`, whose answers and files are 0.5.3's own (`golden/sedit.txt`, from
   `sedit_oracle.cpp`), 87 s of stereo, a Library without the memory, another project. `make check-make` compares MAKE WT with 0.5.3's.
 - `test_sedit_page.py` has its page on the Rytm's screen: the keys and turns of `golden/sedit_page*.script`, 28 pictures compared pixel by pixel with
@@ -102,6 +105,8 @@ The pages' pictures:
     python3 test_sedit.py <sidecar-firmware>/core/build/sedit_oracle          # golden/sedit.txt; with build/sedit_page_oracle after it, golden/sedit_page.txt too
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/chop_page_oracle CXX=g++ CC=gcc
     <sidecar-firmware>/core/build/chop_page_oracle < golden/chop_page.script > golden/chop_page.txt
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/src_page_oracle CXX=g++ CC=gcc
+    rm -rf /tmp/card && python3 test_src_page.py /tmp/card && <sidecar-firmware>/core/build/src_page_oracle /tmp/card < golden/src_page.script | grep -v ^core: > golden/src_page.txt
 
 0.5.3's bundle job:
 

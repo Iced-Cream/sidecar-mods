@@ -11,7 +11,7 @@
 
 namespace core {
 namespace cardq {
-constexpr int kPathMax = card::kPath;
+constexpr int kPathMax = ::card::kPath;
 }  // namespace cardq
 namespace sedit {
 enum : int { kErrOpen = -1, kErrFormat = -2, kErrLong = -3, kErrRam = -4, kErrWrite = -5, kErrExists = -6, kErrName = -7,

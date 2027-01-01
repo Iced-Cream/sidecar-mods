@@ -140,6 +140,7 @@ void from_mod(const uint8_t* d, int n) {
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
       if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)
+      live::struck(b[0], b[1]);
       if (!b[3] && seq::owns_voice(ui::remote_track_voice(b[0]))) return;   // its own trig makes no note on a track Play plays
       return live::trig(b[0], b[1], b[2]);
     case 0x11:
@@ -185,6 +186,11 @@ void from_page(const web::Msg& m) {
 // Library's, for a project bundle: 'B' 'S' saves what is edited now, answered with what is still to come (1: edits, 2: a
 // song take that is being recorded); 'B' 'R' reads the project's records and songs again, which Library wrote
 bool from_library(int who, const uint8_t* d, int n) {
+  if (n == 3 && d[0] == 'V' && d[1] == 'P') {   // what it plays on a track, for the picture over SRC (../common/look.h)
+    uint8_t m[3 + 16] = {'V', 'P', d[2]};
+    if (d[2] < seq::kRytmTracks) exb_send(who, EXB_EV_MSG, 0, 0, m, 3 + live::view(d[2], m + 3), 0);
+    return true;
+  }
   if (n != 2 || d[0] != 'B') return false;
   if (d[1] == 'S') {
     const uint8_t m[3] = {'B', 'S', (uint8_t)(!seq::save_all_now() | song::recording() << 1)};

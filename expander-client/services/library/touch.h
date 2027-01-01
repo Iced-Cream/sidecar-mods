@@ -67,6 +67,7 @@ void begin(const touch::Parts& p);
 bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing);   // a part of it; true: it is whole
 void again();                                // from the start
 void step(uint64_t now, bool on);            // the pool's room is asked for while it shows
+void note(int list, int code, char* b, int cap);   // what a row's file is at: LOADING, its length, FAILED
 bool pick(const char* line);                 // "gr=pick:V:ROW", "wt=pick|pickb:..", "msamp=pick:..": false: another
 }  // namespace touch_lists
 

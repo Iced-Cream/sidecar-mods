@@ -9,7 +9,7 @@
 
 namespace core {
 namespace ui {
-const Page* page_for_voice(int machine, int vi);
+const Page* page_for_voice(int machine, int vi, int mod);
 const Page* src_view_page(const Page* p);
 }  // namespace ui
 }  // namespace core

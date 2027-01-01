@@ -15,6 +15,8 @@ int remote_selected_track(uint32_t* gen);     // -1: a page that is a track's is
 int remote_track_voice(int t);                // the port's voices are the tracks'
 int remote_param_write(int vi, int machine, int k, int value, int lo = 0);   // the Rytm's P(k + 1) of track vi, by the mod
 const char* remote_page_title();             // null: none
+bool remote_voice_smpl(int vi);              // SAMPLER is on the track whose SRC page shows (../../src_page.cpp)
+inline bool remote_rytm_040() { return true; }
 
 const char* remote_pair_code_now();          // "1234 5678" while a code is shown, else ""
 struct RemoteWebUi {                         // upstream's WEB UI page's; here only: there is such a page (../../pair_page.cpp)

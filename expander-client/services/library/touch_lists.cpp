@@ -128,11 +128,10 @@ void bank_rows(sidecar_wg_view_t* o, int l, int bank, int from, int n) {
     o->rtype[r] = (uint8_t)t, o->rflags[r] = (uint8_t)f, o->rusers[r] = (uint8_t)(u > 255 ? 255 : u);
   }
 }
-void note(sidecar_wg_view_t* o, int l, int c) {   // the machines' entry_note(), as far as it is known here
-  char* b = o->note;
-  constexpr int cap = sizeof o->note;
+}  // namespace
+void touch_lists::note(int l, int c, char* b, int cap) {   // the machines' entry_note(), as far as it is known here
   const Entry& e = x.lists->e[l][c];
-  memset(b, 0, sizeof o->note);
+  b[0] = 0;
   if (!pools::has_file(e)) return;
   switch (loaded(l, c)) {
     case kFailed: sniprintf(b, cap, "FAILED"); break;
@@ -141,11 +140,13 @@ void note(sidecar_wg_view_t* o, int l, int c) {   // the machines' entry_note(),
     case kIn: {
       const uint32_t tenths = e.rate ? (uint32_t)((uint64_t)e.frames * 10 / e.rate) : 0;
       if (l == pools::kTables) sniprintf(b, cap, "%d FRAMES", x.tabs->slot[x.tabs->resident(c)].frames);
+      else if (l == pools::kInstr) sniprintf(b, cap, x.ins->set[x.ins->set_of(c)].ram ? "RAM" : "STREAM");
       else if (l == pools::kSamples && tenths) sniprintf(b, cap, "%lu.%lu S", (unsigned long)(tenths / 10), (unsigned long)(tenths % 10));
     }
   }
 }
 
+namespace {
 // ---- the browser's items that are in the list already: by their content, or their place
 uint32_t key[kCodes][2];                     // a row's, 0 none
 uint32_t sha_key(const uint8_t* s) {
@@ -322,7 +323,7 @@ bool fill(sidecar_wg_view_t* o, const Ask& a, bool playing) {
     o->ram_pct = m.budget_kb ? (int)((uint64_t)m.used_kb * 100 / m.budget_kb) : 0;
     if (list_of(o->kind) == l) {
       o->sel = c;
-      if (c > 0) note(o, l, c);
+      if (c > 0) touch_lists::note(l, c, o->note, sizeof o->note);
     }
     if (o->kind == WGV_WAVETABLE) {
       const int b = row_picked(kTableB), warp = knob(kWarp) * 9 / 128;   // (../wavetable/wt_svc.cpp: 3 FM, 8 RM)

@@ -148,6 +148,7 @@ class Box:
             self.lib.md_tick(None)
             self.lib.dsp_tick(None)
             self.lib.sl_tick(None)
+            self.lib.sv_tick(None)
             self.lib.fc_tick()
 
     def of(self, name, since=0):

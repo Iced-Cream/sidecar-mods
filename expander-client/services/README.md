@@ -548,6 +548,12 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | SAMPLE EDIT (`sedit_page.h`) | a push of B on the SRC page of DSP SAMPLE, SAMPLER or WAVETABLE; POOL's EDIT; MENU | upstream's `page_sedit.cpp`, unchanged |
 | MIDI (`midi_page.h`) | MENU | the port's, with `page_midi.cpp`'s rows LEARN FADER, LEARN SCENE A, LEARN SCENE B, QPERF FADER and MIDI LEARN. MODULATION has the controllers and the setting (`common/learn_msg.h`) |
 
+**The picture over the Rytm's SRC page** (`src_page.h`) goes the same way to the glass but takes no key or turn: the mod says the track, the machine and P1 to P16
+(`'P' 'X'`), Library draws with upstream's page code (`pages.cpp`, `page_gfx.cpp`, `page_wave.cpp`, `page_wavegrain.cpp`, `page_chop.cpp`) and the box shows it in the place
+of its SRC page. All 45 pictures of `../tests/library/golden/src_page.script` are 0.5.3's, pixel by pixel. What moves comes from who knows it:
+each voice says its playhead, table, grains or notes, and Play the chord and whether it plays the track (`common/look.h`), only while Library asks for it.
+The sound is the same bit for bit, asked or not. JUNO's picture has the sustain of the patch that is picked; 0.5.3's has the last one played.
+
 **The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
 as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what changed. A line pressed there is run as one of the
 web page's, and its answer goes to the log. A row picked for a machine goes to the mod (`'P' 'W'`, row low bits first), which

@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "svc.h"
+#include "look.h"
 #include "chord.h"
 #include "row_slots.h"
 
@@ -217,6 +218,17 @@ struct Gran {
   uint64_t ticks_at;                // the frame it was at
   bool ticks_any;
   chord::Head head;
+  struct {                          // LIBRARY's picture of it (look.h): the head, and what is on its way
+    look::Asked a;
+    float head, back;               // upstream's g_head, g_back
+    float a_pos;                    // ANIM's now
+    uint8_t st, tag, at, n;         // st: 0 nothing, 1 the outline, 2 the grains, 3 the end
+    bool redo;                      // another source: its outline once more
+    Source of;                      // whose outline LIBRARY has
+    uint32_t w, filled;             // the live ring as the outline is read
+    uint32_t sum;                   // of the last picture
+    struct { uint16_t at; uint8_t amp, rev; } g[kGrains];
+  } pic;
   bool stressing;                   // stress(): outside process(), no clock and no pool
 
   void init(const Shared* s, float* r) {
@@ -226,7 +238,7 @@ struct Gran {
     for (int i = 0; i < kLive + 2; ++i) kind[7 * 127 + 1 + i] = (uint8_t)(kLive0 + i);
     p[0] = 11 + (7 << 4) / 128.0f, p[3] = 64, p[4] = 64;
     wid = 64;
-    sel = last = old = Source{kNothing, 0, 0};
+    sel = last = old = pic.of = Source{kNothing, 0, 0};
     rnd = 0x2545f491u, pan_rnd = 0x9e3779b9u;
     ring_src = -1;
     head.g = 1.0f;
@@ -336,19 +348,27 @@ struct Gran {
   }
   void settle() {
     if (!trig_seen) seen = true, set_knobs(), select();
-    trig_seen = false;
+    trig_seen = false, pic.a.stale = true;
   }
   void msg(int, const uint8_t* d, int n) {
+    if (pic.a.msg(d, n)) return (void)(pic.redo = pic.redo || d[2]);
     if (n >= 5 && d[0] == 'G' && d[1] == 'K') {
       const uint32_t row = rows::get14(d + 2);
       if (row >= 1 && row <= (uint32_t)rows::kRows && d[4] <= kEmpty) kind[row] = d[4];
       return;
     }
     const int row = rs.msg(d, n);
+    pic.a.stale = pic.a.stale || row;
     if (row && rs.slot_of[row] != rows::kNoSlot) kind[row] = kFile;   // (LIBRARY has a file there)
   }
+  bool idle() const {
+    if (ngrains || pend) return false;
+    for (const Note& n : note)
+      if (!n.free()) return false;
+    return true;
+  }
   bool sounding() const {
-    if (ngrains || pend || rs.to_tell() || head.g != 1.0f || (sel.live() && ring)) return true;
+    if (ngrains || pend || rs.to_tell() || head.g != 1.0f || (sel.live() && ring) || pic.a.busy() || pic.st) return true;
     for (const Note& n : note)
       if (!n.free()) return true;
     return false;
@@ -504,11 +524,103 @@ struct Gran {
       }
     }
     if (!stressing) rs.tell();
+    if (pic.a.till) picture();
     float out[kN] = {0}, outr[kN] = {0};
     cloud(out, st ? outr : nullptr, in);
     if (st) svc::soft_rows2(out, outr, l, r, kN);
     else svc::soft_rows(out, l, r, kN);
     return sounding();
+  }
+  // Upstream's viz() and viz_wave(), a message a chunk
+  void picture() {
+    if (pic.a.on() && idle()) select();                    // its row's file may have come meanwhile; the next note asks the same
+    const bool live = sel.live() && ring;
+    const Data d = live ? Data{nullptr, 0, 48000.0f, 1} : data_of(sel);
+    if (pic.st && !(pic.of == sel)) pic.st = 0, pic.a.now = true;   // another source meanwhile
+    if (!pic.st) {
+      if (!pic.a.due()) return;
+      const bool other = pic.redo || !(pic.of == sel);
+      begin_picture(live, d, other);
+      if (!pic.st) pic.a.told(83);
+      return;
+    }
+    uint8_t m[32] = {'V', 0, pic.tag, pic.at};
+    if (pic.st == 1) {
+      m[1] = 'O';
+      int k = 0;
+      for (; k < look::kGrPiece && pic.at + k < look::kGrCols; ++k) {
+        int16_t e[2];
+        column(live, d, pic.at + k, e);
+        memcpy(m + 4 + 4 * k, e, 4);
+      }
+      if (!look::say(m, 4 + 4 * k)) return;
+      pic.at = (uint8_t)(pic.at + k);
+      if (pic.at >= look::kGrCols) pic.st = 2, pic.at = 0;
+    } else if (pic.at < pic.n) {
+      m[1] = 'G';
+      const int k = pic.n - pic.at < look::kGrPiece ? pic.n - pic.at : look::kGrPiece;
+      memcpy(m + 4, pic.g + pic.at, 4 * (size_t)k);
+      if (look::say(m, 4 + 4 * k)) pic.at = (uint8_t)(pic.at + k);
+    } else {
+      m[1] = 'E';
+      if (look::say(m, 3)) pic.st = 0;
+    }
+  }
+  void begin_picture(bool live, const Data& d, bool outline) {
+    bool notes_on = false;
+    for (const Note& n : note) notes_on |= n.on;
+    if (!live && d.len && !notes_on) {       // no note: where the next would start
+      const double span = 0.25 < 4.0 * d.rate / d.len ? 0.25 : 4.0 * d.rate / d.len;
+      pic.head = (float)fmod(k.pos + pic.a_pos * span + 1.0, 1.0);
+    }
+    pic.w = ring_w, pic.filled = ring_w < kRing ? ring_w : kRing;
+    pic.n = 0;
+    for (const Grain& x : g) {
+      if (!x.on || x.old) continue;
+      float at;
+      if (live) {
+        if (!pic.filled) continue;
+        at = (float)(1.0 - ((double)pic.w - x.pos) / (double)pic.filled);
+      } else {
+        if (!d.len) continue;
+        at = (float)(x.pos / (double)d.len);
+      }
+      if (at < 0 || at > 1) continue;
+      const float w = clamp01(x.wph), a = clamp01(sh->win[x.win][(int)(w * kWin)] * (x.odec > 0 ? x.oenv * x.ofade : note[x.note].envs));
+      pic.g[pic.n++] = {(uint16_t)(at * 65535.0f + 0.5f), (uint8_t)(a * 255.0f + 0.5f), (uint8_t)(x.inc < 0)};
+    }
+    uint8_t m[12] = {'V', 'S', (uint8_t)(pic.tag + 1), 0, pic.n, 0};
+    const bool there = live || d.pcm;
+    m[3] = (uint8_t)((there ? look::kGrSource : 0) | (live ? look::kGrLive : 0) | (k.freeze ? look::kGrFrozen : 0) | (k.anim_beats > 0 && k.anim > 0 ? look::kGrAnim : 0));
+    const uint16_t src = (uint16_t)(sel.kind == kFile ? sel.slot : 0x8000 | sel.kind);
+    const float h = live ? 1.0f - pic.back * 0.97f : pic.head;   // (the room is some 97 % of what the ring holds)
+    memcpy(m + 6, &src, 2), memcpy(m + 8, &h, 4);
+    uint32_t sum = 2166136261u;
+    const auto mix = [&](uint32_t v) { sum = (sum ^ v) * 16777619u; };
+    mix(m[3] | (uint32_t)m[4] << 8 | (uint32_t)src << 16), mix((uint32_t)(h * 4096.0f));
+    for (int i = 0; i < pic.n; ++i) mix(pic.g[i].at | (uint32_t)pic.g[i].amp << 16 | (uint32_t)pic.g[i].rev << 24);
+    outline = outline || (live && !k.freeze);
+    if (sum == pic.sum && !outline && !pic.a.now) return;   // as the last one
+    if (!look::say(m, sizeof m)) return;
+    pic.sum = sum, ++pic.tag, pic.at = 0, pic.st = outline && there ? 1 : 2, pic.of = sel, pic.redo = false;
+    pic.a.told(83);
+  }
+  void column(bool live, const Data& d, int c, int16_t e[2]) const {
+    constexpr uint32_t kPeek = 48;           // upstream's: frames looked at a column
+    const uint32_t len = live ? pic.filled : d.len;
+    e[0] = e[1] = 0;
+    if (!len) return;
+    uint32_t a = (uint32_t)((uint64_t)len * c / look::kGrCols), b = (uint32_t)((uint64_t)len * (c + 1) / look::kGrCols);
+    if (b <= a) b = a + 1;
+    const uint32_t step = (b - a) / kPeek ? (b - a) / kPeek : 1;
+    float lo = 1, hi = -1;
+    for (uint32_t i = a; i < b; i += step) {
+      const uint32_t at = i < len ? i : len - 1;
+      const float y = live ? ring[(pic.w - pic.filled + i) & (kRing - 1)] : (float)(d.ch == 2 ? mono_at(d.pcm, at) : d.pcm[at]) * (1.0f / 32768.0f);
+      lo = y < lo ? y : lo, hi = y > hi ? y : hi;
+    }
+    const auto q = [](float y) { return (int16_t)(y > 0.99996f ? 32767 : y < -1.0f ? -32768 : (int)(y * 32768.0f)); };
+    e[0] = q(lo), e[1] = q(hi);
   }
   void cloud(float* out, float* outr, const float (*in)[kN]) {   // render_impl
     if (!(sel == last)) {   // another source: the grains reading the old one fade out on it
@@ -548,6 +660,7 @@ struct Gran {
       a_dens = exp2f(0.4f * a * sinf(3 * ph + 0.4f));
       a_spray = 0.15f * a;
     }
+    pic.a_pos = a_pos;
     float spray_s = k.spray_s, spr = k.spr;
     if (a_spray > 0) {
       float s = clamp01(sqrtf(spray_s * 0.5f) + a_spray);
@@ -621,6 +734,7 @@ struct Gran {
           if (room < 0) continue;
           double hb = k.pos + (a_pos + k.anim) * 0.5;
           hb = hb < 0 ? 0 : hb > 1 ? 1 : hb;
+          pic.back = (float)hb;
           double back = hb * room + spray_s * sr * u01(n.rnd);
           if (back > room) back = room;
           double top = newest - back;
@@ -628,6 +742,8 @@ struct Gran {
         } else {
           double span = 0.25 * len < 4.0 * srate ? 0.25 * len : 4.0 * srate;   // ANIM: +- a quarter, 4 s at most
           double hc = (double)k.pos * len + n.scan + a_pos * span;
+          const double at = fmod(hc, (double)len);
+          pic.head = (float)((at < 0 ? at + len : at) / len);
           double c = hc + (spray_s > 0 ? (2 * u01(n.rnd) - 1) * spray_s * srate : 0.0f);
           c = fmod(c, (double)len);
           if (c < 0) c += len;

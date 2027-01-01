@@ -33,6 +33,12 @@ struct Pads {
   bool open;
 };
 Pads pads[kTracks];
+struct Shown {                              // upstream's poly::View: the chord the pads play, else the last trig's root
+  int root;
+  poly::Chord c;
+  bool live;
+} shown[kTracks];
+uint32_t notes_ms[kTracks];                 // a note of the track's went through here last, 0 none yet
 
 bool bit(const uint32_t* b, int n) { return b[n >> 5] >> (n & 31) & 1; }
 bool silent(const Pads& c) { return !(c.held[0] | c.held[1] | c.held[2] | c.held[3]); }
@@ -76,19 +82,28 @@ void release(int r, int n) {
   }
   seq::note(vi, false, pitch, 0, r);
 }
+poly::Detected detect(int r, const uint32_t set[4], int* n) {   // the notes as the track plays them; n: how many
+  const int shift = 12 * seq::pad_oct(voice_of(r));
+  uint8_t ns[16];
+  *n = 0;
+  for (int k = 0; k < 128 && *n < 16; ++k)
+    if (bit(set, k) && k + shift >= 0 && k + shift < 128) ns[(*n)++] = (uint8_t)(k + shift);
+  const poly::Detected d = poly::detect(ns, *n);
+  if (*n) shown[r] = {d.root, d.c, true};
+  return d;
+}
 void close_window(int r) {
   Pads& c = pads[r];
   c.open = false;
+  const bool any = c.n > 0;                 // (else a lone note that has ended: what it showed stays)
   uint32_t set[4] = {c.held[0], c.held[1], c.held[2], c.held[3]};   // a pad that came late is the chord's while held
   for (int i = 0; i < c.n; ++i) set[c.notes[i] >> 5] |= 1u << (c.notes[i] & 31);
   c.n = 0;
-  int m = ui::remote_track_machine(r), shift = 12 * seq::pad_oct(voice_of(r)), k = 0;
+  int m = ui::remote_track_machine(r), shift = 12 * seq::pad_oct(voice_of(r)), k;
+  if (!any) return;
+  poly::Detected d = detect(r, set, &k);
   if (m != kFm && m != kMultiMachine && m != kGranMachine) return;   // no chord words in its sound
-  uint8_t ns[16];
-  for (int n = 0; n < 128 && k < 16; ++n)
-    if (bit(set, n) && n + shift >= 0 && n + shift < 128) ns[k++] = (uint8_t)(n + shift);
   if (k < 2) return;
-  poly::Detected d = poly::detect(ns, k);
   uint8_t back[poly::kMaxNotes], msg[16];
   if (d.c.chd) d.c.voi = poly::expand(d.root, d.c, back);
   int root = d.root;
@@ -127,6 +142,8 @@ void say_voices() {
 void hello() { said_all = false; }
 void reset() {
   hand = -1, said_all = true;
+  for (Shown& s : shown) s = {60, {0, 0, 0, 0}, false};
+  memset(notes_ms, 0, sizeof notes_ms);
   memset(said, 1, sizeof said);
   memset(pads, 0, sizeof pads);
   for (Pads& c : pads) c.cur = c.prev = -1, memset(c.plays, kSilent, sizeof c.plays);
@@ -153,6 +170,8 @@ void note(int r, bool on, int n, int vel) {
     c.held[n >> 5] |= 1u << (n & 31);
     if (!c.open) c.open = true, c.t0 = ms, c.n = 0;
     if (c.n < poly::kMaxNotes) c.notes[c.n++] = (uint8_t)n;
+    int k;
+    detect(r, c.held, &k), notes_ms[r] = ms | 1;
     start(r, n, vel);
     return;
   }
@@ -182,7 +201,20 @@ void trig(int r, int n, int vel) {
     p[k] = x < 0 ? 0 : (float)x / 128.0f;
   }
   voice::track(vi, r);
+  notes_ms[r] = now_ms() | 1;
   if (!arp::trig(vi, n, vel, p)) voice::trig(r, n, vel);
+}
+void struck(int r, int n) {
+  if (r >= 0 && r < kTracks) shown[r].root = n, shown[r].live = false;
+}
+int view(int r, uint8_t* m) {
+  const Shown& s = shown[r];
+  const uint32_t gone = notes_ms[r] ? now_ms() - notes_ms[r] : ~0u;
+  m[0] = (uint8_t)(seq::owns_track(r) | s.live << 1), m[1] = (uint8_t)s.root;
+  m[2] = (uint8_t)s.c.chd, m[3] = (uint8_t)s.c.inv, m[4] = (uint8_t)s.c.spr, m[5] = (uint8_t)s.c.voi;
+  m[6] = (uint8_t)store::st.loads, m[7] = 0;
+  memcpy(m + 8, &gone, 4);
+  return 12;
 }
 
 void trig_off(int r) {

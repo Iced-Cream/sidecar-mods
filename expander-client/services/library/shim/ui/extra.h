@@ -85,14 +85,71 @@ void remote_play(const PlayInfo& i);
 bool remote_play_take(PlayInput* in);    // B pushed, B, C and D turned since; false: nothing
 extern const ExtraPage kRecPage;
 
-// CHOP's editor (../../chop_page.cpp), and what the rest of its file takes, its SRC view, which is not in the port: nothing calls it
-// and the linker drops it
+// CHOP's editor (../../chop_page.cpp)
 extern const ExtraPage kChopPage;
-extern const Page kChopSrcPage;
 void chop_page_open(int track);
-constexpr int kDrawChop = 0;
-struct LiveKey { uint32_t get(uint32_t id, uint32_t live, uint32_t now); };
-const char* src_value_name(const Page& p, int param, const Source& s);
+
+// ---- the pictures over the Rytm's SRC page (../../src_page.h): upstream's pages.cpp, page_gfx.cpp, page_wave.cpp,
+// page_wavegrain.cpp and the end of page_chop.cpp
+enum DrawId : uint8_t {
+  kDrawSample, kDrawGrain, kDrawEnv, kDrawFm, kDrawCloud, kDrawPatch, kDrawChord, kDrawInst, kDrawGran, kDrawWt,
+  kDrawGrList, kDrawWtList, kDrawMsList, kDrawBankList, kDrawChop,
+};
+uint32_t draw_key(const Cell& c, const Source& s);
+void draw_custom(Canvas& cv, const Rect& r, const Cell& c, const Source& s, int slot);
+// A picture that moves by itself is another at most every kLiveMs; `id`, what it shows, at once
+constexpr uint32_t kLiveMs = 100;
+struct LiveKey {
+  uint32_t ms = 0, id = 0, live = 0, gen = 0;
+  bool set = false, pend = false;
+  uint32_t get(uint32_t i, uint32_t l, uint32_t now) {
+    if (!set || i != id) {
+      set = true, id = i, live = l, ms = now, pend = false, ++gen;
+    } else if (l != live || pend) {
+      if (now - ms >= kLiveMs) live = l, ms = now, pend = false, ++gen;
+      else pend = true;
+    }
+    return (id ^ gen * 2654435761u) | 1;
+  }
+};
+const Page* code_page_for_machine(int machine);
+const Page* gfx_page_for_machine(int machine);
+const Page* wavegrain_page_for_machine(int machine);
+uint32_t wavegrain_key(const Cell& c, const Source& s);
+void wavegrain_draw(Canvas& cv, const Rect& r, const Cell& c, const Source& s, int slot);
+uint32_t gfx_key(const Cell& c, const Source& s);
+void gfx_draw(Canvas& cv, const Rect& r, const Cell& c, const Source& s, int slot);
+uint32_t chop_key(const Cell& c, const Source& s);
+void chop_draw(Canvas& cv, const Rect& r, const Cell& c, const Source& s, int slot);
+extern const Page kChopSrcPage;
+void chop_src_screen(Canvas& c, const Page& p, const Source& s, const char* right, int page, int npages, int touched, bool src_view);
+bool voice_screen(Canvas& c, PageView& view, const Page& p, const Source& s, const char* right, int page, int npages, int touched,
+                  bool src_view, int* drawn);   // SAMPLER's, GRAIN's and CHOP's, drawn whole. false: another page
+// The page of a machine, then what the SRC view has in its place: its own knobs, a chord that plays, the list P1 turns in
+const Page* page_for_voice(int machine, int vi, int mod = -1);
+const Page* src_view_page(const Page* p);
+const Page* chord_view_page(const Page* p, const Source& s);
+constexpr uint32_t kListMs = 2000, kSettleMs = 300;
+const Page* src_list_page(const Page* p, const Source& s);
+void src_list_quiet();                       // P1's next value is no turn: a kit's, or another track's
+const char* src_value_name(const Page& p, int param, const Source& s);   // P1's row by name, null: no list's
+// A file's overview, a column a call
+void wave_idle(uint32_t ms);
+uint32_t wave_take_us();
+void wave_reset();
+const void* wave_of_slot(int slot, int* state, int* progress);
+const void* wave_of_voice(int vi, int* state, int* progress);
+void wave_column(const void* w, int c, int* lo, int* hi);
+struct FmInfo {
+  char name[11];
+  int alg, fb, fb_src, fb_dst, ncols, nlev;
+  int8_t col[6], lev[6];
+  uint8_t mod[6], car;
+  uint8_t out[6];
+  uint16_t freq[6];
+  bool fixed[6];
+};
+bool fm_info(int pat, FmInfo* o);
 
 // SAMPLE EDIT (../../sedit_page.cpp). True once, when a table made for a voice has closed the editor
 extern const ExtraPage kSeditPage;
