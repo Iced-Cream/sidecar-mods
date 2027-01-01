@@ -147,6 +147,10 @@ inline float herm(float xm1, float x0, float x1, float x2, float t) {
 }
 
 struct Multi {
+  static constexpr int kGainParam = 17;
+  svc::Gain gain;
+  bool pooled() const { return true; }
+  float weight = 0;                 // of its notes (svc::together): their envelopes
   const void* sh;                         // the shared part: stress()'s noise
   Instrument* inst;                       // [slots]
   int slots;
@@ -178,7 +182,7 @@ struct Multi {
     for (Note& x : note) x.s.fetch = -1;
     cur = next = -1, rnd = 22222;
     middle();
-    head.g = 1.0f;
+    head.g = 1.0f, gain = {};
   }
   void middle() {
     memset(p, 0, sizeof p);
@@ -189,7 +193,7 @@ struct Multi {
   void hear(int r, int key, int vel) {
     if (!vel) return leave();
     if (!guest) memcpy(own, p, sizeof own), guest = true;
-    middle();
+    middle(), gain.now = 1.0f;
     p[0] = (float)((r - 1) % 127 + 1) + (float)((r - 1) / 127 * 16) / 128.0f;
     select();
     pend = false;
@@ -377,7 +381,7 @@ struct Multi {
     if (vt < 0) vt = 0;
     float v = (vel < 1 ? 1 : vel) / 127.0f;
     float vg = 1 - vt + vt * v * v;
-    x.gain = powf(10.0f, r.volume / 20.0f) * r.amplitude / 100.0f * vg * (p[2] < 0 ? 0 : p[2] / 100.0f);
+    x.gain = powf(10.0f, r.volume / 20.0f) * r.amplitude / 100.0f * vg * (p[2] < 0 ? 0 : p[2] / 100.0f) * (rtrig ? 1.0f : gain.now);
     float att = r.attack * tscale(p[4]), hold = r.hold, dec = r.decay * tscale(p[5]), rel = r.release * tscale(p[7]);
     float sus = r.sustain / 100.0f, sv = p[6];
     sus = sv <= 64 ? sus * sv / 64.0f : sus + (1 - sus) * (sv - 64) / 63.0f;
@@ -668,6 +672,7 @@ struct Multi {
     float e = 0, g0, dg;
     for (int j = 0; j < nw; ++j) e += wk[j];
     head.step(e, kN, &g0, &dg);
+    weight = e;
     if (!nw) return;
     for (int s = 0; s < kN; ++s) dst[s] += acc[s] * (g0 + dg * (float)(s + 1));
     if (dstr)
@@ -742,5 +747,6 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "INST", .def = 0, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}, P("VEL", 127), P("LEV", 100),
               S("RTRG", 0, 2), P("ATK", 64), P("DEC", 64), P("SUS", 64), P("REL", 64), P("TUN", 64), P("FIN", 64), P("STRT", 0),
               S("LOOP", 0, 3), S("CHD", 0, 16), S("INV", 0, 4), S("SPR", 0, 3), S("VOI", 0, 7),
-              {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+              {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
+              {.name = "NOTE GAIN", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

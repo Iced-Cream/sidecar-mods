@@ -53,6 +53,7 @@
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
+//     27 on                        what AUDIO IN carries, the answer to a 26: fxin.h
 //     'P' 'O' code                 open a page of this service on the box's screen, or close it: 7 REC, 10 SIDECAR, 12 PROJECT, 13 POOL. This and the font, the
 //                                  LEDs: pages.h
 //     'P' 'T' ...                  what the SIDECAR and SYSTEM pages show of the Rytm's side: status_page.h
@@ -73,8 +74,8 @@
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
 //     'S' 'P' u14 slot             it plays this pool slot from now on (0x3FFF: none)
 //     'S' 'G' n5 frames            DSP SAMPLE, SAMPLER: so long was it silent, since it last said, because a read came late
-//     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
-//                                  the same bytes once they are on their way to the mod
+//     'J' 'K' k0..k5, u8 pat       JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these, pat's own (+ 0x80: its
+//                                  row was edited); answered with the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
 //     'S' 'S' u14 row, u14 slot, n5 frames, n5 length, u8 whole     where the row is (0x3FFF: nowhere yet, or no longer),
 //                                  and each time that changes. frames: held there; length: the file's. whole 0: only the
@@ -107,12 +108,12 @@
 //     'C' 'A', 'C' 'L'             an audition; LAZY starts, ends or is tapped
 //   JUNO's and 6-OP FM's, who 'J' or 'F' (the bytes: ../common/preset_list.h):
 //     who 'W'                      from a voice: a piece of the project's list, asked until it has the whole -> who 'L'
-//     who 'U'                      the list is another now
+//     who 'U' u8 by_hand           the list is another now: 1 by an edit, 0 as the project's own was read
 //     who 'Q'                      what do you play -> 'J' 'V' pat, k0..k5 or 'F' 'V' pat: only from a machine that plays
 //   to every voice of the tracks, once, when this instance starts:
 //     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
 //   to the mod:
-//     'J' 'K' u14 voice, k0..k5    set that voice's six knobs
+//     'J' 'K' u14 voice, k0..k5, u8 pat     set the six knobs of that voice's track, while its PAT is that one (box/juno.c)
 //   to and from BOX POOL: services/boxpool/boxpool.c in expander-core. The mod opens this instance to the box for bytes
 //   (INVITE), or the pool cannot answer.
 //
@@ -147,6 +148,7 @@
 #include "files_page.h"
 #include "fill.h"
 #include "index.h"
+#include "fxin.h"
 #include "instruments.h"
 #include "lists_page.h"
 #include "menu_page.h"
@@ -204,6 +206,7 @@ struct Library {
   sampler::Sampler samp;           // the sampler
   autosamp::Auto asamp;            // the auto sampler
   outside::Outside out;            // the computer's and the Analog Four's sound
+  fxin::FxIn fx_in;                // what AUDIO IN carries here
   box_browser::Browser browse;    // the card in the Rytm's browser
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
@@ -232,7 +235,7 @@ struct Library {
 
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (n >= 3 && d[0] == dpy::kLine && d[1] == 1 && who != kFromMod) return touched(d + 2, n - 2);
-    if (out.msg(who, d, n)) return;
+    if (out.msg(who, d, n) || fx_in.msg(who, d, n)) return;
     if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
@@ -247,7 +250,7 @@ struct Library {
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists_page::command(line, playing(), &o) || lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || sedit_live::command(line, &o))) r = 1;
+      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || fx_in.command(line, &o) || sedit_live::command(line, &o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -277,6 +280,7 @@ struct Library {
     if (!r) r = rec.command(line, o);
     if (!r) r = sampled(o);
     if (!r) r = out.command(line, o);
+    if (!r) r = fx_in.command(line, o);
     return r ? r : sedit_live::command(line, o);
   }
   void log(txt::Out* o) { web::log(text, o->n); }
@@ -447,7 +451,8 @@ struct Library {
     samp.step(now, playing());
     asamp.step(now, s->frame, playing());
     out.step();
-    if (samp.take_changed() | asamp.take_changed() | out.take_changed()) rec.refresh();
+    fx_in.step();
+    if (samp.take_changed() | asamp.take_changed() | out.take_changed() | fx_in.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     browse.step(now, playing());
@@ -484,6 +489,8 @@ struct Library {
     if (y < at) at = y;
     const uint32_t t = out.due();
     if (t < at) at = t;
+    const uint32_t x = fx_in.due();
+    if (x < at) at = x;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
     const uint32_t z = touch::due(now);
@@ -520,7 +527,7 @@ struct Library {
     static_cast<Library*>(x)->changed(path, there);
     if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
   }
-  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o), o->raw(",\"asamp\":"), static_cast<Library*>(x)->asamp.json(o), static_cast<Library*>(x)->out.json(o); }
+  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o), o->raw(",\"asamp\":"), static_cast<Library*>(x)->asamp.json(o), static_cast<Library*>(x)->out.json(o), static_cast<Library*>(x)->fx_in.json(o); }
   static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
@@ -565,6 +572,7 @@ void* make(const struct exb_make* m) {
   x->web.init(req::kLibrary, pool_page::kHello), x->shown.init();
   x->pool.init();
   x->out.init();
+  x->fx_in.init();
   x->sample_bytes = m->sample_bytes;
   x->adopt = -1, x->adopted = x->ready = x->stepped = false, x->untold = x->unsaid = 0;
   return x;

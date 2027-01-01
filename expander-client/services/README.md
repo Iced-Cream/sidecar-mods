@@ -37,26 +37,34 @@ Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128).
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
 DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
-the trig is the sequencer lane's, its note a slice's number), and PLAITS', DAISYSP's and JUNO's DETUNE, SIDE and SHARE (17 to 19: an
-instance's place in a UNISON stack, `common/svc.h` Stack, set by PLAY before a trig and taken by it; `../tests/refs/check_unison.py`).
+the trig is the sequencer lane's, its note a slice's number), and PLAITS', DAISYSP's and JUNO's DETUNE, SIDE and POOL (17 to 19: an
+instance's place in a UNISON stack, and that its note is one of several; `common/svc.h` Stack, `../tests/refs/check_unison.py`) and
+NOTE GAIN on 6-OP FM and MULTISAMPLE (17), WAVETABLE and GRANULAR (18): how loud a note of PLAY's is against a trig of the Rytm's.
+PLAY sets these before a trig, which takes them.
 An instance's share of the work for them is 1 to 3 % (timed on a PC, not on a Pi): what a stack costs is its instances.
+
+**Several notes of a track** are as many instances, which the runtime adds up. Upstream turns such a sum down by the root of how
+many sound (3 ms down, 15 ms up) and limits it softly. The instances do that themselves (`common/svc.h` Together): a track's are one
+voice group, which the runtime plays one after the other on one core out of one loaded copy, so each adds its rows to the track's
+sum in the copy's memory and puts out what the whole gained by it. One note alone goes out as it is. It adds no delay, and about
+850 instructions an instance a block (counted on a PC, one note to eight). `../tests/refs/check_chords.py` compares it with upstream.
 
 ## Sizes (AArch64, from `sizes.py`)
 
 | service | EXB file | image + bss | instance (least) | instance (wanted) | shared part |
 |---|---|---|---|---|---|
-| PLAITS | 193 KB | 192 KB | 27 KB | 27 KB | - |
-| JUNO | 65 KB | 64 KB | 6 KB | 6 KB | - |
-| DAISYSP | 65 KB | 64 KB | 8 KB | 8 KB | - |
-| 6-OP FM | 194 KB | 192 KB | 44 KB | 201 KB | - |
+| PLAITS | 193 KB | 202 KB | 27 KB | 27 KB | - |
+| JUNO | 65 KB | 74 KB | 6 KB | 6 KB | - |
+| DAISYSP | 65 KB | 74 KB | 8 KB | 8 KB | - |
+| 6-OP FM | 194 KB | 202 KB | 44 KB | 201 KB | - |
 | MD | 515 KB | 512 KB | 27 KB | 27 KB | - |
-| WAVETABLE | 26 KB | 64 KB | 6 KB | 6 KB | 10.6 MB |
+| WAVETABLE | 26 KB | 74 KB | 6 KB | 6 KB | 10.6 MB |
 | DSP SAMPLE | 39 KB | 64 KB | 77 KB | 77 KB | 8 KB |
 | SAMPLER | 30 KB | 64 KB | 77 KB | 77 KB | 8 KB |
 | LIVE IN | 7 KB | 64 KB | 2 KB | 2 KB | - |
-| GRANULAR | 21 KB | 64 KB | 19 KB | 1.0 MB | 1.1 MB |
+| GRANULAR | 21 KB | 74 KB | 19 KB | 1.0 MB | 1.1 MB |
 | CHOP | 22 KB | 64 KB | 54 KB | 54 KB | 64 KB |
-| MULTISAMPLE | 21 KB | 64 KB | 466 KB | 2.8 MB | 64 KB |
+| MULTISAMPLE | 21 KB | 74 KB | 466 KB | 2.8 MB | 64 KB |
 
 Images are padded to 64 KB. 6-OP FM's wanted memory holds its six chord notes; with the least it plays the mono note
 only. WAVETABLE's shared part is the six built-in tables, built once per loaded copy. The sample services' shared part is
@@ -655,8 +663,9 @@ voices their slots.
 - **The Rytm's own knobs have the names from it too** (`row_names.h`, `'P' 'E'`): a bank at a time, or a whole list of presets, in capitals for the
   lists of files and cut to the 9 characters a knob shows.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
-  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
-- **Not wired into the client yet**: the INVITE below, and the six knobs. The client asks for this service (request 14).
+  with the voice's handle. The mod says which PAT a hand chose (`'J' 'H'`, to the voice) and sets the six knobs (`../box/juno.c`). A list changed by an edit,
+  not read with its project (`'J' 'U' 1`), does it for the row that plays too.
+- **Not wired into the client yet**: the INVITE below. The client asks for this service (request 14).
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
@@ -667,7 +676,7 @@ browser.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
-made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+made again, a track that goes; `../tests/pool/test_juno_knobs.py`: JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
 `../tests/pool/test_resample.py`: RESAMPLE;
 `../tests/pool/test_another_machine.py`: another machine picked on the track, and the project changed meanwhile;
@@ -689,6 +698,22 @@ the Analog Four"), from the web page's Settings, Audio, and the touchscreen's SE
 - **The Analog Four's are kept for the box** (record 0x31), in every project. 0.5.3 reads them from `cmdline.txt` at its start; here a change
   is heard at once.
 - **The page's status** has `gadget` and `mac` as 0.5.3's, `mac` null and no `gadget` while there is no device, and `a4`: `on`, `ch`, `att`.
+
+**IN L/R** (`fxin.h`): what AUDIO IN's two channels carry to the Pi, from the web page's Settings, Audio, and its console, with
+0.5.3's words.
+
+| Words | |
+|---|---|
+| `fxin=1`, `fxin=0` | the Rytm's delay and reverb return, or its inputs. The inputs at first |
+| `fxin=?` | ask the Rytm |
+| `fxin` | the choice, and what the Rytm said last |
+
+- **Kept for the box** (record 0x32), in every project, and said to the mod again after each start of either side. 0.5.3's own file
+  (`/.rytm/fxin.txt`) is not read.
+- **Everything that takes AUDIO IN gets it**, as in 0.5.3: the recorder (its files are then `11_FX_L` and `12_FX_R`), SCOPE, the
+  sampler, GRANULAR, LIVE IN and the computer's IN 11 and 12. Sent back into the same effects it feeds back; the page warns.
+- **The page's status** has `fxin` as 0.5.3's: `want`, `state` (`on`, `off`, `unknown`) and `rytm` (1, 0, -1). No `unsupported`: the
+  mod that starts this service knows the message.
 
 ## Blocks a service is not called for
 

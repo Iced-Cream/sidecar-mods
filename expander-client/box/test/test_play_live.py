@@ -716,7 +716,8 @@ def test_a_sequenced_voice_track_is_heard(w):
 
 def test_a_unison_stack_set_on_poly_config_is_heard(w):
     """POLY CONFIG on the Rytm, the real Play and PLAITS: the mod asks for the stack's instances, and the note is as far
-    below itself as above"""
+    below itself as above. The instances turn each other down (../../services/common/svc.h Together), which they only can
+    where the runtime has them in one voice group and one copy"""
     scale(w)
     w.lib.fc_select(SD)
     w.lib.fc_machine(SD, SLOTS[PLAITS])
@@ -738,8 +739,8 @@ def test_a_unison_stack_set_on_poly_config_is_heard(w):
         x = w.pi.heard(0, at)[5]
         on = next(k for k, v in enumerate(x) if abs(v) > 1 << 20)
         return [tone(x[on + 2400:on + 2400 + 19200], 60 + c) for c in (-0.5, 0, 0.5)]
-    low, mid, high = cents()
-    assert mid > 3 * max(low, high), (low, mid, high)
+    low, alone, high = cents()
+    assert alone > 3 * max(low, high), (low, alone, high)
     w.tap("NO")
     w.sim.run(500)
     assert w.lib.sc_track_menu() == b"closed"
@@ -751,6 +752,7 @@ def test_a_unison_stack_set_on_poly_config_is_heard(w):
     assert w.lib.sc_track_voices(SD) == 2, why(w)
     low, mid, high = cents()
     assert min(low, high) > 3 * mid, (low, mid, high)
+    assert all(0.63 < x / alone < 0.79 for x in (low, high)), (low, high, alone)   # 1 / sqrt(2)
 
 
 FM, LIVE_REC = 40, 2

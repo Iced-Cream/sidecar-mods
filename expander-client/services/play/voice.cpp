@@ -7,9 +7,10 @@
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
 // services are one voice an instance too. Only CHOP plays its notes on one instance: its slices choke each other there.
-// UNISON plays a note on that many instances of PLAITS, DAISYSP or JUNO, each told its detune, side and share of the
-// level before the trig (../common/svc.h Stack). Lane l's are first + l x unison onwards. A track on the MIDI machine has no
-// instances: its notes are midi.cpp's.
+// UNISON plays a note on that many instances of PLAITS, DAISYSP or JUNO, each told its detune and side before the trig
+// (../common/svc.h Stack), and that it is one of several, so that the track's notes are turned down and limited together
+// (Together there). The machines with a pool are told how loud upstream has such a note (Gain there). Lane l's are first +
+// l x unison onwards. A track on the MIDI machine has no instances: its notes are midi.cpp's.
 #include <math.h>
 #include <string.h>
 
@@ -63,16 +64,26 @@ void lock_now(int r, int k) {
   int value = k == kChd && t.chd_off ? 0 : t.locked >> k & 1 ? t.val[k] : EXB_UNLOCK;
   for (int i = 0; i < t.count; ++i) exb_lock(t.first + i, k, value, delay());
 }
-constexpr uint16_t kPlain[svc::kStackParams] = {8192, 8192, 16383};
-bool stacks(int r) {                     // the machines whose services take it: elsewhere these numbers are other knobs
-  const int m = ui::remote_track_machine(r);
-  return m == kPlaits || m == kJuno || m == kDaisy;
+// What an instance is told of its next note: a Stack's three on PLAITS, DAISYSP and JUNO, a NOTE GAIN on the machines with a
+// pool. Plain: as the Rytm's own trigs play.
+struct Told {
+  int first, n;                          // the parameters' numbers, which are other knobs on other machines
+  uint16_t plain[svc::kStackParams];
+};
+Told told(int r) {
+  switch (ui::remote_track_machine(r)) {
+    case kPlaits: case kJuno: case kDaisy: return {svc::kStackParam, svc::kStackParams, {8192, 8192, 0}};
+    case kFm: case kMultiMachine: return {17, 1, {16383}};
+    case kWaveMachine: case kGranMachine: return {18, 1, {16383}};
+    default: return {0, 0, {}};
+  }
 }
-void stack(int r, int i, const uint16_t* want) {   // instance i's place in a stack, for its next trig
+void tell_note(int r, int i, const uint16_t* want) {   // for instance i's next trig
   Tk& t = tk[r];
-  if (!stacks(r)) return;
-  for (int k = 0; i < t.count && k < svc::kStackParams; ++k)
-    if (t.stack[i][k] != want[k] && !exb_send(t.first + i, EXB_EV_PARAM, svc::kStackParam + k, want[k], nullptr, 0, delay()))
+  const Told p = told(r);
+  if (!want) want = p.plain;
+  for (int k = 0; i < t.count && k < p.n; ++k)
+    if (t.stack[i][k] != want[k] && !exb_send(t.first + i, EXB_EV_PARAM, p.first + k, want[k], nullptr, 0, delay()))
       t.stack[i][k] = want[k];
 }
 void note_to(const Tk& t, int lane, int type, int note, int vel) {   // to every instance of the lane's stack
@@ -250,7 +261,7 @@ void trig(int r, int note, int vel) {
   track(t.vb & 7, r);
   chord_words_off(r, false);
   if (t.lanes > 1 || t.unison > 1) release_track(r);
-  stack(r, 0, kPlain);
+  tell_note(r, 0, nullptr);
   t.lanes = t.unison = 1, t.mono = note, t.last_ms = now_ms();
   send(t.first, EXB_EV_TRIG, note, vel);
 }
@@ -260,11 +271,12 @@ void trig_off(int r) {
 }
 void own_trigs(int r) {
   Tk& t = tk[r];
-  if (!t.chd_off && (t.count <= 0 || !stacks(r) || !memcmp(t.stack[0], kPlain, sizeof kPlain))) return;
+  const Told p = told(r);
+  if (!t.chd_off && (t.count <= 0 || !memcmp(t.stack[0], p.plain, p.n * sizeof *p.plain))) return;
   const int64_t was = frame;
   frame = tk[r].chd_at;                  // not before that note, which may still be ahead
   chord_words_off(r, false);
-  stack(r, 0, kPlain);                   // (what sounds keeps its own)
+  tell_note(r, 0, nullptr);              // (what sounds keeps its own)
   frame = was;
 }
 bool busy(int vi, uint32_t ms) {
@@ -326,16 +338,18 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
   uint32_t ms = now_ms();
   t.last_ms = ms ? ms : 1;
   if (vel < 1) vel = 1;
-  auto start = [&](int lane) {
+  auto start = [&](int l) {
     for (int k = 0; k < unison; ++k) {
       float cents, pan;
       unison_offset(cfg, unison, k, &cents, &pan);
-      const int at[3] = {8192 + (int)roundf(cents * 81.92f), 8192 + (int)roundf(pan * 8192.0f), (int)roundf(16383.0f / sqrtf((float)unison))};
+      // a pool's: poly.cpp seq_on has 0.5 on 6-OP FM, live_start and the note machines' live_on 0.6
+      const int at[3] = {d->own_pool ? (m == kFm && lane ? 8192 : 9830) : 8192 + (int)roundf(cents * 81.92f),
+                         8192 + (int)roundf(pan * 8192.0f), unison * lanes > 1 ? 16383 : 0};
       uint16_t v[3];
       for (int j = 0; j < 3; ++j) v[j] = (uint16_t)(at[j] > 16383 ? 16383 : at[j]);
-      stack(r, lane * unison + k, v);
+      tell_note(r, l * unison + k, v);
     }
-    note_to(t, lane, EXB_EV_TRIG, play, vel);
+    note_to(t, l, EXB_EV_TRIG, play, vel);
   };
   if (lanes == 1) {                      // mono: a new note retriggers it (the old one choked)
     if (t.mono >= 0 && t.mono != note) ++t.a.steals;

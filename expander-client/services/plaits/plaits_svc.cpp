@@ -149,5 +149,5 @@ EXB_PARAMS = {P("ENG", 45), P("HRM", 64), P("TIM", 64), P("MOR", 64), P("DEC", 6
               P("GLD", 0), P("VOL", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
               {.name = "DETUNE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
               {.name = "SIDE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
-              {.name = "SHARE", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
+              {.name = "POOL", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

@@ -634,6 +634,7 @@ void sc_set_machine(int t, int m) {                     /* stock's setter with i
   sc_first_default(t, m);
   mi_machine(0, 0, m, t);
   usr_machine(0, 0, m, t);
+  jn_machine(0, 0, m, t);
 }
 void *sc_track_sound(int t) { return (uint8_t *)core_current_kit_item() + 42 + 152 * t; }
 const char *sc_midi_text(int smpl, int k, int value) {

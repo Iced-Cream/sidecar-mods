@@ -7,7 +7,7 @@ import hashlib
 import pytest
 import test_blobs_run as t
 
-from lib_world import Lib, needs_c, u14
+from lib_world import NONE, Lib, needs_c, u14
 from test_library import LOAD, OWN, SAVE, card, fs, said, waited
 
 pytestmark = needs_c
@@ -154,6 +154,8 @@ def test_a_record_it_cannot_take_locks_its_list_and_stays_as_it_is(x, tmp_path, 
 # ---- the voices
 def test_a_voice_is_saved_as_it_plays(x):
     play(x, 20)
+    x.w.box.send("MSG", inst=x.voice, stamp=NONE, data=b"JH" + bytes([20]))   # picked by hand: the preset's own six play
+    x.w.run(100)
     put(x, "juno", "JUNO", 1, 0)
     assert x.pool("juno=save:0:MINE") == "juno slot 20 = voice 0's patch"   # the preset as it is: there already
     assert x.pool("juno=del:3") == "juno slot 3 emptied"

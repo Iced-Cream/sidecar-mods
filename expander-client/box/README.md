@@ -34,6 +34,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The picture over SRC (WP6.1) | `src_view.c` | Upstream's picture over the Rytm's own SRC page, for the machines that have one: see "The picture over the SRC page" |
+| JUNO's knobs | `juno.c` | A preset picked on PAT sets CUT to REL to its own values: see "JUNO's knobs follow its preset" |
 | The shortcuts' map (WP6.1) | `up_map.c` | UP held alone shows the map of Sidecar's shortcuts, and TRK's LED says who has the keys: see "The map of the shortcuts" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
@@ -96,20 +97,20 @@ track). An OFF slot keeps its instance for one second, for the fade. The contrac
 STUTTER plays in one slot at a time, FX 1 first; the other reads `!STUTTER`, as in 0.5.3.
 
 **The FX return on AUDIO IN.** On, AUDIO IN's two channels of the stream to the Pi carry the Rytm's delay and reverb
-return. The Rytm's own input, sampler and outputs do not change. A service of this mod switches it with a MSG:
+return. The Rytm's own input, sampler and outputs do not change. Library switches it with a MSG:
 
 | Bytes | Way | Meaning |
 | --- | --- | --- |
 | `26 00`, `26 01`, `26 02` | to the Rytm | off, on, ask |
 | `27 00`, `27 01` | the answer to each | off, on |
 
-It is off at boot and whenever the session closes, so a service asks again after each start.
+It is off at boot and whenever the session closes. Library has the user's choice (`../services/README.md`, "IN L/R") and asks again
+whenever the mod's `'R' 'V'` ("The recorder") says otherwise, which a new session always sends.
 
 **Not there yet**
 - Pages 2 and 3 (WP8), and with them a user effect's knobs past its fourth.
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
-- Any service that asks for the FX return.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
 
 ## Play (`play.c`)
@@ -208,6 +209,20 @@ picture of the machine, which Library draws (`services/library/src_page.h`). DAI
 - **Needs** expander-core's `xb_picture`.
 - **Differs from 0.5.3**: knob A of WAVETABLE, GRANULAR and MULTISAMPLE steps through the rows at once, with the rows around it shown. 0.5.3 opens its BANK LIST there, with
   a cursor, YES and NO. And GRANULAR's source isn't heard by itself when P1 comes to rest.
+
+## JUNO's knobs follow its preset (`juno.c`)
+
+As PAT picks another patch, CUT RES ENV ATK DEC REL are set to that patch's own six values, as turns of the knobs: the page shows them, the kit keeps
+them, and turning one afterwards moves that one alone.
+
+- **Only for a patch a hand chose**: PAT turned or set by a CC, a row picked on the touchscreen, JUNO chosen in the machine list (once that is closed), or the
+  patch in PAT's row of the project's list replaced. Another kit, pattern, project or sound keeps the knobs it was saved with, and a lock moves none.
+- **The way**: the mod sees the choice and tells the voice (`'J' 'H'`), which has the project's list and plays the six at once; the voice has Library pass them
+  back (`'J' 'K'`), and the mod sets the knobs if PAT still is that one and none of the six was turned meanwhile. Said again every 200 ms until then.
+- **Where it runs**: the UI task's tick (50 ms), nothing in the audio interrupt. A track on another machine costs a look at its sound; one on JUNO 16
+  characters and seven words read and compared.
+- **Differs from 0.5.3**, which also set the six at the first report with another kit's PAT, over the knobs that kit was saved with. Upstream's own rule
+  since 0.6.2 is the one here.
 
 ## The map of the shortcuts (`up_map.c`)
 
