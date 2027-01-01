@@ -663,6 +663,22 @@ the Analog Four"), from the web page's Settings, Audio, and the touchscreen's SE
   is heard at once.
 - **The page's status** has `gadget` and `mac` as 0.5.3's, `mac` null and no `gadget` while there is no device, and `a4`: `on`, `ch`, `att`.
 
+**IN L/R** (`fxin.h`): what AUDIO IN's two channels carry to the Pi, from the web page's Settings, Audio, and its console, with
+0.5.3's words.
+
+| Words | |
+|---|---|
+| `fxin=1`, `fxin=0` | the Rytm's delay and reverb return, or its inputs. The inputs at first |
+| `fxin=?` | ask the Rytm |
+| `fxin` | the choice, and what the Rytm said last |
+
+- **Kept for the box** (record 0x32), in every project, and said to the mod again after each start of either side. 0.5.3's own file
+  (`/.rytm/fxin.txt`) is not read.
+- **Everything that takes AUDIO IN gets it**, as in 0.5.3: the recorder (its files are then `11_FX_L` and `12_FX_R`), SCOPE, the
+  sampler, GRANULAR, LIVE IN and the computer's IN 11 and 12. Sent back into the same effects it feeds back; the page warns.
+- **The page's status** has `fxin` as 0.5.3's: `want`, `state` (`on`, `off`, `unknown`) and `rytm` (1, 0, -1). No `unsupported`: the
+  mod that starts this service knows the message.
+
 ## Blocks a service is not called for
 
 A silent instance is skipped and a voice group's resting member is not called, while the stream's frames go on.

@@ -110,3 +110,17 @@ def test_both_go_through_master(x):
     pc.lib().rt_test_loop_plays(4, 5000.0, LEVEL)                 # straight into BD
     x.sim.run(500)
     assert abs(peak(4) - LEVEL) < 0.01
+
+
+def test_audio_in_has_the_fx_return_as_library_says(x):
+    """sendfx.c's switch and Library's choice (services/library/fxin.h)"""
+    assert x.lib.sc_ob_resting() == 1
+    says(x, "fxin=1")
+    assert x.lib.sc_ob_resting() == 0
+    says(x, "fxin=0")
+    assert x.lib.sc_ob_resting() == 1
+    says(x, "fxin=1")
+    x.lib.fc_port(0)
+    assert x.sim.until(lambda: x.lib.sc_ob_resting() == 1, 10_000)    # the session's end switches it off
+    x.lib.fc_port(1)
+    assert x.sim.until(lambda: x.lib.sc_ob_resting() == 0, 90_000)    # and Library says it again
