@@ -126,18 +126,15 @@ int Instruments::voice(uint16_t who) {
     if (v[k].on && v[k].inst == who) return k;
     if (!v[k].on && fr < 0) fr = k;
   }
-  for (int t = 0; fr >= 0 && t < req::kTracks; ++t)
-    for (int p = 0; p < voices::kParts; ++p) {
-      if (!voices::Voices::in_part(t, p, who)) continue;
-      v[fr] = Voice{who, (uint8_t)t, (uint8_t)p, true, 0, -1, 0};
-      for (Set& x : set) x.given &= ~(1ull << fr), x.recall &= ~(1ull << fr);
-      return fr;
-    }
-  return -1;
+  const int t = fr < 0 ? -1 : voices::Voices::track_of(who);
+  if (t < 0) return -1;
+  v[fr] = Voice{who, (uint8_t)t, true, 0, -1, 0};
+  for (Set& x : set) x.given &= ~(1ull << fr), x.recall &= ~(1ull << fr);
+  return fr;
 }
 void Instruments::voices_check() {
   for (int k = 0; k < kVoices; ++k) {
-    if (!v[k].on || voices::Voices::in_part(v[k].req, v[k].part, v[k].inst)) continue;
+    if (!v[k].on || voices::Voices::on_track(v[k].req, v[k].inst)) continue;
     v[k].on = false, v[k].code = 0, v[k].sending = -1;
     for (Set& x : set) x.given &= ~(1ull << k), x.recall &= ~(1ull << k);
   }

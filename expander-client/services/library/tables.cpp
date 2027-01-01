@@ -34,18 +34,15 @@ int Tables::voice(uint16_t who) {
     if (v[k].on && v[k].inst == who) return k;
     if (!v[k].on && fr < 0) fr = k;
   }
-  for (int t = 0; fr >= 0 && t < req::kTracks; ++t)
-    for (int p = 0; p < voices::kParts; ++p)
-      if (voices::Voices::in_part(t, p, who)) {
-        v[fr] = Voice{};
-        v[fr].inst = who, v[fr].req = (uint8_t)t, v[fr].part = (uint8_t)p, v[fr].on = true;
-        return fr;
-      }
-  return -1;
+  const int t = fr < 0 ? -1 : voices::Voices::track_of(who);
+  if (t < 0) return -1;
+  v[fr] = Voice{};
+  v[fr].inst = who, v[fr].req = (uint8_t)t, v[fr].on = true;
+  return fr;
 }
 void Tables::voices_check() {
   for (Voice& x : v)
-    if (x.on && !voices::Voices::in_part(x.req, x.part, x.inst)) x = Voice{};
+    if (x.on && !voices::Voices::on_track(x.req, x.inst)) x = Voice{};
 }
 int Tables::users(int code) const {
   int n = 0;
