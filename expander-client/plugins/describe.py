@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SERVICES = HERE.parent / "services"
 RELATIVE = {183: 1027, 62: 8}                        # R_AARCH64_RELATIVE, R_X86_64_RELATIVE
 RMP_MAGIC, RMP3_MAGIC = 0x504D5252, 0x33504D52
 MACHINE, EFFECT = 1, 2
@@ -132,6 +133,22 @@ def version(m):
     return a << 10 | b << 5 | c
 
 
+def built_in():
+    """The names of Sidecar's own services (../services). The runtime has one service a name for a box, and refuses another
+    with CLASH"""
+    names = set()
+    for f in [SERVICES / "Makefile", *SERVICES.glob("*/*.cpp"), *SERVICES.glob("*/*.c")]:
+        names.update(re.findall(r"""EXB_DESC = \{\.name = "([^"]+)"|-DSVC_NAME='"([^"]+)"'""", f.read_text(encoding="utf-8")))
+    return {a or b for a, b in names}
+
+
+def label(m):
+    """The service's name: the plugin's, or if one of Sidecar's own services has that, the plugin's with USER after it. What
+    people see is the manifest's name either way"""
+    name = fit(m["name"], 15, "name")
+    return f"{name[:11]} USER" if name in built_in() else name
+
+
 def type_labels(m, knobs, d):
     """Labels that follow a list knob (upstream's docs/plugins.md, "type_labels"; tools/rmp_pack.py checks them in full):
     which knob, which other knob picks its list (0: none), how many names each list has, the knobs that change their
@@ -157,7 +174,7 @@ def header(t, m, stress):
     knobs = {k["p"]: k for k in m.get("knobs", [])}
     out = ["// written by describe.py: what the shim is compiled for", "#pragma once"]
     d = lambda k, v: out.append(f"#define RXB_{k} {v}")
-    d("NAME", cstr(fit(m["name"], 15, "name")))
+    d("NAME", cstr(label(m)))
     d("VERSION", version(m))
     d("ID", cstr(m["id"]))
     d("INFO", "{" + ", ".join(cstr(str(s)[:32]) for s in (

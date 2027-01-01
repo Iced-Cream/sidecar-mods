@@ -127,14 +127,27 @@ static int usr_same(int k, const struct xl_item *it) {
   for (i = 0; same && i < it->label.len; i++) same = it->label.s[i] == usr[k].label.s[i];
   return same;
 }
+/* Slot k lets go of its name: another slot's plugin that was refused for it may have its turn */
+static void usr_freed(int k) {
+  int i;
+  for (i = 0; i < USR_SLOTS; i++) if (i != k && usr[i].clash == 2) { usr[i].clash = 0; usr[i].told = USR_UNTOLD; }
+}
 /* Slot k's item as Library has it. Not while an offer of it is out, whose answer would be taken for the new one's */
 static void usr_apply(int k) {
   struct xl_item *it = usr_item(k);
   int i;
   if (it->state == XL_IT_OFFERED) return;
   usr[k].due = 0;
-  if (usr[k].state != USR_PLAYS) { it->state = XL_IT_FAILED; return; }   /* never offered while it is that */
-  if (usr_same(k, it) && !usr_dead(it)) return;
+  if (usr[k].state != USR_PLAYS) {                      /* never offered while it is that */
+    if (it->state != XL_IT_FAILED) usr_freed(k);
+    it->state = XL_IT_FAILED;
+    usr[k].clash = 0;
+    return;
+  }
+  if (usr_same(k, it) && (!usr_dead(it) || (it->state == XL_IT_REFUSED && it->code == XW_CODE_CLASH && usr[k].clash))) return;
+                                                        /* (a taken name: Library says every slot again at each replay,
+                                                           and another try would ask for the next one, without end) */
+  if (!usr_same(k, it)) usr_freed(k);
   for (i = 0; i < 32; i++) it->hash[i] = usr[k].hash[i];
   it->size = 0;                                         /* hash-only: the runtime takes it from the card's library */
   it->version = usr[k].version;
@@ -146,7 +159,8 @@ static void usr_apply(int k) {
   xl_offer(&xb_link, (uint16_t)(sc_decl.first + SC_ITEMS_U1 + k));
 }
 /* The runtime keeps a name for the contents it first came with, until a replay no longer names those. So a plugin's new
-   version is refused CLASH: ask for a replay, which leaves what plays alone, and offer it again after it. Once. */
+   version is refused CLASH: ask for a replay, which leaves what plays alone, and offer it again after it. Once: the
+   name is then another slot's, and this one's turn comes when that slot changes (usr_freed). */
 static void usr_clash(int k) {
   uint32_t now = xb_link.stats.replays;
   int i, asked = 0;

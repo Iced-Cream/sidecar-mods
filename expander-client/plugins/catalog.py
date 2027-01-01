@@ -35,8 +35,8 @@ def entry(name, more, source):
     describe.licence(m)
     data = (BUILD / "aarch64" / f"{name}.exb").read_bytes()
     label, version = data[12:28].rstrip(b"\0").decode(), int.from_bytes(data[10:12], "little")
-    if (label, version) != (m["name"], describe.version(m)):
-        raise SystemExit(f"{name}.exb is {label!r} {version:#x}, its manifest says {m['name']!r} {m['version']}: build it again")
+    if (label, version) != (describe.label(m), describe.version(m)):
+        raise SystemExit(f"{name}.exb is {label!r} {version:#x}, its manifest asks for {describe.label(m)!r} {m['version']}: build it again")
     t = describe.tables(describe.Image((BUILD / "obj" / "aarch64" / name / "plugin.elf").read_bytes()))
     sha = hashlib.sha256(data).hexdigest()
     return data, {
