@@ -43,6 +43,7 @@ int exb_file_list(const char*, uint32_t, struct exb_file*, int) { return result 
 int exb_job_cancel(int) { return 0; }
 int exb_project(struct exb_project*) { return -1; }
 void exb_log(const char* t) { said += t, said += '\n'; }
+extern "C" uint64_t exb_now(void) { return 0; }
 int exb_rec_get(int, int, void*, int) { return -1; }
 int exb_rec_put(int, int, const void*, int) { return -1; }
 }
@@ -96,8 +97,11 @@ static bool line(void* x, const up::text::Line& l) {
   return true;
 }
 static uint16_t want_used[3][1024];
+static bool want_ram[3][1024], want_all[3];
 static bool used(void*, const up::text::Used& u) {
-  if (!u.ram) want_used[u.list][u.code] = (uint16_t)(!u.count ? 1 : u.count > 0xFFFF ? 0xFFFF : u.count);
+  if (u.ram == 2) want_all[u.list] = true;
+  else if (u.ram) want_ram[u.list][u.code] = true;
+  else want_used[u.list][u.code] = (uint16_t)(!u.count ? 1 : u.count > 0xFFFF ? 0xFFFF : u.count);
   return true;
 }
 static const char* const kFormats[] = {"samplepool", "wtpool", "instpool", "poolused"};
@@ -176,10 +180,11 @@ int main(int, char** v) {
       if (!kept.count(k.first) || (kept.size() == keep.size() && kept[k.first] != k.second)) return differs(("kept " + k.first).c_str(), 0, 0);
     sets += (uint32_t)keep.size();
     uint32_t body = 0;
-    memset(want_used, 0, sizeof want_used);
+    memset(want_used, 0, sizeof want_used), memset(want_ram, 0, sizeof want_ram), memset(want_all, 0, sizeof want_all);
     if (own && !head(3, &body) && up::text::parse_used(text[3].data() + body, (uint32_t)text[3].size() - body, used, nullptr, nullptr, 0))
       for (int i = 0; i < 3; ++i)
         for (int c = 0; c < 1024; ++c)
-          if (own >> i & 1 && port.used[i][c] != want_used[i][c]) return differs("used", i, c);
+          if (own >> i & 1 && (port.e[i][c].ram != want_ram[i][c] || port.l[i].ram_all != want_all[i])) return differs("ram", i, c);
+          else if (own >> i & 1 && port.used[i][c] != want_used[i][c]) return differs("used", i, c);
   }
 }

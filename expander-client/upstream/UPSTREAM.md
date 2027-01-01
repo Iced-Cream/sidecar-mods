@@ -55,7 +55,7 @@ sidecar-firmware checkout and shows the difference against what is committed.
   frames only, so the Rytm's block of 14 does not go through the engine's frame-by-frame tail. Same samples
   (`../tests/refs/nam_part.c`).
 - `patches/web-next-expander.patch` (`web-next/`): the page's connection, pairing, Settings cards, User machines and Library's Bundles are the port's
-  (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, the auto-sampler's card shows once a service has one, Home leaves out figures the runtime does not have, Voice shows the machine as text,
+  (`../web/src`), a page or section shows once something serves it, the Recorder says why it is off, the auto-sampler's card shows once a service has one, Home leaves out figures the runtime does not have and takes the CPU's from the status, Settings has USB-C, Voice shows the machine as text,
   and the build takes its commit from `../web/Makefile`, so the same sources give the same bytes.
 
 The port's own code that replaces upstream code (`core/song/song.cpp`, as `services/play/song.cpp`, the per-machine

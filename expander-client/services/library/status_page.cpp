@@ -221,6 +221,21 @@ static void live_name(int out, bool runs, char* b, int cap) {
     return void(sniprintf(b, cap, "LIVE %dDB", l.db10 <= -990 ? -99 : (l.db10 - 5) / 10));
   }
 }
+
+void figures(txt::Out* o) {
+  const struct exb_board b = board();
+  const int cores = b.cores < 8 ? b.cores : 8;
+  o->raw("{\"engine\":{\"cores\":[");
+  for (int c = 0; c < cores; ++c) {
+    if (c) o->ch(',');
+    if (b.load[c] < 0) o->raw("null");
+    else o->num((uint32_t)b.load[c] / 10).ch('.').num((uint32_t)b.load[c] % 10);
+  }
+  o->raw("],\"blockMax\":").num(b.block_max_us).raw(",\"passMax\":").num(b.pass_us).raw(",\"budget\":").num(b.block_us);
+  o->raw("},\"underruns\":").num(b.underruns);
+  if (b.card_mb) o->raw(",\"sd\":{\"freeMB\":").num(b.card_free_mb).raw(",\"totalMB\":").num(b.card_mb).ch('}');
+  o->ch('}');
+}
 void json(txt::Out* o) {
   const auto name = [](uint8_t flag) { return flag == kNoMachine ? "RYTM" : user_slot_of(code_of(flag)) >= 0 ? "USER" : machine(flag); };
   o->raw("{\"machines\":[");

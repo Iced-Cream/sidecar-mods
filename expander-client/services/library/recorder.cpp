@@ -4,6 +4,7 @@
 
 #include "../../upstream/core/rec/rec_wav.h"
 #include "../common/requests.h"
+#include "status_page.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);
 
@@ -565,7 +566,8 @@ void Recorder::write_status() {
   o.raw(",\"prefix\":").json(prefix).raw(",\"take\":").json(take).raw(",\"ch\":[").raw(ids).raw("],\"frames\":").num(frames);
   o.raw(",\"bytes\":").num64((uint64_t)frames * frame >> 10).raw(",\"drops\":").num(drops).raw(",\"silence\":").num(silence);
   o.raw(",\"outShort\":0,\"needKBps\":").num(need).raw(",\"ringMs\":1000,\"error\":").json(error);
-  o.raw(",\"vol\":\"SD\",\"volOk\":1,\"freeKnown\":0,\"speedKBps\":").num((uint32_t)kSpeed).raw(",\"speedMeasured\":0,\"loadPct\":").num(need * 100 / (uint32_t)kSpeed);
+  const struct exb_board card = status_page::board();
+  o.raw(",\"vol\":\"SD\",\"volOk\":1,\"freeKnown\":").num(card.card_mb != 0).raw(",\"totalMB\":").num(card.card_mb).raw(",\"freeMB\":").num(card.card_free_mb).raw(",\"speedKBps\":").num((uint32_t)kSpeed).raw(",\"speedMeasured\":0,\"loadPct\":").num(need * 100 / (uint32_t)kSpeed);
   o.raw(",\"warnPct\":").num((uint32_t)kWarn).raw(",\"peak\":[");
   for (int i = 0; i < recmsg::kSources; ++i) {
     if (i) o.ch(',');

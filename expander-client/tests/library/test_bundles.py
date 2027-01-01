@@ -416,6 +416,18 @@ def test_loading_the_project_again_takes_an_import_back(x):
     assert files(x) == {9: "/shared/Samples/kick.wav"}
 
 
+def test_what_is_always_in_ram_comes_along(full, tmp_path):
+    full.pool("pool=inst:ram:B003:on"), full.pool("pool=wt:ram:all:on")
+    f, _ = export(full)
+    used = read(f)[1]["project/pool-used.txt"].decode().splitlines()
+    assert [u for u in used if u.startswith("ram ")] == ["ram wt *", "ram inst B003"]
+    y = other(tmp_path, f)
+    y.pool("pool=smp:ram:all:on")                                                      # of the project that the bundle replaces
+    bring_in(y, "here.sidecar.zip")
+    marks = lambda lst, b: {r[10] for r in y.bank(lst, b)["rows"]}
+    assert (marks("smp", "A"), marks("wt", "C"), marks("inst", "B")) == ({0}, {1}, {1})
+
+
 def test_presets_come_along(full, tmp_path):
     juno = bytes(range(18)).hex() + "\tMINE\n\n" + bytes(18).hex() + "\tQUIET\n"
     fm = "00" * 16 + "\t7\tVOICE\t" + bytes(k % 100 for k in range(128)).hex() + "\n"

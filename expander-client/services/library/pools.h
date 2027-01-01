@@ -44,6 +44,7 @@ struct Entry {
   uint64_t size;          // the file's, 0 not known
   uint8_t sha[32];
   bool has_sha;
+  bool ram;               // always in RAM: MULTISAMPLE holds the row's instrument whole
   char name[kName];
   char path[kPath];
 };
@@ -56,6 +57,7 @@ struct Pools {
   uint16_t used[kLists][kCodes];          // times seen playing in this project
   struct {
     bool locked, own, undo;               // own: the project has a list of its own (else the template)
+    bool ram_all;                         // every row always in RAM
     uint32_t dirty;                       // the halves to write, bit kHalves: that there is a list
     uint32_t soft;                        // those with only a hash or a place that is new: written once the box stops
     uint8_t fails;
@@ -69,6 +71,8 @@ struct Pools {
   bool wait;                              // ... once the records are in (EXB_EV_PROJECT)
   bool used_dirty;
   uint64_t used_at;                       // when it changed
+  bool ram_dirty;                         // what is always in RAM is to be written
+  int tell_list, tell_at, tell_end;       // "list": the next row for the log, and where it ends
   uint64_t retry_at;                      // a write the runtime refused: not before
   uint32_t changed;                       // the lists changed since the last take_changed()
   // Told of a row whose entry is another now, or none. Set once.
@@ -95,6 +99,8 @@ struct Pools {
   int find(int list, const char* path) const;
   bool in_use(int list, int c) const { return used[list][c] || users(ctx, list, c) > 0; }
   void seen(int list, int c, uint64_t now);
+  bool always_ram(int list, int c) const { return l[list].ram_all || e[list][c].ram; }
+  void set_ram(int list, int c, bool on); // c -1: the whole list
   void info(int list, int c, uint32_t frames, uint32_t rate, int ch);   // what BOX POOL read in the file
 
   // An instrument's .sfz was read (Instruments::read): into its row as upstream does then, with a line in the log
@@ -141,6 +147,9 @@ struct Pools {
   bool load_one();
   bool save_one(uint64_t now);
   void save_used(uint64_t now);
+  void load_ram();
+  void save_ram(uint64_t now);
+  void tell_rows();
   void keep_undo(int list, int c);
   static const char* find_after(const char* a, int* list);
   uint8_t buf[kRecord + 1];

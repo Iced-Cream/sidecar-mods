@@ -49,6 +49,24 @@ index b23ecbe..ea1a955 100644
        </div>
      </div>
    </header>
+diff --git a/web-next/src/lib/health.ts b/web-next/src/lib/health.ts
+index 19e4eb6..8ac800a 100644
+--- a/web-next/src/lib/health.ts
++++ b/web-next/src/lib/health.ts
+@@ -35,6 +35,13 @@ export function readEngine(status: Status | null, last: StatsLines): Engine {
+   const c = e?.match(/cpu c1 ([\d.]+) c2 ([\d.]+) c3 ([\d.]+)/);
+   const render = c ? [+c[1], +c[2], +c[3]] : [null, null, null];
+   const asleep0 = num(/asleep (\d+) \d+ \d+ \d+ %/, last.idle);
++  // the Expander's Library service says the same as a member of the status, once a second
++  const own = st.engine as { cores: (number | null)[]; blockMax: number; passMax: number; budget: number } | undefined;
++  if (own) {
++    const seen = own.cores.slice(1, 4).filter((x): x is number => x !== null);
++    return { cores: own.cores.slice(0, 4), busiest: seen.length ? Math.max(...seen) : null, blockMax: seen.length ? own.blockMax : null,
++      passMax: seen.length ? own.passMax : null, budget: own.budget || null, mhz: typeof st.cpu?.mhz === "number" ? st.cpu.mhz : null, fifo: null };
++  }
+   const f = e?.match(/fifo min (\d+) max (\d+) target (\d+)/);
+   return {
+     cores: [asleep0 === null ? null : Math.max(0, 100 - asleep0), ...render],
 diff --git a/web-next/src/lib/useSidecar.ts b/web-next/src/lib/useSidecar.ts
 index 55c59f0..509ff7f 100644
 --- a/web-next/src/lib/useSidecar.ts
@@ -96,7 +114,7 @@ index 0913c00..a1bc60b 100644
  import "./styles/base.css";
  import App from "./App.vue";
 diff --git a/web-next/src/pages/Home.vue b/web-next/src/pages/Home.vue
-index 1ba0b97..980c599 100644
+index 1ba0b97..a21711c 100644
 --- a/web-next/src/pages/Home.vue
 +++ b/web-next/src/pages/Home.vue
 @@ -15,13 +15,15 @@ import { LogBuffer, type LogPush } from "../lib/logbuf";
@@ -117,6 +135,18 @@ index 1ba0b97..980c599 100644
  const st = computed(() => status.value as Record<string, any> | null);
  
  // the log: its pushes into lines; the stats lines feed the tiles
+@@ -66,9 +68,9 @@ const rec = computed(() => st.value?.rec as Record<string, any> | undefined);
+ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+ const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v)}`);
+ 
+-// the busiest render core over the last minute (one sample per engine line, once a second)
++// the busiest render core over the last minute (one sample per engine line or status member, once a second)
+ const busy = ref<number[]>([]);
+-watch(() => stats.value.engine, (e, was) => {
++watch(() => st.value?.engine ?? stats.value.engine, (e, was) => {
+   if (e && e !== was && eng.value.busiest !== null) busy.value = pushSample(busy.value, eng.value.busiest);
+ });
+ const blockWarn = computed(() => eng.value.budget !== null && eng.value.blockMax !== null && eng.value.blockMax > eng.value.budget);
 @@ -89,28 +91,6 @@ const src = computed(() => {
  });
  const ROLE: Record<string, string> = { host: "in use", waiting: "waiting", listening: "listening", spare: "spare", other: "other" };
@@ -164,7 +194,7 @@ index 1ba0b97..980c599 100644
  
    <template v-if="view === 'overview'">
    <section class="health" aria-labelledby="health-h">
-@@ -150,12 +121,12 @@ async function send() {
+@@ -150,15 +121,15 @@ async function send() {
        </li>
      </ul>
      <p class="meta">
@@ -178,8 +208,27 @@ index 1ba0b97..980c599 100644
 +  <Card v-if="eng.busiest !== null || fifo || st?.underruns !== undefined" label="Engine">
      <div class="grid engine">
        <StatTile id="cpu" class="cpu" label="CPU" :value="pct(eng.busiest)" unit="% busiest" :warn="blockWarn || (eng.busiest ?? 0) >= 90"
-         :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, 'core 0 (system) from the 10 s idle line'] : []">
-@@ -194,13 +165,13 @@ async function send() {
+-        :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, 'core 0 (system) from the 10 s idle line'] : []">
++        :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, ...(st?.engine ? [] : ['core 0 (system) from the 10 s idle line'])] : []">
+         <div class="cpu-body">
+         <ul class="cores">
+           <li v-for="(c, i) in eng.cores" :key="i">
+@@ -182,25 +153,25 @@ async function send() {
+         </div>
+       </StatTile>
+ 
+-      <StatTile id="fifo" class="fifo" label="FIFO" :value="fifo ? String(fifo.min) : '–'" unit="frames lowest" :warn="!!fifo && fifo.min === 0"
++      <StatTile v-if="!st?.engine" id="fifo" class="fifo" label="FIFO" :value="fifo ? String(fifo.min) : '–'" unit="frames lowest" :warn="!!fifo && fifo.min === 0"
+         :detail="fifo ? `${fifo.min}–${fifo.max} this second · target ${fifo.target}` : 'waiting for the engine line'">
+         <Gauge v-if="fifo" label="FIFO fill, lowest to highest" :value="fifo.min" :range="[fifo.min, fifo.max]" :max="fifoMax"
+           :text="`${fifo.min} to ${fifo.max} frames`" :mark="fifo.target" mark-label="target" :warn="fifo.min === 0" />
+       </StatTile>
+ 
+       <StatTile v-if="st?.underruns !== undefined" id="under" class="under" label="Underruns" :value="String(st.underruns)" :warn="st.underruns > 0"
+-        :detail="`while playing · ${st.restartUnderruns ?? 0} at stream starts`"
+-        :more="[`${st.streams ?? 0} stream start${st.streams === 1 ? '' : 's'} since boot`, 'stream starts refill the FIFO: not a glitch']" />
++        :detail="st.engine ? `since the ${box} connected` : `while playing · ${st.restartUnderruns ?? 0} at stream starts`"
++        :more="st.engine ? [] : [`${st.streams ?? 0} stream start${st.streams === 1 ? '' : 's'} since boot`, 'stream starts refill the FIFO: not a glitch']" />
      </div>
    </Card>
  
@@ -284,7 +333,7 @@ index 944e829..40bd0ba 100644
        <select id="drone" :value="drone.value.value ?? -1" :disabled="!paired" @change="drone.set(+($event.target as HTMLSelectElement).value)">
          <option :value="-1">Off</option>
 diff --git a/web-next/src/router.ts b/web-next/src/router.ts
-index 83259fb..1935f1a 100644
+index 83259fb..5422d0f 100644
 --- a/web-next/src/router.ts
 +++ b/web-next/src/router.ts
 @@ -1,6 +1,7 @@
@@ -313,7 +362,7 @@ index 83259fb..1935f1a 100644
      { path: "presets", title: "Presets", component: () => import("./pages/voices/PresetsCard.vue") },
    ]),
    sections("/mix", "mix", "Mix", [
-@@ -55,19 +56,18 @@ export const routes: RouteRecordRaw[] = [
+@@ -55,19 +56,19 @@ export const routes: RouteRecordRaw[] = [
    sections("/library", "library", "Library", [
      { path: "pool", title: "Pool", component: () => import("./pages/library/PoolCard.vue"), needs: "pools" },
      { path: "files", title: "Files", component: () => import("./pages/library/FilesCard.vue") },
@@ -333,6 +382,7 @@ index 83259fb..1935f1a 100644
 -    { path: "update", title: "Update", component: () => import("./pages/settings/UpdateCard.vue") },
 -    { path: "about", title: "About", component: () => import("./pages/settings/AboutCard.vue") },
 +    { path: "pi", title: "Expander", component: () => import("./expander/PiCard.vue") },
++    { path: "usb", title: "USB-C", component: () => import("./expander/UsbCard.vue") },
 +    { path: "storage", title: "Storage", component: () => import("./expander/StorageCard.vue") },
 +    { path: "wifi", title: "Wi-Fi", component: () => import("./expander/WifiCard.vue") },
 +    { path: "access", title: "Access", component: () => import("./expander/AccessCard.vue") },

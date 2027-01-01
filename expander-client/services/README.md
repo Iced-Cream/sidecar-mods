@@ -160,6 +160,9 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
 | `input:H003:BD`, `builtin:H011:PAD` | a live source, a built-in |
 | `accept:A010` | a CHANGED row takes its file's new content |
 | `unload:A010,A011:yes`, `undo`, `unused`, `shown:B` | |
+| `assign:A010:3`, `:yes` or `:force` after it | item 3 of the folder that `browse=` shows, in the row |
+| `ram:A010:on`, `ram:all:off` | the row, or the whole list, held whole in RAM ("always in RAM") |
+| `list`, `list:B` | how many rows are in use, of all banks or one; the log has one a line |
 
 - **Kept in the project's records**, so a pool goes with the Rytm's own save, reload and copy of a project; 0.5.3 has files
   on the card. Half a bank a record, written by the edit that changed it. A record of a newer version, or a damaged one,
@@ -175,7 +178,9 @@ seen playing, and one level of undo. The page and the mod edit them with upstrea
   (`EXB_JOB_ADOPT`, D10).
 - **In use** counts every sample machine's voices, and for WAVETABLES the voices with the row as table A, as upstream. A
   machine that rests in its track's group still counts.
-- **Not here yet**: `assign`, `ram` and `list` (they answer "not in this version"), and of a bundle what is named below.
+- **Always in RAM** is the project's, a record of its own (0x104) written a while after the last change. It decides only for
+  INSTRUMENTS: an instrument so marked is held whole up to half the pool, as with `sidecar_load=ram`. A sample or a wavetable is in
+  RAM anyway; its mark is kept and goes into bundles.
 
 **A project's lists from 0.5.3** (`old_lists.h`, `old_text.h`): 0.5.3 keeps them as files, `/.rytm/projects/<key>/` with
 `samples.pool.txt`, `wavetables.pool.txt`, `instruments.pool.txt` and `pool-used.txt`. `EXB_JOB_ADOPT` moves `/.rytm` into the
@@ -190,8 +195,8 @@ from expander-runtime.
   folder, which is how 0.5.3 filed a project before it knew the slots. A new project with an old one's name gets its lists.
 - **Refused as 0.5.3 does**: a damaged list, or one of a newer Sidecar, locks that list and nothing is written.
 - **An instrument's samples** by content go where its members are kept (below), so one that moved since is found.
-- **Left out**: a row whose path is over 120 characters with `/shared` (the log counts them), and what was "always in RAM",
-  because every sample is.
+- **Left out**: a row whose path is over 120 characters with `/shared` (the log counts them). What was
+  "always in RAM" comes too.
 - **MISSING at first**: rows with files in `/GRANULAR`, `/WAVETABLES` or `/MULTISAMPLE` at the card's root. These folders are
   not among those that move; moved into `Expander/shared` by hand, the files are found by their content.
 - **Step times** for three full lists with 21,000 samples of instruments, the least of twelve host runs for each step: 14 us
@@ -318,7 +323,7 @@ that has it gets the regions as numbers. Upstream's own readers run, a bite a st
   sample; `sidecar_load=ram` or `stream` in the .sfz chooses, and nothing over half the pool is held whole. A sample that
   loops further on is held whole, where upstream holds its start and the loop. One that has no room whole is held as its
   start, which plays without that loop; one that has no room for that either is left out, its regions are silent, and the log
-  says how many. Not here: the "always in RAM" mark of a row or a list, and upstream's measured budget of a card volume, by
+  says how many. A row or a list marked "always in RAM" is held whole too. Not here: upstream's measured budget of a card volume, by
   which it holds a stereo instrument whole.
 - **Room** for eight instruments of 1024 regions and 512 samples. The one no voice has had for the longest makes room, as
   upstream. A text of more than 256 KB is refused, as upstream.
@@ -474,7 +479,8 @@ what to do (`common/rec_msg.h`).
   open at a frame.
 - **Takes are not hashed** by the card's index until a row of a pool names one of their files. So a take that a computer moved is found again
   only if a row had it.
-- **SD card only**: no USB drives (`rec=vol:`), no free space and no measured speed on the page. The load it shows is of upstream's guess of 4 MB/s.
+- **SD card only**: no USB drives (`rec=vol:`) and no `stor=bench`, so the load the page shows is of upstream's guess of 4 MB/s. The free space is
+  the runtime's figure.
 - **The Rytm's side** is the client's `box/recorder.c` (`../box/README.md`, "The recorder"): request 30 with its routes, which voices are on
   PRE or POST (`'R' 'V'`), UP + T7. The routes follow upstream's order of the voices (`recorder_svc.cpp`'s head), not TRACK OUT's.
 - **The REC page** on the Rytm's screen (`library/rec_page.h`) is upstream's own (`core/ui/page_rec.cpp`, unchanged), one of
@@ -483,6 +489,21 @@ what to do (`common/rec_msg.h`).
 - **RECORDER's inputs are taps** (`EXB_PORT_TAP`, expander-runtime): the box's MAIN goes in although a take plays out on it.
 - **Times**, on a PC: RECORDER's worst state 2.2 us a block of 14 frames, 25 sources with 38 channels and a playback, with a stand-in for the runtime's
   packing into its streams, measured before the REC page's meters came. Naming a take beside 1023 others 27 us, once a take. Not measured on a Pi. A card that is too slow, and a full one, were not tried.
+
+**The card's speed test** (`sdtest.h`; upstream's `core/msamp/sdtest.cpp`, with its phases, rules and words): whether the card is fast
+enough to play long samples while it records. It is started from the web page's Settings, Storage, or by the console.
+
+| Words | |
+|---|---|
+| `sdtest` | how far it is, or the last result |
+| `sdtest=start`, `start!`, `start!:32` | refused while the Rytm plays or a take records, `!` starts anyway; a file of 32 MB in place of 256 |
+| `sdtest=cancel` | |
+
+- **It measures what Sidecar gets of the card**: this service writes as the recorder does, and RECORDER reads as a voice does
+  (`'R' 'D'`, `common/rec_msg.h`), because only a render service may read a sample. A read's time is counted in blocks.
+- **Its files** are in the mod's own folder and are deleted at the end, also after a cancel. The result stays there as `sdtest.txt`.
+- **Refused** with less than 128 MB free. A card that does not answer for 10 s ends the test.
+- Not tried on a Pi, so its figures have not been compared with 0.5.3's on the same card.
 
 **The sampler** (`sampler.h`, `takedsp.h`; upstream's `core/samp`): one take of one source into a sample of the card, cut to its sound,
 normalised and sliced, with instruments for MULTISAMPLE. Its audio is the RECORDER service's too, beside a take of the recorder.

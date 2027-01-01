@@ -258,16 +258,22 @@ void Bundles::members(uint64_t now) {
 void Bundles::used() {
   txt::Out o(text_ + text_n_, (int)(kTexts - text_n_));
   if (!at_) text_at_ = text_n_, o.raw("#sidecar poolused 1\n"), got_ = false;
-  for (int k = 0; k < 128 && at_ < kLists * pools::kCodes; ++k, ++at_) {
-    const int l = at_ / pools::kCodes, c = at_ % pools::kCodes;
-    if (!lists_->used[l][c]) continue;
+  constexpr int kAll = kLists * pools::kCodes;
+  for (int k = 0; k < 128 && at_ < 2 * kAll; ++k, ++at_) {   // the counts, then what is always in RAM, as 0.5.3
+    const int l = at_ / pools::kCodes % kLists, c = at_ % pools::kCodes;
     char row[5];
     pools::row_text(c, row);
+    if (at_ >= kAll) {
+      if (pools::row_of(c) ? lists_->e[l][c].ram : !c && lists_->l[l].ram_all)
+        o.raw("ram ").raw(pools::tag(l)).ch(' ').raw(c ? row : "*").ch('\n'), got_ = true;
+      continue;
+    }
+    if (!lists_->used[l][c]) continue;
     o.raw(pools::tag(l)).ch(' ').raw(row).ch(' ').num(lists_->used[l][c]).ch('\n'), got_ = true;
   }
   if (o.full) return fail("the project's lists are too long for a bundle");
   text_n_ += (uint32_t)o.n;
-  if (at_ < kLists * pools::kCodes) return;
+  if (at_ < 2 * kAll) return;
   if (!got_) text_n_ = text_at_;
   else if (!text_entry(kEntryNames[kUsedText], kFormats[kUsedText])) return;
   to(kPresets);
@@ -909,7 +915,9 @@ void Bundles::next_text() {                           // list_: the next list th
   if (dry_) return;
   Row none;
   memset(&none, 0, sizeof none);
+  lists_->set_ram(list_, -1, false);
   for (int c = 0; c < pools::kCodes; ++c) {
+    lists_->set_ram(list_, c, false);
     if (pools::row_of(c)) lists_->old_row(list_, c, none);
     lists_->used[list_][c] = 0;
   }
@@ -962,7 +970,8 @@ void Bundles::rows_in(uint64_t now) {
         uint32_t count;
         const int r = old::used(line, &l, &c, &count);
         if (r < 0) why = "";
-        if (r > 0 && !dry_ && has_[l]) lists_->old_used(l, c, count);
+        if (r == 1 && !dry_ && has_[l]) lists_->old_used(l, c, count);
+        if (r > 1 && !dry_ && has_[l]) lists_->set_ram(l, r == 3 ? -1 : c, true);
       } else {
         old::Line o;
         const int r = lines_.read(line, &o);

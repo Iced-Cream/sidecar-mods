@@ -18,6 +18,7 @@
 //                              Two at once: the touchscreen's has tags 0 to 127, the SCOPE page's on the box 128 to 255
 //     'R' 'T' seq, what, ..    the sampler's take: 0 drop it, 1 it ends now, 2 Arm below (said again: nothing new)
 //     'R' 'B' Preview          below: a file the browser plays, from LIBRARY's own pool (../library/file_preview.h)
+//     'R' 'D' ReadAsk          below: read a stretch of a file as a voice does, for the card's speed test (../library/sdtest.h)
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something
 //     'R' 'S' State             below
 //     'R' 'K' first, n, n times u16     the sources' peaks since the last, per mille of full scale
@@ -25,6 +26,7 @@
 //                              32767 full scale
 //     'R' 'W' tag, n, n times i16 least, i16 most     while asked for by 'R' 'X': the next columns, n 1 to 7, 32767 full scale
 //     'R' 'U' Sampled          the sampler's take, when it changes and every 100 ms while it waits or runs
+//     'R' 'D' ReadDone         how long that took
 #pragma once
 #include <stdint.h>
 
@@ -76,6 +78,19 @@ struct Sampled {                               // 32 bytes. phase: kIdle, kWaits
   uint64_t start;                              // the take's first frame, of exb_block's frames
 };
 static_assert(sizeof(Sampled) == 32, "exb_send from process() takes 32 bytes");
+
+// ---- one read of the card, timed
+struct ReadAsk {                               // 16 bytes
+  uint8_t r, d, seq, zero;
+  uint16_t slot, zero2;                        // of LIBRARY's own pool (exb_pool_from), a file's head
+  uint32_t pos, frames;                        // kReadFrames at most
+};
+struct ReadDone {                              // 8 bytes
+  uint8_t r, d, seq, ok;
+  uint32_t us;
+};
+constexpr uint32_t kReadFrames = 16384;
+static_assert(sizeof(ReadAsk) == 16 && sizeof(ReadDone) == 8, "no padding");
 
 // ---- a file heard from the browser, once, beside the rest
 enum PreviewDo : uint8_t { kPreviewStop = 0, kPreviewPlay, kPreviewLevel };

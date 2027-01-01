@@ -35,8 +35,8 @@ it("puts a push together from its pieces, and drops one with a piece missing", (
 
 it("shows what stands on the runtime, and the rest once a service serves it", () => {
   const play = { name: "Play", topics: [], commands: [], paths: [], sections: ["/seq", "/mix/mixer"] };
-  for (const p of ["/", "/log", "/settings", "/settings/wifi"]) expect(served(p, [])).toBe(true);
-  for (const p of ["/seq", "/mix", "/mix/mixer", "/tracks", "/settings/audio", "/settings/usb"]) expect(served(p, [])).toBe(false);
+  for (const p of ["/", "/log", "/settings", "/settings/wifi", "/settings/usb"]) expect(served(p, [])).toBe(true);
+  for (const p of ["/seq", "/mix", "/mix/mixer", "/tracks", "/settings/audio"]) expect(served(p, [])).toBe(false);
   expect(["/seq", "/mix", "/mix/mixer", "/mix/master", "/library"].map((p) => served(p, [play]))).toEqual([true, true, true, false, false]);
 });
 

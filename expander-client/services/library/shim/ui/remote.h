@@ -28,7 +28,7 @@ struct RemoteWebUi {                         // upstream's WEB UI page's; here o
   void (*forget)();
 };
 const RemoteWebUi* remote_webui();
-struct RemoteUsb {                           // USB-C's mode is the runtime's setting: no such page
+struct RemoteUsb {                           // USB-C's mode is the runtime's setting: the web page's Settings has it, the Rytm's menu no such page
   int (*mode)();
   unsigned (*modes)();
   int (*shown)();

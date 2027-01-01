@@ -63,6 +63,7 @@ export const routes: RouteRecordRaw[] = [
     { path: "audio", title: "Audio", component: () => import("./expander/AudioCard.vue") },
     { path: "display", title: "Display", component: () => import("./pages/settings/DisplayCard.vue") },
     { path: "pi", title: "Expander", component: () => import("./expander/PiCard.vue") },
+    { path: "usb", title: "USB-C", component: () => import("./expander/UsbCard.vue") },
     { path: "storage", title: "Storage", component: () => import("./expander/StorageCard.vue") },
     { path: "wifi", title: "Wi-Fi", component: () => import("./expander/WifiCard.vue") },
     { path: "access", title: "Access", component: () => import("./expander/AccessCard.vue") },

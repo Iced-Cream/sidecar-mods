@@ -50,6 +50,10 @@ try {
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // the runtime takes 256 signed requests a minute; these checks follow each other faster than a hand does
+  const signed = [];
+  page.on("request", (r) => r.headers().authorization && signed.push(Date.now()));
+  const room = async (n) => { while (signed.filter((t) => t > Date.now() - 62_000).length > 256 - n) await page.waitForTimeout(500); };
 
   await check("unpaired: the page loads, and says how to allow a code", async () => {
     await page.goto(URL_);
@@ -73,12 +77,15 @@ try {
     await page.getByText("Live", { exact: true }).waitFor({ timeout: 8000 });
     await see("61 °C");
     await see("Rytm connected");
+    await see("CPU 42 %");
+    await see("210 / 291 µs");
+    assert.equal(await page.getByText("FIFO").count(), 0);
     await shot("3-home");
   });
   await check("the sections a service serves appear, and its settings work", async () => {
     await go("/settings");
     await page.getByRole("link", { name: "Display" }).waitFor({ timeout: 8000 });
-    assert.deepEqual(await tabs("Settings sections"), ["Look", "Audio", "Display", "Expander", "Storage", "Wi-Fi", "Access", "Update", "About"]);
+    assert.deepEqual(await tabs("Settings sections"), ["Look", "Audio", "Display", "Expander", "USB-C", "Storage", "Wi-Fi", "Access", "Update", "About"]);
     await go("/settings/display");
     await page.getByRole("radio", { name: "4 h" }).click();
     await see("saved");
@@ -405,12 +412,22 @@ try {
   });
   await check("Wi-Fi: a bad password is caught here, a change is stored and tried at the restart", async () => {
     await go("/settings/wifi");
+    await see("secured · 5 GHz · signal 4 of 4");
+    const names = page.getByRole("list", { name: "Networks" }).getByRole("button");
+    assert.deepEqual((await names.allTextContents()).map((t) => /Studio|Cafe|Other network/.exec(t)?.[0]), ["Studio", "Cafe", "Other network"]);
+    await names.filter({ hasText: "Cafe" }).click();
+    assert.equal(await page.getByLabel("Open network (no password)").isChecked(), true);
+    await names.filter({ hasText: "Studio" }).click();
+    await page.getByLabel("Network name").waitFor({ state: "detached" });
+    assert.equal(await page.getByLabel("Open network (no password)").isChecked(), false);
+    await shot("7a-networks");
+    await names.filter({ hasText: "Other network" }).click();
     await page.getByLabel("Network name").fill("a network");
     await page.getByLabel("Password", { exact: true }).fill("short");
     await page.getByRole("button", { name: "Save" }).click();
     await see("8 to 63 characters");
     await page.getByLabel("Password", { exact: true }).fill("long enough");
-    const sent = page.waitForRequest((r) => r.url().includes("/api/settings/wifi"));
+    const sent = page.waitForRequest((r) => r.url().includes("/api/settings/wifi?"));
     await page.getByRole("button", { name: "Save" }).click();
     const target = (await sent).url();
     assert.ok(target.includes("ssid=a+network") && !target.includes("long"), target);
@@ -421,6 +438,21 @@ try {
   await check("storage, access and about show the runtime's own", async () => {
     await go("/settings/storage");
     await see("Mods keep 5.0 MB on the card, of the 64.0 MB");
+    await page.getByText("29.3 GB free").waitFor();
+    await see("Not measured yet");
+    await page.getByRole("button", { name: "Test the card" }).click();
+    await yes("Run the test");
+    await see("Testing… sequential write");
+    await shot("8a-storage");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "Test the card" }).and(page.locator(":enabled")).waitFor();
+    await go("/settings/usb");
+    await see("Now the computer sees the Expander's own device (from cmdline.txt usb=)");
+    await page.getByRole("radio", { name: "Overbridge" }).click();
+    await yes("Use Overbridge");
+    await see("requests pass unfiltered, OS updates included");
+    await see("Changes take effect at the next restart");
+    await shot("8b-usb");
     await go("/settings/access");
     await see("may see the status, change the settings, read the logs, change the library, update the Expander");
     await go("/settings/about");
@@ -431,6 +463,7 @@ try {
     await shot("8-about");
   });
   await check("update: a file is sent and followed to its end, and the crash report is there", async () => {
+    await room(100);
     await go("/settings/update");
     await see("The Expander crashed the time before this: a made-up one");
     await page.locator("input[type=file]").setInputFiles({ name: "engine.img", mimeType: "application/octet-stream", buffer: Buffer.alloc(2_000_000, 7) });

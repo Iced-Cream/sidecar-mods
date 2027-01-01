@@ -68,9 +68,9 @@ const rec = computed(() => st.value?.rec as Record<string, any> | undefined);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v)}`);
 
-// the busiest render core over the last minute (one sample per engine line, once a second)
+// the busiest render core over the last minute (one sample per engine line or status member, once a second)
 const busy = ref<number[]>([]);
-watch(() => stats.value.engine, (e, was) => {
+watch(() => st.value?.engine ?? stats.value.engine, (e, was) => {
   if (e && e !== was && eng.value.busiest !== null) busy.value = pushSample(busy.value, eng.value.busiest);
 });
 const blockWarn = computed(() => eng.value.budget !== null && eng.value.blockMax !== null && eng.value.blockMax > eng.value.budget);
@@ -129,7 +129,7 @@ async function send() {
   <Card v-if="eng.busiest !== null || fifo || st?.underruns !== undefined" label="Engine">
     <div class="grid engine">
       <StatTile id="cpu" class="cpu" label="CPU" :value="pct(eng.busiest)" unit="% busiest" :warn="blockWarn || (eng.busiest ?? 0) >= 90"
-        :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, 'core 0 (system) from the 10 s idle line'] : []">
+        :detail="eng.mhz ? `${eng.mhz} MHz` : ''" :more="eng.passMax !== null ? [`pass max ${eng.passMax} µs`, ...(st?.engine ? [] : ['core 0 (system) from the 10 s idle line'])] : []">
         <div class="cpu-body">
         <ul class="cores">
           <li v-for="(c, i) in eng.cores" :key="i">
@@ -153,15 +153,15 @@ async function send() {
         </div>
       </StatTile>
 
-      <StatTile id="fifo" class="fifo" label="FIFO" :value="fifo ? String(fifo.min) : '–'" unit="frames lowest" :warn="!!fifo && fifo.min === 0"
+      <StatTile v-if="!st?.engine" id="fifo" class="fifo" label="FIFO" :value="fifo ? String(fifo.min) : '–'" unit="frames lowest" :warn="!!fifo && fifo.min === 0"
         :detail="fifo ? `${fifo.min}–${fifo.max} this second · target ${fifo.target}` : 'waiting for the engine line'">
         <Gauge v-if="fifo" label="FIFO fill, lowest to highest" :value="fifo.min" :range="[fifo.min, fifo.max]" :max="fifoMax"
           :text="`${fifo.min} to ${fifo.max} frames`" :mark="fifo.target" mark-label="target" :warn="fifo.min === 0" />
       </StatTile>
 
       <StatTile v-if="st?.underruns !== undefined" id="under" class="under" label="Underruns" :value="String(st.underruns)" :warn="st.underruns > 0"
-        :detail="`while playing · ${st.restartUnderruns ?? 0} at stream starts`"
-        :more="[`${st.streams ?? 0} stream start${st.streams === 1 ? '' : 's'} since boot`, 'stream starts refill the FIFO: not a glitch']" />
+        :detail="st.engine ? `since the ${box} connected` : `while playing · ${st.restartUnderruns ?? 0} at stream starts`"
+        :more="st.engine ? [] : [`${st.streams ?? 0} stream start${st.streams === 1 ? '' : 's'} since boot`, 'stream starts refill the FIFO: not a glitch']" />
     </div>
   </Card>
 

@@ -105,7 +105,7 @@ class Editor(Pages):
         self.pool_head = self.head()
         self.press(*["UP"] * 9), self.press("DOWN")
         for _ in range(8):
-            self.turn(ACTION, 9)
+            self.turn(ACTION, 9), self.w.run(50)                 # (past a list's least time between two steps, 60 ms)
         self.w.run(300)
 
     def edit_row(self, k):
