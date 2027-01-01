@@ -18,6 +18,9 @@
 // one source into one stream, by way of a ring that keeps what came before its start. The file has its frames from the first
 // kept one on; LIBRARY trims it and writes the sample.
 //
+// A file that LIBRARY's browser plays (../library/file_preview.h) is in LIBRARY's own pool, whole up to ten seconds, and goes
+// out beside all this: sidecar-firmware ace19d7 core/samp/preview.cpp's mix, 5 ms in and out. Nothing while none plays.
+//
 // A stream has no way to start in the middle, so playback from a frame on (after a pause or another channel) lets the
 // stream pass over what is before it, as fast as the card reads.
 #include <new>
@@ -41,6 +44,7 @@ constexpr uint32_t kMeters = 96000, kMeter = 3168;   // how long 'R' 'M' lasts; 
 constexpr uint32_t kWave = 1584;          // between two messages of the scope's at most, with a column to say (33 ms)
 constexpr int kWaveKeep = 64;             // its columns that wait at most
 constexpr uint32_t kFade = 480;           // rec_play.h: 10 ms
+constexpr uint32_t kPreviewFade = 240;    // 5 ms
 constexpr uint32_t kAhead = 2048, kKeep = 960;   // frames of the playback read ahead: enough to fade out on
 constexpr uint32_t kCueFrames = 4800;     // the stream's ring fills this long before the sound starts
 constexpr int kCatchUp = 4;               // blocks written at most in one, while what was held goes out
@@ -70,6 +74,11 @@ struct Inst {
   uint32_t cue, ramp;
   uint32_t ahead_at, ahead;               // the frames read ahead
   float gain;
+  // the browser's file
+  bool bplay, bstop;
+  int bslot;
+  uint32_t bmost, bpos, bramp;            // frames at most; the frame it is at
+  float bfrac, bgain, bnow;               // and between it and the next; bnow: the gain it is at on its way to bgain
   // the REC page's meters
   uint32_t meters, metered;               // frames they still run; since the last message
   float box_peak[kBoxPorts];
@@ -197,6 +206,13 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
     if (d[3] >= kPorts || d[4] >= kPorts || d[5] >= kWaveShifts) return;
     if (!x.wave || d[2] != x.wtag) x.wn = 0, x.wframes = x.waved = 0;
     x.wave = kMeters, x.wtag = d[2], x.wleft = d[3], x.wright = d[4], x.weach = (uint32_t)kWaveFrames << d[5];
+  } else if (d[1] == 'B' && n >= sizeof(Preview)) {
+    Preview p;
+    memcpy(&p, d, sizeof p);
+    x.bgain = p.gain;
+    if (p.what == kPreviewStop) x.bstop = true;
+    if (p.what != kPreviewPlay) return;
+    x.bplay = true, x.bstop = false, x.bslot = p.slot, x.bmost = p.frames, x.bpos = x.bramp = 0, x.bfrac = 0.0f, x.bnow = p.gain;
   } else if (d[1] == 'T' && n >= 4) {
     sample_arm(x, d, n);
   } else if (d[1] == '?') {
@@ -438,6 +454,33 @@ void mix(Inst& x, const exb_block* b) {
   if (x.worst) x.read = 0;
 }
 
+void preview(Inst& x, const exb_block* b) {
+  struct exb_pool_info i = {};
+  const int16_t* const p = x.worst ? nullptr : exb_pool_head(x.bslot, &i);
+  if (!p && !x.worst) return (void)(x.bplay = false);
+  static constexpr int16_t kNone[8] = {};
+  const int16_t* const from = p ? p : kNone;
+  const uint32_t ch = p ? i.channels : 2, have = p ? i.head_frames : 2, most = have < x.bmost ? have : x.bmost;
+  const float inc = p ? i.rate / (float)core::samp::kRate : 0.9f, step = (x.bgain - x.bnow) / (float)b->frames;
+  for (uint32_t k = 0; k < b->frames; ++k) {
+    if (x.bpos >= most || (x.bstop && !x.bramp)) {
+      if (!x.worst) return (void)(x.bplay = false);
+      x.bpos = 0;
+    }
+    if (x.bstop) --x.bramp;
+    else x.bramp += x.bramp < kPreviewFade;
+    x.bnow += step;
+    const int16_t *a = from + x.bpos * ch, *z = x.bpos + 1 < most ? a + ch : a;
+    const float g = x.bnow * (float)x.bramp * (1.0f / kPreviewFade / 32768.0f);
+    b->out[0][k] += ((float)a[0] + (float)(z[0] - a[0]) * x.bfrac) * g;
+    b->out[1][k] += ((float)a[ch - 1] + (float)(z[ch - 1] - a[ch - 1]) * x.bfrac) * g;
+    x.bfrac += inc;
+    const uint32_t whole = (uint32_t)x.bfrac;
+    x.bpos += whole, x.bfrac -= (float)whole;
+  }
+  x.bnow = x.bgain;
+}
+
 // ---- what it says
 
 bool working(const Inst& x) { return (x.phase != kIdle && x.phase != kEnded) || (x.play >= kCue && x.play <= kFades); }
@@ -524,6 +567,7 @@ int process(void* inst, const exb_block* b) {
   if (x.phase == kTakes || x.phase == kEnding) record(x, b);
   if (x.play == kCue) cue(x, b->frames);
   else if (x.play == kPlays || x.play == kFades) mix(x, b);
+  if (x.bplay) preview(x, b);
   if (x.meters) meters(x, b);
   if (x.wave) wave(x, b);
   const Moves m = moves(x, b);
@@ -531,7 +575,7 @@ int process(void* inst, const exb_block* b) {
   if (x.sphase == kTakes || x.sphase == kEnding) sample_out(x, b->frames);
   say(x, b->frames);
   sample_say(x, b->frames);
-  return working(x) || x.say || x.meters || x.wave || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
+  return working(x) || x.bplay || x.say || x.meters || x.wave || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
 }
 
 // The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, a stereo file
@@ -542,6 +586,7 @@ void stress(void* inst) {
   x.phase = kTakes, x.mask = (1u << kSources) - 1, x.stereo = 0xFF;
   lanes_of(x);
   x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f, x.meters = 1;
+  x.bplay = true, x.bmost = 2, x.bgain = x.bnow = 0.5f;
   x.wave = 1, x.wleft = 0, x.wright = 1, x.weach = kWaveFrames;
   x.arm = {'R', 'T', 0, kSampleArm, kSidePort, kSidePort + rec::kSideR, kFromVoice | kWithFx, 0, 0, 0, 0, ~0u, 0.0f, 1200};
   x.sphase = kTakes, x.sheld = kRing / 2, x.swant = ~0u;

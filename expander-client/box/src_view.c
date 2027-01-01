@@ -17,6 +17,7 @@
 #define SV_GRID_OBJ 0x419f28d8u                         /* stock's grid: whether GRID REC is on, and the trigs held (rui.c's SQ_GRIDOBJ) */
 #ifndef SC_HOST
 #define SV_SRC_PAGE() core_view_of(0x401e37acu)         /* SynthPageView's vtable */
+#define SV_SMPL_PAGE() core_view_of(0x401e3420u)        /* SamplePageView's */
 static int sv_covered(void) {                           /* a BANK key is held: the patterns' view, always there, draws */
   const uint8_t *v = core_view_of(0x401cccb4u);
   return v && v[0x7f];
@@ -49,6 +50,7 @@ static struct {
   uint8_t on, owed, why;                                /* Library has heard of it; it has to hear that it is over, and why */
   uint8_t track, flag;
   uint8_t held;                                         /* 0x40: the values are a step's */
+  uint8_t list;                                         /* bank_list.c: the picture is TBLB's list, over the SMPL page */
   uint16_t lib;                                         /* that Library */
   uint16_t val[SV_N];                                   /* as it has them */
 } sv = { .lib = XW_NONE14 };
@@ -71,7 +73,7 @@ static uint16_t sv_word(void *view, const struct xr_machine *m, int p, int step)
   int32_t w = -1;
   for (i = 0; i < n && m->param[i] != p; i++) {}
   if (i == n) return 0;                                 /* the machine has no such parameter */
-  k = knob < 8 ? knob : -1;
+  k = knob < 8 && !sv.list ? knob : -1;
   if (k >= 0) w = sv_knob(view, k, step);
   if (w < 0) w = core_param_word(sv.track, 9 + i);
   return (uint16_t)(w < 0 ? 0 : (w >> 8 & 0x7f) << 7 | (w & 0xff) >> 1);
@@ -120,7 +122,7 @@ void sv_tick(void *ctrl) {
     if (!open) { sv.lib = XW_NONE14; return; }
   }
   if (t >= 0 && t < XR_TRACKS && (m = xr_track(t, 0, 0)) != 0) flag = st_machine(t);
-  if (m && sv_has(flag) && xb_screen_state() != 1) view = SV_SRC_PAGE();
+  if (m && sv_has(flag) && xb_screen_state() != 1) view = sv.list ? SV_SMPL_PAGE() : SV_SRC_PAGE();
   if (!view) sv_end(xb_screen_state() == 1);
   if (sv.owed) {
     uint8_t b[4] = { 'P', 'X', 0x7f, sv.why };

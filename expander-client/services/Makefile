@@ -84,7 +84,7 @@ library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp libra
   library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
   $(addprefix ../upstream/core/ui/,page_rec.cpp page_slots.cpp canvas.cpp widgets.cpp) $(ENG)/Plaits/plaits/resources.cc \
   library/make_table.cpp library/sedit_engine.cpp library/sedit_io.cpp library/sedit_live.cpp library/sedit_page.cpp \
-  library/src_page.cpp library/src_pages.cpp library/src_gfx.cpp library/src_wave.cpp library/src_grain.cpp play/chords.cpp \
+  library/src_page.cpp library/src_pages.cpp library/src_gfx.cpp library/src_wave.cpp library/src_grain.cpp library/bank_list.cpp library/file_preview.cpp play/chords.cpp \
   library/sfz_engine.cpp library/libc.cpp play/libc.cpp
 # (of upstream's tables.cpp only a file's frames are asked; and some compilers turn _FORTIFY_SOURCE on, and memcpy becomes __memcpy_chk, which no blob may import)
 library_FLAGS := -Ilibrary/shim/samp -Ilibrary/shim -I../upstream/core -I../upstream/pi/ui -Ibuild/gen -U_FORTIFY_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections

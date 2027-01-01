@@ -12,6 +12,7 @@
 #include "../common/look.h"
 #include "../common/rec_msg.h"
 #include "../common/requests.h"
+#include "bank_list.h"
 #include "chop_page.h"
 #include "granular/granular.h"
 #include "machines.h"
@@ -205,6 +206,7 @@ void begin(const touch::Parts& p) {
 bool on() { return on_; }
 bool taken() { const bool b = taken_; return taken_ = false, b; }
 bool begun() { const bool b = begun_; return begun_ = false, b; }
+void redraw() { input = true; }
 void lists_changed() { ++list_gen_; }
 
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
@@ -223,7 +225,7 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
     return true;
   }
   if (n < 4 || d[0] != 'P' || d[1] != 'X') return false;
-  if (d[2] == 0x7F) return taken_ = on_ && d[3], on_ = false, true;
+  if (d[2] == 0x7F) return bank_list::leave(), taken_ = on_ && d[3], on_ = false, true;
   const int t = d[2] & 0x3F, from = n > 4 ? d[4] : 16, count = n > 5 ? d[5] : 0;
   if (t >= req::kTracks || !count || from + count > 16 || n < 6u + 2u * (uint32_t)count) return true;
   const int m = status_page::code_of(d[3]);
@@ -231,6 +233,8 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (count != 16) return true;            // (an older one's: its whole comes)
     begun_ = on_ = true, taken_ = false, track = t, machine = m, last = -1, since = exb_now(), first = true;
     forget(), core::ui::src_list_quiet(), find();
+    const core::ui::BankListState s = core::ui::src_bank_state();
+    if (s.on && (s.track != t || s.machine != m)) bank_list::leave();
   }
   flag = d[3], input = true;
   for (int k = 0; k < count; ++k) val[from + k] = (uint16_t)((d[6 + 2 * k] & 127) << 7 | (d[7 + 2 * k] & 127));
@@ -265,8 +269,9 @@ bool draw(core::ui::Canvas& to, uint64_t now, bool whole) {
   first = false;
   const int vi = values.voice();
   chop_page::src_track(track);
-  const Page* p = page_for_voice(machine, vi, values.param(11));
-  p = p ? src_list_page(chord_view_page(src_view_page(p), values), values) : nullptr;
+  const Page* const open = src_bank_page(track, machine);
+  const Page* p = open ? open : page_for_voice(machine, vi, values.param(11));
+  if (!open) p = p ? src_list_page(chord_view_page(src_view_page(p), values), values) : nullptr;
   int drawn = 0;
   if (p) {
     char right[12];

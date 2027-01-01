@@ -4,6 +4,8 @@
 #pragma once
 #include <stdint.h>
 
+#include "library.h"
+
 namespace core {
 namespace lib {
 enum State : uint8_t { kPending = 0, kExact, kMoved, kUnverified, kChanged, kMissing };
@@ -12,7 +14,7 @@ namespace pools {
 enum List : int { kSamples = 0, kTables = 1, kInstr = 2, kLists = 3 };
 enum Type : uint8_t { kEmpty = 0, kOff, kSample, kInput, kBuiltin, kInstrument };
 enum Confirm : int { kAsk = 0, kConfirmed = 1 };
-enum Result : int { kOk = 0, kExisting, kPending, kErrFull = 105, kErrPath = 107 };   // the ones they tell apart (../../lists_page.cpp)
+enum Result : int { kOk = 0, kExisting, kPending, kErrFull = 105, kErrPath = 107, kErrUsed = 109, kErrPlaying = 110 };   // the ones they tell apart (../../lists_page.cpp)
 constexpr int kBanks = 8, kRows = 128, kCodes = kBanks * kRows;
 inline int code(int bank, int row) { return (bank & 7) * kRows + (row & 127); }
 inline int bank_of(int c) { return c >> 7 & 7; }
@@ -46,5 +48,11 @@ bool undo(int list);
 int select_unused(int list, int16_t* out, int max);
 void shown(int list, int bank);
 int shown_bank(int list);
+// For the list on knob A (../../bank_list.h)
+bool locked(int list);
+void seen(int list, int code);               // a row chosen there
+int users(int list, int code);
+int find_hash(int list, const lib::Ref& ref);   // the row with this file, -1
+bool pending();                              // a row's file is still being read
 }  // namespace pools
 }  // namespace core

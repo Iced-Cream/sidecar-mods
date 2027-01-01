@@ -15,7 +15,7 @@
  *   - the Rytm's own font, once (services/common/rytm_font.h);
  *   - a note route from the Rytm's MIDI port, from which SONG records.
  *
- * pl_key and pl_enc run before the screen stack's own (mod.src.json's order 4; expander-core's is 6), because RECORD, STOP
+ * pl_key and pl_enc run before the screen stack's own (mod.src.json's orders 5 and 4; expander-core's is 6), because RECORD, STOP
  * and PLAY never reach a page there.
  */
 #include "xb_screen.h"

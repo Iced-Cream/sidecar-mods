@@ -140,6 +140,13 @@ static int32_t sl_knob(int k) { (void)k; return sc_knob_id; }
 /* src_view.c's: stock's SRC page is up, a BANK key held, the step whose trig is, and what a knob of the page shows (-1: the word) */
 static int sc_src_up, sc_bank, sc_heldstep = -1, sc_src_knob[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 #define SV_SRC_PAGE() (sc_src_up ? (void *)&sc_src_up : 0)
+static int sc_smpl_up;
+static uint32_t sc_held[2];
+static void *sc_smpl_page(void) { return sc_smpl_up ? (void *)&sc_smpl_up : 0; }
+#define SV_SMPL_PAGE() sc_smpl_page()
+void sc_smpl(int up) { sc_smpl_up = up; }
+void sc_hold(uint32_t lo, uint32_t hi) { sc_held[0] = lo; sc_held[1] = hi; }
+static int bl_held(uint32_t *to) { to[0] = sc_held[0]; to[1] = sc_held[1]; return sc_held[0] || sc_held[1]; }
 static int sv_covered(void) { return sc_bank; }
 static int sv_step(void) { return sc_heldstep; }
 static int32_t sv_knob(void *view, int k, int step) { (void)view; (void)step; return sc_src_knob[k]; }
@@ -176,7 +183,7 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 static int32_t um_panel[193];
 #define UM_PANEL um_panel
 /* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
-static int32_t sc_src_ids[53][8] = { [35] = { 451, 452, 453, 454, 455, 456, 457, 458 }, [36] = { 459, 460, 461, 462, 463, 464, 465, 466 }, [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 }, [42] = { 390, 391, 392, 393, 394, 395, 396, 397 } };
+static int32_t sc_src_ids[53][8] = { [47] = { 32 }, [35] = { 451, 452, 453, 454, 455, 456, 457, 458 }, [36] = { 459, 460, 461, 462, 463, 464, 465, 466 }, [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 }, [42] = { 390, 391, 392, 393, 394, 395, 396, 397 } };
 #define SM_SRC_IDS(m) sc_src_ids[m]
 static int32_t sc_fine_flag[469];
 #define SM_FINE(id) sc_fine_flag[id]
@@ -560,13 +567,17 @@ int fc_enc(int32_t idx, int32_t delta);
 int sc_key(int code, int down) {
   uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, down ? KEY_PRESS : KEY_RELEASE, 0 };
   um_key(0, ev);
-  if (sl_key(0, ev)) return 1;
+  if (bl_key(0, ev) || sl_key(0, ev)) return 1;
   usr_key(0, ev);
   return pl_key(0, ev) ? 1 : fc_key((uint32_t)code, (uint32_t)down) ? 2 : 0;
 }
+int sc_key_again(int code) {                            /* it repeats while it is held */
+  uint32_t ev[6] = { 0, 0, 0, (uint32_t)code, KEY_PRESS | KEY_REPEAT, 0 };
+  return bl_key(0, ev) || sl_key(0, ev) || pl_key(0, ev);
+}
 int sc_enc(int i, int d) {
   int32_t ev[6] = { 0, 0, 0, i, d, 0 };
-  return pl_enc(0, ev) ? 1 : fc_enc(i, d) ? 2 : 0;
+  return bl_enc(0, ev) || pl_enc(0, ev) ? 1 : fc_enc(i, d) ? 2 : 0;
 }
 int sc_led(int led) {                                   /* the colour the mod shows on it now, -1 stock's */
   int k;

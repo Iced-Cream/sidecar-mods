@@ -50,5 +50,14 @@ struct RemoteSlots {
 };
 void remote_slots(const RemoteSlots* h);
 const RemoteSlots* remote_slots();
+// The list on knob A (../../bank_list.h)
+constexpr uint32_t kCapsBrowseFunc = 1;       // its keys with FUNC: the mod has them
+inline uint32_t remote_caps() { return kCapsBrowseFunc; }
+bool remote_track_write(int t, int k, int value, int lo, int held);   // ../../sedit_live.cpp
+void to_rytm(const uint8_t* m, int n);
+inline int remote_src_track() { return -1; }  // (the names of its rows: ../../row_names.h)
+inline int remote_track_src14(int) { return -1; }
+inline bool remote_track_names_p13(int) { return false; }
+inline int remote_track_src_word(int, int) { return -1; }
 }  // namespace ui
 }  // namespace core

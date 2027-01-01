@@ -162,6 +162,7 @@ static void dsp_web(int on);                            /* display.c */
    again as it closes. 'P' 'W' track, p, u14: that track's P(p + 1), as if its knob was turned (the RSET of CHOP's editor, a row picked
    or a knob of VOICE turned on the touchscreen): of a machine of Sidecar's that a service plays. 'P' 'Y' on: a web page shows VOICE.
    1: it was one of these, from Library */
+static int bl_lock(int t, int p, int v);                /* bank_list.c */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[80];
   int n, k;
@@ -173,7 +174,8 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
     return 1;
   }
   if (n >= 6 && b[0] == 'P' && b[1] == 'W') {
-    if (b[2] < XR_TRACKS && b[3] < 16 && xr_track(b[2], 0, 0) && !mi_on(b[2])) xr_set(b[2], b[3], b[4] | b[5] << 7);
+    if (b[2] < XR_TRACKS && b[3] < 16 && xr_track(b[2], 0, 0) && !mi_on(b[2]) &&
+        !(n >= 7 && b[6] && bl_lock(b[2], b[3], b[4] | b[5] << 7))) xr_set(b[2], b[3], b[4] | b[5] << 7);
     return 1;
   }
   if (n >= 3 && b[0] == 'P' && b[1] == 'V') {

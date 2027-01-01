@@ -207,8 +207,27 @@ picture of the machine, which Library draws (`services/library/src_page.h`). DAI
 - **Where it runs**: the UI task's tick (50 ms), nothing in the audio interrupt. On a track without a picture two compares; on one with, a search of at most 32 of
   stock's views and, while the page shows, 16 words read and compared. A picture that changed costs the copy of its 1 KB, as any page's.
 - **Needs** expander-core's `xb_picture`.
-- **Differs from 0.5.3**: knob A of WAVETABLE, GRANULAR and MULTISAMPLE steps through the rows at once, with the rows around it shown. 0.5.3 opens its BANK LIST there, with
-  a cursor, YES and NO. And GRANULAR's source isn't heard by itself when P1 comes to rest.
+
+### The list on knob A (`bank_list.c`)
+
+Knob A of WAVETABLE, GRANULAR, MULTISAMPLE, DSP SAMPLE, SAMPLER, CHOP, JUNO and 6-OP FM opens the list of rows or presets it picks from, as 0.5.3's (its mod
+0026). Library has the list, its cursor and the card's files, and draws them in the picture's place (`services/library/bank_list.h`); the keys are here.
+
+| Key | In the list | In the card's files |
+|---|---|---|
+| A (E of WAVETABLE's SMPL page for TBLB) | the first turn opens it and moves nothing, then the cursor; FUNC 8 at a time | the cursor |
+| UP, DOWN | a row; FUNC + UP the bank's OFF | a file; FUNC a page |
+| LEFT, RIGHT | RIGHT the files; FUNC the bank before or after | LEFT a folder up; RIGHT into a folder, or loads the file and stays; FUNC + RIGHT the file's menu |
+| YES | sets the row and closes: as a lock on the steps held in GRID REC, else in the kit as a turn would | into a folder, or the file into the row |
+| NO | closes, nothing changed | a folder up, then the list |
+| FUNC + YES | the files for this row; on the SRC page itself it opens the list with them | the file is heard while YES is held |
+| H | | how loud it is heard |
+
+- **JUNO and 6-OP FM**: RIGHT and LEFT go eight presets on or back, and the files are the presets of the card, which YES adds to the project.
+- **UP + SRC** opens it on the selected track. Any other key closes it and is the Rytm's; trigs, pads, FUNC, RECORD, PLAY and STOP leave it open.
+- **A row the cursor rests on is heard** on WAVETABLE and GRANULAR, by the track's own voice. The knob, the locks and the kit are not touched before YES.
+- **No list** while a scene's side is held, and without Library: A then turns as any knob.
+- **Where it runs**: in the key and knob handlers, and while it is open in the UI task's tick (50 ms). Nothing in the audio interrupt.
 
 ## JUNO's knobs follow its preset (`juno.c`)
 
@@ -572,8 +591,6 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 - **CHOP's RSET**, which puts SHUFFLE back to the map's order, turns the track's SEED (`'P' 'W'`, `rec_msg`), so it is saved with the kit.
 
 **Not there yet**
-- The list on knob A with which 0.5.3 also changes the bank (its mod 0026). A bank other than A comes
-  from the web page's list, the POOL page or a 0.5.3 sound.
 - DEC, OUT's decay for DSP SAMPLE and SAMPLER on PRE and POST, and GRANULAR's width there.
 - Emulator, listening check and unit run.
 

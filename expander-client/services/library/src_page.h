@@ -21,6 +21,7 @@ namespace src_page {
 void begin(const touch::Parts& p);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);   // true: it was this one's, or a voice's for it
 bool done(const struct exb_event& e);        // EXB_EV_DONE: false: not its job
+void redraw();                               // the list on knob A moved (bank_list.h)
 void lists_changed();                        // a row of a list is another
 bool on();                                   // the mod shows that page
 bool taken();                                // it does not, since a page opened over it. Once true

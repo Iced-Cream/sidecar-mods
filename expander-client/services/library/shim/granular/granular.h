@@ -24,6 +24,6 @@ int entry_lib(int e);
 const char* entry_note(int e, char* b, int cap);
 uint32_t list_gen();
 int src_entry(int vi, int v);
-inline void preview(int, int) {}              // (the port's GRANULAR plays no entry as the list rests on it)
+void preview(int vi, int e);                  // ../../bank_list.cpp
 }  // namespace gr
 }  // namespace core

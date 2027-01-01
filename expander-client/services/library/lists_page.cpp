@@ -2,6 +2,8 @@
 // services/library/lists_page.cpp - see lists_page.h.
 #include "lists_page.h"
 
+#include "bank_list.h"
+
 #include <string.h>
 
 // Upstream's file, with the port's lists behind it (shim/lib/pools.h)
@@ -104,7 +106,7 @@ void make(int k) {
 }
 bool settled() { return idx->whole && idx->phase != card::kWalking; }   // (a walk writes the folders again)
 bool browsing(int k) {
-  return k == touched || (k == of && pages::shown() == &lists_page::kPage && core::ui::pool_page_browsing());
+  return k == touched || bank_list::browses(k) || (k == of && pages::shown() == &lists_page::kPage && core::ui::pool_page_browsing());
 }
 bool work(int k) {                           // step() has some for it
   Entries& d = dir_[k];
@@ -148,7 +150,8 @@ bool playing() {
   return c.state == EXB_PLAY;
 }
 namespace {
-static_assert(100 + ::pools::kErrFull == kErrFull && 100 + ::pools::kErrPath == kErrPath, "the shim's");
+static_assert(100 + ::pools::kErrFull == kErrFull && 100 + ::pools::kErrPath == kErrPath &&
+              100 + ::pools::kErrUsed == kErrUsed && 100 + ::pools::kErrPlaying == kErrPlaying, "the shim's");
 int result(int r) { return r == ::pools::kPending ? (int)kPending : r == ::pools::kOk ? (int)kOk : r == ::pools::kExisting ? (int)kExisting : 100 + r; }
 }  // namespace
 const char* result_text(int r) { return ::pools::result_text(r >= 100 ? r - 100 : r == kPending ? (int)::pools::kPending : r); }
@@ -167,6 +170,11 @@ int select_unused(int l, int16_t* out, int max) {
 }
 void shown(int l, int bank) { lists->l[l].shown = (uint8_t)bank; }
 int shown_bank(int l) { return lists->l[l].shown; }
+bool locked(int l) { return lists->l[l].locked; }
+void seen(int l, int c) { lists->seen(l, c, exb_now()); }
+int users(int l, int c) { return lists->users(lists->ctx, l, c); }
+int find_hash(int l, const lib::Ref& r) { return lists->find(l, r.path); }
+bool pending() { return ins->nedit > 0; }
 }  // namespace pools
 
 namespace srclib {
@@ -188,6 +196,10 @@ int count(int k) {
   return (cwd_[k][0] ? 0 : virtuals(k)) + dir_[k].n[dir_[k].shows];
 }
 bool item(int k, int i, const char** name, bool* dir, uint32_t* size) {
+  const char* n;
+  bool d;
+  if (!name) name = &n;
+  if (!dir) dir = &d;                            // (upstream's pages leave out what they don't need)
   if (i < 0 || i >= count(k)) return false;
   if (size) *size = 0;
   if (const int t = virtual_type(k)) return *name = ::pools::special_name(k, t, i), *dir = false, true;

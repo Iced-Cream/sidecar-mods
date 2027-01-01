@@ -3,6 +3,7 @@
 // src_tick and the pages' own code) for the machines, rows, values and turns of a script: golden/src_page.script, which
 // test_src_page.py plays to the Library service. Built as the other oracles (README.md), over the card that test writes:
 //   python3 test_src_page.py /tmp/card && build/src_page_oracle /tmp/card < golden/src_page.script > golden/src_page.txt
+// and the same of the list that knob A opens there: golden/bank_list.script, which test_bank_list.py plays.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,9 @@
 #include "core_port.h"
 #include "engine.h"
 #include "hooks.h"
+#include "lib/library.h"
 #include "machines.h"
+#include "presets/preset_index.h"
 #include "tests/pool_util.h"
 #include "ui/extra.h"
 #include "ui/remote.h"
@@ -28,10 +31,12 @@ int at;
 uint64_t us = 1000000;
 int machine;
 uint8_t vals[16][2];
+bool browsed;                                // the card's folders and presets are looked at
 
 void later(int ms) {                         // the cores' work, a millisecond at a time
   uint64_t mach[kMachines] = {0};
   for (; ms > 0; --ms) {
+    if (browsed) idle_prepare(), lib::step();
     for (int k = 0; k < 16; ++k) idle_stream();
     for (int b = 0; b < 4; ++b) render_voices(ring, kOut, at, 0, kVoices, mach), at = (at + kBlock) % kOut;
     host_fake_time(true, us += 1000);
@@ -68,7 +73,7 @@ int main(int argc, char** argv) {
   host_set_card(argv[1]);
   host_fake_time(true, us);
   if (!engine_begin()) return fprintf(stderr, "no engine\n"), 1;
-  ui::remote_rytm_040(true);
+  ui::remote_rytm_040(true), ui::list_pacing(true);               // (tests/check.h has it off)
   for (int k = 0; k < 2000 && !pools::ready(); ++k) idle_stream();
   char line[300], a[40], b[120], row[8];
   int x, y, z;
@@ -102,6 +107,23 @@ int main(int argc, char** argv) {
       report();
       sysex({0x2A, 1, 0, (uint8_t)x, 1, (uint8_t)y, (uint8_t)z});
       later(20);
+    } else if (sscanf(line, "list %d %d", &x, &y) == 2) {         // knob A's list, on P(x + 1); y: with the card's files at once
+      const int vi = 0, m = machine == 0x21 ? kSmplMachine : machine;
+      ui::src_bank_list(0, vi, m, srclib::code_of14(vals[x][0] << 7 | vals[x][1]), 1, 0, x == 12 ? 12 : 0);
+      if (y) ui::src_bank_list(0, vi, m, 0, 3, 6);
+      later(60);
+    } else if (!strncmp(line, "card", 4)) {                       // its folders and presets are read, for the files behind a list
+      lib::begin(true);
+      browsed = true;
+      for (int k = 0; k < 200 && (lib::busy() || lib::stats().state != lib::kReady || !presets::ready()); ++k) later(20);
+    } else if (!strncmp(line, "files", 5)) {                      // FUNC + YES on a row
+      ui::src_bank_list(0, 0, 0, 0, 3, 0), later(60);
+    } else if (sscanf(line, "key %x %d", &x, &y) == 2) {
+      ui::src_bank_key(x, y), later(60);
+    } else if (sscanf(line, "knob %d %d %d", &x, &y, &z) == 3) {
+      ui::src_bank_enc(x, y, z), later(200);
+    } else if (sscanf(line, "close %d", &x) == 1) {
+      ui::src_bank_list(0, 0, 0, 0, 0, x ? 1 : 2), later(60);
     } else if (sscanf(line, "wait %d", &x) == 1) {
       later(x);
     } else if (sscanf(line, "show %39s", a) == 1) {

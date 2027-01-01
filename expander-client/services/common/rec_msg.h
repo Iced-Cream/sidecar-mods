@@ -16,6 +16,7 @@
 //     'R' 'X' tag, left, right, shift     for two seconds from now, the wave of these two inputs (the same one twice: that one, else
 //                              their mean) as 'R' 'W', a column the least and the most of 8 << shift frames. Another tag: from the start
 //     'R' 'T' seq, what, ..    the sampler's take: 0 drop it, 1 it ends now, 2 Arm below (said again: nothing new)
+//     'R' 'B' Preview          below: a file the browser plays, from LIBRARY's own pool (../library/file_preview.h)
 //   RECORDER to LIBRARY, when something changes and every 100 ms while it does something
 //     'R' 'S' State             below
 //     'R' 'K' first, n, n times u16     the sources' peaks since the last, per mille of full scale
@@ -74,6 +75,16 @@ struct Sampled {                               // 32 bytes. phase: kIdle, kWaits
   uint64_t start;                              // the take's first frame, of exb_block's frames
 };
 static_assert(sizeof(Sampled) == 32, "exb_send from process() takes 32 bytes");
+
+// ---- a file heard from the browser, once, beside the rest
+enum PreviewDo : uint8_t { kPreviewStop = 0, kPreviewPlay, kPreviewLevel };
+struct Preview {                               // 16 bytes
+  uint8_t r, b, what, zero;
+  uint16_t slot, zero2;                        // of the pool it was given to read (exb_pool_from)
+  uint32_t frames;                             // at most
+  float gain;
+};
+static_assert(sizeof(Preview) == 16, "no padding");
 
 // The input of each of the Rytm's tracks' machine, kSidePort + this: upstream's voices, BD BT SD LT CH/OH MT/HT CY/CB RS/CP
 constexpr uint8_t kVoiceOfTrack[12] = {0, 2, 7, 7, 1, 3, 5, 5, 4, 4, 6, 6};

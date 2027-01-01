@@ -9,7 +9,7 @@ from test_client import CODEC, SLOTS, on, w  # noqa: F401
 from test_midi import MIDI
 from test_recorder import r, to_library, want  # noqa: F401
 
-PLAITS, JUNO, DAISYSP, MD, GRANULAR, WAVETABLE, DSPS, SAMPLER = 0, 1, 2, 4, 8, 5, 6, 7                      # items.toml's order
+PLAITS, JUNO, DAISYSP, FM, MD, GRANULAR, WAVETABLE, DSPS, SAMPLER, CHOP, MSAMP = 0, 1, 2, 3, 4, 8, 5, 6, 7, 10, 11                      # items.toml's order
 U1, STOCKS = 35, 0x100                                  # a slot, and no machine of Sidecar's
 CLOSED, WAITS, SHOWS = 0, 1, 2
 

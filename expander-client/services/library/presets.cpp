@@ -292,6 +292,15 @@ int Presets::load(int folder, int row, txt::Out* o) {
   return result_text(o), 1;
 }
 int Presets::load_end(txt::Out* o) { return fetch.on && fetch.add ? 0 : (result_text(o), 1); }
+int Presets::list_add(int kind, int folder, int row, int to, bool* there) {
+  const int s = add(kind, folder, row, to, false, there);
+  if (s == kReading) return list_seq = res.seq, list_waits = true, s;
+  return record(kind, s, *there, false), s;
+}
+bool Presets::list_added(int* slot, bool* there) {
+  if (!list_waits || res.seq == list_seq) return false;
+  return list_waits = false, *slot = res.slot, *there = res.there, true;
+}
 void Presets::record(int kind, int slot, bool there, bool forced) { res = {res.seq + 1, kind, slot, there, forced}; }
 void Presets::result_text(txt::Out* o) const {
   if (!res.seq) return;

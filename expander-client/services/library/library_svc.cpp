@@ -64,9 +64,11 @@
 //     'P' 'O' 34 track             CHOP's editor for that track, 0..11: chop_page.h
 //     'P' 'O' 37 track             SAMPLE EDIT with that track's sample: sedit_page.h
 //     'P' 'X' ...                  the Rytm's SRC page of a track is up, and the values on it: src_page.h
+//     'P' 'B' ...                  the list that knob A opens there, its keys and turns; and to the mod whether it has files open: bank_list.h
 //     'V' ...                      from a voice and from Play, what sounds, for the picture there: ../common/look.h
 //   to and from the mod: 'P' 'D', 'P' 'L'     a folder of the card for the Rytm's browser, and LOAD TO PROJ there: box_browser.h
-//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen
+//   to the mod: 'P' 'W' track, p, u14 value     that track's P1..P16 (p 0..15) is to be set, as a turn of its knob: CHOP's editor, a row picked on the touchscreen.
+//                                  One more byte, 1: a row of the list on knob A, for the steps held at its YES if any were
 //   to the mod: 'P' 'V' machine    the auto sampler wants its machine, request 33: 1 a 6-OP FM, 2 a JUNO, 0 no more (autosamp.h)
 //   to the mod: 'P' 'O' code       a page of Play's or Modulation's is to open over these (../common/page_codes.h; the MENU reaches them): pages.h
 //   to and from the mod, for a project bundle (bundles.h): 'I' 'G' and 'I' 'N', which item each pattern and kit is
@@ -147,8 +149,10 @@
 #include "../common/display_feed.h"
 #include "autosamp.h"
 #include "box_browser.h"
+#include "bank_list.h"
 #include "bundles.h"
 #include "chop_page.h"
+#include "file_preview.h"
 #include "files_page.h"
 #include "fill.h"
 #include "index.h"
@@ -247,7 +251,7 @@ struct Library {
     if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
-    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -401,7 +405,10 @@ struct Library {
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
       src_page::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
-      sedit_live::begin({&lists, &idx, &vs, take_file, this, sample_bytes});
+      bank_list::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
+      const uint32_t rest = tables::kBlock + 64 + sedit_live::kMemory;
+      file_preview::begin(sample_bytes, rest);
+      sedit_live::begin({&lists, &idx, &vs, take_file, this, sample_bytes < rest ? sample_bytes : rest});
     }
     vs.start();
     bool wake = false;
@@ -430,7 +437,7 @@ struct Library {
         if (bun) bun->project();
         card_in();
         its.start();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !upre.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !upre.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && !file_preview::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -454,6 +461,7 @@ struct Library {
     pre.step(now, &web);
     um.step(now, &web);
     plug.step(now), upre.step(now);
+    bank_list::step(now), file_preview::step(now);
     pages::step(now);
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
@@ -508,6 +516,9 @@ struct Library {
     if (x < at) at = x;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
+    const uint32_t v2 = bank_list::due(now), v3 = file_preview::due(now);
+    if (v2 < at) at = v2;
+    if (v3 < at) at = v3;
     const uint32_t z = touch::due(now);
     if (z < at) at = z;
     const uint32_t r = browse.due(now);
@@ -607,7 +618,7 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr}
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
             .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + sizeof(loopfind::Finder) + 192,
-            .sample_bytes = 64, .sample_want = tables::kBlock + 64 + sedit_live::kMemory, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
+            .sample_bytes = 64, .sample_want = tables::kBlock + 64 + sedit_live::kMemory + file_preview::kBytes, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }

@@ -592,6 +592,14 @@ A machine that was chosen after another had played rests in the track's voice gr
 and GRANULAR, which draw what the voice has, are made the track's playing machine (`exb_select`) when they have not answered in 60 ms: what the
 machine before still sounds ends there, as at the first note. The sound is the same bit for bit, asked or not. JUNO's picture has the sustain of the patch that is picked; 0.5.3's has the last one played.
 
+**The list on knob A** (`bank_list.h`) takes the picture's place while the mod has it open (`'P' 'B'`; the keys: `../box/README.md`). It is upstream's own, from
+`page_wavegrain.cpp`, over the port's pools, card index and presets: the keys and turns of `../tests/library/golden/bank_list.script` give 0.5.3's pictures, pixel by pixel.
+- **A row that the cursor rests on** is played by the track's voice: Library gives it that P1, a note of 0.9 s (GRANULAR) or 0.7 s (WAVETABLE), and the box's own P1 again.
+- **A file of the card** (`file_preview.h`) is played by RECORDER on the box's MAIN, once, ten seconds at most, and goes through no effect. It is read
+  whole into the last 1.9 MB of Library's sample memory first, so it starts a moment later than 0.5.3's, which starts after 8192 frames. Without a RECORDER the list says NO PREVIEW.
+- **How loud** (-40 to -6 dB, -9 at first) is kept for the box (record 0x33), in every project. 0.5.3's own file is not read.
+- **Differs from 0.5.3**: after a row was heard, the picture shows the knob's own row again; 0.5.3's shows the one heard until the next note.
+
 **The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
 as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what changed. A line pressed there is run as one of the
 web page's, and its answer goes to the log. A row picked for a machine goes to the mod (`'P' 'W'`, row low bits first), which
