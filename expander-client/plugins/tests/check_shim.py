@@ -58,8 +58,8 @@ def pitch(x, rate=48000):
     return np.argmax(s) * rate / (1 << 18)
 
 
-def msg(at, off, data, total):
-    return f"msg {at} {(b'RP' + off.to_bytes(2, 'little') + total.to_bytes(2, 'little') + data).hex()}\n"
+def msg(at, *parts):
+    return f"msg {at} {b''.join(x if isinstance(x, bytes) else bytes([x]) for x in parts).hex()}\n"
 
 
 # ---- Plugin API 2 (v2_test): silence before a trig, the pool, native presets, voice_enter and voice_leave
@@ -81,16 +81,81 @@ check("pool: a mono sample of bank A", near(x[:3000, 0], row(pcm[:, 0] / 32768))
 x, _, _ = run("v2_test", pool + f"param 0 4 {4 * 128}\ntrig 0 60 100\nreset 2400\n")
 check("pool: an empty slot is silence; RESET leaves and enters again", not x.any())
 
-plain = "frames 24000\ntrig 0 69 127\n"
-preset = b"V2P 64 100 200"   # level 64, tone 100, +100 cents
-x, _, _ = run("v2_test", plain)
-y, sends, _ = run("v2_test", plain + msg(12000, 0, preset[:9], len(preset)) + msg(12000, 9, preset[9:], len(preset)))
-check("preset: loaded in two pieces, the preset knobs and the result go to the control instance",
-      sends == [(1, 1, 64 * 128, b""), (1, 2, 100 * 128, b""), (2, 0, 0, b"RP\0")], sends)
-f0, f1 = pitch(y[2400:11000, 0]), pitch(y[13000:23000, 0])
-check("preset: the voice plays it", abs(1200 * np.log2(f1 / f0) - 100) < 3 and near(np.abs(y[13000:, 0]).max() / np.abs(x[13000:, 0]).max(), 64 / 100, 0.01), f0, f1)
-_, sends, _ = run("v2_test", plain + msg(12000, 0, b"nonsense", 8) + msg(12100, 5, b"late", 9))
-check("preset: refused by the plugin, and pieces missing, are said", [s[3] for s in sends] == [b"RP\1", b"RP\2"], sends)
+
+# ---- presets (shim/presets.h): P1 is PRE, P2 LEVEL and P3 TONE are the preset's, P4 DETUNE is an offset to it
+def entry(kind, **p):
+    return bytes([kind] + [p.get(f"P{k}", 255) for k in range(1, 17)])
+
+
+def told(sends, what):
+    return [s[3][2:] for s in sends if s[0] == 2 and s[3][:2] == b"R" + what]
+
+
+def level(x, a, b, trig=None):                        # of a note from `trig` on: it decays
+    return np.abs(x[a:b, 0]).max() * 127 / 0.7 / 0.99999 ** (a - (a if trig is None else trig))
+
+
+def knobs(at, **p):
+    return "".join(f"param {at} {int(k[1:]) - 1} {v * 128}\n" for k, v in p.items())
+
+
+LIST = msg(100, b"RI", 1, 4, entry(0, P2=32, P3=10, P4=96), entry(1), entry(0, P2=96, P8=5), entry(1))
+def own(at, pre):                                     # what the mod says the sound's PRE is
+    return msg(at, b"RH", pre)
+
+
+start = "frames 48000\n" + knobs(0, P1=0, P2=100, P3=64, P4=64) + own(50, 0)
+_, sends, _ = run("v2_test", "frames 9600\n" + knobs(0, P1=0))
+check("presets: the list is asked for every 50 ms until it comes", len(told(sends, b"I")) in (3, 4), sends)
+x, sends, _ = run("v2_test", "frames 9600\ntrig 200 69 127\n" + LIST)
+check("presets: none is loaded before the Rytm has said PRE", not told(sends, b"W") and level(x, 1000, 9000) > 95, sends)
+
+play = start + LIST + "trig 4800 69 127\n"
+x, sends, _ = run("v2_test", play)
+check("presets: the sound's is loaded, and its values told once", told(sends, b"W") == [bytes([0, 4, 0b110, 0, 32, 10])] and not told(sends, b"L"), sends)
+check("presets: it is heard", abs(level(x, 5000, 9000) - 32) < 1, level(x, 5000, 9000))
+check("presets: an offset knob is added to its value", abs(1200 * np.log2(pitch(x[5000:45000, 0]) / 440) - 50) < 2, pitch(x[5000:45000, 0]))
+x, sends, _ = run("v2_test", play + knobs(12000, P2=32, P3=10) + knobs(24000, P2=70))
+check("presets: a knob turned after it wins", abs(level(x, 13000, 23000, 4800) - 32) < 1 and abs(level(x, 25000, 47000, 4800) - 70) < 1 and len(told(sends, b"W")) == 1, sends)
+
+lock = play + knobs(5000, P2=32, P3=10) + knobs(14400, P1=2) + "trig 14400 69 127\n" + knobs(24000, P1=0) + "trig 24000 69 127\n"
+x, sends, _ = run("v2_test", lock)
+check("presets: a p-locked one plays from its trig to the next, and is told to nobody", len(told(sends, b"W")) == 1 and
+      [round(level(x, a, a + 9000)) for a in (5000, 14412, 24012)] == [32, 96, 32], [level(x, a, a + 9000) for a in (5000, 14412, 24012)], sends)
+x, sends, _ = run("v2_test", play + knobs(5000, P2=32, P3=10) + knobs(7200, P2=60) + knobs(14400, P1=2) + "trig 14400 69 127\n" + knobs(19200, P3=50) +
+                  knobs(24000, P1=0) + "trig 24000 69 127\n" + knobs(33600, P1=2) + knobs(38400, P1=0) + "trig 38400 69 127\n")
+check("presets: a knob turned on the sound is the sound's after a locked step, whatever is turned on it or locked without a trig", len(told(sends, b"W")) == 1 and
+      [round(level(x, a, a + 4000)) for a in (7300, 14412, 19300, 24012, 38412)] == [59, 96, 91, 60, 60], [level(x, a, a + 4000) for a in (7300, 14412, 19300, 24012, 38412)], sends)
+x, _, _ = run("v2_test", lock.replace("trig 14400", knobs(14400, P2=50) + "trig 14400"))
+check("presets: a knob locked on the same step keeps its lock", abs(level(x, 14412, 23000) - 50) < 1, level(x, 14412, 23000))
+
+native = b"V2P 64 100 200"                            # level 64, tone 100, +100 cents
+def comes(at, which, entry):
+    size = len(native).to_bytes(2, "little")
+    return msg(at, b"RN", which, 1, entry, 1) + msg(at, b"RP", 0, 0, size, native[:9]) + msg(at, b"RP", 9, 0, size, native[9:])
+
+
+x, sends, _ = run("v2_test", play + knobs(12000, P1=1) + own(12000, 1) + comes(13000, 0, 1))
+check("presets: a native one is asked for, loaded by the plugin and told", told(sends, b"L") == [bytes([0, 1, 1])] and
+      told(sends, b"W")[1:] == [bytes([1, 4, 0b110, 0, 64, 100])], sends)
+check("presets: the plugin plays it", abs(1200 * np.log2(pitch(x[14000:47000, 0]) / 440) - 100) < 2 and abs(level(x, 14000, 47000, 4800) - 64) < 1, pitch(x[14000:47000, 0]))
+both = play + knobs(5000, P2=32, P3=10) + "release 9600 69\n"
+both += "".join(knobs(t, P1=v) + f"trig {t} 69 127\n" for t, v in ((19200, 1), (28800, 0), (38400, 1)))
+x, sends, _ = run("v2_test", both.replace("param 28800", comes(19250, 1, 1) + "param 28800", 1))
+on = [int(np.argmax(np.abs(x[t - 12:t + 2000, 0]) > 0.002)) - 12 for t in (19200, 38400)]
+check("presets: a p-locked native one's trig waits for it, and the next has it here", told(sends, b"L") == [bytes([1, 1, 1])] and
+      len(told(sends, b"W")) == 1 and 48 <= on[0] <= 80 and abs(level(x, 19400, 28000) - 64) < 1 and abs(level(x, 38420, 47000) - 64) < 1, on, sends)
+x, sends, _ = run("v2_test", both)
+on = int(np.argmax(np.abs(x[19190:21000, 0]) > 0.002)) - 10
+check("presets: 2 ms at most, and it is asked for again", 90 <= on <= 125 and len(told(sends, b"L")) > 3, on, sends)
+_, sends, _ = run("v2_test", play + knobs(12000, P1=1) + own(12000, 1) + msg(13000, b"RN", 0, 1, 1, 0))
+check("presets: one that can't be read is not asked for again", len(told(sends, b"L")) == 1, sends)
+_, sends, _ = run("v2_test", play + knobs(12000, P1=1) + own(12000, 1) + msg(13000, b"RN", 0, 1, 1, 1) + msg(13000, b"RP", 0, 0, 4, 0, b"nope"))
+check("presets: nor one the plugin refuses", len(told(sends, b"L")) == 1 and len(told(sends, b"W")) == 1, sends)
+_, sends, _ = run("v2_test", play + LIST.replace("msg 100", "msg 9600") + msg(12000, b"RI", 2, 1, entry(0, P2=40)) + knobs(14400, P3=10))
+check("presets: another list: the sound's is loaded again with the next report", told(sends, b"W") == [bytes([0, 4, 6, 0, 32, 10]), bytes([0, 1, 2, 0, 40])], sends)
+_, sends, _ = run("v2_test", play + msg(12000, b"RS"))
+check("presets: what would be saved is what plays", told(sends, b"V") == [bytes([255, 32, 10, 96] + [255] * 12)], sends)
 
 # ---- Plugin API 3 (api3_test: what the host gave it, as levels, one frame each; probe.c)
 trig, st = "trig 0 60 100\n", "param 0 16 16383\n"

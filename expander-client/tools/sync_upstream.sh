@@ -72,7 +72,7 @@ LVGL=(
 )
 RMP=teensy/libraries/RytmPlugins/src   # which plugin a user slot plays (Library's user slots); its rmp_api.h reads sdk/rmp
 RMP_FILES=(rmp_slots.h rmp_slots.cpp rmp_resolve.h rmp_resolve.cpp rmp_loader.h rmp_loader.cpp rmp_proto.h rmp_proto.cpp rmp_format.h
-           rmp_manifest.h rmp_api.h)
+           rmp_manifest.h rmp_api.h rmp_presets.h rmp_presets.cpp)
 NAM=third_party/nam/embedded   # TONE3000's NAM A2-Lite engine (AMP): its Cortex-A76 build and its licence
 NAM_FILES=(LICENSE NOTICE engines/cortex-a76/a2lite/nam_a2lite.c engines/cortex-a76/a2lite/nam_a2lite.h)
 PLUGINS=(sc_acid sc_grain sc_metal sc_pluck sc_snare sc_wavepad nusaw vox hush1 raffo bp303 mdkit sophie modele mist

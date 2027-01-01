@@ -425,6 +425,7 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
 | Words after `um=` | |
 |---|---|
 | `assign:1:<id>`, `clear:1`, `put:1:<id>:<version>:<name>`, `empty:1`, `fx:1:<id>` (`-` for none), `rescan` | 0.5.3's |
+| `presets`, `save:1:<name>` | 0.5.3's: reads the presets' folders again; keeps what the slot's voice plays as a preset, a `.txt` |
 | `add:<id>` and eight more fields with tabs between them, `remove:<sha256>` | from the page, once it put a plugin's file into the card's library, or before it takes it out |
 
 - **The hash goes page, Library, client mod** (decided 2026-12-21). A service cannot look into the card's library, and the file does
@@ -437,10 +438,14 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
   first opened, by the rules above, `pool=import:<key>` too.
 - **A slot whose plugin is not installed** keeps its name and shows as missing. It fills when that plugin is installed, in the same
   version or a newer one that says it is compatible.
-- **Differs from 0.5.3**: `assign` refuses an effect for a machine slot, and `fx` a machine. `um=reload`, `save`, `presets` and `fxbudget`
-  are not here: loading a plugin is the runtime's, and a plugin's own presets come later.
+- **Differs from 0.5.3**: `assign` refuses an effect for a machine slot, and `fx` a machine. `um=reload` and `fxbudget` are not here:
+  loading a plugin is the runtime's.
 - **What a plugin's knobs are** (`user_knobs.h`) is read for the Rytm from an instance that plays, through its service's views
   (`exb_view`, an expander-runtime that has it: an older one answers nothing and the knobs stay P1 to P8).
+- **A plugin's presets** (`user_presets.h`, with upstream's `rmp_presets.cpp`): the files `/shared/PRESETS/<plugin id>/<name>.txt` and
+  `<name>.<the manifest's preset_ext>`, 127 at most. The list goes to each instance that plays the plugin, the names to the Rytm, and the
+  values of a preset that was loaded from the instance to the Rytm's knobs. A folder is read when a plugin with a preset knob plays, when a
+  file in it changes, and at `um=presets`. 0.5.3's folder `/PRESETS` of an old card is not moved there.
 - **The Rytm's side** is the client's `box/users.c` (`../box/README.md`, "The user slots"): it offers the hash it hears, says what became
   of it (`'U' 'R'`), and tells what the project's sounds use (`'U' 'P'`). The Rytm's USER SLOTS page is a later part.
 

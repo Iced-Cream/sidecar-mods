@@ -77,6 +77,8 @@ def reads(k, v):
         return f"+{v - 64}" if v > 64 else str(v - 64)
     if kind == "enum":
         return names[v * len(names) >> 7][:7]
+    if kind == "preset":
+        return "---"                                               # the card has none
     if kind == "note":
         return f"{NOTES[v % 12]}{v // 12 - 1}"
     if kind == "pool":
@@ -170,3 +172,62 @@ def test_an_effects_knobs_read_as_on_0_5_3s_page(w, slot):  # noqa: F811
                 n = k["names"][v >> 3]
                 want = n if n != "FREE#" else f"FREE {v}" if v < 100 else f"FREE{v}"
             assert text053(w, slot, P2 + p, v) == want, (k["short"], v)
+
+
+# ---- presets, with upstream's V2 TEST: P2 LEV and P3 TON are the preset's, P4 DET is added to its own
+def presets(w, **files):  # noqa: F811
+    folder = w.card / "Expander" / "shared" / "PRESETS" / "rytm.v2_test"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text_ in files.items():
+        (folder / name.replace("_", ".")).write_text(text_)
+    return folder
+
+
+def plays(w, **locked):  # noqa: F811
+    """a trig with these values on its step: how loud it is at most"""
+    v = [locked.get(f"p{k + 1}", x) << 8 for k, x in enumerate(words(w))]
+    at = blk(*v[7:8], *v[:7], *v[8:])
+    w.lib.fc_voice(SD_VOICE - 4, SD, 1, 69, 0, at, 48)
+    out = hears(w, 200)[SD_VOICE]
+    w.lib.fc_voice(SD_VOICE - 4, SD, 0, 0, 1, at, 48)
+    w.sim.run(300)
+    return out
+
+
+def turns(w, p, v):  # noqa: F811
+    w.lib.core_param_set(SD, word(p), v << 8, 0)
+    w.sim.run(800)
+
+
+def test_a_plugins_presets(w):  # noqa: F811
+    presets(w, Loud_txt="P2 120\nP3 12\nP8 1\n", Quiet_txt="P2 30\r\nP3 13\r\n", Native_v2p="V2P 64 100 200", notes_md="not one")
+    chosen(w, "v2_test")
+    assert [text(w, 1, v) for v in (0, 1, 2, 3, 127)] == ["Loud", "Native", "Quiet", "Quiet", "Quiet"], why(w)
+    assert words(w, 8) == [0, 120, 12, 64, 0, 0, 0, 127]            # the first one's values are on the knobs; P8 is not a preset's
+    loud = plays(w)
+    assert loud > LOUD, why(w)
+    quiet, native = plays(w, p1=2), plays(w, p1=1)                 # p-locked
+    assert quiet == pytest.approx(loud / 4, rel=.03) and native == pytest.approx(loud * 64 / 120, rel=.03)
+    assert plays(w) == pytest.approx(loud, rel=.03) and plays(w, p1=1) == pytest.approx(native, rel=.03)
+    assert words(w, 8) == [0, 120, 12, 64, 0, 0, 0, 127]
+    turns(w, 1, 2)
+    assert words(w, 4) == [2, 30, 13, 64] and plays(w) == pytest.approx(quiet, rel=.03)
+    turns(w, 1, 1)
+    assert words(w, 4) == [1, 64, 100, 64] and plays(w) == pytest.approx(native, rel=.03)
+    turns(w, 2, 100)                                               # a knob turned afterwards stays
+    assert words(w, 4) == [1, 100, 100, 64] and plays(w) == pytest.approx(loud * 100 / 120, rel=.03)
+    assert asks(w, "um=save:1:Mine") == "U1 preset Mine: saving"
+    w.sim.run(1500)
+    folder = presets(w)
+    assert (folder / "Mine.txt").read_text() == "P2 100\nP3 100\nP4 64\n", why(w)
+    assert [text(w, 1, v) for v in range(5)] == ["Loud", "Mine", "Native", "Quiet", "Quiet"]
+    (folder / "Loud.txt").unlink()
+    assert asks(w, "um=presets") == "presets: rescanning"
+    w.sim.run(1500)
+    assert [text(w, 1, v) for v in range(3)] == ["Mine", "Native", "Quiet"]
+
+
+def test_a_plugin_with_no_presets_on_the_card(w):  # noqa: F811
+    m, knobs = chosen(w, "v2_test")
+    assert text(w, 1, 0) == "---" and words(w) == defaults(m, knobs) and plays(w) > LOUD
+    assert asks(w, "um=save:2:X").endswith("plays no plugin with presets") and asks(w, "um=save:1:").startswith("usage")

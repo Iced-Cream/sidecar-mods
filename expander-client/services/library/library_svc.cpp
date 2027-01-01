@@ -13,7 +13,7 @@
 // The project's JUNO and 6-OP FM presets, and the card's: presets.h.
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
 // Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h. Their
-// knobs, for the Rytm: user_knobs.h.
+// knobs, for the Rytm: user_knobs.h. Their presets on the card: user_presets.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // The sample editor, its live play and MAKE WT: sedit_live.h.
@@ -52,6 +52,7 @@
 //     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
 //     'U' 'D' 'U' 'N' 'U' 'L'      what the knobs of a slot's plugin are, its lists' names, the labels that follow its TYPE ->
 //                                  'U' 'K', 'U' 'N', 'U' 'L' (../../box/knobs.c, user_knobs.cpp)
+//     'U' 'Q' slot, from           the names of its presets -> 'U' 'F' (user_presets.h)
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
@@ -127,7 +128,7 @@
 //   GET /lists, GET /presets     the project's presets and who plays them; the card's (presets.h)
 //   the command "lib"            how far the card's index is, and how long samples were silent because the card was late;
 //                                "lib=rescan": read the card again ('P' 'C' takes both too)
-//   the command "um=..."         the user slots: upstream's assign, clear, put, empty, fx and rescan, and the page's add and remove
+//   the command "um=..."         the user slots: upstream's assign, clear, put, empty, fx, rescan, presets and save, and the page's add and remove
 //                                (known_plugins.h); its answer in the log, a refusal in the command's result too
 //   GET /um                      the installed plugins and the slots (user_slots.h)
 //   GET /pool                    a bank of a list, asked for again every 2 s
@@ -179,6 +180,7 @@
 #include "text.h"
 #include "touch.h"
 #include "user_knobs.h"
+#include "user_presets.h"
 #include "user_slots.h"
 #include "voices.h"
 
@@ -205,6 +207,7 @@ struct Library {
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
   user::Slots um;                 // which plugin each user slot plays
   user::Knobs plug;                // what its knobs are, for the Rytm
+  user::Presets upre;              // its presets on the card
   recorder::Recorder rec;         // the recorder and its takes
   sampler::Sampler samp;           // the sampler
   autosamp::Auto asamp;            // the auto sampler
@@ -245,14 +248,14 @@ struct Library {
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
-    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || plug.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || plug.msg(who, d, n) || upre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists_page::command(line, playing(), &o) || lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && (um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || fx_in.command(line, &o) || sedit_live::command(line, &o))) r = 1;
+      if (!r && (upre.command(line, exb_now(), &o) || um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || fx_in.command(line, &o) || sedit_live::command(line, &o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -277,6 +280,7 @@ struct Library {
     if (lists_page::command(line, playing(), o) || lists.command(line, playing(), o) || lib(o)) return 1;
     int r = pre.command(line, 0, true, o);
     if (!r) r = cut.command(line, 0, true, o);
+    if (!r) r = upre.command(line, exb_now(), o);
     if (!r) r = um.command(line, o);
     if (!r) r = rec.command(line, o);
     if (!r) r = sampled(o);
@@ -345,14 +349,14 @@ struct Library {
   }
   void changed(const char* path, bool there) {
     idx.touched(path, there, exb_now());
-    pre.card.changed(path, exb_now());
+    pre.card.changed(path, exb_now()), upre.changed(path, exb_now());
     if (there) vs.replaced(path), ins.replaced(path), tabs.replaced(path), cut.replaced(path);
     if (there) vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came(path);
   }
   // "lib" and "lib=...": the card's index. False: not one of them
   bool lib(txt::Out* o) {
     if (!txt::starts(line, "lib") || (line[3] && line[3] != '=')) return false;
-    if (txt::same(line + 3, "=rescan")) idx.rescan(exb_now()), pre.card.changed("/shared", exb_now()), o->raw("lib: reading the card again");
+    if (txt::same(line + 3, "=rescan")) idx.rescan(exb_now()), pre.card.changed("/shared", exb_now()), upre.changed("/shared", exb_now()), o->raw("lib: reading the card again");
     else if (!line[3] || txt::same(line + 3, "=status")) idx.status(o), vs.late_card(&o->raw("; samples: "));
     else o->raw("lib=status|rescan");
     return true;
@@ -370,7 +374,7 @@ struct Library {
   }
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
-    um.start();
+    um.start(), upre.start();
     rec.start(), samp.start(), asamp.start();
     if (bun) bun->start();
   }
@@ -416,12 +420,12 @@ struct Library {
         lists.reload();
         pre.reload();
         um.reload();
-        plug.stop();
+        plug.stop(), upre.hello();
         sedit_live::project_changed();
         if (bun) bun->project();
         card_in();
         its.start();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !upre.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -444,7 +448,7 @@ struct Library {
     cut.step(now, playing());
     pre.step(now, &web);
     um.step(now, &web);
-    plug.step(now);
+    plug.step(now), upre.step(now);
     pages::step(now);
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
@@ -482,6 +486,8 @@ struct Library {
     if (l < at) at = l;
     const uint32_t l2 = plug.due(now);
     if (l2 < at) at = l2;
+    const uint32_t l3 = upre.due(now);
+    if (l3 < at) at = l3;
     const uint32_t q = rec.due(now);
     if (q < at) at = q;
     const uint32_t w = samp.due(now);
@@ -523,7 +529,7 @@ struct Library {
   static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
     return static_cast<Library*>(x)->ins.read(code, bank, path, confirm, take);
   }
-  static void file_moved(void* x, const char* path) { static_cast<Library*>(x)->pre.card.changed(path, exb_now()), static_cast<Library*>(x)->rec.files(path); }
+  static void file_moved(void* x, const char* path) { static_cast<Library*>(x)->pre.card.changed(path, exb_now()), static_cast<Library*>(x)->upre.changed(path, exb_now()), static_cast<Library*>(x)->rec.files(path); }
   static void take_file(void* x, const char* path, bool there) {
     static_cast<Library*>(x)->changed(path, there);
     if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
@@ -564,7 +570,7 @@ void* make(const struct exb_make* m) {
   x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
-  x->plug.init(&x->um);
+  x->plug.init(&x->um), x->upre.init(&x->um);
   x->browse.init(&x->idx, &x->lists, &x->pre);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);

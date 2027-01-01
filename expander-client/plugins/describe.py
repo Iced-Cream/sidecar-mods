@@ -31,6 +31,7 @@ LICENCES = (r"MIT\b", r"CC0(-1\.0)?\b", r"BSD-[23]-Clause\b", r"Zlib\b", r"ISC\b
             r"CC[ -]BY(-SA)?[ -]4\.0\b", r"0BSD\b")
 LOOKS = ("dial", "centred", "fader", "list")
 TEXTS = ("number", "bipolar", "enum", "list", "note", "time", "preset", "pool")
+ROLES = ("free", "preset", "offset")                 # rmp_format.h's RMP_ROLE_*
 
 
 class Refused(Exception):
@@ -189,7 +190,7 @@ def header(t, m, stress):
     d("AUX", t["aux_channels"])
     d("POOL", int(any(k.get("text") == "pool" for k in knobs.values())))
 
-    params, labels, lo_hi, preset, names = [], [], [], 0, []
+    params, labels, lo_hi, have, roles, names = [], [], [], 0, [0] * 16, []
     for p in range(1, 17):
         k = knobs.get(p)
         if k is None:                                # as upstream: a P without a knob reads 64 until the sound sets it
@@ -208,13 +209,16 @@ def header(t, m, stress):
         labels.append(f"{{{cstr(k.get('short', ''))}, {LOOKS.index(look)}, {TEXTS.index(text)}, {len(names)}, {len(kn)}}}")
         names += [fit(n, 32, f"P{p}'s name") for n in kn]
         lo_hi.append(f"{{{lo}, {hi}}}")
-        preset |= (k.get("role") == "preset") << (p - 1)
+        have |= 1 << (p - 1)
+        roles[p - 1] = ROLES.index(k.get("role", "free"))
     if t["kind"] == MACHINE:
         params.append(f'{{"OUT ST", 0, EXB_MOD_OFF, 2, 0, 16383, 0, 0}}')
     d("PARAMS", "{" + ", ".join(params) + "}")
     d("LABELS", "{" + ", ".join(labels) + "}")
     d("RANGES", "{" + ", ".join(lo_hi) + "}")
-    d("PRESET_KNOBS", f"0x{preset:x}")
+    pre = next((p - 1 for p in sorted(knobs) if knobs[p].get("text") == "preset"), -1) if t["kind"] == MACHINE else -1
+    if pre >= 0:                                     # presets: shim/presets.h
+        d("PRE", pre), d("KNOBS", f"0x{have:x}"), d("ROLES", "{" + ", ".join(map(str, roles)) + "}")
     d("NAMES", "{" + ", ".join(cstr(n) for n in names or [""]) + "}")
     d("N_NAMES", len(names))
     type_labels(m, knobs, d)

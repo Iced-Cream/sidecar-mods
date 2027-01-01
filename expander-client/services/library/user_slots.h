@@ -13,7 +13,8 @@
 //   fresh    a project with neither takes the slots of the one before it, 1.5 s later, or as soon as the mod has told of the
 //            sounds' fingerprints (upstream's rule)
 //
-// Its knobs, for the Rytm: user_knobs.h. Not here: loading a plugin and its state (the runtime's), its presets, the Rytm's USER SLOTS page.
+// Its knobs, for the Rytm: user_knobs.h; its presets: user_presets.h. Not here: loading a plugin and its state (the runtime's), the
+// Rytm's USER SLOTS page.
 #pragma once
 #include "../common/web.h"
 #include "known_plugins.h"
