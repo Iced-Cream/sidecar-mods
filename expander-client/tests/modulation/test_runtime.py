@@ -49,6 +49,8 @@ class World:
     def lfo(self, depth, to=P1):
         self.say(ord("L"), ord("S"), 0, 0, SQR)
         self.say(ord("L"), ord("S"), 0, 1, SLOW)
+        for sync in (1, 0):                                # it has run since the service started: this begins its cycle here
+            self.say(ord("L"), ord("S"), 0, 2, sync)
         self.say(ord("L"), ord("S"), 0, 4, depth & 255)
         self.say(ord("L"), ord("T"), 0, *le(to))
 
