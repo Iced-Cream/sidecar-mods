@@ -117,6 +117,9 @@ it("carries commands, queries and pushes to and from the service that serves the
   w.push("status", { brightness: 50 });
   expect(voices).toHaveBeenCalledWith([1, 2]);
   expect(status.mock.lastCall![0]).toMatchObject({ temp: 50, brightness: 50 });
+  w.push("status", { screensaver: 15 });                          // one member at a time: the others stay
+  w.push("status", { brightness: 60 });
+  expect(status.mock.lastCall![0]).toMatchObject({ brightness: 60, screensaver: 15 });
   expect(w.sent).toEqual(["15 c brightness=50", "15 c brightness=9", "15 q GET /lists?x=1", "15 s voices 100"]);
 });
 

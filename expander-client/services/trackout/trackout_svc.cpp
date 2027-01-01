@@ -59,7 +59,7 @@ struct Inst {
   bool worst;                // stress(): every path every sample
   float send[BUSES], sg[BUSES];   // the buses' gains: the target, and as it plays
   uint32_t quiet;
-  meters::Peaks peaks;       // of the pair as it goes to the box return, each side of its ceiling there
+  meters::Peaks peaks;       // of the pair as it goes to the box return, each side of its ceiling there; of TRK
   uint64_t next;             // the stream frame after the last block
 };
 
@@ -206,6 +206,7 @@ int process(void* inst, const exb_block* b) {
   }
   if (x.peaks.on()) {
     for (int k = 0; k < 2; ++k) x.peaks.add(k, b->out[1 + k], n, kLimitPre), x.peaks.add(k, b->out[4 + k], n, kLimitPost);
+    x.peaks.add(2, trk, n, 1.0f);
     x.peaks.block(n);
   }
   for (int k = 0; k < BUSES; ++k) sends(x, k, l, r, b->out[O_BUS + k], (int)n);

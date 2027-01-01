@@ -50,7 +50,7 @@ struct Inst {
   float gain[kStems][2], trim_g;
   int trim_of;
   bool gains;                        // gain[] is set
-  meters::Peaks peaks;               // into the chain and out of it, the louder side
+  meters::Peaks peaks;               // into the chain and out of it, the louder side; what the limiter took off, 1 all
 };
 
 inline float limit(float x, float lim) {   // core/fx/out_mix.h Mixer::Limit
@@ -218,6 +218,7 @@ int process(void* inst, const exb_block* b) {
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
+      if (e.n == 2) x.peaks.p[2] = 1.0f - x.lim.TakeLow();
       if (x.peaks.asked(e)) continue;
       x.c.msg((const uint8_t*)e.data, (int)e.n);
 #ifdef SVC_SENDS

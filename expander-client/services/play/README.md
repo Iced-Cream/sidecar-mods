@@ -104,6 +104,7 @@ From the mod:
 | `28` | `02 <track> <step, 127 none> <status>` | how a chord's write-back went, for the log: 0 written, 1 no step recorded in the last second, 2 its locks don't fit, 3 not recording, or no chord on that machine. Its second byte is 02 and not the version, as upstream's |
 | `60` from Display | text | what a finger did on the touchscreen: `seqed=`, `seq=` and `song=` lines. Its answers go to the runtime's log |
 | the web page's command | text | the same lines and `arp=`, from the page's console (`../../web/README.md`, "The channel"); the answers go to the log too |
+| the web page's topics | `seq`, `seqpos` | the Seq page (`web_view.h`): the grid of the track the Rytm shows and the playhead, made only while a page wants them, sent when they changed. SONG's and ARP's state are in Play's part of the status |
 | `74` from Display | `dpy::Wants` | which views it wants, and the page that shows |
 
 To the mod: `2E` (the tracks whose own trigs the Rytm holds back), `46` (a track's silence), `28` (a played chord for the

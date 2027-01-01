@@ -17,6 +17,7 @@
 #include "seq_touch.h"
 #include "song_lanes.h"
 #include "ui/remote.h"
+#include "web_view.h"
 
 namespace core {
 namespace touch {
@@ -32,6 +33,8 @@ constexpr int kSeqPage = 4;                  // Display's number of the page wit
 
 int display = -1;                            // its instance, -1 not known
 dpy::Wants wants;                            // serial 0: it has not said yet
+bool web;                                    // the web page wants SEQ's view (web_view.cpp)
+uint32_t sgen;                               // counts sv's, 0 none yet
 
 // Whether a view's turn is now: when this step has time left, or has not had any for too long
 struct Turn {
@@ -154,6 +157,7 @@ void seq_tick(uint32_t ms) {
   if (!force && memcmp(&s, &sig, sizeof s) == 0) return;
   force = false, sig = s, sout = true;
   fill(v, r, s);
+  if (++sgen == 0) sgen = 1;
 }
 
 // ---- SONG
@@ -279,7 +283,7 @@ void resend() {
 }  // namespace
 
 void reset() {
-  display = -1, memset(&wants, 0, sizeof wants);
+  display = -1, memset(&wants, 0, sizeof wants), web = false, sgen = 0;
   memset(&sv, 0, sizeof sv), memset(&gv, 0, sizeof gv), memset(&sig, 0, sizeof sig);
   show = selected = -1, req = 0, L.stop(), lanes_new = false, gen_built = 0;
   dpy::defaults(&pv), pat_gen = timeouts = 0, lost = false, pfeed.reset();
@@ -323,10 +327,17 @@ bool command(const char* p, char* out, int cap) {
   return true;
 }
 
+void web_wants(bool on) {
+  if (on && !web) force = true;
+  web = on;
+}
+const sidecar_seq_view_t& seq_view(uint32_t* gen) { return *gen = web ? sgen : 0, sv; }
+
 void tick(uint32_t ms, bool (*time_left)(uint32_t us)) {
-  if (!wants.serial) return;
+  if (!wants.serial && !web) return;
   looked = false;
   if (force || seq_turn.now(ms, time_left)) seq_tick(ms);
+  if (!wants.serial) return void(sout = false);   // (nobody else to send it to)
   song_tick(ms, time_left);
   pat_tick(ms, time_left);
   int budget = kBytes;
@@ -335,7 +346,7 @@ void tick(uint32_t ms, bool (*time_left)(uint32_t us)) {
   if (pout && !sout && !gout && pfeed.send(display, pv, budget)) pout = false;
 }
 uint32_t wake_us() {
-  if (!wants.serial) return 0;
+  if (!wants.serial) return web && force ? 1000 : web && !looked ? kSeqMs * 1000 : 0;
   if (sout || gout || pout || force || (wants.wants(dpy::kSong) && L.busy())) return 1000;
   if (!looked) return kSeqMs * 1000;         // what this step brought is looked at then
   if (wants.wants(dpy::kPattern)) return (rytm_dump::pending() || rytm_dump::stale() ? kFetchMs : kPatMs) * 1000;

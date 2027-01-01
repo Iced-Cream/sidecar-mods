@@ -17,6 +17,7 @@ box pool, is checked by sound in `../pool`.
   0.5.3 project's slots, `/um`. The plugins in it are made up: the Library never opens one.
 - `test_sampler.py` has the sampler on the same clicks: its sources, starts and ends, files, rows and names. The work on a take (trim, gain, slices,
   the WAV's bytes) is compared with upstream's functions on 1500 random takes by `samp_check.cpp`, `make check-samp` in `services/`.
+- `test_web_pages.py` has the web page's Tracks, Voice, Modulation, Mix and Seq: what Library, Modulation and Play send, when, and what they do with the page's lines.
 - `test_console.py` has the web page's console at Play and Modulation: what they say they take, their lines, answers and refusals.
 - `test_autosamp.py` has the auto sampler with a real JUNO and 6-OP FM as its spare machine, an external synth's MIDI and sound, and runs that are
   cancelled or fail. `samp_check.cpp` compares its loop finder with upstream's on 250 sounds.

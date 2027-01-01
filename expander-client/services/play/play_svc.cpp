@@ -14,6 +14,7 @@
 #include "requests.h"
 #include "ui/remote.h"
 #include "web.h"
+#include "web_view.h"
 
 using namespace core;
 
@@ -50,7 +51,7 @@ struct Marks {
 } mk;
 constexpr int kLine = 160;               // a console line, with its end
 web::Page web_page;                      // Sidecar's web page: the console's lines
-const char kHello[] = R"({"name":"Play","topics":[],"commands":["seq","seqed","arp","midim","song"],"paths":[],"sections":[]})";
+const char kHello[] = R"({"name":"Play","topics":["seq","seqpos"],"commands":["seq","seqed","arp","midim","song"],"paths":[],"sections":["/seq"]})";
 int hungry;                              // steps since SONG's card work had its turn
 
 bool time_left(uint32_t us) { return exb_now() - step_us < us; }
@@ -175,7 +176,7 @@ void from_display(const uint8_t* d, int n) {
 // The web page's console (../../web/README.md, "The channel"): the answer goes to the log
 void from_page(const web::Msg& m) {
   if (m.kind == web::kQuery) return (void)web_page.result(m, 404, "Play has no such path");
-  if (m.kind != web::kCommand) return;   // (no topics)
+  if (web_view::take(m) || m.kind != web::kCommand) return;
   if (m.n >= kLine) return (void)web_page.result(m, 413, "the line is too long");
   char out[400] = "";
   if (!line((const uint8_t*)m.text, m.n, out, sizeof out)) return (void)web_page.result(m, 400, "not a command of Play's");
@@ -203,6 +204,7 @@ bool from_library(int who, const uint8_t* d, int n) {
 void event(const struct exb_event& e) {
   if (page::event(e)) return;
   if (web::Msg m; e.type == EXB_EV_WEB) {
+    web_view::event(e);
     if (web_page.take(e, &m)) from_page(m);
     return;
   }
@@ -248,7 +250,7 @@ void begin(void* song_mem) {
   midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
   pools::reset(), pools::grants(), touch::reset();
   hungry = 0;
-  web_page.init(req::kPlay, kHello);
+  web_page.init(req::kPlay, kHello), web_view::begin(&web_page);
   voice::grants(), seq::project(), clock_now();
 }
 
@@ -290,12 +292,13 @@ void step(void* inst, const struct exb_step* s) {
     do hungry = 0;
     while (song::idle() && time_left(kJobUs));
   touch::tick(ms, time_left);
+  web_view::step(ms, time_left);
   web_page.pump();                       // (before the wakes below: there is one)
   i->idle = !seq::work() && !live::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
   else {
-    uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), touch::wake_us());
+    uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), soonest(touch::wake_us(), web_view::wake_us(ms)));
     if ((seq::watch() || page::busy() || pools::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
     if (web_page.busy() && (!us || us > web::kAgainUs)) us = web::kAgainUs;
     if (us) exb_wake(us);

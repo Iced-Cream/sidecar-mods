@@ -4,6 +4,8 @@
 // settings, when to draw. The pages are drawn in screen.cpp, on the drawing lane.
 #include "exb_desc.h"
 #include "../common/rec_msg.h"
+#include "../common/web.h"
+#include "../common/web_json.h"
 #include "screen.h"
 #include "settings.h"
 
@@ -45,6 +47,10 @@ int owner(const char* line) {
   return kMod;
 }
 
+// Sidecar's web page, Settings > Display: its part of the status is {"screensaver","brightness","display","blank"}
+constexpr const char* kNoTopics[] = {""};
+constexpr char kHello[] = R"({"name":"Display","topics":[],"commands":["screensaver","brightness"],"paths":[],"sections":["/settings/display"]})";
+
 struct Shared { uint32_t bytes; uint8_t pad[60]; uint8_t image[kImage]; };
 
 struct Display {
@@ -62,6 +68,10 @@ struct Display {
   dpy::Wants wants;
   int32_t to[3];                      // the owners' handles, -1 none
   uint32_t told;                      // bit i: to[i] has `wants`; bit 31: the mod
+  web::Page web;
+  web::Topics<1> pages;               // (no topic: which are open)
+  char said[2][80];                   // the part of the status; side: the one that went last
+  int side;
 
   bool init(const exb_make* m) {
     shared = (const Shared*)m->shared;
@@ -237,6 +247,29 @@ struct Display {
       }
     }
   }
+  // ---- the web page
+
+  void from_page(const exb_event& e, uint64_t now) {
+    web::Msg m;
+    pages.event(e);
+    if (!web.take(e, &m) || pages.take(m)) return;
+    char l[32];
+    if (m.kind != web::kCommand || m.n >= (int)sizeof l) return (void)web.result(m, 404, "not a setting of the display's");
+    memcpy(l, m.text, (size_t)m.n), l[m.n] = 0;
+    const settings::Took t = strncmp(l, "screensaver=", 12) && strncmp(l, "brightness=", 11) ? settings::kNotMine : settings::line(l, &set);
+    if (t == settings::kDone) settings_save = settings_read = true, changed(), active(now);
+    if (t == settings::kNotMine) web.result(m, 400, "not a setting of the display's");
+    else web.result(m, t == settings::kDone ? 200 : 409, t == settings::kDone ? "" : "screensaver=0..1440 (minutes), brightness=5..100");
+  }
+  void tell_pages() {                                // as it changes, and to a page that opens
+    if (!pages.any() || web.busy()) return;
+    web::Json o(said[side ^ 1], sizeof said[0]);
+    o.s("{\"screensaver\":").i(set.saver).s(",\"brightness\":").i(set.bright).s(",\"display\":true,\"blank\":").flag(blank).s("}");
+    memset(o.b + o.n, 0, sizeof said[0] - (size_t)o.n);
+    if (!pages.opened() && !memcmp(said[0], said[1], sizeof said[0])) return;
+    if (web.push(0, "status", o.b, o.n)) side ^= 1;
+  }
+
   // ---- a step
 
   void message(const exb_event& e, uint64_t now) {
@@ -277,11 +310,13 @@ struct Display {
       wants.serial = (uint32_t)(now / 1000) | 1;     // (made again: another number)
       changed();
       exb_panel_show(1);
+      web.init(kSelf, kHello), pages.init(kNoTopics);
     }
     for (uint32_t i = 0; i < st->n_events; ++i) {
       const exb_event& e = st->events[i];
       switch (e.type) {
         case EXB_EV_MSG: message(e, now); break;
+        case EXB_EV_WEB: from_page(e, now); break;
         case EXB_EV_TOUCH: touch(e, now); break;
         case EXB_EV_CLOCK: ready |= 1u << dpy::kStatus; break;
         case EXB_EV_PROJECT: settings_read ? (void)0 : read_settings(); break;
@@ -320,9 +355,12 @@ struct Display {
       if (exb_panel_dirty() == 0) drawing = true, want_draw = false, asked_us = now, due_us = 0;
     }
 
+    tell_pages();
+    web.pump();                                      // (before this step's wake: there is one)
     uint64_t wake = now + 250000;
     auto by = [&](uint64_t t) { if (t < wake) wake = t; };
     if (ready) by(now);
+    if (web.busy()) by(now + web::kAgainUs);
     if (drawing) by(now + 5000);                     // its lines, and when it is over
     else if (want_draw && shown) by(next);
     else if (due_us && shown) by(due_us > next ? due_us : next);

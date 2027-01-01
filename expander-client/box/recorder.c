@@ -157,9 +157,10 @@ static void rec_page_want(uint16_t inst, int open) {    /* sc_decl's */
 static int md_asked(uint8_t code);                       /* modulation.c */
 static int mi_on(int t);                                /* midi.c */
 static void st_by_menu(void);                           /* status.c */
+static void dsp_web(int on);                            /* display.c */
 /* 34 01 on, 16 colours: the page's LEDs. 'P' 'O' code: a page of Play's or Modulation's, from the MENU; Library's is under it, and shows
    again as it closes. 'P' 'W' track, p, u14: that track's P(p + 1), as if its knob was turned (the RSET of CHOP's editor, a row picked
-   or a knob of VOICE turned on the touchscreen): of a machine of Sidecar's that a service plays.
+   or a knob of VOICE turned on the touchscreen): of a machine of Sidecar's that a service plays. 'P' 'Y' on: a web page shows VOICE.
    1: it was one of these, from Library */
 static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   uint8_t b[80];
@@ -177,6 +178,10 @@ static int rec_msg(uint16_t inst, const uint8_t *packed, int len) {
   }
   if (n >= 3 && b[0] == 'P' && b[1] == 'V') {
     spare_want(b[2]);
+    return 1;
+  }
+  if (n >= 3 && b[0] == 'P' && b[1] == 'Y') {
+    dsp_web(b[2]);
     return 1;
   }
   if (n < 3 || b[0] != 0x34) return 0;

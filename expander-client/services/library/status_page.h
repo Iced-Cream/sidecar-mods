@@ -31,4 +31,7 @@ struct exb_board board();                    // the runtime's figures of the las
 extern const pages::Page kSidecar, kSystem;
 void begin(recorder::Recorder* r, const outside::Outside* o);           // the instance's first step
 bool msg(uint16_t who, const uint8_t* d, uint32_t n);
+// The web page's part of it (Tracks, the mixer's names): {"machines":[the short name on each of upstream's voices, in their order],
+// "src":[{"m","vb"} of each track]}, RYTM the Rytm's own sound, "?" not said (upstream's pi/engine/bridge.cpp track_src_json)
+void json(txt::Out* o);
 }  // namespace status_page

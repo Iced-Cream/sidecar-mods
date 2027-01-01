@@ -20,6 +20,7 @@
 #include "chain.h"
 #include "clock.h"
 #include "fx/send_fx.h"
+#include "meters.h"
 
 namespace {
 
@@ -34,6 +35,7 @@ struct Inst {
   fx::Control k;               // slot 0's knobs, kill and clock; its sends stay 0: the bus comes in mixed
   uint8_t base, width;
   int moved[2];                // of the return's HPF and LPF, in steps
+  meters::Peaks peaks;         // of the return's pairs
 };
 
 // the return through the chain, where upstream's bus_hook has it: before the TYPE fade, the ROUTE and the limits
@@ -88,6 +90,7 @@ int process(void* inst, const exb_block* b) {
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
+      if (x.peaks.asked(e)) continue;
       if (e.n == 1 && *(const uint8_t*)e.data == 1) kill(x);
     } else if (e.type == EXB_EV_RESET) {
       kill(x);                 // (5.9 MB: upstream's own way to clear it, a little a block)
@@ -121,6 +124,10 @@ int process(void* inst, const exb_block* b) {
     }
   });
   for (int p = 0; p < 4; ++p) sounds = sounds || !fxs::Quiet::silent(b->out[p], n);
+  if (x.peaks.on()) {
+    for (int p = 0; p < 4; ++p) x.peaks.add(p & 1, b->out[p], n, 1.0f);
+    x.peaks.block(n);
+  }
   return x.quiet.live(sounds, n);
 }
 
