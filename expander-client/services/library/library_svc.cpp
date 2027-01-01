@@ -173,6 +173,7 @@
 #include "presets.h"
 #include "project_page.h"
 #include "rec_page.h"
+#include "scope_page.h"
 #include "recorder.h"
 #include "row_names.h"
 #include "samp_page.h"
@@ -252,7 +253,7 @@ struct Library {
     if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
     if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
-    if (touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || scope_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -402,7 +403,7 @@ struct Library {
     const bool first = !stepped;
     if (first) {                   // (make() may not write globals)
       stepped = true;
-      pages::begin(), rec_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec, &out), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
+      pages::begin(), rec_page::begin(&rec), scope_page::begin(&rec), samp_page::begin(&samp, &asamp, &lists), status_page::begin(&rec, &out), slots_page::begin(&um), menu_page::begin(), chop_page::begin(&cut), pair_page::begin(), midi_page::begin();
       lists_page::begin(&lists, &idx, &vs, &tabs, &ins), project_page::begin(bun, &rec);
       src_page::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
@@ -463,7 +464,7 @@ struct Library {
     um.step(now, &web);
     plug.step(now), upre.step(now);
     bank_list::step(now), file_preview::step(now);
-    pages::step(now);
+    scope_page::playing(playing()), pages::step(now);
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
     touch::step(now, playing());

@@ -10,7 +10,7 @@
  *   'P' 'K' track, flag, machine, v1..v8   to Library, which fills VOICE (services/library/touch.h): the selected track, only while
  *                                          VOICE shows, or the web page's Voice ('P' 'Y' on, from Library), and as any of it changes
  *
- * The keys are 0.5.3's: UP + T1 to T8 are the touchscreen's sidebar, T9 its SCOPE. SONG, REC, STATUS, PROJECT and POOL come up there
+ * The keys are 0.5.3's: UP + T1 to T8 are the touchscreen's sidebar. SONG, REC, SCOPE, STATUS, PROJECT and POOL come up there
  * instead of on the Rytm's screen while there is a display (UP + YES still opens SIDECAR on the Rytm) (pi/engine/voice_pi.cpp OwnPages). A page that follows the selected track gives way to
  * the one its machine has. What the screen shows of the rest comes from Play, Modulation and Library, which it asks itself; the
  * lines (60) of keys nobody has a use for yet end here.
@@ -75,7 +75,7 @@ static int dsp_page(uint8_t code) {                     /* 1: the page of UP + T
 }
 static void dsp_key(uint8_t code) { dsp_page(code); }   /* the core eats both keys; without a display they do nothing, as 0.5.3's */
 #define DSP_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), dsp_key }
-#define DSP_SHORTCUTS DSP_KEY(1), DSP_KEY(2), DSP_KEY(3), DSP_KEY(4), DSP_KEY(5), DSP_KEY(8), DSP_KEY(9)     /* sc_decl's */
+#define DSP_SHORTCUTS DSP_KEY(1), DSP_KEY(2), DSP_KEY(3), DSP_KEY(4), DSP_KEY(5), DSP_KEY(8)     /* sc_decl's */
 
 /* --- VOICE ----------------------------------------------------------------------------------------------------------------- */
 

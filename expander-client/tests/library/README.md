@@ -27,6 +27,9 @@ box pool, is checked by sound in `../pool`.
   the playback as the box hears it. The simulated card is never slow or full.
 - `test_rec_page.py` has the REC page on the box's screen, with a model of the Rytm's end (expander-runtime `tests/test_screen.py`): the
   keys and turns, a take and a playback made with them, the LEDs, the meters, opening and closing. How the page looks is upstream's own code.
+- `test_scope_page.py` has the SCOPE page with the RECORDER service: 11 pictures of clicks (sources, timebases, AUTO and fixed gains) compared pixel by
+  pixel with those 0.5.3's own code draws for them (`golden/scope.txt`, from `scope_oracle.cpp`; a sweep's cursor may stand elsewhere), how often it
+  draws with the Rytm stopped and playing, and that nothing runs once it is closed.
 - `test_samp_pages.py` has SAMPLE and AUTO: their pictures against 0.5.3's, their knobs and keys, a run from the page, and its instrument
   heard on a MULTISAMPLE track.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
@@ -110,6 +113,8 @@ The pages' pictures:
     <sidecar-firmware>/core/build/mod_pages_oracle < golden/mod_pages.script > golden/mod_pages.txt
     mkdir -p /tmp/card/Samples && PYTHONPATH=../modulation python3 -c 'import nam_files; nam_files.card("/tmp/card/NAM")'
     <sidecar-firmware>/core/build/mod_pages_oracle /tmp/card < golden/amp_pages.script > golden/amp_pages.txt
+    make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/scope_oracle CXX=g++ CC=gcc
+    <sidecar-firmware>/core/build/scope_oracle < golden/scope.script > golden/scope.txt
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/sedit_oracle CXX=g++ CC=gcc
     python3 test_sedit.py <sidecar-firmware>/core/build/sedit_oracle          # golden/sedit.txt; with build/sedit_page_oracle after it, golden/sedit_page.txt too
     make -C <sidecar-firmware>/core -f Makefile -f $PWD/oracle.mk build/chop_page_oracle CXX=g++ CC=gcc

@@ -54,6 +54,14 @@ constexpr uint32_t kBar = 16;             // steps
 
 struct Lane { uint8_t source, width, port[2]; };   // a file, its channels and their inputs
 
+struct Wave {                             // one source's columns, 'R' 'X'
+  uint32_t runs, since;                   // frames it still runs; since the last message
+  uint8_t tag, left, right;
+  uint32_t each, frames;                  // frames in a column; gathered of the one under way
+  float lo, hi;
+  int n;                                  // columns that wait to go out
+  int16_t col[kWaveKeep][2];
+};
 struct Inst {
   // the take
   uint8_t seq, phase, fault, stereo;
@@ -82,13 +90,7 @@ struct Inst {
   // the REC page's meters
   uint32_t meters, metered;               // frames they still run; since the last message
   float box_peak[kBoxPorts];
-  // the touchscreen's scope
-  uint32_t wave, waved;                   // frames it still runs; since the last message
-  uint8_t wtag, wleft, wright;
-  uint32_t weach, wframes;                // frames in a column; gathered of the one under way
-  float wlo, whi;
-  int wn;                                 // columns that wait to go out
-  int16_t wcol[kWaveKeep][2];
+  Wave wave[2];                           // the touchscreen's scope, and the box's SCOPE page
   // the sampler
   Arm arm;
   uint8_t sphase;
@@ -204,8 +206,9 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
     x.meters = kMeters;
   } else if (d[1] == 'X' && n >= 6) {
     if (d[3] >= kPorts || d[4] >= kPorts || d[5] >= kWaveShifts) return;
-    if (!x.wave || d[2] != x.wtag) x.wn = 0, x.wframes = x.waved = 0;
-    x.wave = kMeters, x.wtag = d[2], x.wleft = d[3], x.wright = d[4], x.weach = (uint32_t)kWaveFrames << d[5];
+    Wave& w = x.wave[d[2] >> 7];
+    if (!w.runs || d[2] != w.tag) w.n = 0, w.frames = w.since = 0;
+    w.runs = kMeters, w.tag = d[2], w.left = d[3], w.right = d[4], w.each = (uint32_t)kWaveFrames << d[5];
   } else if (d[1] == 'B' && n >= sizeof(Preview)) {
     Preview p;
     memcpy(&p, d, sizeof p);
@@ -520,28 +523,28 @@ void meters(Inst& x, const exb_block* b) {
   if (!exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, m, sizeof m, 0)) x.metered = 0, memset(x.box_peak, 0, sizeof x.box_peak);
 }
 
-void wave(Inst& x, const exb_block* b) {  // upstream's tap_in: the columns go on whatever becomes of the messages
-  const float *l = b->in[x.wleft], *r = b->in[x.wright];
-  const auto whole = [](float v) { return (int16_t)(v >= 1.0f ? 32767 : v <= -1.0f ? -32768 : (int)(v * 32767.0f)); };
+void wave(Wave& w, const exb_block* b, bool worst) {  // upstream's tap_in: the columns go on whatever becomes of the messages
+  const float *l = b->in[w.left], *r = b->in[w.right];
+  const auto whole = [](float v) { return (int16_t)(v >= 32767.0f / 32768 ? 32767 : v <= -1.0f ? -32768 : (int)(v * 32768.0f)); };
   for (uint32_t i = 0; i < b->frames; ++i) {
     const float v = 0.5f * (l[i] + r[i]);
-    if (!x.wframes) x.wlo = x.whi = v;
-    x.wlo = v < x.wlo ? v : x.wlo, x.whi = v > x.whi ? v : x.whi;
-    if (++x.wframes < x.weach) continue;
-    x.wframes = 0;
-    if (x.wn < kWaveKeep) x.wcol[x.wn][0] = whole(x.wlo), x.wcol[x.wn][1] = whole(x.whi), ++x.wn;
+    if (!w.frames) w.lo = w.hi = v;
+    w.lo = v < w.lo ? v : w.lo, w.hi = v > w.hi ? v : w.hi;
+    if (++w.frames < w.each) continue;
+    w.frames = 0;
+    if (w.n < kWaveKeep) w.col[w.n][0] = whole(w.lo), w.col[w.n][1] = whole(w.hi), ++w.n;
   }
-  if (x.worst) return void(x.wn = 0);
-  x.wave -= b->frames < x.wave ? b->frames : x.wave, x.waved += b->frames;
+  if (worst) return void(w.n = 0);
+  w.runs -= b->frames < w.runs ? b->frames : w.runs, w.since += b->frames;
   int gone = 0;
-  while (x.wn - gone >= kWaveCols || (x.wn > gone && x.waved >= kWave)) {
-    const int k = x.wn - gone < kWaveCols ? x.wn - gone : kWaveCols;
-    uint8_t m[4 + 4 * kWaveCols] = {'R', 'W', x.wtag, (uint8_t)k};
-    memcpy(m + 4, x.wcol + gone, (size_t)k * sizeof x.wcol[0]);
+  while (w.n - gone >= kWaveCols || (w.n > gone && w.since >= kWave)) {
+    const int k = w.n - gone < kWaveCols ? w.n - gone : kWaveCols;
+    uint8_t m[4 + 4 * kWaveCols] = {'R', 'W', w.tag, (uint8_t)k};
+    memcpy(m + 4, w.col + gone, (size_t)k * sizeof w.col[0]);
     if (exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, m, 4 + 4 * k, 0)) break;
-    gone += k, x.waved = 0;
+    gone += k, w.since = 0;
   }
-  if (gone) memmove(x.wcol, x.wcol + gone, (size_t)(x.wn - gone) * sizeof x.wcol[0]), x.wn -= gone;
+  if (gone) memmove(w.col, w.col + gone, (size_t)(w.n - gone) * sizeof w.col[0]), w.n -= gone;
 }
 
 // ---- the service
@@ -569,13 +572,14 @@ int process(void* inst, const exb_block* b) {
   else if (x.play == kPlays || x.play == kFades) mix(x, b);
   if (x.bplay) preview(x, b);
   if (x.meters) meters(x, b);
-  if (x.wave) wave(x, b);
+  for (Wave& w : x.wave)
+    if (w.runs) wave(w, b, x.worst);
   const Moves m = moves(x, b);
   if (x.sphase == kWaits || x.sphase == kTakes) sample(x, b, m);
   if (x.sphase == kTakes || x.sphase == kEnding) sample_out(x, b->frames);
   say(x, b->frames);
   sample_say(x, b->frames);
-  return working(x) || x.bplay || x.say || x.meters || x.wave || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
+  return working(x) || x.bplay || x.say || x.meters || x.wave[0].runs || x.wave[1].runs || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
 }
 
 // The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, a stereo file
@@ -587,7 +591,7 @@ void stress(void* inst) {
   lanes_of(x);
   x.play = kPlays, x.pwidth = 2, x.len = ~0u >> 1, x.gain = 0.5f, x.meters = 1;
   x.bplay = true, x.bmost = 2, x.bgain = x.bnow = 0.5f;
-  x.wave = 1, x.wleft = 0, x.wright = 1, x.weach = kWaveFrames;
+  for (Wave& w : x.wave) w.runs = 1, w.left = 0, w.right = 1, w.each = kWaveFrames;
   x.arm = {'R', 'T', 0, kSampleArm, kSidePort, kSidePort + rec::kSideR, kFromVoice | kWithFx, 0, 0, 0, 0, ~0u, 0.0f, 1200};
   x.sphase = kTakes, x.sheld = kRing / 2, x.swant = ~0u;
 }
