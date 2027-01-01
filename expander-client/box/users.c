@@ -10,6 +10,7 @@
  *   - U1..U5 are machines at 0.5.3's numbers, UFX1..UFX4 are TYPEs 64..67 of the send FX;
  *   - a sound keeps the fingerprint of the plugin it was made with. In a project whose slot holds another plugin the sound
  *     is silent, never the wrong instrument;
+ *   - a plugin's knobs, their names, looks, ranges and defaults: knobs.c;
  *   - which fingerprints the project's sounds have goes to Library, 'U' 'P': it finds the plugins of a project that comes
  *     without a map by them.
  *
@@ -27,11 +28,15 @@
 #define USR_FX 4
 #define USR_SLOTS (USR_MACHINES + USR_FX)
 #define USR_SLOT0 35                                    /* U1's machine number */
+#define PK_MSG 200                                      /* Library's longest message here, unpacked */
 
 #ifndef SC_HOST
 STORE_FIELD(sc_tag);                                    /* 14 bits, 0: untagged, which plays on any plugin */
+STORE_FIELD(sc_page2);                                  /* its sample words are the plugin's P9..P16 (knobs.c) */
 #define USR_TAG(snd) core_store_get(STORE(sc_tag), (snd), 0)
 #define USR_TAG_SET(snd, v) core_store_set(STORE(sc_tag), (snd), 0, (v))
+#define USR_PAGE2(snd) core_store_get(STORE(sc_page2), (void *)(snd), 0)
+#define USR_PAGE2_SET(snd, v) core_store_set(STORE(sc_page2), (snd), 0, (v))
 static uint8_t *usr_audio_sound(int t);                 /* trackout.c */
 #define USR_AUDIO_SOUND(t) usr_audio_sound(t)
 #define USR_POOL(i) ((void *)(0x41313c47u + 0x98u * (uint32_t)(i)))   /* the pool's sounds, core-ar2's sound.c */
@@ -48,6 +53,12 @@ static const uint8_t lib_inv[1] = { XW_INV_BYTES };     /* the box sample pool's
 static struct xl_req sc_reqs[SC_NREQS];
 static struct xr_machine sc_machines[SC_NMACH];
 extern struct xb_decl sc_decl;
+/* knobs.c's: the plugins' knobs */
+static int pk_msg(const uint8_t *b, int n);             /* Library's message about them, unpacked; 0: another */
+static void pk_tick(void);
+static void pk_drop(int k);                             /* slot k has another plugin */
+static int pk_params(int k);                            /* P9..P16 of U(k + 1)'s plugin are knobs on the SMPL page */
+static void pk_chosen(int t, uint8_t *snd, int other);  /* track t was put on a slot: the plugin's defaults */
 
 enum { USR_EMPTY, USR_PLAYS, USR_MISSING };             /* 'U' 'S' state */
 enum { USR_R_NONE, USR_R_RUNS, USR_R_ABSENT, USR_R_REFUSED };   /* 'U' 'R' state */
@@ -73,7 +84,7 @@ static struct {
 } lib = { .inst = XW_NONE14 };
 
 /* the machines' names as the core shows them: "USER 1", "USER 1 ---" while empty, else the plugin's, "!NAME" while it can't
-   play. The plugins' knobs keep plain names (box/README.md) */
+   play */
 static char usr_base[USR_MACHINES][12] = { "USER 1", "USER 2", "USER 3", "USER 4", "USER 5" };
 static char usr_label[USR_MACHINES][5] = { "U1", "U2", "U3", "U4", "U5" };
 
@@ -94,12 +105,13 @@ static int usr_send(const uint8_t *d, int n) {
 
 /* 'U' 'S' slot, state, u16 version, u16 tag, 32 bytes, label, name. 1: it was Library's message */
 static int usr_msg(uint16_t inst, const uint8_t *packed, int len) {
-  uint8_t b[80];
-  int n, k, i, ln, nn;
+  uint8_t b[PK_MSG];
+  int n, k, i, ln, nn, same = 1;
   if (inst == XW_NONE14 || inst != lib.inst) return 0;
   n = xw_unpack78(packed, len, b, sizeof b);
   if (n >= 2 && b[0] == 'I' && b[1] == 'G') { nm_msg(b, n); return 1; }
   if (n >= 3 && b[0] == 'I' && b[1] == 'K') { nm_kit_msg(b, n); return 1; }
+  if (pk_msg(b, n)) return 1;
   if (n < 42 || b[0] != 'U' || b[1] != 'S' || (k = b[2]) >= USR_SLOTS || b[3] > USR_MISSING) return 1;
   ln = b[40];
   if (ln > (int)sizeof usr[k].label.s || 42 + ln > n) return 1;
@@ -109,7 +121,8 @@ static int usr_msg(uint16_t inst, const uint8_t *packed, int len) {
   usr[k].state = b[3];
   usr[k].version = (uint16_t)(b[4] | b[5] << 8);
   usr[k].tag = (uint16_t)((b[6] | b[7] << 8) & 0x3fff);
-  for (i = 0; i < 32; i++) usr[k].hash[i] = b[8 + i];
+  for (i = 0; i < 32; i++) { same &= usr[k].hash[i] == b[8 + i]; usr[k].hash[i] = b[8 + i]; }
+  if (!same) pk_drop(k);
   usr[k].label.len = (uint8_t)ln;
   for (i = 0; i < ln; i++) usr[k].label.s[i] = (char)b[41 + i];
   for (i = 0; i < nn; i++) usr[k].name[i] = (char)b[42 + ln + i];
@@ -219,7 +232,7 @@ static struct {
   uint8_t *snd;                                         /* 0: nothing kept */
   uint32_t project;
   uint16_t tag;
-  uint8_t machine;
+  uint8_t machine, page2;
   uint8_t open;                                         /* the list was open at the last tick */
   uint8_t held;                                         /* NO is held */
   uint8_t left;                                         /* ticks to wait, from the list's end */
@@ -259,12 +272,19 @@ void usr_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
     usl.project = xb_link.project;
     usl.machine = snd[SC_LIVE_MACHINE];
     usl.tag = (uint16_t)USR_TAG(snd);
+    usl.page2 = (uint8_t)USR_PAGE2(snd);
     usl.left = USL_LINGER;
     return;
   }
   if (snd[SC_LIVE_MACHINE] != (uint8_t)machine) return;  /* stock did not take it */
   if (snd == usl.snd && machine == usl.machine) USR_TAG_SET(snd, usl.tag);
-  else usr_take(snd);
+  else { usr_take(snd); pk_chosen(track, snd, 0); }
+}
+/* whose its sample words are from now on, a sample's or the plugin's: midi.c's mi_machine, before it changes them over */
+static void usr_mark(uint8_t *snd, int machine) {
+  int k = usr_machine_of(snd);
+  if (snd[SC_LIVE_MACHINE] != (uint8_t)machine) return;
+  USR_PAGE2_SET(snd, k < 0 ? 0u : snd == usl.snd && machine == usl.machine ? usl.page2 : (unsigned)pk_params(k));
 }
 /* ev_key, which leaves every key to stock. YES in the list: what the track is on now is chosen, moved or not */
 int32_t usr_key(void *brain, void *ev);
@@ -276,8 +296,10 @@ int32_t usr_key(void *brain, void *ev) {
   if (code != KEYID_YES || !(e[4] & KEY_PRESS) || (e[4] & KEY_REPEAT) || !usr_list_up()) return 0;
   {
     uint8_t *snd = usr_sound(core_current_track());
+    unsigned tag = snd ? USR_TAG(snd) : 0;
     usl.snd = 0;
     if (snd) usr_take(snd);
+    if (usr_machine_of(snd) >= 0 && tag != USR_TAG(snd)) pk_chosen(core_current_track(), snd, 1);   /* it was another plugin's */
   }
   return 0;
 }
@@ -471,4 +493,5 @@ void usr_tick(void *ctrl) {
     nm_tick();
   }
   usr_names();
+  pk_tick();
 }

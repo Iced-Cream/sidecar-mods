@@ -38,7 +38,8 @@ def installs(w, file, kind, ident, name, other=b""):
     """as the page once the file is on the card: a word to Library. other: of a file that is not there"""
     blob = (PLUGINS / f"{file}.exb").read_bytes() + other
     key = hashlib.sha256(blob).hexdigest()
-    line = "um=add:" + "\t".join([ident, "1.0.0", "1.0.0", kind, key, str(int.from_bytes(blob[10:12], "little")), str(len(blob)), name, name])
+    line = "um=add:" + "\t".join([ident, "1.0.0", "1.0.0", kind, key, str(int.from_bytes(blob[10:12], "little")), str(len(blob)),
+                                 blob[12:28].split(b"\0")[0].decode(), name])
     for _ in range(20):
         said = asks(w, line)
         if "in a moment" not in said:

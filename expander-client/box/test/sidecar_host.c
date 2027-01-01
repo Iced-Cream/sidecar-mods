@@ -96,6 +96,8 @@ static uint16_t sc_vel[12], sc_words[13][42];
 static uint8_t sc_pool[128][152];
 #define USR_TAG(snd) ((unsigned)(((uint8_t *)(snd))[110] << 8 | ((uint8_t *)(snd))[111]))
 #define USR_TAG_SET(snd, v) ((void)(((uint8_t *)(snd))[110] = (uint8_t)((v) >> 8)), (void)(((uint8_t *)(snd))[111] = (uint8_t)(v)))
+#define USR_PAGE2(snd) ((unsigned)((const uint8_t *)(snd))[109])
+#define USR_PAGE2_SET(snd, v) ((void)(((uint8_t *)(snd))[109] = (uint8_t)(v)))
 #define USR_POOL(i) ((void *)sc_pool[i])
 /* the sound the audio side has for track t: the UI's kit, or, while the UI is still at another, one made for the test */
 static uint8_t sc_heard[12][152];
@@ -168,7 +170,7 @@ static int sc_led_set(int led, int colour) { sc_leds[led] = colour; return 0; }
 static int32_t um_panel[193];
 #define UM_PANEL um_panel
 /* samples.c's: the SRC page table's ids, as core-ar2 leaves them for DSP SAMPLE (ENG first) and stock for 43 */
-static int32_t sc_src_ids[53][8] = { [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 }, [42] = { 390, 391, 392, 393, 394, 395, 396, 397 } };
+static int32_t sc_src_ids[53][8] = { [35] = { 451, 452, 453, 454, 455, 456, 457, 458 }, [36] = { 459, 460, 461, 462, 463, 464, 465, 466 }, [49] = { 441, 442, 443, 444, 445, 446, 447, 448 }, [45] = { 416, 417, 418, 419, 439, 440, 420, 421 }, [46] = { 430, 431, 432, 433, 434, 435, 436, 437 }, [43] = { 400, 401, 402, 403, 404, 0, 0, 0 }, [42] = { 390, 391, 392, 393, 394, 395, 396, 397 } };
 #define SM_SRC_IDS(m) sc_src_ids[m]
 static int32_t sc_fine_flag[469];
 #define SM_FINE(id) sc_fine_flag[id]
@@ -666,7 +668,7 @@ int sc_mach_face(int m, int k, int what) {              /* the machine's own fac
 }
 const char *sc_mach_face_text(int m, int k, int name) { /* its label or long name for the current track's sound */
   const struct core_knob_face *f = sc_entries[m]->fns->face(k, 0);
-  return name ? f->name : f->label;
+  return !f ? 0 : name ? f->name : f->label;              /* 0: the entry's own */
 }
 /* the machine's knobs[k] as its entry has them: the long name; its default, look and flags; value's text, 0 for the look's own */
 const char *sc_mach_name(int m, int k) { return sc_entries[m]->knobs[k].name; }
@@ -718,6 +720,14 @@ int sc_tag(int t) { return (int)USR_TAG(USR_KIT_SOUND(core_current_kit_item(), t
 void sc_tag_set(int t, int v) { USR_TAG_SET(USR_KIT_SOUND(core_current_kit_item(), t), v); }
 void sc_heard_sound(int t, int machine, int tag) { sc_heard[t][104] = (uint8_t)machine; USR_TAG_SET(sc_heard[t], tag); }
 void sc_pool_sound(int i, int machine, int tag) { sc_pool[i][104] = (uint8_t)machine; USR_TAG_SET(sc_pool[i], tag); }
+int sc_page2(int t, int set) {                          /* whose the track's sample words are; set: as a saved sound has it, -1 none */
+  uint8_t *snd = USR_KIT_SOUND(core_current_kit_item(), t);
+  if (set >= 0) USR_PAGE2_SET(snd, set);
+  return (int)USR_PAGE2(snd);
+}
+int sc_nparam(int m) { return sc_machines[m].nparam; }
+void sc_fresh(int t) { uint8_t *snd = USR_KIT_SOUND(core_current_kit_item(), t); mi_fresh(snd, snd[SC_LIVE_MACHINE]); }   /* CLEAR TRACK SOUND */
+int sc_live_word(int t, int i) { return *(uint16_t *)(USR_KIT_SOUND(core_current_kit_item(), t) + SC_LIVE_WORD(i)); }
 int sc_user_item(int k) { return usr_item(k)->state; }
 int sc_label_is(int m, const char *s) { return !strcmp(sc_machines[m].label, s); }
 
