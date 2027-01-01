@@ -125,7 +125,7 @@ void from_mod(const uint8_t* d, int n) {
       if (nb < at + 32 || b[0] >= seq::kRytmTracks || !midi::on(b[0])) return;
       if (d[0] == 0x43 && nb > at + 32 && b[at + 32]) return midi::coming(b[0], b + at);
       midi::words(b[0], b + at);
-      if (d[0] == 0x44 && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
+      if (d[0] == 0x44 && !(b[3] && kbd::take_trig(b[0])) && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
       return midi::said(b[0], next_frame);
     }
     case 0x3B:
@@ -140,14 +140,15 @@ void from_mod(const uint8_t* d, int n) {
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
       if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)
+      if (b[3] && kbd::take_trig(b[0])) return;
       live::struck(b[0], b[1]);
       if (!b[3] && seq::owns_voice(ui::remote_track_voice(b[0]))) return;   // its own trig makes no note on a track Play plays
       return live::trig(b[0], b[1], b[2]);
     case 0x11:
-      if (nb >= 1) live::trig_off(b[0]);
+      if (nb >= 1 && !kbd::take_trig_off(b[0])) live::trig_off(b[0]);
       return;
     case 0x10:                           // a pad's or key's note: <track> <note> <velocity, 0 off>
-      if (nb >= 3) live::note(b[0], b[2] != 0, b[1], b[2]);
+      if (nb >= 3 && !(b[2] ? kbd::take_trig(b[0]) : kbd::take_trig_off(b[0]))) live::note(b[0], b[2] != 0, b[1], b[2]);
       return;
     case kEditLine: {
       uint8_t out[2 + 200] = {kEditLine, 1};
@@ -223,8 +224,9 @@ void event(const struct exb_event& e) {
     case EXB_EV_BOX_SYSEX:
       fill::answer((const uint8_t*)e.data, (int)e.n);
       return song::sysex((const uint8_t*)e.data, (int)e.n);
-    case EXB_EV_MIDI:                    // the mod's note route from the box's own port
-      if (e.b >> 24 == kFromBox) song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
+    case EXB_EV_MIDI:                    // the mod's note route from the box's own port, and the core's from the keyboards
+      (e.b >> 24 == kFromBox) ? song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127)
+                              : kbd::midi((int)(e.b >> 24), e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
       return;
     case EXB_EV_DONE:
       return song::done(e.a, (int)e.b, (int)e.n);
@@ -234,7 +236,7 @@ void event(const struct exb_event& e) {
       return;
     }
     case EXB_EV_RESET:
-      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true), fill::link_lost(), song::link_lost();
+      arp::link_lost(), live::reset(), kbd::stop(), voice::release_all(), midi::link_lost(true), fill::link_lost(), song::link_lost();
       return;
     default:
       return;
@@ -245,7 +247,7 @@ void begin(void* song_mem) {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = mk.on = false;
-  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), kbd::reset(), fill::reset(), song::begin(song_mem), page::begin();
   pools::reset(), pools::grants(), touch::reset();
   hungry = 0;
   web_page.init(req::kPlay, kHello);
@@ -273,6 +275,7 @@ void step(void* inst, const struct exb_step* s) {
   for (uint32_t k = 0; k < s->n_events; ++k) event(s->events[k]);
   uint32_t ms = now_ms();
   live::tick(ms);
+  kbd::tick(ms);
   seq::tick(ms);
   page::tick(ms);
   // At least one block a step, however slow it has been so far; while the pattern to play is still being read there are
@@ -291,7 +294,7 @@ void step(void* inst, const struct exb_step* s) {
     while (song::idle() && time_left(kJobUs));
   touch::tick(ms, time_left);
   web_page.pump();                       // (before the wakes below: there is one)
-  i->idle = !seq::work() && !live::open() && !midi::work();
+  i->idle = !seq::work() && !live::open() && !kbd::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
   else {

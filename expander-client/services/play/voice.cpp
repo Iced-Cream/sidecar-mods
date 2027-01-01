@@ -15,6 +15,7 @@
 #include "inst.h"
 #include "nmach.h"
 #include "play.h"
+#include "requests.h"
 #include "ui/remote.h"
 #include "voices.h"
 
@@ -82,6 +83,36 @@ void look(int r) {                       // the instances granted now
   for (int k = 0; k < 16; ++k)
     if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
 }
+// The effects a step may lock: send FX 1 and 2, the user plugins that play in their place, each track's INSERT. What is
+// wanted is the send FX's or the voice's; an instance is told where it has something else, so one granted later, or a
+// track that moves to another voice, gets what holds now.
+constexpr int kTold = 8;
+struct Fx {
+  int inst;                              // -1 none
+  int8_t told[kTold];                    // the values locked in it, -1 none
+};
+Fx send_fx[2], plugin[2], insert[kTracks];
+int8_t fx_want[8], ins_want[kVoices][8];
+template <class P>                       // P(j): parameter j's number there. by: a step of the knob is 1 << by of it
+void settle(Fx& f, const int8_t* want, int n, int by, P at) {
+  for (int j = 0; j < n && f.inst >= 0; ++j) {
+    const int8_t x = want ? want[j] : -1;
+    if (x != f.told[j] && !exb_lock(f.inst, at(j), x < 0 ? EXB_UNLOCK : x << by, delay())) f.told[j] = x;
+  }
+}
+void settle_send(int s) {
+  settle(send_fx[s], fx_want + 4 * s, 4, 0, [](int j) { return 2 + j; });
+  settle(plugin[s], fx_want + 4 * s, 4, 7, [](int j) { return j; });
+}
+void settle_insert(int r) {              // (../fx/chain.h's numbers)
+  const int vi = ui::remote_track_voice(r);
+  settle(insert[r], vi < 0 ? nullptr : ins_want[vi], 8, 0, [](int j) { return (j >> 2) * 6 + 1 + (j & 3); });
+}
+void look_fx(Fx& f, int request) {
+  int first = -1, count = 0;
+  if (exb_part(request, 0, &first, &count) || count < 1) first = -1;
+  if (first != f.inst) f.inst = first, memset(f.told, -1, sizeof f.told);   // (an instance that went took its locks along)
+}
 void chord_words_off(int r, bool off) {  // notes the sequencer, the arpeggiator or the pads chose: CHD adds none
   Tk& t = tk[r];
   int m = ui::remote_track_machine(r);
@@ -120,11 +151,14 @@ namespace voice {
 void reset() {
   memset(tk, 0, sizeof tk), memset(v, 0, sizeof v), memset(on_voice, -1, sizeof on_voice);
   for (Tk& t : tk) t.vb = t.first = t.mono = -1, inst::reset(t.a, 1);
+  memset(send_fx, -1, sizeof send_fx), memset(plugin, -1, sizeof plugin), memset(insert, -1, sizeof insert);
+  memset(fx_want, -1, sizeof fx_want), memset(ins_want, -1, sizeof ins_want);
   frame = 0;
 }
 void at(int64_t f) { frame = f; }
 void grants() {
-  for (int r = 0; r < kTracks; ++r) look(r);
+  for (int r = 0; r < kTracks; ++r) look(r), look_fx(insert[r], req::kInsert + r), settle_insert(r);
+  for (int s = 0; s < 2; ++s) look_fx(send_fx[s], req::kSendFx + s), look_fx(plugin[s], req::kSendFxUser + s), settle_send(s);
 }
 void machines(const uint8_t* b, int n) {
   int mi = n >= kTracks + 2 ? b[kTracks] << 7 | b[kTracks + 1] : 0;   // the tracks on the MIDI machine: no byte is left for it
@@ -179,6 +213,12 @@ void lock(int r, uint16_t mask, const uint16_t* val) {
     if (now) t.val[k] = val[k];
     if (k != kChd || !t.chd_off) lock_now(r, k);
   }
+}
+void fx_lock(int j, int value) { fx_want[j] = (int8_t)value, settle_send(j / 4); }
+void insert_lock(int vi, int j, int value) {
+  ins_want[vi][j] = (int8_t)value;
+  for (int r = 0; r < kTracks; ++r)
+    if (ui::remote_track_voice(r) == vi) settle_insert(r);
 }
 void trig(int r, int note, int vel) {
   Tk& t = tk[r];

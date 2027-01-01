@@ -515,6 +515,97 @@ def fill_guards():
           [r[2] for r in results(log)] == ["PROJECT LOADED: STOPPED"] and not writes(log), results(log))
 
 
+def effect_locks():
+    """The locks of the send FX's and the INSERT's knobs: where each instance got them (H fxlock REQUEST PARAM VALUE)"""
+    def locks(log, req):
+        return [(int(w[3]), w[4]) for w in log if w[1] == "fxlock" and w[2] == str(req)]
+    head = ("machine 1 0x00\nmachine 2 0x01\nmachine 3 0x08\nframes 130000\n0 effect 16 1\n0 effect 17 1\n0 effect 34 1\n0 effect 35 1\n"
+            "0 effect 36 1\n480 edit seq=track:1:on\n480 edit seq=step:1:1:60:100\n480 edit seq=step:1:5:60:100\n")
+    play = "4800 play\n120000 stop\n"
+    log = run(head + "480 edit seq=lock:1:1:18:90\n480 edit seq=lock:1:1:21:30\n" + play)
+    on = ons(log, "1.")
+    at = [int(w[0]) for w in log if w[1] == "fxlock" and w[2] == "16"]
+    check("a step's lock of send FX 1's P4 is set with its note, and the knob's own value is back at the next trig",
+          locks(log, 16)[:2] == [(3, "90"), (3, "-")] and at[:2] == [on[0][0], on[1][0]], (locks(log, 16), on))
+    check("... and send FX 2's P3 in its own instance", locks(log, 17)[:2] == [(2, "30"), (2, "-")], locks(log, 17))
+    log = run(head + "0 effect 31 1\n480 edit seq=lock:1:1:18:90\n" + play)
+    check("... in a user slot's plugin as a machine's knob is, 128 to a step", locks(log, 31)[:2] == [(1, str(90 * 128)), (1, "-")], locks(log, 31))
+    log = run(head + "480 edit seq=lock:1:1:25:11\n480 edit seq=lock:1:1:32:22\n" + play)
+    want = [(1, "11"), (10, "22"), (1, "-"), (10, "-")]
+    check("a lock of INSERT A P1 and B P4 is the voice's: both tracks on it, no other", locks(log, 34)[:4] == want and
+          locks(log, 36)[:4] == want and not locks(log, 35) and not locks(log, 16), (locks(log, 34), locks(log, 36), locks(log, 35)))
+    log = run(head + "480 edit seq=lock:1:1:25:11\n480 edit seq=lock:1:1:17:12\n4800 play\n9600 stop\n")
+    check("STOP gives both back", locks(log, 34)[-1] == (1, "-") and locks(log, 16)[-1] == (2, "-"), (locks(log, 34), locks(log, 16)))
+    log = run(head + "480 edit seq=lock:1:1:25:11\n4800 play\n9600 effect 34 0\n14400 effect 34 1\n")
+    check("an INSERT granted under a lock has it from then on", locks(log, 34)[:2] == [(1, "11"), (1, "11")], locks(log, 34))
+    log = run(head + "480 edit seq=lock:1:1:25:11\n4800 play\n9600 voice 3 0x09\n")
+    check("... a track that leaves the voice loses it", locks(log, 36)[:2] == [(1, "11"), (1, "-")], locks(log, 36))
+    log = run(head + "480 edit seq=track:2:on\n480 edit seq=step:2:3:60:100\n480 edit seq=lock:1:1:18:90\n480 edit seq=lock:2:3:18:50\n" + play)
+    check("two tracks lock the same knob: the last one has it, and the other's next trig leaves it alone",
+          locks(log, 16)[:3] == [(3, "90"), (3, "50"), (3, "90")], locks(log, 16))
+    log = run(head + "480 edit seq=lock:1:1:18:10\n480 edit seq=lock:1:5:18:100\n480 edit seq=slide:1:1:18:1\n" + play)
+    v = [int(x[1]) for x in locks(log, 16) if x[1] != "-"][:91]
+    check("a slide between two locks moves the knob", len(set(v)) > 50 and v[0] == 10 and v[-1] == 100 and v == sorted(v), v)
+
+
+def keyboards():
+    """MIDI keyboards on the Pi and the computer's notes (EXB_EV_MIDI), after upstream core/keys.cpp"""
+    def box(log):
+        return [(int(w[0]), " ".join(w[2:])) for w in log if w[1] == "box"]
+    head = "machine 1 0x00\nmachine 2 0x4a\nframes 96000\n480 select 2\n"
+    chord = "4800 usb 0 90 60 100\n4848 usb 0 90 64 90\n4896 usb 0 90 67 80\n"
+    up = "9600 usb 0 80 60 0\n9600 usb 0 80 64 0\n14400 usb 0 90 67 0\n"
+    log = run(head + chord + up)
+    check("a keyboard's chord plays the selected track, each note to its own end", [o[1:3] for o in ons(log, "2.")] == [(60, 100), (64, 90), (67, 80)] and
+          len({o[3] for o in ons(log, "2.")}) == 3 and [(o[1], o[0] > 14000) for o in offs(log, "2.")] == [(60, False), (64, False), (67, True)], log)
+    check("... and the Rytm hears nothing of it", not box(log) and not tells(log, "28"), box(log))
+    log = run(head + "4700 usb 0 b0 64 127\n" + chord + up + "24000 usb 0 b0 64 0\n")
+    check("the sustain pedal holds them until it is let go", len(offs(log, "2.")) == 3 and min(o[0] for o in offs(log, "2.")) >= 24000 and not box(log), offs(log, "2."))
+    log = run(head + chord + "9600 usb 0 b0 123 0\n")
+    check("all notes off ends them", len(offs(log, "2.")) == 3 and box(log) == [(9600, "bd 7b 00")], (offs(log, "2."), box(log)))
+    log = run(head + "4800 usb 0 90 60 100\n9600 usb 1 90 60 90\n14400 usb 0 80 60 0\n19200 usb 1 80 60 0\n")
+    check("a note two keyboards hold ends with the last of them", [o[0] > 19000 for o in offs(log, "2.")][-1:] == [True] and
+          not [o for o in offs(log, "2.") if 14000 < o[0] < 19000], offs(log, "2."))
+    log = run(head + "4800 usb 0 e3 0 70\n4848 usb 0 b3 20 9\n4896 usb 127 b3 20 9\n")
+    check("bend and controllers are the Rytm's, on its auto channel; the computer's reach it without Play",
+          [b for _, b in box(log)] == ["ed 00 46", "bd 14 09"], box(log))
+    log = run(head + "4700 select 1\n4800 usb 0 90 60 100\n9600 usb 0 80 60 0\n")
+    check("a mono machine on a track the Rytm sequences: the Rytm plays and records it", not ons(log) and
+          [b for _, b in box(log)] == ["9d 3c 64", "8d 3c 00"], log)
+    log = run(head + "4700 select 5\n4800 usb 0 90 60 100\n9600 usb 0 80 60 0\n")
+    check("... and a track of its own", [b for _, b in box(log)] == ["9d 3c 64", "8d 3c 00"], log)
+    log = run(head + "480 keys 1\n4800 usb 127 91 60 100\n4848 usb 127 91 64 100\n4900 usb 0 94 50 70\n9600 usb 127 81 60 0\n9600 usb 0 84 50 0\n")
+    check("KEYS at CHANNEL: each channel its track, the Rytm's on theirs", [o[1] for o in ons(log, "2.")] == [60, 64] and
+          [b for _, b in box(log)] == ["94 32 46", "84 32 00"], log)
+    log = run(head.replace("480 select 2", "480 select 1") + "480 keys 1\n4800 usb 127 91 60 100\n")
+    check("... and the instances for a chord, on a track that is not the selected one", tells(log, "66")[-1][1][2] == 6, tells(log, "66"))
+
+    rec = "machine 1 0x00\nmachine 2 0x4a\nbpm 125\nframes 400000\n480 select %d\n480 edit seq=track:%d:on\n480 edit seq=seed:1\n480 6 1 0\n6144 play\n"
+    log = run(rec % (1, 1) + "29184 usb 0 90 60 77\n34944 usb 0 80 60 0\n380000 stop\n")
+    n = ons(log, "1.")
+    check("recorded live: a key is a note of the next loops, at its place in the step",
+          len(n) >= 3 and all(o[1:3] == (60, 77) for o in n) and n[2][0] - n[1][0] == 16 * 5760 and not box(log), (n, box(log)))
+    pad = run(rec % (1, 1) + "29184 note 1 60 77\n34944 note 1 60 0\n380000 stop\n")
+    check("... as a pad is", n == ons(pad, "1."), (n, ons(pad, "1.")))
+    log = run(rec % (2, 2) + "480 edit seq=poly:2:chord=1\n29184 usb 0 90 60 77\n29184 usb 0 90 64 77\n34944 usb 0 80 60 0\n34944 usb 0 80 64 0\n380000 stop\n")
+    check("... a chord too, with CHORD REC on", [o[1] for o in ons(log, "2.")][:6] == [60, 64] * 3, ons(log, "2."))
+    log = run("machine 1 0x00\nframes 48000\n480 select 1\n480 edit arp=1:mode=1,spd=3,rng=1,gate=1,swng=0\n"
+              "4800 usb 0 90 50 99\n4848 usb 0 90 53 99\n40000 usb 0 80 50 0\n40000 usb 0 80 53 0\n")
+    n = [o[1] for o in ons(log, "1.")]
+    check("the arpeggiator takes a keyboard's notes, on a mono machine too", len(n) > 4 and {50, 53} <= set(n) and not box(log) and
+          max(o[0] for o in ons(log)) < 46000, (n, box(log)))
+
+    log = run("machine 2 0x4a\nframes 96000\n480 select 2\n480 6 1 0\n4800 play\n" + "9600 usb 0 90 60 100\n9648 usb 0 90 64 100\n9700 usb 0 90 67 100\n"
+              "9888 note 2 60 100\n19200 usb 0 80 60 0\n19200 usb 0 80 64 0\n19200 usb 0 80 67 0\n19300 note 2 60 0\n48000 note 2 72 100\n")
+    check("the Rytm records a track it sequences: it gets a chord's first note, whose trig plays nothing more, then the chord",
+          [b for _, b in box(log)] == ["9d 3c 64", "8d 3c 00"] and [o[1] for o in ons(log, "2.")] == [60, 64, 67, 72] and
+          [b for _, b in tells(log, "28")] == [[1, 1, 60, 1, 0, 0, 3]], (box(log), ons(log, "2."), tells(log, "28")))
+    log = run(head + chord + "9600 reset\n9700 usb 0 80 60 0\n14400 usb 0 90 72 100\n")
+    check("the box's stream came back: the keys start over", [o[1] for o in ons(log, "2.")] == [60, 64, 67, 72] and len(offs(log, "2.")) == 3, log)
+    log = run(head + "".join(f"{4800 + 480 * k} usb {k} 90 {60 + k} 100\n" for k in range(7)) + "".join(f"{24000 + 480 * k} usb {k} 80 {60 + k} 0\n" for k in range(7)))
+    check("seven keyboards: none leaves a note behind", sorted(o[1] for o in offs(log, "2.")) == list(range(60, 67)), offs(log, "2."))
+
+
 def views(log):
     """What the touchscreen's PAT page has at each `view pat`: {field: text}"""
     out = []
@@ -560,7 +651,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, touch_pattern):
+    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, effect_locks, keyboards, touch_pattern):
         part()
     sys.exit(failed > 0)
 

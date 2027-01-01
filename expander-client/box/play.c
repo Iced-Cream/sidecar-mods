@@ -76,6 +76,7 @@ static struct {
   volatile uint16_t mask, pin, pinned, silent;
   volatile uint16_t arp, hand;          /* tracks with an arpeggiator on; with more than one instance for the pads */
   uint8_t grid, live, kit, fill;
+  uint8_t keys;                         /* KEYS as last seen: 1 the selected track, 2 by channel; 0 not yet */
   int name_due;                         /* the pattern Play wants named + 1, and the ticks until it is said */
   uint8_t name_wait;
   uint8_t edit_wait;                    /* ticks until the trig edits go on: an item was just made for one of them */
@@ -106,7 +107,7 @@ static struct {
 /* what Play was last told: the length, then the bytes; length 0: say it */
 static struct {
   uint8_t machines[1 + 16], pattern[1 + 39], scale[13][1 + 10], mutes[1 + 5], solos[1 + 5], rec[1 + 5], mode[1 + 5],
-      fill[1 + 4], sel[1 + 4], arp[12][1 + 5], name[1 + 19], fx[1 + 40];
+      fill[1 + 4], sel[1 + 4], keys[1 + 4], arp[12][1 + 5], name[1 + 19], fx[1 + 40];
 } pl_was;
 
 static int pl_send(const uint8_t *d, int n) {
@@ -155,6 +156,13 @@ static int pl_owes(int t) {
   if (!pl_send(m, 5)) return 0;
   pl.owed[t] = 0;
   return 1;
+}
+/* The keyboards' notes of a track (expander-core's KEYS and COMPUTER NOTES): Play has them for its recording and its
+   arpeggiators, on a track with no machine of ours to hand them to the Rytm, which plays it. The computer's stay out of
+   such a track's: a route would keep them from the Rytm. UI task, at each pass */
+static uint16_t pl_keys(int track, int how) {
+  pl.keys = how & XR_KEYS_CHANNEL ? 2 : 1;
+  return hot.on && (!(how & XR_KEYS_COMPUTER) || sc_voice_byte(track) != PL_NONE) ? pl.inst : XW_NONE14;
 }
 static int pl_sequences(int t) { return hot.on && (pl.mask >> t & 1); }
 
@@ -715,6 +723,10 @@ void pl_tick(void *ctrl) {
   if (sel >= 0 && sel < 12) {
     uint8_t m[4] = { 0x49, 1, 2, (uint8_t)sel };
     if (!pl_say(pl_was.sel, m, 4)) return;
+  }
+  if (pl.keys) {
+    uint8_t m[4] = { 0x49, 1, 3, (uint8_t)(pl.keys - 1) };
+    if (!pl_say(pl_was.keys, m, 4)) return;
   }
   mode = pl.grid && sel >= 0 && sel < 12 && (pl.mask >> sel & 1);
   mutes = core_track_mutes() & 0x1fff;

@@ -41,6 +41,8 @@ int playing(int r, int k);                   // the same, a lock over it
 const char* label(int r, int k, char* b, int cap);   // machine parameter k's name on the Rytm (labels.cpp), "" unused
 bool grain(int r);                                    // DSP SAMPLE or SAMPLER in its GRAIN mode, whose knobs have other names
 void lock(int r, uint16_t mask, const uint16_t* val);   // parameters 0..15 locked now (mask 0: none, the box's back)
+void fx_lock(int j, int value);              // send FX j / 4's P3..P6 (j % 4) locked now, 0..127, or -1: the box's back
+void insert_lock(int vi, int j, int value);  // the same for voice vi's INSERT slot j / 4, P1..P4
 void trig(int r, int note, int vel);         // the box's own trig, its CHD as the sound has it
 void trig_off(int r);
 void own_trigs(int r);                       // the box's own trigs reach track r's instances without Play: their CHD counts
@@ -166,7 +168,26 @@ void tick(uint32_t ms);
 bool open();                                    // a chord window waits for its end
 void hello();                                   // the mod forgot how many instances each track plays (66)
 void written(const uint8_t* b, int n);          // the mod's answer to a chord's write-back (28 02)
+// A MIDI key's note on track r (keys.cpp), ch its source and channel (poly::kKeysCh0 on)
+bool chords(int r);                             // its machine plays a hand's notes together
+bool together(int r);                           // ... and it has the instances for that: the mod gives its pads to Play
+void key_on(int r, int note, int vel, int ch);
+void key_off(int r, int note, int ch, bool keep);   // keep: another key still holds the note
+void key_chord(int r, const uint8_t* notes, int n, bool write);   // what the keys hold, for the picture; write: to the Rytm's step too
+void key_tracks_clear();                        // no track is played by channel now
 }  // namespace live
+
+// ---- keys.cpp: MIDI keyboards on the Pi and the computer's notes
+namespace kbd {
+void reset();
+void stop();                                    // every key up, nothing sounded
+void mode(bool channel);                        // KEYS: channel n plays track n, else every key the selected one
+void midi(int dev, int status, int d1, int d2); // EXB_EV_MIDI from a device but the box
+bool take_trig(int r);                          // a trig or pad's note the Rytm played for a key sent to it: no note of its own
+bool take_trig_off(int r);                      // ... and its end
+void tick(uint32_t ms);
+bool open();                                    // a gesture waits for its end
+}  // namespace kbd
 
 namespace seq {
 void set_latency_now(int frames);
