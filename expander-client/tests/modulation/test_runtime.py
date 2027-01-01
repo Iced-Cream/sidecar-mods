@@ -218,6 +218,46 @@ def test_a_learned_controller_moves_a_parameter():
     assert said[-1] == "learn: 2 routes: 1: port 0 ch 4 CC 7 -> V3:P1 -20, 2: port 3 ch 1 CC 1 -> V3:P1 +10"
 
 
+def test_the_rytm_s_all_sound_off_ends_a_send_fx_s_tail():
+    """STOP pressed again sends CC 120 on channels 1 to 13. A long COMB rings on after its note until then."""
+    def routes(g):
+        if not (g.get(0) and g.get(16)):
+            return {}
+        return {0: ((1, g[0].handles(0)[0], 0), (1, g[16].handles(0)[0], 0), UNITY), 1: ((1, g[16].handles(0)[0], 0), (0, 0, 0), UNITY)}
+    fx = (BLOB.parent / "sendfx.exb").read_bytes()
+    mod = Mod(3, items=[item("sine"), (CODEC.kind.BLOB, "SEND FX", fx, 1), (CODEC.kind.BLOB, "MODULATION", BLOB.read_bytes(), 1)],
+              requests=[ModReq(0, [[NAME["sine"], 1, 1]]), ModReq(16, [["SEND FX", 1, 1]]), ModReq(13, [], control="MODULATION")], routes=routes)
+    w = running(mod, services=(1, 2, 4, 6, 8, 10))
+    grants = w.box.mods[0].grants
+    w.box.send("NOTE_ROUTE", seq=w.box.seq(), owner=3, route=1, src=0x7D, chan=0x7F, inst=grants[13].control)
+    w.box.send("NOTE_ROUTE", seq=w.box.seq(), owner=3, route=2, src=0x7E, chan=0x7F, inst=grants[13].control)
+    w.pi.midi_plug(2, "KEYS")
+    param(w, grants[16].handles(0)[0], 0, 2, 0, 40, 127, 0, 64)            # COMB on PRE, its decay the longest
+    w.run(200)
+
+    def loud(ms=40):
+        at = w.pi.heard_frames(w.port)
+        w.run(ms)
+        return max(map(abs, w.pi.heard(w.port, at)[0]))
+
+    def ring():
+        param(w, grants[0].handles(0)[0], 1, 0)                            # a 10 ms note
+        trig(w, grants[0].handles(0)[0], 48)
+        w.run(200)
+        return loud()
+    before = ring()
+    assert before > 1e-3
+    w.pi.midi(0x7D, 0xB0, 123, 0, box=0)                                   # All Notes Off, and a keyboard's own All Sound Off: nothing
+    w.pi.midi(2, 0xB0, 120, 0, box=0)
+    w.run(30)
+    assert loud() > before / 4
+    for ch in range(13):
+        w.pi.midi(0x7D, 0xB0 | ch, 120, 0, box=0)
+    w.run(30)
+    assert loud() < 1e-6
+    assert ring() > before / 2                                             # and it plays again
+
+
 def test_the_xy_pad_moves_a_parameter_and_lets_it_go():
     s = World()
     param(s.w, s.v, 0, 6400)

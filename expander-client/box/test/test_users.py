@@ -10,7 +10,7 @@ from test_client import GAIN_UNITY, LIB_REQ, NONE14, REC_ROUTE, blk, make_blob, 
 from test_sendfx import P2, TYPE, knob, params, play, put, routes, text
 
 PLAITS, JUNO, U1, U2 = 0, 1, 12, 13
-USER_ROUTE = 12 + 18 + 6 * 12 + 12                                # SFX_ROUTE_USER
+USER_ROUTE = 12 + 18 + 7 * 12 + 12                                # SFX_ROUTE_USER
 EMPTY, PLAYS, GONE = 0, 1, 2
 NONE, RUNS, ABSENT, REFUSED = 0, 1, 2, 3
 UFX = 64

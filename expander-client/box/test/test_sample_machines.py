@@ -312,7 +312,7 @@ def test_play_is_told_0_5_3s_byte(p, m, flag):  # noqa: F811
 
 # --- what they hear ---------------------------------------------------------------------------------------------------------
 
-IN_ROUTE = 207                               # after the INSERTs' own (test_inserts.py)
+IN_ROUTE = 219                               # after the INSERTs' own (test_inserts.py)
 CHANNELS = [10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]       # ports 0 up: AUDIO IN L R, MAIN L R, the eight voices
 
 
