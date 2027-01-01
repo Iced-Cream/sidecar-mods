@@ -340,6 +340,10 @@ float tsec(float v) {
 float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 
 struct Wt {
+  static constexpr int kGainParam = 18;
+  svc::Gain gain;
+  bool pooled() const { return true; }
+  float weight = 0;                 // of its notes (svc::together): their envelopes
   Note notes[kPerVoice];
   uint32_t order_n;
   uint32_t rnd;
@@ -372,6 +376,7 @@ struct Wt {
 
   void init() {
     memset((void*)this, 0, sizeof *this);
+    gain = {};
     rnd = 0x9e3779b9u;
     for (int i = 0; i < 16; ++i)   // begin's: TBL A001 before a report (the template's BASIC)
       vp[i] = i == 2 ? 0 : i == 6 ? 64 : i == 10 ? 100 : i == 11 ? 64 : i == 9 ? 60 : i == 0 ? 1 : 0;
@@ -480,7 +485,7 @@ struct Wt {
     for (int i = 0; i < kPerVoice; ++i)
       if (!notes[i].live) release_note(notes[i]);
     if (want >= 0 && silent_row(want)) return;   // an OFF / empty row
-    start_note(note, vel, 1.0f);
+    start_note(note, vel, gain.now);
   }
   void report(int note, int vel) {   // wt::report
     set_knobs();
@@ -912,6 +917,7 @@ void Wt::render_add(float* out, int nfr) {
   }
   float e = 0;
   for (int j = 0; j < nw; ++j) e += wk[j];
+  weight = e;
   const float atk = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadAtkMs));
   const float rel = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadRelMs));
   float g0 = head_g, target = e > 1.0f ? 1.0f / sqrtf(e) : 1.0f;
@@ -967,5 +973,6 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {P("TBL", 1), P("POS", 0), P("WARP", 0), P("AMT", 0), P("UNI", 0), P("SUB", 0), P("CUT", 64), P("RES", 0),
               P("ATK", 0), P("DEC", 60), P("SUS", 100), P("ENV", 64), P("TBL B", 0), P("POS B", 0), P("MIX", 0),
               P("FTYPE", 0), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
-              {.name = "FENV", .def = 8192, .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}};
+              {.name = "FENV", .def = 8192, .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383},
+              {.name = "NOTE GAIN", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

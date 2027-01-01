@@ -62,9 +62,11 @@ Where it works differently from upstream, on purpose:
   are Play's or played by keys, the machine's own on the one a hand plays, else one. UNISON multiplies it, 8 at most.
 - **UNISON** (PLAITS, DAISYSP and JUNO, upstream's instance pool machines): a note is a trig in each instance of its stack at one
   frame. Before it Play tells each one its DETUNE (up to 50 cents either way), its SIDE (SPREAD; heard with OUT at PRE or POST, as
-  upstream) and its SHARE of the level, 1 over the root of the stack's size (`../common/svc.h`, parameters 17 to 19), where
-  they changed. An instance takes them at its trig, so a sounding note keeps its own. With fewer instances granted the stack
+  upstream) and that it is one of a POOL (`../common/svc.h`, parameters 17 to 19), where they changed. An instance takes them at its trig, so a sounding note keeps its own. With fewer instances granted the stack
   gets smaller first, then the notes at once.
+- **The level of a note.** Several notes of a track are turned down and limited together by their instances (`../README.md`). A note of
+  the sequencer, the arpeggiator, a pad or a keyboard is softer than the Rytm's own trig on the machines with a note pool upstream, as
+  there: 0.5 on 6-OP FM (0.6 from pads and keys), 0.6 on MULTISAMPLE, WAVETABLE and GRANULAR, which Play tells them as NOTE GAIN.
 - **MIDI keyboards on the Pi and the computer's notes** (`EXB_EV_MIDI`) come to Play when the mod says so (`xr_mod`'s `keys`,
   expander-core 0.19.0) and go by upstream's rules: to the selected track or to the one the channel names, through the
   arpeggiator, live recording and step entry. A track that is none of Sidecar's hears them by the Rytm's MIDI IN: on its auto
@@ -249,8 +251,6 @@ cases do.
   realtime bytes on.
 - **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has
   none. Its locks work.
-- **The level of several notes at once** on one track. Upstream turns its instances down by the root of how many notes sound and limits their
-  sum softly. Here instances are added up as they are, so a chord is louder; only a UNISON stack is turned down, by its own size.
 - **A UNISON stack on a track the Rytm sequences**: its own trigs reach one instance without Play, in tune and in the middle, as
   upstream's play the voice's own engine.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream

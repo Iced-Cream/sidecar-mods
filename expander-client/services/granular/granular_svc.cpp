@@ -192,6 +192,10 @@ struct Data {                       // what a source's grains read this chunk
 };
 
 struct Gran {
+  static constexpr int kGainParam = 18;
+  svc::Gain gain;
+  bool pooled() const { return true; }
+  float weight = 0;                 // of its notes (svc::together): their envelopes
   const Shared* sh;
   float* ring;                      // kRing floats, null without the wanted memory
   float p[16];
@@ -233,6 +237,7 @@ struct Gran {
 
   void init(const Shared* s, float* r) {
     memset((void*)this, 0, sizeof *this);
+    gain = {};
     sh = s, ring = r;
     rs.init();
     for (int i = 0; i < kLive + 2; ++i) kind[7 * 127 + 1 + i] = (uint8_t)(kLive0 + i);
@@ -304,7 +309,7 @@ struct Gran {
     }
     Note& n = note[b];
     float vv = (vel < 1 ? 1 : vel) / 127.0f;
-    n.st_key = (float)key, n.st_gain = 0.25f + 0.75f * vv * vv, n.st_seed = lcg(rnd);
+    n.st_key = (float)key, n.st_gain = gain.now * (0.25f + 0.75f * vv * vv), n.st_seed = lcg(rnd);
     n.posted = true, n.kill = n.rel = false;
     n.held = true;
     n.order = ++order_n;
@@ -798,6 +803,7 @@ struct Gran {
     ngrains = sounds;
     float g0, dg;
     head.step(level, kN, &g0, &dg);
+    weight = level;
     for (int s = 0; s < kN; ++s) {
       float gs = g0 + dg * (float)(s + 1);
       float y = acc[s] * gs;
@@ -866,5 +872,6 @@ EXB_PARAMS = {{.name = "SRC", .def = 11 * 128 + (7 << 4), .mod = EXB_MOD_OFF, .l
               P("POS", 0), P("SPRY", 0), P("SIZE", 64), P("DENS", 64), P("PRND", 0), P("REV", 0), P("WIN", 0),
               P("ATK", 0), P("REL", 0), P("HOLD", 0), P("ANIM", 0), S("CHD", 0, 16), S("INV", 0, 4), S("SPR", 0, 3),
               S("VOI", 0, 7), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
-              {.name = "WID", .def = 64 * 128, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
+              {.name = "WID", .def = 64 * 128, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "NOTE GAIN", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }
