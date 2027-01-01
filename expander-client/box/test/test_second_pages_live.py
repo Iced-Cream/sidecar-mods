@@ -6,7 +6,7 @@ import pytest
 from test_client import SLOTS, blk
 from test_play_live import SD, SD_VOICE, installed, w, why  # noqa: F401  (it skips the module where there is no runtime)
 
-PLAITS, MD, WAVETABLE = 0, 4, 5
+PLAITS, MD, WAVETABLE, GRANULAR = 0, 4, 5, 8
 QUIET, LOUD = 1 << 12, 1 << 22                                    # of 1 << 31
 WAY = 5                                                           # SD's way into the Rytm: MAIN, FX and BD before it
 
@@ -60,3 +60,19 @@ def test_wavetables_second_page_is_heard(w):  # noqa: F811
     plain = peak(hit(w, words, 100))
     assert plain > LOUD, why(w)
     assert peak(hit(w, words, 100, p9=127)) < plain / 4            # ATK
+
+
+@pytest.mark.parametrize("before", [PLAITS, GRANULAR])
+def test_wavetables_picture_is_there_before_its_first_note(w, before):  # noqa: F811
+    """a machine that is chosen after another has played rests in the track's voice group until its first trig: its picture wakes it"""
+    def table():
+        shown = w.lib.sc_picture() == 2
+        return shown and sum(c != " " for row in w.pic().split("\n")[4:13] for c in row[20:108]) > 150   # (LOADING has less)
+    words = chosen(w, before)
+    chosen(w, WAVETABLE)                                           # both are granted
+    chosen(w, before)
+    hit(w, words, 100)
+    w.lib.sc_set_machine(SD, SLOTS[WAVETABLE])
+    w.sim.run(1500)
+    w.lib.sc_src(1, 0, -1)
+    assert w.sim.until(table, 1000), w.pic()

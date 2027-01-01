@@ -32,7 +32,7 @@ build/keys/box_keys.h: make_keys.py $(EC)/box/ar2/profile.toml $(EC)/box/tools/k
 	mkdir -p build/keys
 	$(PY) make_keys.py $(EC) build/keys -- $(CXX) -I$(ELEK) -I$(RUNTIME)/blob
 
-build/libxbsc.so: build/keys/box_keys.h $(SRC) ../sidecar.c ../users.c ../names.c ../browse.c ../sendfx.c ../trackout.c ../inserts.c ../master.c ../buses.c ../outside.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../knobs.c ../params.c ../modulation.c ../display.c ../scene_lock.c ../status.c ../src_view.c ../juno.c ../up_map.c host/items.h $(EC)/box/ar2/sends.c
+build/libxbsc.so: build/keys/box_keys.h $(SRC) ../sidecar.c ../users.c ../names.c ../browse.c ../row_names.c ../sendfx.c ../trackout.c ../inserts.c ../master.c ../buses.c ../outside.c ../play.c ../play_pages.c ../recorder.c ../samples.c ../midi.c ../knobs.c ../params.c ../modulation.c ../display.c ../scene_lock.c ../status.c ../src_view.c ../juno.c ../up_map.c host/items.h $(EC)/box/ar2/sends.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DXB_HOST -DXL_SPIN_MAX=2000 -DXB_RAND=0x1234567u -DXR_DISABLE=fc_disable -DXR_CORE_DECL_EXTERN -shared -fPIC $(INC) -o $@ $(SRC)
 
