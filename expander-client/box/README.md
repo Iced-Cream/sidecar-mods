@@ -181,6 +181,7 @@ and each track's machine, the send FX and the Expander's address (`'P' 'T'`, `se
 | --- | --- |
 | UP + YES, UP + T10, or SIDECAR in the Expander menu | SIDECAR. YES there opens the MENU, LEFT and RIGHT go to the next page |
 | UP + T7 | REC |
+| UP + T9 | SCOPE: knob A the input, B the time across the screen, C the gain |
 | UP + T11 | SAMPLE; again: AUTO, the auto sampler |
 | UP + T12 | PROJECT: T1 exports the project to a bundle on the card, T2 imports one into it |
 | UP + T13 | POOL: the project's samples, tables and instruments |
@@ -190,9 +191,8 @@ Play's, Modulation's and INSERT OUT too. One from the MENU goes back to SIDECAR.
 
 The number of the page that shows closes it, but SAMPLE's. In SEQ mode UP + T1 to T14 still open pages and set no step.
 
-While the expander has a display, UP + T6, T7, T10 (its STATUS), T12 and T13 bring their page up there instead of on the Rytm's screen (UP + YES still opens SIDECAR here), UP + T14 on both,
-and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX, T8 SET and T9 SCOPE are the touchscreen's alone, as in 0.5.3. Without one those seven do nothing (0.5.3 has SCOPE on the
-Rytm's screen then).
+While the expander has a display, UP + T6, T7, T9 (SCOPE), T10 (its STATUS), T12 and T13 bring their page up there instead of on the Rytm's screen (UP + YES still opens SIDECAR here), UP + T14 on both,
+and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX and T8 SET are the touchscreen's alone, as in 0.5.3. Without one those six do nothing.
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
 

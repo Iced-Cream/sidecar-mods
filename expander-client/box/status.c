@@ -17,6 +17,7 @@
  */
 #define ST_P_YES 31                     /* the profile's codes (expander-core box/ar2/profile.toml); T1 is 0 */
 #define ST_CODE_REC 7
+#define ST_CODE_SCOPE 9                 /* the touchscreen's if there is one, as REC and most of the others */
 #define ST_CODE_SIDECAR 10
 #define ST_CODE_SAMPLE 11               /* again while it shows: AUTO */
 #define ST_CODE_PROJECT 12
@@ -65,7 +66,7 @@ static void st_page(uint8_t code) {
   if (!dsp_page(code)) st_open(code);   /* (else the touchscreen has it) */
 }
 #define ST_KEY(code) { PL_P_UP, (code) - 1, XN_K_CALL, (code), st_page }
-#define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_open }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SIDECAR), \
+#define ST_SHORTCUTS { PL_P_UP, ST_P_YES, XN_K_CALL, ST_CODE_SIDECAR, st_open }, ST_KEY(ST_CODE_REC), ST_KEY(ST_CODE_SCOPE), ST_KEY(ST_CODE_SIDECAR), \
                      ST_KEY(ST_CODE_SAMPLE), ST_KEY(ST_CODE_PROJECT), ST_KEY(ST_CODE_POOL)      /* sc_decl's */
 
 /* CHOP's editor: a push of B..H on the SRC page of a track that has it; SAMPLE EDIT: of B on a track whose sample or table it
