@@ -6,6 +6,7 @@
 //
 //   from the mod: 'P' 'O' code          a page by its number, upstream's (ui/page_keys.h): 7 REC, 10 SIDECAR, 11 SAMPLE, 12 PROJECT, 13 POOL. The one that shows: it closes,
 //                                       but SAMPLE: AUTO
+//                 'P' 'M' on            UP is held alone: the map of the shortcuts, over the Rytm's screen or the page that shows, until it is let go
 //                 63 01 ...             the Rytm's font (../common/rytm_font.h)
 //   to the mod:   'P' 'O' code          a page of Play's or Modulation's (../common/page_codes.h), asked for from the MENU: it goes over this one, and
 //                                       SIDECAR shows again as it closes

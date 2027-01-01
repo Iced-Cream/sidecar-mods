@@ -30,6 +30,7 @@ box pool, is checked by sound in `../pool`.
 - `test_library_pages.py` has the other pages the same way. SIDECAR, SYSTEM and USER SLOTS are compared pixel by pixel with pictures
   0.5.3's own code drew (`golden/pages.txt`, from `pages_oracle.cpp`; in the port's small font, not the Rytm's), and a browser pairs with
   the code read off the screen.
+- `test_up_map.py` has the map of the shortcuts while UP is held alone: over the Rytm's screen, over a page, and over one that UP scrolls.
 - `test_box_lists.py` has the POOL and PROJECT pages the same way, what they say read off the screen: rows, unloads, the browser, and a
   bundle exported and imported from the box.
 - `test_box_browser.py` has the card in the Rytm's own browser, the test in the mod's place: folders, their order, names and sizes, a folder that
