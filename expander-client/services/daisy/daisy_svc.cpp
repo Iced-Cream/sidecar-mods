@@ -6,7 +6,7 @@
 // service of its own.
 //
 // Parameters, as the Rytm's DAISYSP page: P1 ENG (MODAL STRING RESON, 3 zones) P2 STR P3 BRI P4 DMP P5 INP P6 EXC
-// P7 TUN P8 LEV; P9..P16 unused. INP picks INT or an analog voice: the Rytm's voice audio does not reach the engine
+// P7 TUN P8 LEV; P9..P16 unused, then OUT ST (16) and a UNISON stack's three (../common/svc.h Stack). INP picks INT or an analog voice: the Rytm's voice audio does not reach the engine
 // (upstream's comment), so every INP plays the built-in strike, as in 0.5.3.
 #include <new>
 
@@ -25,6 +25,7 @@ inline int eng_zone(float p, int n) {   // machines.h
 struct Daisy {
   rytm::DaisyEngine engine;
   float p[16];
+  svc::Stack stack;                  // UNISON
   float note, target, level;
   bool live, trig;
 
@@ -42,7 +43,7 @@ struct Daisy {
         if (e.a < 16) p[e.a] = (float)e.b / 128.0f;
         break;
       case EXB_EV_TRIG: {   // play_mono's DAISYSP branch: TUN in semitones
-        note = target = e.a + roundf(p[6] - 64);
+        note = target = e.a + roundf(p[6] - 64) + stack.semis;
         float l = (e.b < 1 ? 1 : e.b) / 127.0f * p[7] / 127.0f;
         level = l < 0 ? 0 : (l > 1 ? 1 : l);   // LEV 0: silence (no floor)
         trig = true;
@@ -109,5 +110,8 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 #define P(n, d) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}
 EXB_PARAMS = {P("ENG", 45), P("STR", 64), P("BRI", 64), P("DMP", 64), P("INP", 64), P("EXC", 64), P("TUN", 64),
               P("LEV", 100), P("P9", 64), P("P10", 64), P("P11", 0), P("P12", 0), P("P13", 0), P("P14", 120), P("P15", 0),
-              P("P16", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+              P("P16", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
+              {.name = "DETUNE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SIDE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SHARE", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

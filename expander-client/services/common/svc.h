@@ -6,7 +6,7 @@
 //
 // Parameters 0..15 are the Rytm's P1..P16 as upstream reads them: value / 128, so 0..127.99 in 1/128 steps, exactly
 // upstream's decode_params of a report's two bytes. Parameter 16 is OUT ST: 1 when the track's OUT is PRE or POST
-// (upstream out::stereo), so the sample machines render their stereo pair; the mono machines ignore it.
+// (upstream out::stereo), so the sample machines render their stereo pair; the mono machines ignore it, but for a UNISON stack's sides (Stack below).
 //
 // Output: two ports, L and R. Each sample is upstream's voice row, the int16 render_voices writes before the INSERT
 // chain, as row / 32768 (exact in a float). kVoiceGain, the chain and the silence ramp come after this service, as
@@ -28,6 +28,7 @@
 // here each instance has its own, so a voice's noise depends on nothing else on its core. process() sets
 // cur[exb_core()] to its instance first; make() (exb_core() is -1 there) sees a scratch context.
 #pragma once
+#include <math.h>
 #include <string.h>
 
 #include "exb_desc.h"
@@ -106,6 +107,31 @@ inline int eng_zone(float p, int n) {
   int z = (v * n) >> 7;
   return z >= n ? n - 1 : z;
 }
+// UNISON (upstream core/inst.cpp's stack): a machine that has a `Stack stack` plays one note of several at once, each
+// instance its own detune, side and share of the level. PLAY sends the three before the trig they are for, which takes
+// them: parameter 17 DETUNE (8192 the centre, 8192 a semitone), 18 SIDE (8192 the centre; heard on a stereo track only),
+// 19 SHARE (16383 all). At their defaults the rows go out as they are.
+constexpr int kStackParam = 17, kStackParams = 3;
+struct Stack {
+  float semis = 0, pan = 0, head = 1;   // the sounding note's; head: its share as it plays
+  float to = 1;
+  float next[kStackParams] = {0, 0, 1};
+  void param(int k, uint32_t v) { next[k] = k == 2 ? (float)v / 16383.0f : ((float)v - 8192.0f) / 8192.0f; }
+  void trig() { semis = next[0], pan = next[1], to = next[2]; }
+  void rows(float* l, float* r, bool st) {   // render_add's balance, the centre at unity, and its headroom (poly.h: 3 and 15 ms)
+    const bool side = st && pan != 0;
+    if (!side && head == 1.0f && to == 1.0f) return;
+    const float gl = side && pan > 0 ? 1.0f - pan : 1.0f, gr = side && pan < 0 ? 1.0f + pan : 1.0f;
+    float g1 = head + (to - head) * (to < head ? 0.0799556f : 0.0165285f);   // 1 - exp(-12 / (48 x ms))
+    if (fabsf(g1 - to) < 1e-5f) g1 = to;
+    const float dg = (g1 - head) / (float)kBlock;
+    for (int s = 0; s < kBlock; ++s) {
+      const float g = head + dg * (float)(s + 1);
+      l[s] *= gl * g, r[s] *= gr * g;
+    }
+    head = g1;
+  }
+};
 inline float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 // Where a machine sends what it asks or says (exb_send from process(), at most 32 bytes): the one control service of
 // samples and presets, which serves every track. It is named by its request, so it may be granted after the voice, or be
@@ -134,6 +160,19 @@ template <class M>
 auto waits(const M& m, int) -> decltype(m.waits()) { return m.waits(); }
 template <class M>
 bool waits(const M&, long) { return false; }
+struct NoStack {
+  void param(int, uint32_t) {}
+  void trig() {}
+  void rows(float*, float*, bool) {}
+};
+template <class M>
+auto stack_of(M& m, int) -> decltype((m.stack)) { return m.stack; }
+template <class M>
+NoStack stack_of(M&, long) { return {}; }
+template <class M>
+auto stacks(const M& m, int) -> decltype((void)m.stack, true) { return true; }
+template <class M>
+bool stacks(const M&, long) { return false; }
 
 template <class M, int kIn = 0>
 struct Runner {
@@ -162,8 +201,14 @@ struct Runner {
     int k = 0;
     bool any = false;
     while (k < nq && q[k].frame <= frame) {
-      m.event(q[k]);
-      any = true, ++k;
+      if (stacks(m, 0) && q[k].type == EXB_EV_PARAM && q[k].a >= kStackParam) {   // (no knob: nothing to settle)
+        if (q[k].a < kStackParam + kStackParams) stack_of(m, 0).param(q[k].a - kStackParam, q[k].b);
+      } else {
+        if (q[k].type == EXB_EV_TRIG) stack_of(m, 0).trig();
+        m.event(q[k]);
+        any = true;
+      }
+      ++k;
     }
     if (any) m.settle();
     for (int i = k; i < nq; ++i) q[i - k] = q[i];
@@ -199,6 +244,7 @@ struct Runner {
           on = m.render(rl, rr, st);
         }
         for (int s = 0; s < kBlock; ++s) l[s] = rl[s] * kRow, r[s] = rr[s] * kRow;
+        stack_of(m, 0).rows(l, r, st);
         live |= on;
         have = kBlock, pos = 0, next += kBlock;
       }

@@ -114,7 +114,7 @@ It is off at boot and whenever the session closes, so a service asks again after
 ## Play (`play.c`)
 
 For the expander it replaces the Rytm's half of upstream's sequencer link (0026's seq link and analog pin, 0021's trig
-reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.9.0 (`xr_mod`'s `trig` and `voices`,
+reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.19.0 (`xr_mod`'s `trig`, `voices` and `keys`,
 `msg_now`). `services/play/README.md` has the messages.
 
 Play is a control service, asked for from the start as request 12, rank 4. Until it answers, and whenever it goes, the
@@ -125,6 +125,7 @@ tracks play as without it.
 | What the box is doing | compared 20 times a second, sent when it changed, all of it again after a hello |
 | A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
 | Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
+| MIDI keyboards on the Pi, the computer's notes | with Play there, their notes for a Sidecar track and for the Rytm's own go to Play (`pl_keys`), by the core's settings KEYS and COMPUTER NOTES; without it to the track's instance, which plays trigs only, so nothing sounds |
 | Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
 | A chord on the pads while the Rytm records live | on 6-OP FM, MULTISAMPLE and GRANULAR, on a track Play does not sequence. Stock records the last pad's note; Play sends the chord (`28`) and the mod writes it into that step: the note becomes the root, and P13 to P16 (CHD INV SPR VOI) are locked. Only for a step recorded within the last second, and only if all four locks fit in the pattern: else nothing is written |
 | The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
@@ -635,7 +636,7 @@ sample puts it into the first free row of the project's SAMPLES bank A, on a pre
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.16.0, main 3c16379 or later> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.19.0 or later> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
     make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...

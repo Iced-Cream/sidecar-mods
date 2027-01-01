@@ -19,6 +19,7 @@ make -C .. EXPANDER_RUNTIME=... test-play        # ../../tests/play/README.md
 | `voice.cpp` | in place of `core/inst.cpp`: a track's notes and locks to its render instances |
 | `store.cpp` | in place of the pattern files on the card: a pattern as records of the mod |
 | `live.cpp` | pads and trigs: arpeggiator, live recording, held chords and their write-back to the Rytm |
+| `keys.cpp` | in place of `core/keys.cpp`: the notes of MIDI keyboards on the Pi and of the computer, with sustain, chords and what goes on to the Rytm |
 | `midi.cpp` | the MIDI machine's side of that: which track's words a voice has, and when each message goes |
 | `fill.cpp` | FILL as the mod asks for it (`65`): what upstream's page does around the patch and the writer, a job, its result, the undo; and what feeds the writer, for the page's jobs too |
 | `../../upstream/core/song/`, `project_key.*` | SONG's take, its file, the recorder, the replay and the restore, with one patch (`../../upstream/UPSTREAM.md`) |
@@ -58,7 +59,19 @@ Where it works differently from upstream, on purpose:
 - **Instances.** Track t's notes go to the instances of part 0 of the mod's request t. The mod's requests
   (decided 2026-12-22): tracks 0 to 11, Play 12, Modulation 13, Library 14, Display 15, send FX 16 and 17. With one
   instance granted, a track is mono. How many it asks for is Play's `66`: the poly config's voices on a track whose notes
-  are Play's, the machine's own on the one a hand plays, else one.
+  are Play's or played by keys, the machine's own on the one a hand plays, else one. UNISON multiplies it, 8 at most.
+- **UNISON** (PLAITS, DAISYSP and JUNO, upstream's instance pool machines): a note is a trig in each instance of its stack at one
+  frame. Before it Play tells each one its DETUNE (up to 50 cents either way), its SIDE (SPREAD; heard with OUT at PRE or POST, as
+  upstream) and its SHARE of the level, 1 over the root of the stack's size (`../common/svc.h`, parameters 17 to 19), where
+  they changed. An instance takes them at its trig, so a sounding note keeps its own. With fewer instances granted the stack
+  gets smaller first, then the notes at once.
+- **MIDI keyboards on the Pi and the computer's notes** (`EXB_EV_MIDI`) come to Play when the mod says so (`xr_mod`'s `keys`,
+  expander-core 0.19.0) and go by upstream's rules: to the selected track or to the one the channel names, through the
+  arpeggiator, live recording and step entry. A track that is none of Sidecar's hears them by the Rytm's MIDI IN: on its auto
+  channel, taken to be 14, the Rytm's own default, or on the track's. The trig that comes back from the Rytm for
+  such a note within 30 ms is not played again.
+- **Locks of the send FX (P3 to P6) and of an INSERT's knobs** go to those services with the step's note, and to the plugin of a
+  user slot. The last track to lock a knob has it. An INSERT's are the voice's: both tracks on it.
 
 - **The MIDI machine** renders nothing: its notes and values are messages (upstream's `docs/MIDI-MACHINE.md`). Those for
   the computer and for USB-A go through the runtime's NOTES (`exb_midi_out`), which also drops a note that comes straight
@@ -96,6 +109,7 @@ From the mod:
 | `43` | `<track> <P1..P16, two bytes each> [1]` | those words, when they change; with the 1 they are the coming pattern's, up to a step early, and hold from its first note |
 | `11` | `<track>` | the end of a `04` or `44` |
 | `10` | `<track> <note> <velocity, 0 off>` | a pad or key played as notes |
+| `49` | `03 <0 selected, 1 channel>` | KEYS: whether keyboards play the selected track or the one their channel names |
 | `65` | `<1 fill, 2 clear, 3 undo> <track> <0 a lock, 1 VELOCITY> <P - 1> <1 with a bank> <ORDER> <TRIGS> <EVERY> <OFFSET> <SEED, two bytes>`, then `<value> <bank x 16>` each | FILL, with the numbers of `seq/lockfill.h` and the values FROM .. TO in order, 1024 at most; an undo is its first byte alone. Answered with `65 01 <job> <0 runs, 1 done, 2 not done> <1 an undo is left> <text>` |
 | `64` | `01 <text>` | the project's name, for SONG's folder; without it, `_default` |
 | `64` | `02 <24 sends> <12 knobs> <route>` | the send FX as the box has them, on every change |
@@ -235,15 +249,18 @@ cases do.
   realtime bytes on.
 - **LFOs and MORPH on the MIDI machine's words**: the runtime puts modulation on a render instance, and this machine has
   none. Its locks work.
-- **Locks of the send FX and of the INSERT chain** are kept in the pattern and not applied: those services come with WP4.
-- **UNISON** plays one instance a note: the machine services take no detune or pan yet.
+- **The level of several notes at once** on one track. Upstream turns its instances down by the root of how many notes sound and limits their
+  sum softly. Here instances are added up as they are, so a chord is louder; only a UNISON stack is turned down, by its own size.
+- **A UNISON stack on a track the Rytm sequences**: its own trigs reach one instance without Play, in tune and in the middle, as
+  upstream's play the voice's own engine.
 - **A released note's level** is not known to Play, so of several released notes the oldest is taken first, where upstream
   takes the quietest.
 - **Two tracks on one voice**: muting the one that is not playing leaves the other's note alone. Upstream cuts it.
 - **A hand's chords on two tracks at once.** Upstream has its engines standing by for every track. Here instances are asked
   for, so of the tracks Play does not sequence, only the one selected last (on a machine that plays chords from the
   pads) has more than one.
-- **MIDI keyboards on the Pi** are not read.
+- **The Rytm's AUTO CHANNEL** is not read: keys for its own tracks go out on 14. The pads' octave does not move a keyboard's notes, and a track that keys have
+  played by channel keeps its chord's instances until KEYS changes.
 - **LFOs and MORPH on the sequencer's and arpeggiator's settings** (targets `T1`..`T12`, `R1`..`R12`): 0.5.3 names them
   and does nothing with them, so Play declares no parameters for them (decided 2026-12-21).
 - **Arpeggiator UPDN on a step with more than 17 notes** plays as UP: upstream writes past a buffer there

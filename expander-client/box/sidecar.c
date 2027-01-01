@@ -329,7 +329,8 @@ struct xr_mod sc_xr = { &sc_decl, sc_machines, SC_NMACH,
   { XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE, XL_NONE },
   { 0 },
   pl_trig, 0, { 0 },                                    /* the trigs of Play's tracks */
-  trk_hit };                                            /* TRACK OUT's values go ahead of a hit */
+  trk_hit,                                              /* TRACK OUT's values go ahead of a hit */
+  pl_keys };                                            /* the keyboards' notes: Play's */
 
 /* What Play is told of a track (33): upstream's voice byte, the voice's number and the machine's flag */
 static int sc_voice_byte(int track) {
