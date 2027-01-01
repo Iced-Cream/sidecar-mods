@@ -26,7 +26,8 @@ constexpr int kPieces = 4;                        // of lists, a step
 struct Voice {
   uint16_t inst;
   uint8_t req, kind;
-  bool on, wants, news, told, polled, plays;      // wants: the piece with `row`; news: its list is another; told: so it was said,
+  bool on, wants, news, told, polled, plays, hand;   // wants: the piece with `row`; news: its list is another (hand: by an edit);
+                                                  // told: so it was said,
                                                   // and it has not asked since; polled: asked what it plays. Only one of each
                                                   // waits in a machine that rests
   uint8_t row, pat, knob[7];                      // knob: P2.. as they sound, JUNO's six, FM's P2..P8
@@ -39,6 +40,7 @@ struct Presets {
   Voice v[kVoices];
   uint32_t changed;                               // a bit a list, for the mod and Play to be told: the owner clears them
   uint64_t checked;
+  bool loading;                                   // the lists that change next are the project's own, being read
 
   void init(const int* adopt_job);
   void reload();                                  // another project's records
