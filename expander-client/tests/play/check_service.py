@@ -561,8 +561,8 @@ def unison():
     check("UNISON 3: a note is a trig in three instances at one frame", sorted(o[3] for o in on) == ["@1.0", "@1.1", "@1.2"] and len({o[0] for o in on}) == 1 and
           all(o[1:3] == (60, 100) for o in on), log)
     got = [told(log, f"1.{k}", on[0][0]) for k in range(3)]
-    check("... 50 cents down, in tune and 50 up, left, middle and right, at 1/sqrt(3)",
-          [(g.get(17, 8192), g.get(18, 8192), g.get(19)) for g in got] == [(4096, 0, 9459), (8192, 8192, 9459), (12288, 16383, 9459)], got)
+    check("... 50 cents down, in tune and 50 up, left, middle and right, of the pool",
+          [(g.get(17, 8192), g.get(18, 8192), g.get(19)) for g in got] == [(4096, 0, 16383), (8192, 8192, 16383), (12288, 16383, 16383)], got)
     first = {w[5]: k for k, w in reversed(list(enumerate(log))) if w[1] == "on"}
     check("... told before their trig", all(k < first[w[5]] for k, w in enumerate(log) if w[1] == "param" and int(w[3]) > 16), log)
     off = offs(log, "1.")
@@ -574,17 +574,28 @@ def unison():
     log = run(head + "voices 1 2\n" + cfg + play)
     on = ons(log, "1.")[:2]
     check("fewer instances granted: the stack is cut to them", [o[3] for o in on] == ["@1.0", "@1.1"] and
-          [told(log, f"1.{k}", on[0][0]).get(17) for k in range(2)] == [4096, 12288] and told(log, "1.0", on[0][0]).get(19) == 11585, log)
+          [told(log, f"1.{k}", on[0][0]).get(17) for k in range(2)] == [4096, 12288] and told(log, "1.0", on[0][0]).get(19) == 16383, log)
     log = run(head.replace("0x00", "0x48") + "voices 1 3\n" + cfg + play)   # 6-OP FM has a pool of its own
-    check("a machine with its own voices has no stack", not any(w[1] == "param" and int(w[3]) > 16 for w in log) and
+    check("a machine with its own voices has no stack", {int(w[3]) for w in log if w[1] == "param" and int(w[3]) > 16} == {17} and
           not any(b[1] == 3 for _, b in tells(log, "66")), log)
     log = run(head + "voices 1 3\n" + cfg + "4800 play\n12000 edit seq=poly:1:voices=1,unison=1\n")
     last = [o for o in ons(log, "1.") if o[0] > 12000]
-    check("UNISON back at 1: one instance, in tune, in the middle and at full level", last and all(o[3] == "@1.0" for o in last) and
-          told(log, "1.0", last[0][0]) == {17: 8192, 18: 8192, 19: 16383}, log)
+    check("UNISON back at 1: one instance, in tune, in the middle and the voice's own", last and all(o[3] == "@1.0" for o in last) and
+          told(log, "1.0", last[0][0]) == {17: 8192, 18: 8192, 19: 0}, log)
     log = run(head + "voices 1 3\n" + cfg + "4800 play\n12000 stop\n14400 grant 1 1\n14400 edit seq=track:1:off\n")
     after = [(int(w[3]), float(w[4])) for w in log if w[1] == "param" and int(w[0]) >= 14400]
-    check("the instance a smaller grant keeps is told again, for the Rytm's own trigs", sorted(after) == [(17, 64), (18, 64), (19, 127.9922)], after)
+    check("the instance a smaller grant keeps is told again, for the Rytm's own trigs", sorted(after) == [(17, 64), (18, 64), (19, 0)], after)
+    # the machines with a pool of their own: how loud upstream has the note (core/poly.cpp seq_on, live_start)
+    for name, vb, k, seq in (("6-OP FM", 0x48, 17, 8192), ("MULTISAMPLE", 0x30, 17, 9830), ("WAVETABLE", 0x28, 18, 9830), ("GRANULAR", 0x38, 18, 9830)):
+        own = head.replace("0x00", hex(vb)) + "voices 1 3\n0 edit seq=poly:1:voices=3\n"
+        log = run(own + play)
+        on = ons(log, "1.")
+        check(f"{name}: the sequencer's note is at {seq / 16384:.1f}", on and told(log, on[0][3][1:], on[0][0]) == {k: seq}, log)
+        log = run(own + "480 select 1\n4800 usb 0 90 60 100\n")
+        on = ons(log, "1.")
+        check("... a keyboard's at 0.6", on and told(log, on[0][3][1:], on[0][0]) == {k: 9830}, log)
+        log = run(own + play + "28800 grant 1 1\n28800 edit seq=track:1:off\n")
+        check("... and the Rytm's own trigs at all of it again", told(log, "1.0", 130000) == {k: 16383}, log)
 
 
 def keyboards():

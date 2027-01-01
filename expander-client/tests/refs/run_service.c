@@ -15,6 +15,8 @@
 //   release F NOTE       at F: EXB_EV_RELEASE
 //   reset F              at F: EXB_EV_RESET
 //   msg F HEX            at F: EXB_EV_MSG with these bytes
+//   instances N          so many instances, the members of track 1's voice group: they play one after the other in every
+//                        block, and OUT gets their sum. An event is for the first; "@K " before its line, for instance K
 //   stress               call the service's stress() after make(), before the first block
 //   ftz                  for timings on x86-64: denormal numbers count as 0. They cost that processor over ten times a normal
 //                        sum, which the expander's cores do not know, and would pass for a service's dearest state
@@ -81,7 +83,7 @@ static void* my_alloc(size_t n) {
 static _Thread_local int in_process;    // the render core a process() call runs on, 0 outside one
 static int my_core(void) { return in_process ? in_process : -1; }
 static void my_log(const char* s) { fprintf(stderr, "blob: %s\n", s); }
-static int my_part(int req, int part, int* first, int* count) { (void)req, (void)part, *first = 900, *count = 1; return 0; }
+static int my_part(int req, int part, int* first, int* count) { (void)req, (void)part, *first = 900, *count = 1; return 0; }   // (the caller's own request, any other: track 1's)
 static int my_send(int inst, int type, int a, int b, const void* data, int n, int delay) {
   fprintf(stderr, "send %d type %d a %d b %d delay %d:", inst, type, a, b, delay);
   for (int k = 0; k < n; ++k) fprintf(stderr, " %02x", ((const uint8_t*)data)[k]);
@@ -246,7 +248,8 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
 
 #define MAXEV 16384
 #define MAXVIEW 32
-struct ev { uint64_t frame; uint16_t type, a; uint32_t b; uint8_t* data; uint32_t n; };
+struct ev { uint64_t frame; uint16_t type, a; uint32_t b; uint8_t* data; uint32_t n; int inst; };
+#define MAXINST 16
 
 int main(int argc, char** argv) {
   if (argc != 4) return fprintf(stderr, "usage: run_service SERVICE.exb CASE OUT.f32\n"), 2;
@@ -278,13 +281,18 @@ int main(int argc, char** argv) {
   uint32_t frames = 48000, block = 14;
   static char line[9000], hex[8200];   // a message's 4096 bytes at most (the wire's MSG)
   char w[32];
+  int ninst = 1;
   while (fgets(line, sizeof line, cf)) {
+    int to = 0, skip = 0;
+    if (sscanf(line, "@%d %n", &to, &skip) == 1) memmove(line, line + skip, strlen(line + skip) + 1);
     unsigned long long f;
     unsigned a, b;
     if (sscanf(line, "%31s", w) != 1 || w[0] == '#') continue;
     struct ev* e = &evs[nev];
-    memset(e, 0, sizeof *e);
-    if (!strcmp(w, "frames")) sscanf(line, "%*s %u", &frames);
+    memset(e, 0, sizeof *e), e->inst = to;
+    if (!strcmp(w, "instances")) {
+      if (sscanf(line, "%*s %d", &ninst) != 1 || ninst < 1 || ninst > MAXINST) return fprintf(stderr, "run_service: bad line: %s", line), 2;
+    } else if (!strcmp(w, "frames")) sscanf(line, "%*s %u", &frames);
     else if (!strcmp(w, "block")) sscanf(line, "%*s %u", &block);
     else if (!strcmp(w, "stress")) stress = 1;
     else if (!strcmp(w, "least")) least = 1;
@@ -344,26 +352,32 @@ int main(int argc, char** argv) {
     if (!shared) return fprintf(stderr, "run_service: init refused\n"), 1;
   }
 
-  // one instance
+  // the instances
   uint32_t ib = x.h.inst_want && !least ? x.h.inst_want : x.h.inst_bytes;
-  void* imem = aligned_alloc(64, (ib + 63) & ~63u);
-  memset(imem, 0, ib);
-  heap = imem, heap_left = ib;
-  struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = 0, .count = 1, .shared = shared, .mem = imem, .mem_bytes = ib, .shared_bytes = sb};
-  in_make = 1, alloc_n = 0;
-  void* inst = rd->make(&m);
-  in_make = 0;
-  if (!inst) return fprintf(stderr, "run_service: make refused\n"), 1;
-  if (stress) {
-    if (!rd->stress) return fprintf(stderr, "run_service: no stress()\n"), 1;
-    rd->stress(inst);
+  void* insts[MAXINST];
+  for (int v = 0; v < ninst; ++v) {
+    void* imem = aligned_alloc(64, (ib + 63) & ~63u);
+    memset(imem, 0, ib);
+    heap = imem, heap_left = ib;
+    struct exb_make m = {.blob_if = EXB_IF, .rate = 48000, .frames_max = block, .index = (uint32_t)v, .count = (uint32_t)ninst, .shared = shared, .mem = imem, .mem_bytes = ib, .shared_bytes = sb};
+    in_make = 1, alloc_n = 0;
+    void* inst = rd->make(&m);
+    in_make = 0;
+    if (!inst) return fprintf(stderr, "run_service: make refused\n"), 1;
+    if (stress) {
+      if (!rd->stress) return fprintf(stderr, "run_service: no stress()\n"), 1;
+      rd->stress(inst);
+    }
+    insts[v] = inst;
   }
 
   // the parameters as the runtime holds them (block-rate values), from the header's defaults and the PARAM events
   uint16_t np = x.h.param_count;
-  float* param = calloc(np ? np : 1, sizeof(float));
+  static float params[MAXINST][256];
+  if (np > 256) return fprintf(stderr, "run_service: %u parameters\n", np), 1;
   const struct exb_param* pt = (const struct exb_param*)x.params;
-  for (int k = 0; k < np; ++k) param[k] = pt[k].def;
+  for (int v = 0; v < ninst; ++v)
+    for (int k = 0; k < np; ++k) params[v][k] = pt[k].def;
   FILE* out = fopen(argv[3], "wb");
   float* il = malloc(sizeof(float) * (nout ? nout : 1) * block);
   float* o[OUT_PORTS];
@@ -376,30 +390,37 @@ int main(int argc, char** argv) {
   uint64_t total_ns = 0, worst_ns = 0;
   for (uint64_t at = 0; at < frames; at += block) {
     uint32_t fr = block;
-    int k = 0;
-    while (next < nev && evs[next].frame < at + fr) {
-      struct ev* e = &evs[next++];
-      be[k] = (struct exb_event){.frame = (uint32_t)(e->frame < at ? 0 : e->frame - at), .type = e->type, .a = e->a, .b = e->b,
-                                 .n = e->n, .data = e->n ? e->data : 0};
-      if (e->type == EXB_EV_PARAM && e->a < np) param[e->a] = (float)e->b;
-      ++k;
-    }
-    for (uint32_t c = 0; c < nout; ++c) memset(o[c], 0, sizeof(float) * block);
+    int from = next;
+    while (next < nev && evs[next].frame < at + fr) ++next;
     for (int c = 0; c < x.h.in_count; ++c)
       for (uint32_t s = 0; s < fr; ++s) in[c][s] = at + s < input[c].frames ? input[c].x[(at + s) * input[c].ch] : 0.0f;
     clk_now = at, clk_end = at + fr;
-    struct exb_block b = {.frames = fr, .n_events = (uint32_t)k, .in = (const float* const*)in, .out = o, .events = be, .frame = at, .param = param};
-    struct timespec t0, t1;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    in_process = 1;
-    rd->process(inst, &b);
-    in_process = 0;
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000u + (uint64_t)t1.tv_nsec - (uint64_t)t0.tv_nsec;
+    memset(il, 0, sizeof(float) * nout * block);
+    uint64_t ns = 0;
+    for (int v = 0; v < ninst; ++v) {
+      int k = 0;
+      for (int j = from; j < next; ++j) {
+        struct ev* e = &evs[j];
+        if (e->inst != v) continue;
+        be[k] = (struct exb_event){.frame = (uint32_t)(e->frame < at ? 0 : e->frame - at), .type = e->type, .a = e->a, .b = e->b,
+                                   .n = e->n, .data = e->n ? e->data : 0};
+        if (e->type == EXB_EV_PARAM && e->a < np) params[v][e->a] = (float)e->b;
+        ++k;
+      }
+      for (uint32_t c = 0; c < nout; ++c) memset(o[c], 0, sizeof(float) * block);
+      struct exb_block b = {.frames = fr, .n_events = (uint32_t)k, .in = (const float* const*)in, .out = o, .events = be, .frame = at, .param = params[v]};
+      struct timespec t0, t1;
+      clock_gettime(CLOCK_MONOTONIC, &t0);
+      in_process = 1;
+      rd->process(insts[v], &b);
+      in_process = 0;
+      clock_gettime(CLOCK_MONOTONIC, &t1);
+      ns += (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000u + (uint64_t)t1.tv_nsec - (uint64_t)t0.tv_nsec;
+      for (uint32_t s = 0; s < fr; ++s)
+        for (uint32_t c = 0; c < nout; ++c) il[s * nout + c] += o[c][s];
+    }
     total_ns += ns;
     if (ns > worst_ns) worst_ns = ns;
-    for (uint32_t s = 0; s < fr; ++s)
-      for (uint32_t c = 0; c < nout; ++c) il[s * nout + c] = o[c][s];
     uint32_t keep = at + fr > frames ? (uint32_t)(frames - at) : fr;
     fwrite(il, sizeof(float), (size_t)nout * keep, out);
   }
@@ -408,7 +429,7 @@ int main(int argc, char** argv) {
     static struct exb_view v;
     memset(&v, 0, sizeof v);
     v.lines = EXB_VIEW_LINES, v.columns = EXB_VIEW_COLUMNS;
-    int got = rd->view ? rd->view(inst, views[k], &v) : -1;
+    int got = rd->view ? rd->view(insts[0], views[k], &v) : -1;
     printf("view 0x%x %d", views[k], got);
     for (int l = 0; !got && v.kind == EXB_VIEW_TEXT && l < v.lines; ++l) printf("\t%s", v.text[l]);
     printf("\n");

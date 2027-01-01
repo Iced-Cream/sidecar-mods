@@ -8,6 +8,8 @@
 // upstream's decode_params of a report's two bytes. Parameter 16 is OUT ST: 1 when the track's OUT is PRE or POST
 // (upstream out::stereo), so the sample machines render their stereo pair; the mono machines ignore it, but for a UNISON stack's sides (Stack below).
 //
+// Several notes of a track are as many instances, and upstream turns their sum down and limits it: Together below.
+//
 // Output: two ports, L and R. Each sample is upstream's voice row, the int16 render_voices writes before the INSERT
 // chain, as row / 32768 (exact in a float). kVoiceGain, the chain and the silence ramp come after this service, as
 // they come after the row upstream. A mono machine writes R = L.
@@ -108,30 +110,70 @@ inline int eng_zone(float p, int n) {
   return z >= n ? n - 1 : z;
 }
 // UNISON (upstream core/inst.cpp's stack): a machine that has a `Stack stack` plays one note of several at once, each
-// instance its own detune, side and share of the level. PLAY sends the three before the trig they are for, which takes
-// them: parameter 17 DETUNE (8192 the centre, 8192 a semitone), 18 SIDE (8192 the centre; heard on a stereo track only),
-// 19 SHARE (16383 all). At their defaults the rows go out as they are.
+// instance its own detune and side. PLAY sends the three before the trig they are for, which takes them: parameter 17
+// DETUNE (8192 the centre, 8192 a semitone), 18 SIDE (8192 the centre; heard on a stereo track only), 19 POOL (on from
+// 8192: the note is one of several the track may play, upstream's instance; else the voice's own one). At their defaults
+// the rows go out as they are.
 constexpr int kStackParam = 17, kStackParams = 3;
 struct Stack {
-  float semis = 0, pan = 0, head = 1;   // the sounding note's; head: its share as it plays
-  float to = 1;
-  float next[kStackParams] = {0, 0, 1};
-  void param(int k, uint32_t v) { next[k] = k == 2 ? (float)v / 16383.0f : ((float)v - 8192.0f) / 8192.0f; }
-  void trig() { semis = next[0], pan = next[1], to = next[2]; }
-  void rows(float* l, float* r, bool st) {   // render_add's balance, the centre at unity, and its headroom (poly.h: 3 and 15 ms)
-    const bool side = st && pan != 0;
-    if (!side && head == 1.0f && to == 1.0f) return;
-    const float gl = side && pan > 0 ? 1.0f - pan : 1.0f, gr = side && pan < 0 ? 1.0f + pan : 1.0f;
-    float g1 = head + (to - head) * (to < head ? 0.0799556f : 0.0165285f);   // 1 - exp(-12 / (48 x ms))
-    if (fabsf(g1 - to) < 1e-5f) g1 = to;
-    const float dg = (g1 - head) / (float)kBlock;
-    for (int s = 0; s < kBlock; ++s) {
-      const float g = head + dg * (float)(s + 1);
-      l[s] *= gl * g, r[s] *= gr * g;
-    }
-    head = g1;
+  float semis = 0, pan = 0;             // the sounding note's
+  bool pool = false;
+  float next[kStackParams] = {0, 0, 0};
+  void param(int k, uint32_t v) { next[k] = k == 2 ? (float)(v >= 8192) : ((float)v - 8192.0f) / 8192.0f; }
+  void trig() { semis = next[0], pan = next[1], pool = next[2] != 0; }
+  void rows(float* l, float* r, bool st) {   // render_add's balance, the centre at unity
+    if (!st || pan == 0) return;
+    const float gl = pan > 0 ? 1.0f - pan : 1.0f, gr = pan < 0 ? 1.0f + pan : 1.0f;
+    for (int s = 0; s < kBlock; ++s) l[s] *= gl, r[s] *= gr;
   }
 };
+// The machines with a note pool of their own upstream (6-OP FM, MULTISAMPLE, WAVETABLE, GRANULAR) play a note of the
+// sequencer, the arpeggiator, a pad or a keyboard softer than a trig of the Rytm's (core/poly.cpp seq_on, live_start):
+// their last parameter, NOTE GAIN, which PLAY sends before the trig that takes it. 16383 all. A machine that has it has
+// kGainParam and a `Gain gain`.
+struct Gain {
+  float now = 1, next = 1;
+  void param(uint32_t v) { next = v >= 16383 ? 1.0f : (float)v / 16384.0f; }
+};
+
+// The notes of one track together, as upstream's render_add and soft_out have them (core/inst.cpp, core/poly.cpp,
+// core/voices.cpp). Each note's weight is 1 while it is held, then its peak over its peak while held, or on WAVETABLE,
+// GRANULAR and MULTISAMPLE its envelope. The notes' sum plays at 1 / sqrt(the weights' sum), smoothed (3 ms down, 15 ms
+// up), and its overs go through the soft limiter.
+//
+// Here the notes are instances, and only the runtime adds them up. But a track's are a voice group: one after the other on
+// one render core in every block, in one loaded copy. So each adds its rows to the track's sums here and puts out what the
+// track's sound, worked out with it, has more than without it. What the runtime adds up is then the whole's, to a float's
+// rounding, whichever instances play and in whichever order, and nobody has to be the last. An instance alone puts out its
+// rows as they are. It adds no delay: the gain and the limiter are of this very block.
+constexpr int kTogether = 32;           // frames a block at most (the Rytm's has 14); in a longer one the notes only add up
+struct alignas(64) Together {
+  bool used;
+  uint64_t frame, next;                 // the block these sums are of, and the one after it
+  int notes;                            // of a pool, in this block so far
+  bool raw;                             // one of them has not been through a limiter of its own
+  float weight, from, gain;             // the weights' sum; the gain as the block starts, and as it ends
+  float own[2][kTogether], pool[2][kTogether], out[2][kTogether];   // the sums, and the track's sound of them
+};
+template <class M>
+Together g_tracks[req::kTracks];        // (one table a loaded copy, and only in the machines that use it)
+struct Part {                           // an instance's
+  bool held = false;
+  float ref = 0;                        // its peak while held
+};
+inline int track_of() {                 // in make(): the track whose voice group this instance is in, -1 none
+  int mine, first, n;
+  for (int p = 0; p < 16; ++p) {
+    if (exb_part(-1, p, &mine, &n)) continue;
+    for (int t = 0; t < req::kTracks; ++t)
+      if (!exb_part(t, p, &first, &n) && first == mine) return t;
+    return -1;
+  }
+  return -1;
+}
+// A block of n frames at `frame`. pooled: a note of a pool, else the voice's own sound (upstream limits that with the
+// pool's, and turns only the pool's down). raw: its rows come without a limiter of their own. weight: -1 by the peak
+void together(Together& x, Part& me, float* l, float* r, int n, uint64_t frame, bool pooled, bool raw, float weight);
 inline float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 // Where a machine sends what it asks or says (exb_send from process(), at most 32 bytes): the one control service of
 // samples and presets, which serves every track. It is named by its request, so it may be granted after the voice, or be
@@ -160,6 +202,20 @@ template <class M>
 auto waits(const M& m, int) -> decltype(m.waits()) { return m.waits(); }
 template <class M>
 bool waits(const M&, long) { return false; }
+template <class M, class = void>
+constexpr bool kGains = false;
+template <class M>
+constexpr bool kGains<M, decltype((void)M::kGainParam)> = true;
+// One of several instances a track: with a Stack, or a NOTE GAIN and pooled()
+template <class M>
+bool pooled(const M& m) {
+  if constexpr (kGains<M>) return m.pooled();
+  else return m.stack.pool;
+}
+template <class M>
+auto weight_of(const M& m, int) -> decltype((float)m.weight) { return m.weight; }
+template <class M>
+float weight_of(const M&, long) { return -1.0f; }
 struct NoStack {
   void param(int, uint32_t) {}
   void trig() {}
@@ -169,10 +225,10 @@ template <class M>
 auto stack_of(M& m, int) -> decltype((m.stack)) { return m.stack; }
 template <class M>
 NoStack stack_of(M&, long) { return {}; }
+template <class M, class = void>
+constexpr bool kStacks = false;
 template <class M>
-auto stacks(const M& m, int) -> decltype((void)m.stack, true) { return true; }
-template <class M>
-bool stacks(const M&, long) { return false; }
+constexpr bool kStacks<M, decltype((void)((M*)nullptr)->stack)> = true;
 
 template <class M, int kIn = 0>
 struct Runner {
@@ -186,6 +242,8 @@ struct Runner {
   Ev q[kQueue];
   int nq = 0;
   float tail[kIn ? kIn : 1][kBlock];  // each input's last kBlock frames of the blocks before
+  Part part;
+  int track = kGains<M> || kStacks<M> ? track_of() : -1;
 
   void take(const exb_event& e, uint64_t at) {
     if (e.type == EXB_EV_MSG) {       // bytes (a voice's data): at once, its pointer dies with the call
@@ -197,14 +255,25 @@ struct Runner {
     }
     q[nq++] = Ev{at, e.type, e.a, e.b, e.n};
   }
+  bool gain_param(const Ev& e) {
+    if constexpr (kGains<M>)
+      if (e.type == EXB_EV_PARAM && e.a == M::kGainParam) return m.gain.param(e.b), true;
+    return false;
+  }
   void apply_upto(uint64_t frame) {   // the events before `frame` (inclusive of it)
     int k = 0;
     bool any = false;
     while (k < nq && q[k].frame <= frame) {
-      if (stacks(m, 0) && q[k].type == EXB_EV_PARAM && q[k].a >= kStackParam) {   // (no knob: nothing to settle)
+      if (kStacks<M> && q[k].type == EXB_EV_PARAM && q[k].a >= kStackParam) {   // (no knob: nothing to settle)
         if (q[k].a < kStackParam + kStackParams) stack_of(m, 0).param(q[k].a - kStackParam, q[k].b);
+      } else if (gain_param(q[k])) {
       } else {
-        if (q[k].type == EXB_EV_TRIG) stack_of(m, 0).trig();
+        if (q[k].type == EXB_EV_TRIG) {
+          stack_of(m, 0).trig(), part = {true, 0.0f};
+          if constexpr (kGains<M>) m.gain.now = m.gain.next;
+        } else if (q[k].type == EXB_EV_RELEASE || q[k].type == EXB_EV_RESET) {
+          part.held = false;
+        }
         m.event(q[k]);
         any = true;
       }
@@ -258,6 +327,9 @@ struct Runner {
       for (int s = 0; s < keep; ++s) tail[c][s] = tail[c][s + fr];
       for (int s = keep; s < kBlock; ++s) tail[c][s] = b->in[c][fr - kBlock + s];
     }
+    if constexpr (kGains<M> || kStacks<M>)
+      if (track >= 0 && b->frames <= kTogether)
+        together(g_tracks<M>[track], part, ol, orr, (int)b->frames, b->frame, pooled(m), !kGains<M>, weight_of(m, 0));
     return live || m.sounding() || nq;
   }
 };

@@ -112,6 +112,9 @@ struct Note {   // poly.cpp Slot
 };
 
 struct Fm {
+  static constexpr int kGainParam = 17;
+  svc::Gain gain;
+  bool pooled() const { return !mono || gain.now != 1.0f; }   // (a trig without a chord is the voice's own, as upstream)
   alignas(32) char scratch[16384];   // voices.cpp shared[vi]
   plaits::Voice voice;
   plaits::Patch patch;
@@ -225,7 +228,7 @@ struct Fm {
     s.note = (uint8_t)n;
     s.quiet = 0;
     s.order = ++order_n;
-    s.gain = 1.0f;
+    s.gain = gain.now;
     s.ref = 0;
     s.fm.SetVoice(vhas ? vbytes : nullptr);
     s.fm.SetKnobs(vknobs);
@@ -365,6 +368,8 @@ struct Fm {
       for (const float y : o) pk = y > pk ? y : -y > pk ? -y : pk;
       mono_quiet = pk < 1e-4f ? mono_quiet + 1 : 0, mono = mono_quiet < 40;
     }
+    if (mono && gain.now != 1.0f)
+      for (float& y : o) y *= gain.now;
     if (notes) render_add(o);
     svc::soft_rows(o, l, r, svc::kBlock);
     return true;
@@ -415,5 +420,6 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 #define S(n, d, k) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_STEP, .steps = k, .lo = 0, .hi = 16383}
 EXB_PARAMS = {S("PAT", 45, 128), P("TIM", 64), P("MOR", 64), P("DEC", 64), P("LPG", 64), P("TUN", 64), P("LEV", 100),
               P("LEN", 64), P("P9", 64), P("P10", 64), P("P11", 0), P("P12", 0), S("CHD", 0, 16), S("INV", 120, 4),
-              S("SPR", 0, 3), S("VOI", 100, 7), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+              S("SPR", 0, 3), S("VOI", 100, 7), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
+              {.name = "NOTE GAIN", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }
