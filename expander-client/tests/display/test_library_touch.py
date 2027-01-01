@@ -10,9 +10,11 @@ from pathlib import Path
 import pytest
 
 import test_services
+import world
 from sim.box import Mod, ModReq
 from test_blobs_run import UNITY
 from test_runtime import CODEC, DISPLAY, DOWN, K, MOVE, UP, WANTS, lib
+from test_screen import RYTM, Glass
 
 CORE = Path(os.environ["CORE_SERVICES_BUILD"])
 LIBRARY, RECORDER = 14, 30
@@ -335,6 +337,24 @@ def test_the_scope_of_another_channel(b):
     assert b.picture()[800 * 80:800 * 310] != track
     b.clicks(0)
     assert not trace(b.picture())
+
+
+def test_scope_on_the_rytm_beside_the_touchscreens(tmp_path, monkeypatch):
+    """Each has columns of its own from RECORDER: BD at 85 ms here, MAIN at 43 ms there."""
+    plain = world.make_profile
+    monkeypatch.setattr(world, "make_profile", lambda *a, **k: plain(*a, **{**k, "screen": RYTM}))
+    b = Bench(tmp_path)
+    b.select(4), b.clicks(480)
+    assert len(trace(b.page(SCOPE, 1000))) in (8, 9)
+    b.sim.screen = RYTM
+    glass = Glass(b.sim, b.box)
+    b.tell(LIBRARY, *b"PO", 9)
+    glass.top(b.mods[0].grants[LIBRARY].control)
+    b.sim.run(1500)
+    assert glass.take()
+    px = [glass.px[16 * 16 + x // 8] >> (7 - x % 8) & 1 for x in range(128)]                     # a row above the trace's middle
+    assert sum(on and not px[x - 1] for x, on in enumerate(px)) in (4, 5)
+    assert len(trace(b.picture())) in (8, 9)
 
 
 def test_voice_has_the_tracks_scope_and_level(b):

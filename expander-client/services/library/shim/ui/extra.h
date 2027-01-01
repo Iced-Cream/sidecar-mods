@@ -45,6 +45,7 @@ enum : uint8_t { kLedOff = 0, kLedBlueDim = 43, kLedBlue = 47, kLedOrange = 52, 
 // The peaks of the box's channels since the last call, 0..32767: MAIN L R, the voices in track order, AUDIO IN L R
 constexpr int kTapCh = 12;
 void tap_take_peaks(uint16_t out[kTapCh]);
+const char* tap_source_name(int src);     // SCOPE's sources: MAIN, the tracks' 1..8, AUDIO IN's 9 and 10 (../../scope_page.cpp)
 
 constexpr int kMeterFloor = 96;          // levels are in dB x 2 below full scale: -48 dB
 struct Meters {
