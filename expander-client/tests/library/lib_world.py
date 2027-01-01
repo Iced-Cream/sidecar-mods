@@ -78,7 +78,8 @@ class Lib(test_pages.Pages):
         `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`, `play`: MODULATION, PLAY too.
         `effects`: the first track plays through its TRACK OUT and MASTER, and send FX 1 and bus 3 are there."""
         def blob(label, path):
-            return (K.BLOB, label, path.read_bytes(), 1)
+            data = path.read_bytes()
+            return (K.BLOB, label, data, int.from_bytes(data[10:12], "little"))
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
                    invites=lambda g: {0: [(READ | BYTES, NONE)]} if 0 in g else {})
         def routes(g):

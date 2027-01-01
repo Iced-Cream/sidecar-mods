@@ -8,6 +8,7 @@
  *   'U' 'N' slot, u14 instance       the names its lists have -> 'U' 'N', and one with knob 255 after the last
  *   'U' 'L' slot, u14 instance, t, d the labels that follow a TYPE knob at value t, in the list that the knob it depends on picks at
  *                                    d -> 'U' 'L' with the values for which they hold, and 'U' 'N' with that list
+ *   'U' 'Q' slot, from               the names of its presets -> 'U' 'F' slot, list, all, from, n, the names (services/library/user_presets.h)
  *
  * (the answers' bytes: services/library/user_knobs.cpp). What a slot's knobs are stays here for all nine; the names and the labels that follow,
  * which are long, for one slot at a time, the selected track's.
@@ -16,6 +17,9 @@
  *   - SMPL: P9..P16 where its manifest says "page2": "params", in the sound's sample words as the sample machines have them
  *     (samples.c, midi.c). Any other plugin has the voice's sample there, which plays along. Whose the words are is kept in the
  *     sound (sc_page2), since a project loads before the Pi can say.
+ *   - Presets: the preset knob reads as the preset's name. The mod says to a track's instances what the sound's own knob is, 'R' 'H',
+ *     since what a voice gets may be a step's lock. The plugin's service loads what it picks and says what the other knobs are then,
+ *     'U' 'W' track, slot, entry, all, n, n times knob and value: they are set, if the track is still on that preset.
  *   - A track put on a slot gets the plugin's defaults, at once or when they are known: at most a minute later, and not once a kit or a
  *     project was loaded. Never as a plugin is installed or put in a slot, nor as a sound is loaded.
  *
@@ -25,6 +29,8 @@
 #define PK_P 16
 #define PK_NAMES 128                    /* the names of a slot's lists, in all */
 #define PK_NAME 8
+#define PK_PRESETS 127
+#define PK_PRESET_NAME 12               /* as much as a knob's text has room for; 0.5.3's are 13 long */
 #define PK_ALL 31                       /* pk[].got: the head and the four pieces */
 #define PK_AGAIN 40                     /* ticks until an unanswered question is asked again */
 #define PK_WAIT 1200                    /* ticks a track waits for its defaults: a minute */
@@ -49,8 +55,16 @@ static struct {                         /* the labels that follow its TYPE */
   uint8_t lo[2], hi[2];                 /* for TYPE, and for the knob that picks its list */
   struct { uint8_t p; char label[5], name[13]; } l[8];
 } pkl;
+static struct {                         /* the presets' names, of one slot */
+  uint8_t slot, list, known, wait;      /* list: which one of the folder's, 0 none yet; known: that many names of `all` */
+  uint8_t all;
+  char s[PK_PRESETS][PK_PRESET_NAME];
+} pkf;
+static struct { uint8_t slot, entry, all, n, kv[2 * PK_P]; } pkw[XR_TRACKS];   /* a loaded preset's values for a track; slot: k + 1, 0 none */
+static struct { uint16_t inst; uint8_t pre; } pkh[XR_TRACKS];      /* what the track's instances were told; inst: the first + 1, 0 none */
 static struct { uint8_t *snd; uint32_t project; uint16_t left; uint8_t slot, other; } pkd[XR_TRACKS];    /* defaults a track waits for */
 
+static int pk_value(const uint8_t *snd, int p) { return p ? sm_word(snd, PK_WORD(p - 1)) >> 8 & 127 : 0; }   /* p: 1..16, 0 none */
 static int pk_known(int k) { return pk[k].got == PK_ALL; }
 static int pk_params(int k) { return pk_known(k) && pk[k].page2; }
 static void pk_drop(int k) {
@@ -59,6 +73,7 @@ static void pk_drop(int k) {
   if (k >= USR_MACHINES) sfx_plug_on &= (uint8_t)~(1u << (k - USR_MACHINES));
   if (pkn.slot == k + 1) pkn.slot = 0;
   if (pkl.slot == k + 1) pkl.slot = 0;
+  if (pkf.slot == k + 1) pkf.slot = 0;
   for (t = 0; k < USR_MACHINES && t < XR_TRACKS; t++) mi_old[t].has &= (uint16_t)~(1u << (MI_U1 + k));
 }
 
@@ -111,8 +126,66 @@ static void pk_say_labels(int k, const uint8_t *b, int n) {    /* slot, TYPE's f
   pkl.wait = 0;
   pkl.slot = (uint8_t)(k + 1);
 }
+static void pk_set(int t, int p, int v) {
+  if (core_param_word(t, PK_WORD(p)) != v << 8) core_param_set(t, PK_WORD(p), v << 8, 0);
+}
+static int pk_preset(int k) {                           /* the knob that picks one, 0..15, -1 none */
+  int p;
+  for (p = 0; p < PK_P; p++) if (pk[k].k[p].text == PK_PRESET) return p;
+  return -1;
+}
+static void pk_told_preset(const uint8_t *b, int n) {   /* track, slot, entry, all, n, the knobs and their values */
+  int t = n < 7 ? XR_TRACKS : b[2], i;
+  if (t >= XR_TRACKS || b[3] >= USR_MACHINES || !b[5] || b[6] > PK_P || n < 7 + 2 * b[6]) return;
+  pkw[t].slot = (uint8_t)(b[3] + 1); pkw[t].entry = b[4]; pkw[t].all = b[5]; pkw[t].n = b[6];
+  for (i = 0; i < 2 * b[6]; i++) pkw[t].kv[i] = b[7 + i] & 127;
+}
+static void pk_write_back(int t) {                      /* once the plugin is known and the track has its defaults */
+  int k = pkw[t].slot - 1, i, p, v;
+  if (k < 0) return;
+  if (usr_machine_of(usr_sound(t)) != k) { pkw[t].slot = 0; return; }
+  if (!pk_known(k) || pkd[t].snd) return;
+  pkw[t].slot = 0;
+  if ((p = pk_preset(k)) < 0) return;
+  v = pk_value(usr_sound(t), p + 1);
+  if ((v < pkw[t].all ? v : pkw[t].all - 1) != pkw[t].entry) return;      /* turned since: that one's are to come */
+  for (i = 0; i < pkw[t].n; i++) if ((p = pkw[t].kv[2 * i]) < (pk[k].page2 ? PK_P : 8)) pk_set(t, p, pkw[t].kv[2 * i + 1]);
+}
+static void pk_say_pre(int t, int k, const uint8_t *snd) {
+  const struct xl_req *r = &sc_reqs[t];
+  int p = pk_known(k) ? pk_preset(k) : -1, j, i;
+  uint16_t first = p < 0 ? XW_NONE14 : smp_inst(t, SC_USER1 + k);
+  uint8_t d[3] = { 'R', 'H', 0 };
+  if (first == XW_NONE14) { pkh[t].inst = 0; return; }
+  d[2] = (uint8_t)pk_value(snd, p + 1);
+  if (pkh[t].inst == first + 1 && pkh[t].pre == d[2]) return;
+  for (j = 0; j < r->nparts && !(r->parts[j].item == sc_machines[SC_USER1 + k].item && r->g_count[j]); j++) {}
+  for (i = 0; j < r->nparts && i < r->g_count[j]; i++) {
+    uint8_t out[16];
+    struct xw_box_msg m = { (uint16_t)(first + i), XW_NONE14, d, 3 };
+    if (!xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m))) return;      /* all of them again, the next tick */
+  }
+  pkh[t].inst = (uint16_t)(first + 1); pkh[t].pre = d[2];
+}
+static void pk_say_presets(int k, const uint8_t *b, int n) {  /* slot, list, all, from, these, the names */
+  int i, j, at = 7;
+  if (n < 7 || pkf.slot != k + 1 || !b[3] || b[4] > PK_PRESETS) return;
+  if (pkf.list != b[3]) { pkf.list = b[3]; pkf.known = pkf.wait = 0; }
+  pkf.all = b[4];
+  if (b[5] != pkf.known || b[5] + b[6] > b[4]) return;
+  for (i = 0; i < b[6]; i++) {
+    int len = at < n ? b[at++] : 255;
+    if (at + len > n) return;
+    for (j = 0; j < len && j < PK_PRESET_NAME - 1; j++) pkf.s[pkf.known][j] = (char)b[at + j];
+    pkf.s[pkf.known++][j] = 0;
+    at += len;
+  }
+  pkf.wait = 0;
+}
 static int pk_msg(const uint8_t *b, int n) {
   int k, at = 7;
+  if (n >= 2 && b[0] == 'U' && b[1] == 'F') { if (n > 2 && b[2] < USR_MACHINES) pk_say_presets(b[2], b, n); return 1; }
+  if (n >= 2 && b[0] == 'U' && b[1] == 'W') { pk_told_preset(b, n); return 1; }
   if (n < 4 || b[0] != 'U' || (b[1] != 'K' && b[1] != 'N' && b[1] != 'L' && b[1] != 'Z')) return 0;
   if ((k = b[2]) >= USR_SLOTS) return 1;
   if (b[1] == 'Z') { if (k >= USR_MACHINES) pk[k].got = sfx_told(k - USR_MACHINES, b, n) ? PK_ALL : 0; }
@@ -171,6 +244,12 @@ static int pk_text(int k, int p, int32_t v, char *buf) {
     if (!n) break;
     if (pkn.slot != k + 1 || !pkn.n[p] || !pkn.s[pkn.at[p] + (v * n >> 7)][0]) return sc_put(buf, "---");
     return sc_put(buf, pkn.s[pkn.at[p] + (v * n >> 7)]);
+  case PK_PRESET:                                       /* past the last one it is the last */
+    if (pkf.slot != k + 1 || !pkf.list) break;
+    if (!pkf.all) return sc_put(buf, "---");
+    n = v < pkf.all ? v : pkf.all - 1;
+    if (n < pkf.known) return sc_put(buf, pkf.s[n]);
+    break;
   case PK_NOTE:                                         /* C-1 to G9 */
     sc_put(buf, notes[v % 12]);
     for (i = 0; buf[i]; i++) {}
@@ -192,7 +271,7 @@ static const struct core_page *pk_page(int k) {
 
 static void pk_loaded(void) {                           /* a kit or a project: its values stay */
   int t;
-  for (t = 0; t < XR_TRACKS; t++) pkd[t].snd = 0;
+  for (t = 0; t < XR_TRACKS; t++) { pkd[t].snd = 0; pkw[t].slot = 0; }
 }
 static void pk_chosen(int t, uint8_t *snd, int other) { /* other: the sound was another plugin's, on the same slot */
   int k = usr_machine_of(snd);
@@ -203,10 +282,6 @@ static void pk_chosen(int t, uint8_t *snd, int other) { /* other: the sound was 
   pkd[t].slot = (uint8_t)k;
   pkd[t].other = (uint8_t)other;
 }
-static void pk_set(int t, int k, int p) {
-  int v = pk[k].k[p].def << 8;
-  if (core_param_word(t, PK_WORD(p)) != v) core_param_set(t, PK_WORD(p), v, 0);
-}
 static void pk_defaults(int t) {
   uint8_t *snd = pkd[t].snd;
   int k = pkd[t].slot, p;
@@ -215,12 +290,12 @@ static void pk_defaults(int t) {
   if (!pk_known(k)) return;
   pkd[t].snd = 0;
   if (USR_TAG(snd) == 0 || usr_other(k, snd)) USR_TAG_SET(snd, usr[k].tag);    /* the plugin came after the choice */
-  for (p = 0; p < 8; p++) pk_set(t, k, p);
+  for (p = 0; p < 8; p++) pk_set(t, p, pk[k].k[p].def);
   if (pk[k].page2 && !USR_PAGE2(snd)) {
     USR_PAGE2_SET(snd, 1);
     mi_swap(t, MI_SAMPLE, MI_U1 + k);
   } else if (pk[k].page2 && pkd[t].other) {
-    for (p = 8; p < PK_P; p++) pk_set(t, k, p);
+    for (p = 8; p < PK_P; p++) pk_set(t, p, pk[k].k[p].def);
   } else if (!pk[k].page2 && USR_PAGE2(snd)) {          /* the plugin before had words there */
     USR_PAGE2_SET(snd, 0);
     mi_swap(t, MI_U1 + k, MI_SAMPLE);
@@ -251,9 +326,19 @@ static int pk_ask(int what, int k, uint16_t inst, int a, int b) {
   uint8_t m[7] = { 'U', (uint8_t)what, (uint8_t)k, (uint8_t)(inst & 0x7f), (uint8_t)(inst >> 7), (uint8_t)a, (uint8_t)b };
   return inst != XW_NONE14 && usr_send(m, what == 'L' ? 7 : 5);
 }
-static int pk_value(const uint8_t *snd, int p) { return p ? sm_word(snd, PK_WORD(p - 1)) >> 8 & 127 : 0; }   /* p: 1..16, 0 none */
+static void pk_names(int k) {                           /* its presets' names: asked for until all are here */
+  uint8_t m[4] = { 'U', 'Q', (uint8_t)k, 0 };
+  if (pk_preset(k) < 0) return;
+  if (pkf.slot != k + 1) { pkf.slot = (uint8_t)(k + 1); pkf.list = pkf.known = pkf.all = pkf.wait = 0; }
+  if (pkf.wait) pkf.wait--;
+  else if (!pkf.list || pkf.known < pkf.all) {
+    m[3] = pkf.known;
+    if (usr_send(m, 4)) pkf.wait = PK_AGAIN;
+  }
+}
 static void pk_shown(int k, const uint8_t *snd) {       /* the selected track is on slot k: its names and labels */
   int p, lists = pk[k].type != 0, t, d;
+  pk_names(k);
   if (pkn.slot != k + 1) {
     for (p = 0; p < PK_P; p++) { lists |= pk[k].names[p]; pkn.n[p] = 0; }
     pkl.slot = 0;
@@ -295,7 +380,9 @@ static void pk_tick(void) {
   for (t = 0; t < XR_TRACKS; t++) {
     uint8_t *snd = usr_sound(t);
     pk_defaults(t);
-    if ((k = usr_machine_of(snd)) < 0) continue;
+    pk_write_back(t);
+    if ((k = usr_machine_of(snd)) < 0) { pkh[t].inst = 0; continue; }
+    if (!pkd[t].snd) pk_say_pre(t, k, snd);
     /* a sound of 0.5.3's, or one made before its plugin had a second page, or still had one: the words are as they were */
     if (pk_known(k) && !pkd[t].snd && !usr_other(k, snd) && (int)USR_PAGE2(snd) != pk[k].page2) USR_PAGE2_SET(snd, pk[k].page2);
     words |= (unsigned)USR_PAGE2(snd) << k;

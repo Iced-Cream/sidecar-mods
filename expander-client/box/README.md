@@ -661,13 +661,16 @@ track or send FX plays the plugin. Until then the knobs read P1 to P8.
 - **Defaults** are set when a track is put on a slot, or as soon as they are known, a minute at most. Loading a kit or a project and
   installing a plugin set nothing. CLEAR TRACK SOUND gives them too.
 - **An effect's** labels and zones over P2 to P5 are made as 0.5.3 made them (`'U' 'Z'`). Its defaults are not set, as there.
+- **Presets**: the preset knob reads as the preset's name (11 letters of it). Library says what a loaded preset has for the other knobs
+  (`'U' 'W'`), and they are set. Which preset the sound has is told to the track's instances (`'R' 'H'`): a voice can't tell it from one
+  that a step locks.
 - **Cost**: UI task only, a few comparisons a tick once all is known. In the audio interrupt a plugin with a second page has sixteen
   words compared in place of eight, as PLAITS.
 
-Differs from 0.5.3: the USER SLOTS page sets no defaults on a track that was already on the slot.
+Differs from 0.5.3: the USER SLOTS page sets no defaults on a track that was already on the slot. A preset's values come some 50 ms after
+the knob stops at it, its sound at once.
 
 **Not there yet**
-- A plugin's presets: its preset knob shows a number.
 - Installing or removing a plugin from the Rytm: that is on the web page. Which slot plays which is on the USER SLOTS page too.
 - A pool sound that a trig locks is not checked for its fingerprint, only the track's own sound.
 - An effect with two inputs gets the send bus on the first, and its P5 to P16 have no knob on the Rytm, both as in 0.5.3.

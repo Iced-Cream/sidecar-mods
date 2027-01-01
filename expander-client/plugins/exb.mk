@@ -27,6 +27,7 @@ EXB_LD := -shared -nostdlib -Wl,-Bsymbolic,-z,norelro,--build-id=none,--no-warn-
 EXB_OBJS := $(filter-out %/rmp_libc.o,$(AOBJS))
 EXB_GEN := $(BUILD)/gen
 EXB_SHIM := $(EXB_DIR)shim/plugin_svc.cpp $(SVC)/svc.cpp
+EXB_SHIM_H := $(EXB_DIR)shim/presets.h $(wildcard $(EXB_DIR)../upstream/teensy/libraries/RytmPlugins/src/rmp_presets.*)
 
 # Noise Plethora: its Makefile names the headers it copies and generates for its Teensy and Mac objects only
 ifneq ($(NP_CLASSES),)
@@ -40,7 +41,7 @@ $(BUILD)/plugin.elf: $(EXB_OBJS) $(EXB_AUDIO) $(EXB_RT)/stamp
 $(EXB_GEN)/plugin_gen.h: $(BUILD)/plugin.elf $(MANIFEST) $(EXB_DIR)describe.py $(wildcard $(EXB_DIR)stress/*.json) $(EXB_STRESS)
 	@mkdir -p $(EXB_GEN)
 	python3 $(EXB_DIR)describe.py $(BUILD)/plugin.elf $(MANIFEST) $@ $(if $(EXB_STRESS),--stress $(EXB_STRESS))
-$(EXB_OUT)/$(NAME).elf: $(EXB_GEN)/plugin_gen.h $(EXB_OBJS) $(EXB_SHIM) $(EXB_AUDIO) $(SVC)/svc.h
+$(EXB_OUT)/$(NAME).elf: $(EXB_GEN)/plugin_gen.h $(EXB_OBJS) $(EXB_SHIM) $(EXB_AUDIO) $(SVC)/svc.h $(EXB_SHIM_H)
 	@mkdir -p $(EXB_OUT)
 	$(EXB_CXX) $(EXB_FLAGS) $(EXB_LD) -I$(EXB_GEN) -I$(EXB_RT)/blob -I$(SVC) -I$(SDK).. -o $@ $(EXB_SHIM) $(EXB_AUDIO) $(EXB_OBJS) -lgcc
 $(EXB_OUT)/$(NAME).exb: $(EXB_OUT)/$(NAME).elf

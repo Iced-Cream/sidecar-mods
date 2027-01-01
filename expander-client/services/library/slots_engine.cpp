@@ -11,3 +11,5 @@ extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);
 #include "../../upstream/teensy/libraries/RytmPlugins/src/rmp_proto.cpp"
 #include "../../upstream/teensy/libraries/RytmPlugins/src/rmp_resolve.cpp"
 #include "../../upstream/teensy/libraries/RytmPlugins/src/rmp_slots.cpp"
+#define ws presets_ws   // (rmp_resolve.cpp has one too)
+#include "../../upstream/teensy/libraries/RytmPlugins/src/rmp_presets.cpp"
