@@ -69,13 +69,14 @@ static int my_get(int scope, int key, void* b, int cap) { return (void)scope, (v
 static int my_put(int scope, int key, const void* d, int n) { return (void)scope, (void)key, (void)d, (void)n, 0; }
 static int my_int(int a) { return (void)a, 0; }
 static int my_dirty(void) { return 0; }
+static int no_web(int client, const void* d, int n) { return (void)client, (void)d, (void)n, 0; }
 static void my_clock(struct exb_clock* c) { memset(c, 0, sizeof *c); }
 static int my_send(int i, int t, int a, int b, const void* d, int n, int delay) { return (void)i, (void)t, (void)a, (void)b, (void)d, (void)n, (void)delay, -1; }
 static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
   static const struct { const char* n; exb_fn f; } own[] = {
     {"exb_alloc", (exb_fn)my_alloc}, {"exb_part", (exb_fn)my_part}, {"exb_wake", (exb_fn)my_int}, {"exb_clock", (exb_fn)my_clock},
     {"exb_log", (exb_fn)my_log}, {"exb_tell", (exb_fn)my_tell}, {"exb_send", (exb_fn)my_send}, {"exb_rec_get", (exb_fn)my_get},
-    {"exb_rec_put", (exb_fn)my_put}, {"exb_panel_show", (exb_fn)my_int}, {"exb_panel_dirty", (exb_fn)my_dirty}};
+    {"exb_rec_put", (exb_fn)my_put}, {"exb_panel_show", (exb_fn)my_int}, {"exb_panel_blank", (exb_fn)my_int}, {"exb_panel_dirty", (exb_fn)my_dirty}, {"exb_web", (exb_fn)no_web}};
   (void)ctx;
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
     if (exb_hash(own[i].n) == hash) return own[i].f;
