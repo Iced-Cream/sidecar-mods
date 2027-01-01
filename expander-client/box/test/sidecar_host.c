@@ -129,6 +129,14 @@ static int sl_code(int id) { return sc_codes[id] ? sc_codes[id] - 1 : id; }
 static int32_t sl_value(void *view, int32_t id) { (void)view; (void)id; return sc_view_value; }
 static int32_t sl_knob(int k) { (void)k; return sc_knob_id; }
 #define SL_CODE(id) sl_code(id)
+/* src_view.c's: stock's SRC page is up, a BANK key held, the step whose trig is, and what a knob of the page shows (-1: the word) */
+static int sc_src_up, sc_bank, sc_heldstep = -1, sc_src_knob[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+#define SV_SRC_PAGE() (sc_src_up ? (void *)&sc_src_up : 0)
+static int sv_covered(void) { return sc_bank; }
+static int sv_step(void) { return sc_heldstep; }
+static int32_t sv_knob(void *view, int k, int step) { (void)view; (void)step; return sc_src_knob[k]; }
+void sc_src(int up, int bank, int step) { sc_src_up = up; sc_bank = bank; sc_heldstep = step; }
+void sc_src_shows(int k, int v) { sc_src_knob[k] = v; }
 static char sc_line[20];
 static int sc_redraws;
 void core_redraw(void) { sc_redraws++; }
@@ -522,6 +530,15 @@ int sc_push(int id, int code, int knob, int flags) {
   return sl_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0) || st_push(0, id, knob, 0x70 + knob, (uint32_t)flags, 0);
 }
 int sc_push_held(int id, int knob, int held) { return st_push(0, id, knob, 0x70 + knob, KEY_PRESS, (uint32_t)held); }
+int sc_picture(void) { return !xb_picture_is_open(&sv_pic) ? 0 : xb_picture_shows(&sv_pic) ? 2 : 1; }
+const char *sc_frame_line(const char *say) {             /* say: a line for the header. What a whole frame has there, the picture on it */
+  static uint8_t out[1024];
+  extern void fc_draw(uint8_t *out, int under);
+  sl_say(say);
+  sc_line[0] = 0;
+  fc_draw(out, 0);
+  return sc_line;
+}
 const char *sc_header(void) { sc_line[0] = 0; sl_draw(0, 0); return sc_line; }
 int sc_frames_asked(void) { return sc_redraws; }
 int sc_track_voices(int t) { return sc_xr.voices[t]; }

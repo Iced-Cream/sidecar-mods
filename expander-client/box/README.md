@@ -32,6 +32,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | Play's pages (WP3.2a) | `play_pages.c` | SEQ with NOTE EDIT, SONG, FILL, ARP and POLY CONFIG: the shortcuts, the TRACK menu's row, SEQ mode's keys, the LEDs, the font: see "Play's pages" |
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
+| The picture over SRC (WP6.1) | `src_view.c` | Upstream's picture over the Rytm's own SRC page, for the machines that have one: see "The picture over the SRC page" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
 | Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`) |
@@ -190,6 +191,20 @@ and T1 HOME, T2 SEQ, T3 PAT, T4 VOICE, T5 FX, T8 SET and T9 SCOPE are the touchs
 Rytm's screen then).
 
 **To pair a browser**: SIDECAR, YES, WEB UI, YES. The code is on the Rytm's screen for two minutes, while one of these pages shows.
+
+## The picture over the SRC page (`src_view.c`)
+
+On a track with PLAITS, LIVE IN, CHOP, DSP SAMPLE, SAMPLER, JUNO, 6-OP FM, MULTISAMPLE, WAVETABLE or GRANULAR, the Rytm's SRC page shows upstream's
+picture of the machine, which Library draws (`services/library/src_page.h`). DAISYSP, MD, the user slots and MIDI keep stock's page, as in 0.5.3.
+
+- **It is a picture and no page**: every key, turn, lock and the kit stay the Rytm's. The mod reads P1 to P16 off stock's own page and says what changed
+  (`'P' 'X'`), with a step held in GRID REC that step's locks. An exception to the port plan's D4, which has the mod draw a machine's page (decided 2027-01-01).
+- **Stock's page shows** while there is no Library, until its first picture comes, while the link is away, and under any menu or overlay of stock's.
+- **Where it runs**: the UI task's tick (50 ms), nothing in the audio interrupt. On a track without a picture two compares; on one with, a search of at most 32 of
+  stock's views and, while the page shows, 16 words read and compared. A picture that changed costs the copy of its 1 KB, as any page's.
+- **Needs** expander-core's `xb_picture`.
+- **Differs from 0.5.3**: knob A of WAVETABLE, GRANULAR and MULTISAMPLE steps through the rows at once, with the rows around it shown. 0.5.3 opens its BANK LIST there, with
+  a cursor, YES and NO. And GRANULAR's source isn't heard by itself when P1 comes to rest.
 
 ## Modulation's pages (`modulation.c`)
 
@@ -413,14 +428,14 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 
 ## Not in the skeleton
 
-- **Pages**: declared machine pages for the core's drawer, SIDECAR and SYSTEM (WP6.1).
+- **Pages**: declared machine pages for the core's drawer.
 - **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
   services' defaults until then.
 - **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
   (decided 2026-12-20). JUNO's and 6-OP FM's
-  project patch names and WAVETABLE's table names (0.5.3: the host's lists) are the control service's; until then
-  PAT and TBL read as 0.5.3 does with no host.
+  project patch names and WAVETABLE's table names are on the picture over the SRC page, which Library draws; stock's page under it
+  reads PAT and TBL as 0.5.3 does with no host.
 
 ## Build (PC)
 

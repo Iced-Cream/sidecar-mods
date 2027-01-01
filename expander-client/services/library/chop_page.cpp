@@ -9,6 +9,7 @@
 #include "../common/requests.h"
 #include "machines.h"
 #include "sidecar_chop.h"
+#include "src_page.h"
 #include "status_page.h"
 #include "ui/widgets.h"
 
@@ -76,6 +77,10 @@ struct Look {
   int outline(uint32_t a, uint32_t b, int cols, float* mn, float* mx);
 };
 Look mine, screen;                           // the Rytm's page's, the touchscreen's
+
+int as_ = -1;                                // the track whose SRC page is being drawn (src_page.h), for upstream's voices
+uint32_t news;                               // another with each outline that came
+int on(int t) { return as_ >= 0 ? as_ : t; }
 
 uint32_t r32(const uint8_t* d) { return d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24; }
 void w32(uint8_t* d, uint32_t v) { d[0] = (uint8_t)v, d[1] = (uint8_t)(v >> 8), d[2] = (uint8_t)(v >> 16), d[3] = (uint8_t)(v >> 24); }
@@ -207,12 +212,17 @@ namespace chop {
 using namespace slices;
 bool forced(int) { return false; }
 const Map* map_of(int t) {
-  const Slot* x = cut->slot_of(t);
+  const Slot* x = cut->slot_of(on(t));
   return x ? &x->m : nullptr;
+}
+uint32_t map_gen(int t) {                    // (with its slices, the sample's arrival and its outline's: each comes after the map has its id)
+  const Slot* x = cut->slot_of(on(t));
+  Sample s;
+  return (x ? x->id ^ (uint32_t)(x->st << 8 | x->m.n) * 16777619u : 0) ^ news * 40503u ^ (sample_of(on(t), &s) ? 0x80000000u : 0);
 }
 bool sample_ready(int t) {
   Sample s;
-  return sample_of(t, &s);
+  return sample_of(on(t), &s);
 }
 bool map_dirty(int t) {
   const Slot* x = cut->slot_of(t);
@@ -220,12 +230,12 @@ bool map_dirty(int t) {
 }
 int outline(int t, uint32_t a, uint32_t b, int cols, float* mn, float* mx) {
   Sample s;
-  if (!sample_of(t, &s) || cols <= 0 || cols > kCols || b <= a) return 0;
+  if (!sample_of(on(t), &s) || cols <= 0 || cols > kCols || b <= a) return 0;
   return mine.about(s), mine.outline(a, b, cols, mn, mx);
 }
 int playheads(int t, int32_t* pos, int max) {
   int n = 0;
-  for (; t == mine.track && n < mine.heads && n < max; ++n) pos[n] = (int32_t)mine.head[n];
+  for (; on(t) == mine.track && n < mine.heads && n < max; ++n) pos[n] = (int32_t)mine.head[n];
   return n;
 }
 
@@ -334,15 +344,19 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
     return true;
   }
   if (n >= 8 && d[0] == 'C' && d[1] == 'O') {
-    if (mine.outlined(who, d, n)) pages::changed();
+    if (mine.outlined(who, d, n)) ++news, pages::changed();
     screen.outlined(who, d, n);
     return true;
   }
   if (n < 3 || d[0] != 'C' || d[1] != 'H') return false;
-  if (pages::shown() && mine.headed(who, d, n)) pages::changed();
+  if ((pages::shown() || src_page::on()) && mine.headed(who, d, n)) pages::changed();
   screen.headed(who, d, n);
   return true;
 }
+// ---- the picture over the SRC page
+void src_track(int t) { as_ = t; }
+void src_step(int t, uint64_t now) { mine.show(t), mine.step(now, &screen); }
+
 // ---- the touchscreen's page (touch.h)
 namespace {
 int texts;                                   // the slices whose settings are in the view, of the map `of_map`

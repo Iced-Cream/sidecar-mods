@@ -160,6 +160,8 @@ void reset();
 void note(int r, bool on, int note, int vel);   // a pad or key on track r
 void trig(int r, int note, int vel);            // the box's 04 for a track whose notes go through Play
 void trig_off(int r);
+void struck(int r, int note);                   // ... or not through Play: the root its chord picture has
+int view(int r, uint8_t* m);                    // for that picture (../common/look.h 'V' 'P'), from its flags on: its length
 void tick(uint32_t ms);
 bool open();                                    // a chord window waits for its end
 void hello();                                   // the mod forgot how many instances each track plays (66)

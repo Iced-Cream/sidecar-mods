@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "svc.h"
+#include "look.h"
 #include "../../upstream/core/simd.h"
 #include "../../upstream/core/wavetable/tables.h"
 
@@ -359,8 +360,18 @@ struct Wt {
   uint8_t sent[5];          // a, b, slots
   struct { bool on; uint8_t note, vel; uint64_t frame; } pend;   // a trig that waits for its table
 
+  // LIBRARY's picture of it (look.h)
+  struct {
+    look::Asked a;
+    bool on;                // one is on its way: its frame is told, its columns go from `at` on
+    uint8_t tag, at;
+    int of;                 // the table, and POS, of the last one told
+    float pos;
+    uint32_t frames;
+  } pic;
+
   void init() {
-    memset(this, 0, sizeof *this);
+    memset((void*)this, 0, sizeof *this);
     rnd = 0x9e3779b9u;
     for (int i = 0; i < 16; ++i)   // begin's: TBL A001 before a report (the template's BASIC)
       vp[i] = i == 2 ? 0 : i == 6 ? 64 : i == 10 ? 100 : i == 11 ? 64 : i == 9 ? 60 : i == 0 ? 1 : 0;
@@ -513,7 +524,7 @@ struct Wt {
       heard_b = heard_b || c == (sent[2] | sent[3] << 8);
     }
     if (!chosen) return;
-    select_a(), select_b();
+    select_a(), select_b(), pic.a.stale = true;
     if (!pend.on || c != want || r.kind == kLoading) return;
     pend.on = false;
     if (svc::cur()->frame - pend.frame <= kLate) trig(pend.note, pend.vel);
@@ -567,20 +578,23 @@ struct Wt {
   void settle() {   // a block's PARAM moves with no trig: a 0x03 report
     if (!trig_seen && live) report(-1, 0);
     else if (!trig_seen && chosen) set_knobs(), select_a(), select_b();   // (nothing sounds: its tables are asked for)
-    trig_seen = false;
+    trig_seen = false, pic.a.stale = true;
   }
   void msg(int, const uint8_t* d, int n) {
+    if (pic.a.msg(d, n)) return;
     if (n == 2 && d[0] == 'S' && d[1] == 'N') forget(0xFF);   // a new LIBRARY, its slots empty
     if (n < 3 || d[0] != 'W') return;
     if (d[1] == 'N') forget(d[2]);
     else if (d[1] == 'T' && n >= 6) answer((d[2] | d[3] << 8) & (kCodes - 1), RowIs{d[4], d[5]});
   }
-  bool sounding() const { return live || to_tell(); }
+  bool sounding() const { return live || to_tell() || pic.a.busy() || pic.on; }
+  void picture();                         // a message of it a chunk
 
   void render_add(float* out, int nfr);   // wavetable.cpp's render_add, for this voice
   bool render(int16_t* l, int16_t* r, bool) {
     b_fade_step();
     tell();
+    if (pic.a.till) picture();
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
@@ -602,6 +616,36 @@ inline const float* table(int t, uint32_t* frames) {
   const int16_t* p = exb_pool_pcm(t - kBuiltins, &in);
   if (!p || in.channels != 2 || in.frames < (uint32_t)kFrameFloats) return nullptr;
   return *frames = in.frames / kFrameFloats, reinterpret_cast<const float*>(p);   // (a float a stereo frame)
+}
+
+void Wt::picture() {
+  uint32_t nf;
+  const float* d = table(sel, &nf);
+  const float pos = clamp01(live ? pos_s : k.pos);   // (upstream's glides to the knob with no note, too)
+  if (pic.on && (pic.of != sel || pic.frames != nf)) pic.on = false, pic.a.now = true;   // another table meanwhile
+  if (!pic.on) {
+    if (!pic.a.due()) return;
+    if (!pic.a.now && pic.of == sel && pic.pos == pos && pic.frames == nf) return (void)(pic.a.stale = false);
+    uint8_t m[12] = {'V', 'F', ++pic.tag};
+    const uint16_t f = (uint16_t)nf, t = (uint16_t)sel;
+    memcpy(m + 4, &f, 2), memcpy(m + 6, &t, 2), memcpy(m + 8, &pos, 4);
+    if (!look::say(m, sizeof m)) return;
+    pic.a.told(100);
+    pic.of = sel, pic.pos = pos, pic.frames = nf, pic.at = 0, pic.on = d != nullptr;
+    return;
+  }
+  const float *A, *B;   // upstream's viz_frame: level 0, between the two frames at POS
+  float ft;
+  frames_at(d, nf, pic.pos, level_off(0), &A, &B, &ft);
+  uint8_t m[4 + 2 * look::kWtPiece] = {'V', 'C', pic.tag, pic.at};
+  int n = 0;
+  for (; n < look::kWtPiece && pic.at + n < look::kWtCols; ++n) {
+    const int i = (pic.at + n) * kFrame / look::kWtCols;
+    const float y = (A[i] + (B[i] - A[i]) * ft) / look::kWtScale;
+    const int16_t q = (int16_t)(y > 32767.0f ? 32767 : y < -32767.0f ? -32767 : y + (y < 0 ? -0.5f : 0.5f));
+    memcpy(m + 4 + 2 * n, &q, 2);
+  }
+  if (look::say(m, 4 + 2 * n)) pic.at = (uint8_t)(pic.at + n), pic.on = pic.at < look::kWtCols;
 }
 
 void Wt::render_add(float* out, int nfr) {

@@ -87,6 +87,7 @@ struct Set {
   uint64_t had;                            // when a voice last had the row
   int load;                                // the .sfz's sidecar_load: 0 auto, 1 ram, 2 stream
   bool planned;                            // which samples are held whole is settled
+  bool ram;                                // ... and whether every one is
   bool hold;                               // its samples are to be pinned
   bool keep, learned;                      // its members' contents are not all kept; one was learned since
   int refused;                             // WANTs the pool had no place for

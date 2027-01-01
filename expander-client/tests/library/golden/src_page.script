@@ -1,0 +1,151 @@
+# rows, then each machine 0.5.3 has a picture for: its values, and knobs turned (src_page_oracle.cpp, test_src_page.py)
+row smp A001 hits.wav
+row smp A002 long.wav
+row smp B003 soft.wav
+row wt B001 morph.wav
+row wt B002 two.wav
+row inst A001 keys.sfz
+machine 0
+set 45 64 64 64 64 64 64 100 0 0 0 0 0 0 0 0
+wait 1000
+show plaits
+set 0 20 100 30 90 10 40 127 0 0 0 0 0 0 0 0
+wait 1000
+show plaits2
+turn 2 77.0
+wait 200
+show plaits_turn
+turn 0 120.0
+wait 200
+show plaits_engine
+wait 3000
+show plaits_after
+machine 78
+set 80 64 0 28 0 0 77 0 0 0 0 0 0 0 0 0
+wait 1000
+show livein
+set 10 90 60 10 127 40 20 100 0 0 0 0 0 0 0 0
+wait 1000
+show livein2
+turn 4 0.0
+wait 200
+show livein_turn
+machine 18
+set 1 64 0 64 0 0 0 64 0 0 0 0 0 0 0 0
+wait 3000
+show chop
+set 1 100 64 64 30 60 40 127 1 10 64 64 0 0 0 0
+wait 1000
+show chop2
+turn 1 30.0
+wait 200
+show chop_slice
+set 0 64 0 64 0 0 0 64 0 0 0 0 0 0 0 0
+wait 1000
+show chop_off
+machine 20
+set 45 64 64 64 0 64 64 100 64 64 1 0 0 120 0 100
+wait 3000
+show dsps
+set 45 20 90 30 100 64 64 50 64 64 3.16 0 30 90 64 100
+wait 3000
+show dsps2
+turn 1 90.0
+wait 200
+show dsps_turn
+set 45 64 64 64 0 64 64 100 64 64 2 0 0 120 0 100
+wait 3000
+show dsps_long
+set 45 64 64 64 0 64 64 100 64 64 1 60 0 120 0 100
+wait 1000
+show dsps_grain
+set 45 64 64 64 0 64 64 100 64 64 0 0 0 120 0 100
+wait 1000
+show dsps_off
+machine 21
+set 0 0 0 0 0 0 0 0 64 64 1 0 0 120 0 100
+wait 3000
+show sampler
+set 0 0 0 0 0 0 0 0 40 90 3.16 20 30 90 64 80
+wait 3000
+show sampler2
+turn 12 60.0
+wait 200
+show sampler_turn
+set 0 0 0 0 0 0 0 0 64 64 1 75 0 120 0 100
+wait 1000
+show sampler_grain
+machine 8
+set 0 64 64 64 64 64 64 64 0 0 0 0 0 0 0 0
+wait 1000
+show juno
+set 80 20 100 30 90 10 40 100 0 0 0 0 0 0 0 0
+wait 1000
+show juno2
+turn 0 9.0
+wait 200
+show juno_patch
+turn 1 99.0
+wait 200
+show juno_turn
+machine 48
+set 45 64 64 64 64 64 100 64 0 0 0 0 0 0 0 0
+wait 1000
+show fm
+set 3 20 100 30 90 10 40 127 0 0 0 0 0 0 0 0
+wait 1000
+show fm2
+turn 0 100.0
+wait 200
+show fm_patch
+set 45 64 64 64 64 64 100 64 0 0 0 0 2 1 1 4
+wait 1000
+show fm_chord
+set 45 64 64 64 64 64 100 64 0 0 0 0 9 3 2 0
+wait 1000
+show fm_chord2
+machine 30
+set 1 127 100 0 64 64 64 64 64 64 0 0 0 0 0 0
+wait 2000
+show msamp
+set 1 60 40 127 20 90 30 100 64 64 0 0 0 0 0 0
+wait 1000
+show msamp2
+set 1 127 100 0 64 64 64 64 64 64 0 0 7 2 0 0
+wait 1000
+show msamp_chord
+set 0 127 100 0 64 64 64 64 64 64 0 0 0 0 0 0
+wait 1000
+show msamp_off
+turn 0 1.0
+wait 200
+show msamp_list
+machine 28
+set 1.16 0 0 0 0 0 64 0 0 0 0 0 0 0 0 0
+wait 3000
+show wavetable
+set 1.16 70 0 0 40 20 100 30 0 0 0 0 0 0 0 0
+wait 1000
+show wavetable_pos
+set 2.16 64 50 90 127 127 20 100 0 0 0 0 0 0 0 0
+wait 3000
+show wavetable2
+turn 1 100.0
+wait 200
+show wavetable_turn
+turn 0 1.0
+wait 300
+show wavetable_list
+machine 38
+set 1 0 20 64 64 0 0 0 64 64 0 0 0 0 0 0
+wait 3000
+show granular
+set 3.16 64 100 100 20 90 127 80 64 64 0 0 0 0 0 0
+wait 3000
+show granular2
+turn 1 30.0
+wait 200
+show granular_turn
+turn 0 2.0
+wait 300
+show granular_list

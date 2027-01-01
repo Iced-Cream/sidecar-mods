@@ -1,0 +1,96 @@
+--- a/core/ui/page_wavegrain.cpp
++++ b/core/ui/page_wavegrain.cpp
+@@ -13,9 +13,11 @@
+ #include "lib/pools.h"
+ #include "lib/srclib.h"
+ #include "msamp/msamp.h"
++#if SIDECAR_BANK_LIST   // (the port: not its key-driven list, 4A)
+ #include "presets/preset_index.h"
+ #include "samp/preview.h"
+ #include "samp/sedit.h"
++#endif
+ #include "wavetable/tables.h"
+ #include "wavetable/wavetable.h"
+ #endif
+@@ -66,6 +68,7 @@
+     "INSTRUMENT", kMultiMachine, 1, kMsListCells, {0, 1, 2, 3, 4, 5, 6, 7},
+     {"INST", "VEL", "LEV", "RTRG", "ATK", "DEC", "SUS", "REL"},
+ };
++#if SIDECAR_BANK_LIST
+ // rui1038: the bank list (4A), one cell over both rows
+ UI_ROM const Cell kBankCells[] = {{kDraw, 0, 0, 4, 2, {kNone, kNone, kNone, kNone}, kDrawBankList, nullptr}};
+ UI_ROM const Page kGrBankPage = {"SOURCE", kGranMachine, 1, kBankCells, {0, 1, 2, 3, 4, 5, 6, 7},
+@@ -139,6 +142,7 @@
+   sniprintf(bl.note, sizeof bl.note, "%s", s);
+   bl.note_ms = now_ms(), bl.note_on = true;
+ }
++#endif
+ uint32_t bank_closed_ms = 0;   // the bank list's close: P1's new value then is not a turn (no SOURCE list after it)
+ // ---- the list model: kind 0 GRANULAR, 1 WAVETABLE, 2 MULTISAMPLE
+ CORE_COLD int lst_kind(int arg) { return arg == kDrawGrList ? 0 : arg == kDrawWtList ? 1 : 2; }
+@@ -289,6 +293,7 @@
+   c.put_text(slot, kRSmall, r.x + r.w - 2, y0, nullptr, kAlignRight);
+ }
+ 
++#if SIDECAR_BANK_LIST
+ // ---- rui1038: the bank list (4A) as the SRC view's page (rui1045: DSP SAMPLE's SMP the SAMPLES list, as GRANULAR's SRC)
+ CORE_COLD int bank_kind() {
+   return bl.machine == kGranMachine || sample_machine(bl.machine) || bl.machine == kChopMachine ? 0 : bl.machine == kWaveMachine ? 1 : 2;
+@@ -518,13 +523,16 @@
+   c.fill(Rect{(int16_t)(bx - 1), (int16_t)(by + (bh - th) * first / (srclib::kBankRows - kBankRowsShown)), 3, (int16_t)th}, kOn);
+ }
+ #endif
++#endif
+ }  // namespace
+ 
+ CORE_COLD uint32_t wavegrain_key(const Cell& c, const Source& s) {
+ #if CORE_MSAMP
+   int vi = s.voice() < 0 ? 0 : s.voice() & 7;
+   if (c.arg == kDrawGrList || c.arg == kDrawWtList || c.arg == kDrawMsList) return list_key(c, s);
++#if SIDECAR_BANK_LIST
+   if (c.arg == kDrawBankList) return bank_key();
++#endif
+   if (c.arg == kDrawWt) {
+     int nf = 0;
+     float pos = wt::viz_pos(vi, &nf);
+@@ -556,7 +564,9 @@
+ #if CORE_MSAMP
+   if (c.arg == kDrawGran) draw_gran(cv, r, s, slot);
+   else if (c.arg == kDrawWt) draw_wt(cv, r, s, slot);
++#if SIDECAR_BANK_LIST
+   else if (c.arg == kDrawBankList) draw_bank(cv, r);
++#endif
+   else draw_list(cv, r, c, s);
+ #else
+   (void)cv, (void)r, (void)c, (void)s, (void)slot;
+@@ -618,6 +628,7 @@
+ #endif
+ }
+ 
++#if SIDECAR_BANK_LIST
+ CORE_COLD void src_list_push(bool down) {
+ #if CORE_MSAMP
+   push_seen = true;
+@@ -646,12 +657,14 @@
+ #endif
+ }
+ 
++#endif
+ CORE_COLD void src_list_quiet() {
+ #if CORE_MSAMP
+   lw.machine = -1;
+ #endif
+ }
+ 
++#if SIDECAR_BANK_LIST
+ CORE_COLD void src_list_pin(bool on) {
+ #if CORE_MSAMP
+   lw_pin = on;
+@@ -1265,6 +1278,7 @@
+ #endif
+ }
+ 
++#endif
+ CORE_COLD const char* src_value_name(const Page& p, int param, const Source& s) {
+ #if CORE_MSAMP
+   if (param != 0) return nullptr;

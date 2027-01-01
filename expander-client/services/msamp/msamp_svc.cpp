@@ -46,6 +46,7 @@
 #include <string.h>
 
 #include "svc.h"
+#include "look.h"
 #include "chord.h"
 #include "noise.h"
 #include "row_slots.h"
@@ -169,6 +170,7 @@ struct Multi {
   chord::Chord pend_chord;          // the trig's: CHD may have changed by the time its instrument is there
   uint32_t pend_frames;
   chord::Head head;
+  look::Notes pic;                        // LIBRARY's picture of it (look.h)
 
   void init(const void* s, Instrument* in, int n, int16_t* r, uint32_t rn) {
     memset((void*)this, 0, sizeof *this);
@@ -216,6 +218,7 @@ struct Multi {
   Instrument* sending(int r) { return next >= 0 && r && inst[next].row == r ? &inst[next] : nullptr; }
   void msg(int, const uint8_t* d, int n) {
     if (!n) return (void)(ask = row != 0);   // one the runtime had no room for: LIBRARY sends what is not here
+    if (pic.a.msg(d, n)) return;
     if (n == 2 && d[0] == 'S' && d[1] == 'N') {
       leave();
       for (int k = 0; k < slots; ++k) inst[k].row = 0;
@@ -441,6 +444,7 @@ struct Multi {
       case EXB_EV_TRIG:
         trig_seen = true;
         leave();
+        pic.trig(e.a & 127);
         select();
         if (cur >= 0) trig(e.a & 127, (int)e.b, chord::of(p));
         else if (row) pend = ask = true, pend_note = (uint8_t)(e.a & 127), pend_vel = (uint8_t)e.b, pend_chord = chord::of(p), pend_frames = 0;
@@ -468,7 +472,7 @@ struct Multi {
     if (exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, 5, 0) == 0) ask = false, wait = svc::kAskAgain;
   }
   bool sounding() const {
-    if (pend || ask || wait || head.g != 1.0f) return true;
+    if (pend || ask || wait || pic.busy() || head.g != 1.0f) return true;
     for (const Note& n : note)
       if (!n.free()) return true;
     return false;
@@ -675,6 +679,11 @@ struct Multi {
       else if ((pend_frames += kN) > kLate && !guest) pend = false;
     }
     tell();
+    if (pic.a.till) {
+      int k = 0;
+      for (const Note& n : note) k += !n.free();
+      pic.step(k);
+    }
     streams();
     float a[kN] = {0}, b[kN] = {0};
     players(a, st ? b : nullptr);

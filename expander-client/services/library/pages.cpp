@@ -18,6 +18,7 @@
 #include "samp_page.h"
 #include "sedit_page.h"
 #include "slots_page.h"
+#include "src_page.h"
 #include "status_page.h"
 #include "ui/page_keys.h"
 #ifdef PAGES_LIST
@@ -205,6 +206,38 @@ void hand_over() {
   }
   if (owed) owed = exb_page_dirty() != 0;    // (after the exchange: draw() may run at once)
 }
+
+// ---- the picture over the Rytm's SRC page (src_page.h), on the glass in a page's place. The box tells of it as of a page that
+// is up, so what comes up is this if the mod has said so and no page was asked for
+#ifndef PAGES_LIST
+bool glass;                                  // what this service draws is up, a page or the picture
+bool asked;                                  // exb_page(1), and neither closed nor covered since
+bool pic_glass, pic_fresh;                   // the picture is what is up; and it was not at the last step
+bool picture_up() {
+  const bool it = src_page::on() && !asked;
+  if (it) pic_glass = pic_fresh = true;
+  return it;
+}
+void picture(uint64_t now) {
+  if (!src_page::on() || !pic_glass || open_) return;
+  if (!pic_fresh && now - drawn_at < src_page::due(now)) return;
+  if (src_page::draw(canvas[back], now, pic_fresh)) hand_over();
+  else if (owed) owed = exb_page_dirty() != 0;
+  drawn_at = now, pic_fresh = false;
+}
+#endif
+void page_up() {
+  if (open_) return;
+  open_ = true, drawn = any = false;
+  if (kPages[at]->opened) kPages[at]->opened();
+}
+void page_gone() {                           // covered or closed: what is held is let go
+  if (!open_) return;
+  release(), leds(false);
+  if (kPages[at]->left) kPages[at]->left();
+  open_ = func = false, over = -1;
+  if (leaving) at = 0, shortcut = leaving = false;
+}
 }  // namespace
 
 namespace core {
@@ -215,6 +248,9 @@ const char* remote_page_title() { return open_ && !letting_go ? now_x().title : 
 void remote_request(bool on) {
   if (on == open_) return;
   leaving = !on;
+#ifndef PAGES_LIST
+  asked = on;
+#endif
   exb_page(on);
 }
 void remote_show_page(const char* title) {
@@ -248,6 +284,9 @@ void changed() { touched = true; }
 
 void begin() {
   open_ = func = shortcut = leaving = letting_go = owed = fresh = drawn = touched = lit_on = any = false;
+#ifndef PAGES_LIST
+  asked = glass = pic_glass = pic_fresh = false;
+#endif
   at = 0, masked = rep_code = over = -1, step_us = exb_now();
   memset(held, 0, sizeof held);
   keys.reset();
@@ -256,16 +295,13 @@ void begin() {
 bool event(const struct exb_event& e) {
   switch (e.type) {
     case EXB_EV_PAGE:
-      if (e.b && !open_) {
-        open_ = true, drawn = any = false;
-        if (kPages[at]->opened) kPages[at]->opened();
-      }
-      if (!e.b && open_) {                   // covered or closed: what is held is let go
-        release(), leds(false);
-        if (kPages[at]->left) kPages[at]->left();
-        open_ = func = false, over = -1;
-        if (leaving) at = 0, shortcut = leaving = false;
-      }
+#ifndef PAGES_LIST
+      glass = e.b != 0;
+      if (!e.b) pic_glass = false, asked = asked && !open_;   // (a page asked for while the picture shows is to come yet)
+      else if (picture_up()) return true;
+#endif
+      if (e.b) page_up();
+      else page_gone();
       return true;
     case EXB_EV_KEY:
       if (open_ && e.a < (uint32_t)box_keys::kKeys && keys.code[e.a] != box_keys::kNone) key(keys.code[e.a], e.b != 0);
@@ -301,6 +337,14 @@ void step(uint64_t now) {
   step_us = now;
   if (keys.reading()) keys.read();
   else mask();
+#ifndef PAGES_LIST
+  if (src_page::begun()) {                   // (the mod says it only while no page is up; the box may not say that one went)
+    page_gone(), asked = false, any = false;
+    pic_glass = glass, pic_fresh = true;
+  }
+  if (src_page::taken() && pic_glass) pic_glass = false, page_up();
+  src_page::step(now), picture(now);
+#endif
   if (!open_) return;
   repeat();
   if (kPages[at]->leaves && kPages[at]->leaves()) back_over() ? (void)0 : out();
@@ -318,6 +362,12 @@ void step(uint64_t now) {
 
 uint32_t due(uint64_t now) {
   if (keys.reading() || masked < 0) return 10000;
+#ifndef PAGES_LIST
+  if (!open_ && src_page::on()) {
+    const uint32_t every = src_page::due(now), gone = (uint32_t)(now - drawn_at);
+    return pic_glass && (pic_fresh || gone >= every) ? 1000 : pic_glass ? every - gone : every;
+  }
+#endif
   if (!open_) return ~0u;
   if (!drawn) return 0;
   const uint32_t every = fresh || touched ? kSoonest : kPages[at]->frame, gone = (uint32_t)(now - drawn_at);

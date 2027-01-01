@@ -175,6 +175,7 @@ static int sc_mine(int m);
 extern struct xr_mod sc_xr;
 #include "scene_lock.c"
 #include "status.c"
+#include "src_view.c"
 
 /* --- each audio block ------------------------------------------------------------------------------------------------------
  * ev_param_block, once before stock's LFO pass and once after it: play.c's, trackout.c's, params.c's and modulation.c's

@@ -441,6 +441,7 @@ void Instruments::plan(int s) {
   for (int i = 0; i < x.nsamples; ++i) need += x.smp[i].st == Smp::kMissing ? 0 : x.smp[i].bytes;
   const uint64_t budget = (uint64_t)vs->ram.budget_kb << 10;
   const bool ram = (x.load == 1 || (!x.load && need <= core::msamp::kAutoRam)) && (!budget || need <= budget / 2);
+  x.ram = ram;
   for (int i = 0; i < x.nsamples; ++i) {
     Smp& y = x.smp[i];
     const uint32_t n = (uint32_t)((uint64_t)y.rate * kStartMs / 1000);

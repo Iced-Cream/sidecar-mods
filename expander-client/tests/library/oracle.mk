@@ -38,3 +38,6 @@ $(B)/sedit_oracle: $(POOLS_TESTS)sedit_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 # and its SAMPLE EDIT page's (test_sedit_page.py):  ... build/sedit_page_oracle
 $(B)/sedit_page_oracle: $(POOLS_TESTS)sedit_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
+# and the pictures over the Rytm's SRC page (test_src_page.py):  ... build/src_page_oracle
+$(B)/src_page_oracle: $(POOLS_TESTS)src_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
+	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a

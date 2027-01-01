@@ -23,6 +23,7 @@
 
 #include "preset_list.h"
 #include "svc.h"
+#include "look.h"
 // the shim's user_data.h first: fm_machine.h's own quoted include would find the engines' copy beside it, a second
 // fm_user_bank the six-op engine never sees (the service then plays ROM voice 0 whatever PAT says)
 #include "plaits/user_data.h"
@@ -128,6 +129,9 @@ struct Fm {
   Note* notes;           // kPerVoice, or null: no pool granted
   uint32_t order_n;
   float head_g;
+  look::Notes pic;       // LIBRARY's picture of it (look.h)
+  bool mono, mono_held;  // the mono note sounds
+  int mono_quiet;
 
   void init(Note* pool) {
     stmlib::BufferAllocator allocator(scratch, sizeof scratch);
@@ -150,6 +154,7 @@ struct Fm {
     notes = pool;
     order_n = 0;
     head_g = 1.0f;
+    pic = look::Notes{}, mono = mono_held = false, mono_quiet = 0;
     if (notes)
       for (int i = 0; i < kPerVoice; ++i) {
         Note& s = notes[i];
@@ -245,16 +250,18 @@ struct Fm {
     fresh = false;
     knobs();
     if (note < 0) return;
+    pic.trig(note);
     Chord c = chord_of(p);
     if (notes && c.chd != 0) {   // poly::take_trig -> play_trig
       release_all();
-      fm.NoteOff();
+      fm.NoteOff(), mono_held = false;
       uint8_t ns[kVoiMax];
       int n = expand(note, c, ns);
       for (int k = 0; k < n; ++k) start(ns[k], vel);
       return;
     }
     fm.NoteOn(note, (vel < 1 ? 1 : vel) / 127.0f);   // fm_note_on
+    mono = mono_held = true, mono_quiet = 0;
     live = true;
   }
   void event(const svc::Ev& e) {
@@ -267,11 +274,11 @@ struct Fm {
         report(e.a, (int)e.b);
         break;
       case EXB_EV_RELEASE:   // voice_note_off: the mono note and the chord's notes
-        fm.NoteOff();
+        fm.NoteOff(), mono_held = false;
         release_all();
         break;
       case EXB_EV_RESET:     // every note gone (voice_silence), the next report the voice's first
-        fm.NoteOff();
+        fm.NoteOff(), mono = mono_held = false;
         if (notes)
           for (int i = 0; i < kPerVoice; ++i) notes[i].on = notes[i].held = false;
         fresh = true;
@@ -285,6 +292,7 @@ struct Fm {
     trig_seen = false;
   }
   void msg(int, const uint8_t* d, int n) {
+    if (pic.a.msg(d, n)) return;
     const int r = list.take('F', d, n);
     if (r > 0) {             // fm_relist
       ++gen;
@@ -294,7 +302,7 @@ struct Fm {
     }
   }
   bool waits() const { return list.waits(); }
-  bool sounding() const { return live || asked || list.asking; }
+  bool sounding() const { return live || pic.busy() || asked || list.asking; }
   void render_add(float* out) {   // poly::render_add, one kBlock
     const float atk = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadAtkMs));
     const float rel = 1.0f - expf(-1000.0f * svc::kBlock / (48000.0f * kHeadRelMs));
@@ -345,12 +353,18 @@ struct Fm {
       for (int i = 0; i < 7; ++i) m[3 + i] = (uint8_t)(!(p[1 + i] > 0.0f) ? 0 : p[1 + i] >= 127.0f ? 127 : (int)(p[1 + i] + 0.5f));
       asked = exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, m, sizeof m, 0) != 0;
     }
+    pic.step((notes ? count() : 0) + mono);
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
       return false;
     }
     float o[svc::kBlock];
     fm.Render(&voice, &patch, &mod, stage, o, svc::kBlock);
+    if (mono && !mono_held) {   // released: over once it is quiet for 10 ms, as the chord's are
+      float pk = 0;
+      for (const float y : o) pk = y > pk ? y : -y > pk ? -y : pk;
+      mono_quiet = pk < 1e-4f ? mono_quiet + 1 : 0, mono = mono_quiet < 40;
+    }
     if (notes) render_add(o);
     svc::soft_rows(o, l, r, svc::kBlock);
     return true;
