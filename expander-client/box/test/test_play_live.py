@@ -134,6 +134,12 @@ def w(request, tmp_path, monkeypatch, installed):
     w.pi.close()
 
 
+def sounds(w, words):
+    """the track's sound has the values its voice is given (P8, P1..P7, then the sample words)"""
+    for k, v in enumerate(words):
+        w.lib.fc_word(SD, 9 + k, v << 8)
+
+
 def scale(w, length=16, speed=2):
     """the playing pattern: one scale for all tracks"""
     d = (ctypes.c_uint8 * 86016).from_address(ctypes.cast(w.lib.sc_pattern_bytes, ctypes.CFUNCTYPE(ctypes.c_void_p))())
@@ -705,6 +711,7 @@ def test_a_sequenced_voice_track_is_heard(w):
     assert w.said(0x2E)[-1][2:4] == [1 << SD, 0]
     w.tap("T1")
     knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
+    sounds(w, [v >> 8 for v in knobs])
     w.lib.fc_voice(1, SD, 0, 0, 0, knobs, 60)
     w.sim.run(500)
     at = len(w.pi.heard(0)[0])
@@ -779,17 +786,23 @@ def test_a_chord_on_the_pads_is_recorded_and_the_rytms_trig_plays_it(w):
     edit = (ctypes.c_uint8 * 0x162A).from_address(ctypes.cast(w.lib.sc_edit_locks, ctypes.CFUNCTYPE(ctypes.c_void_p))())
     data = (ctypes.c_uint8 * 0x395).from_address(ctypes.cast(w.lib.sc_edit_data, ctypes.CFUNCTYPE(ctypes.c_void_p))())
 
+    plays = []                                                    # the words the voice has, a step's locks among them
+
     def trig(note, seq, chord=(0, 0, 0, 0)):
+        plays[:] = CHORD_WORDS + list(chord)
         w.lib.fc_seq_trig(seq)
-        w.lib.fc_voice(SD_VOICE, SD, 1, 100, 0, blk(*(v << 8 for v in CHORD_WORDS + list(chord))), note)
+        w.lib.fc_voice(SD_VOICE, SD, 1, 100, 0, blk(*(v << 8 for v in plays)), note)
 
     def sound(ms=400):
         at = len(w.pi.heard(0)[0])
-        w.sim.run(ms)
+        for _ in range(0, ms, 10):                                # the Rytm runs the voice in every block
+            w.sim.run(10)
+            w.lib.fc_voice(SD_VOICE, SD, 0, 0, 0, blk(*(v << 8 for v in plays)), 60)
         return w.pi.heard(0, at)[4 + SD_VOICE][9600:]
     scale(w)
     w.lib.fc_select(SD)
     w.lib.sc_set_machine(SD, FM)
+    sounds(w, CHORD_WORDS + [0] * 4)
     w.lib.sc_edit_start(71, 0)
     w.sim.run(3000)
     trig(60, 1)
