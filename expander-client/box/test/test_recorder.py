@@ -185,7 +185,7 @@ def test_the_page_goes_when_the_link_does(r):
 
 def test_its_leds_show_with_the_page_alone(r):
     colours = [40 + k for k in range(16)]
-    shown = lambda: sorted(c for c in (r.lib.sc_led(k) for k in range(128)) if c != -1)
+    shown = lambda: sorted(c for c in (r.lib.sc_led(k) for k in range(128) if k != 100) if c != -1)   # (100: TRK's, test_up_map.py)
     leds(r, *colours)
     assert shown() == []
     want(r)
