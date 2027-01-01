@@ -264,7 +264,7 @@ def test_a_track_on_a_machine_gets_its_service_and_a_trk_route(w, track, machine
     stage = w.lib.sc_trk(track, 0)                               # its TRACK OUT, between the group and the voice's input
     assert w.lib.sc_route(track, 0) & RS_UP
     assert (w.lib.sc_route(track, 1), w.lib.sc_route(track, 2)) == (group, stage)
-    out = 30 + 6 * track
+    out = 30 + 7 * track
     assert w.lib.sc_route(out, 0) & RS_UP
     assert (w.lib.sc_route(out, 1), w.lib.sc_route(out, 2)) == (stage, 4 + unit)
     assert w.lib.sc_route(out, 5) == 0                           # TRK: no hold

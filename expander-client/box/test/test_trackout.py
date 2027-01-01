@@ -93,7 +93,7 @@ def test_no_route_carries_the_insert_flag(w):
     for out in (TRK, PRE, POST):
         put(w, OUT, 0, out)
         assert not [m for m in w.box.of("ROUTE") if m.flags]
-        assert all(w.lib.sc_route(n, 4) in (0, 1) for n in range(126))         # XL_RT_ON or off
+        assert all(w.lib.sc_route(n, 4) in (0, 1) for n in range(138))         # XL_RT_ON or off
 
 
 def test_the_machine_renders_in_stereo_on_pre_and_post_only(w):
