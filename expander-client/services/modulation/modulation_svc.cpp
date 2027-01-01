@@ -37,7 +37,7 @@
 // QUICK PERF knob's mode, and BOX_LEARN, the learned controllers.
 //
 // MIDI in (EXB_EV_MIDI) is what the client mod's note routes bring: the Rytm's own controllers (port 0 of a learned
-// route) and every USB-A device's (its number + 1). The computer's are not asked for: it would keep them from the Rytm.
+// route), its All Sound Off among them (kill_fx), and every USB-A device's (its number + 1). The computer's are not asked for: it would keep them from the Rytm.
 //
 // Messages, from the client mod or another service of the mod (numbers little endian, targets and values 2 bytes); an
 // asker gets its answer from this instance the same way:
@@ -697,6 +697,7 @@ struct Mod {
     const bool learning = learn.waiting;
     int i;
     float v;
+    if (!port && (b & 0xF0) == 0xB0 && (b >> 8 & 127) == 120) kill_fx(ms(st));   // All Sound Off, on any channel: STOP STOP sends it on 13
     if (!learn.midi(port, (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16), &i, &v)) return;
     if (learning && !learn.waiting) {
       char l[80];
