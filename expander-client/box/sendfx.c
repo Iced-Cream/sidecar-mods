@@ -619,7 +619,7 @@ static void sfx_adopt_pattern(void *pat) {
 /* --- the FX return on AUDIO IN (0030) -----------------------------------------------------------------------------
  * On, AUDIO IN's two channels of the stream to the Pi carry the Rytm's delay and reverb return at the MIX page's
  * levels, so the Pi can record or process them; the Rytm's own outputs, its sampler and AUDIO IN there do not change.
- * Off at boot and whenever the session closes. A service of this mod asks with a MSG of two bytes, 0030's numbers kept:
+ * Off at boot and whenever the session closes. Library asks (services/library/fxin.h) with a MSG of two bytes, 0030's numbers kept:
  *   26 00 off, 26 01 on, 26 02 which; the answer to each is 27 00 or 27 01. */
 #define FXIN_ASK 0x26
 #define FXIN_IS 0x27
@@ -638,12 +638,13 @@ static void fxin_answer(void) {
   struct xw_box_msg m = { fxin_to, XW_NONE14, b, 2 };
   if (fxin_to != XW_NONE14 && xl_send(&xb_link, out, xw_enc_box_msg(out, sizeof out, &m))) fxin_to = XW_NONE14;
 }
-static void fxin_msg(uint16_t inst, const uint8_t *packed, int len) {
+static int fxin_msg(uint16_t inst, const uint8_t *packed, int len) {    /* 1: it was one of these */
   uint8_t b[4];
-  if (xw_unpack78(packed, len, b, sizeof b) != 2 || b[0] != FXIN_ASK) return;
+  if (xw_unpack78(packed, len, b, sizeof b) != 2 || b[0] != FXIN_ASK) return 0;
   if (b[1] < 2) fxin_set(b[1]);
   fxin_to = inst;
   fxin_answer();
+  return 1;
 }
 
 /* gd x delay + 2 gr x reverb a side, saturating: gd and gr the PRE and POST return gains together (an effect has one of

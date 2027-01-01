@@ -145,8 +145,11 @@ try {
     await page.getByLabel("Level (dB down)").fill("12");
     await page.getByRole("button", { name: "Set" }).click();
     await page.getByText("now 12").waitFor();
+    await page.getByRole("radiogroup", { name: "IN L/R source" }).getByRole("radio", { name: "FX return" }).click();
+    await see("Feedback: an FX return");
     await shot("4k-audio");
     await go("/log");
+    await see("fxin: IN L/R source FX return, the Rytm unknown");
     await see("a4: on, channels 2/3 into PRE, 12 dB down");
     await go("/settings/audio");
     await page.getByRole("radiogroup", { name: "Analog Four into the Rytm" }).getByRole("radio", { name: "Off" }).click();

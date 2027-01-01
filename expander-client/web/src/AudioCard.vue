@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Settings › Audio: the computer on USB-C and the Analog Four into the Rytm (../../services/library/outside.h). Upstream's card
-     without what has nothing behind it here: MIDI notes, output, IN L/R and the FIFO. -->
+<!-- Settings › Audio: IN L/R (../../services/library/fxin.h), the computer on USB-C and the Analog Four into the Rytm
+     (../../services/library/outside.h). Upstream's card without what has nothing behind it here: MIDI notes, output and the FIFO. -->
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Card from "../ui/Card.vue";
@@ -8,12 +8,15 @@ import Segmented from "../ui/Segmented.vue";
 import SaveState from "../ui/SaveState.vue";
 import { useSetting } from "../lib/pending";
 import { useSidecar } from "../lib/useSidecar";
+import { boxName } from "../lib/tiles";
 
 const { status, cmd, paired } = useSidecar();
 const st = computed(() => (status.value ?? {}) as Record<string, any>);
+const box = computed(() => boxName(status.value));
 const ON_OFF = [{ value: true, text: "On" }, { value: false, text: "Off" }];
 const PAIRS = [{ value: 0, text: "Main" }, { value: 2, text: "Tracks 1, 2" }, { value: 4, text: "Tracks 3, 4" }, { value: 6, text: "Inputs" }];
 
+const fxin = useSetting<number>(status, { read: () => st.value.fxin?.want, toCmd: (v) => `fxin=${v}`, send: cmd });
 const mac = useSetting<boolean>(status, { read: () => (st.value.mac == null ? undefined : !!st.value.mac), toCmd: (v) => `mac=${v ? "on" : "off"}`, send: cmd });
 const a4 = useSetting<boolean>(status, { read: () => st.value.a4?.on, toCmd: (v) => `a4=${v ? "on" : "off"}`, send: cmd });
 const pair = useSetting<number>(status, { read: () => st.value.a4?.ch, toCmd: (v) => `a4ch=${v}`, send: cmd });
@@ -26,6 +29,13 @@ function setLevel() {
 
 <template>
   <Card label="Audio">
+    <div v-if="st.fxin" class="field">
+      <span class="label">{{ box }} IN L/R</span>
+      <Segmented label="IN L/R source" :options="[{ value: 0, text: 'Inputs' }, { value: 1, text: 'FX return' }]" :model-value="fxin.value.value ?? 0" :disabled="!paired" @update:model-value="fxin.set" />
+      <SaveState :state="fxin.state.value" :msg="fxin.msg.value" />
+      <p v-if="fxin.value.value === 1" class="small warm"><span aria-hidden="true">⚠ </span>Feedback: an FX return that goes back into the same FX howls.</p>
+      <p class="small">The {{ box }} reports: {{ st.fxin.state }}.</p>
+    </div>
     <div class="field">
       <span class="label">Computer audio (USB-C)</span>
       <Segmented label="Computer audio" :options="ON_OFF" :model-value="mac.value.value ?? false" :disabled="!paired || st.mac == null" @update:model-value="mac.set" />
