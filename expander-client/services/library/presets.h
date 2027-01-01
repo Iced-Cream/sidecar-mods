@@ -25,7 +25,7 @@ constexpr int kPieces = 4;                        // of lists, a step
 
 struct Voice {
   uint16_t inst;
-  uint8_t req, part, kind;
+  uint8_t req, kind;
   bool on, wants, news, told, polled, plays;      // wants: the piece with `row`; news: its list is another; told: so it was said,
                                                   // and it has not asked since; polled: asked what it plays. Only one of each
                                                   // waits in a machine that rests

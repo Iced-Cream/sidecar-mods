@@ -100,7 +100,7 @@ struct Set {
 };
 struct Voice {
   uint16_t inst;
-  uint8_t req, part;
+  uint8_t req;
   bool on;
   int code;                                // the row it has, 0 none
   int sending, at;                         // a set on its way, -1 none, and how far

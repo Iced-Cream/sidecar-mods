@@ -643,6 +643,7 @@ under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twe
 made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
 `../tests/pool/test_resample.py`: RESAMPLE;
+`../tests/pool/test_another_machine.py`: another machine picked on the track, and the project changed meanwhile;
 `../tests/pool/test_slices.py`: CHOP's maps and edits, the files against upstream's functions;
 `../tests/pool/test_samples_pool.py`): all 24 reference cases from the first trig, trigs
 before the sample is in, locked samples, a full pool, rows changed and missing files. The clock there is simulated, so

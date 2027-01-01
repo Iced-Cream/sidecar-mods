@@ -66,7 +66,7 @@ struct Slot {
 };
 struct Voice {
   uint16_t inst;
-  uint8_t req, part;
+  uint8_t req;
   bool on, asked, forget;                  // forget: it is to drop every map
   int code, slot;                          // the row it has, and its map, -1 not looked for yet
   uint32_t id;                             // what it said it has
