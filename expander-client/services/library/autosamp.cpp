@@ -208,22 +208,17 @@ bool Auto::msg(uint16_t who, const uint8_t* d, uint32_t n) {
     memcpy(m + 2, &rev, 4), m[6] = 1, m[7] = 0, m[8] = 1, m[9] = 1;
     memcpy(m + presets::kHead + 1, patch, (size_t)bytes);
     if (exb_send(inst, EXB_EV_MSG, 0, 0, m, presets::kHead + 1 + bytes, 0) == 0) given = give();   // (lost: it asks again)
-  } else if (d[1] == 'K' && n == 8) {
-    exb_send(inst, EXB_EV_MSG, 0, 0, d, 8, 0);   // its knobs are where they should be
   } else if (d[1] == 'V' && n >= 9 && given) {
     sure = sure || (!d[2] && !memcmp(d + 3, knob, 6));
   }
   return true;
 }
-// PAT 0, the list's one row, and the knobs. JUNO plays a patch's own six until its knobs have been there or move, so they
-// go there first
+// PAT 0, the list's one row, and the knobs
 bool Auto::give() {
   bool ok = true;
-  const auto param = [&](int i, int v, int late) { ok = ok && exb_send(inst, EXB_EV_PARAM, i, v * 128, nullptr, 0, late) == 0; };
-  param(0, 0, 0);
-  if (kind == presets::kJuno)
-    for (int i = 0; i < 6; ++i) param(1 + i, patch[kSliders[i]] & 127, 0);
-  for (int i = 0; i < 7; ++i) param(1 + i, knob[i], kind == presets::kJuno ? 480 : 0);
+  const auto param = [&](int i, int v) { ok = ok && exb_send(inst, EXB_EV_PARAM, i, v * 128, nullptr, 0, 0) == 0; };
+  param(0, 0);
+  for (int i = 0; i < 7; ++i) param(1 + i, knob[i]);
   return ok;
 }
 void Auto::spare_step(uint64_t now) {

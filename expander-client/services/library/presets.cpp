@@ -42,6 +42,7 @@ void Presets::init(const int* adopt_job) {
   memset(static_cast<void*>(this), 0, sizeof *this);
   out = txt::Out(text, sizeof text);
   lists.init();
+  loading = true;
   card.init();
   was.init(&lists, adopt_job);
   at = -1;
@@ -49,6 +50,7 @@ void Presets::init(const int* adopt_job) {
 void Presets::reload() {
   was.stop();
   lists.reload();
+  loading = true;
   save.on = false;
 }
 
@@ -108,7 +110,7 @@ void Presets::tell() {
   for (Voice& x : v) {
     if (x.on && x.wants && n < kPieces) x.wants = false, ++n, send(x);   // (lost: it asks again)
     if (!x.on || !x.news || x.told) continue;
-    const uint8_t m[2] = {(uint8_t)"JF"[x.kind], 'U'};
+    const uint8_t m[3] = {(uint8_t)"JF"[x.kind], 'U', x.hand};
     if (exb_send(x.inst, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) x.news = false, x.told = true;
   }
 }
@@ -564,8 +566,12 @@ void Presets::step(uint64_t now, web::Page* web) {
   if (lists.ready()) {
     const uint32_t c = lists.take_changed();
     changed |= c;
-    for (Voice& x : v) x.news = x.news || (x.on && c >> x.kind & 1);
+    for (Voice& x : v)
+      if (x.on && c >> x.kind & 1) x.news = true, x.hand = !loading;
+    loading = false;
     tell();
+  } else {
+    loading = true;
   }
   if (save.on && now >= save.until) {
     char t[64];

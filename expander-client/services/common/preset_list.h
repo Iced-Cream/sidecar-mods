@@ -6,7 +6,7 @@
 //   who 'L' u32 rev, u8 rows, u8 first, u8 count, u16 lanes..., bytes   a piece of the list `rev`: `rows` rows are in the
 //                                                    whole list (0: none, PAT picks a built-in); then which of the piece's
 //                                                    rows hold something, a bit each, and the bytes of all of them
-//   who 'U'                                          the list is another now: ask
+//   who 'U' u8 by_hand                               the list is another now: ask. by_hand: 1 by an edit, 0 as the project's was read
 //   'S' 'N'                                          LIBRARY is new: ask
 //   who 'Q' -> who 'V' ...                           what do you play (the machine answers itself)
 // One piece is on its way at a time, so a machine that is not called, or 24 that start at once, never fill the box's message
