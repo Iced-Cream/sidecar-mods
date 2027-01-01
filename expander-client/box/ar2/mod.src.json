@@ -249,6 +249,11 @@
    "bits": 14
   },
   {
+   "sym": "sc_page2",
+   "scope": "sound",
+   "bits": 1
+  },
+  {
    "sym": "sfx1_type",
    "scope": "kit",
    "bits": 5

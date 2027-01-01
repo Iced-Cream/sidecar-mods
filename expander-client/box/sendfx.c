@@ -110,8 +110,37 @@ static int sfx_listed(int id) {                         /* its place in the list
   for (k = 0; k < n; k++) if (sfx_list_id(k) == id) return k;
   return -1;
 }
-static const struct sfx_type *sfx_type_of(int id) {     /* an unlisted id, or a plugin: OFF's plain labels */
+/* A plugin's labels and zones, as Library reads them off its P1..P4 (services/library/user_knobs.cpp; 0.5.3's message 24 had them):
+   'U' 'Z' slot, 1, four labels, how many zones, each a knob 0..3, its lowest value, 1 shows a number | 2 steps, its name */
+#define SFX_PLUG_Z 12
+static struct sfx_type sfx_plug[T_USERS];
+static struct sfx_zone sfx_plug_z[T_USERS][SFX_PLUG_Z];
+static uint8_t sfx_plug_on;                             /* a bit a slot: known */
+static int pk_str(const uint8_t *b, int n, int *at, char *to, int cap);       /* knobs.c */
+static int sfx_told(int u, const uint8_t *b, int n) {   /* 1: taken whole */
+  int i, at = 4;
+  sfx_plug_on &= (uint8_t)~(1u << u);
+  for (i = 0; i < SFX_P; i++) {
+    char *l = sfx_plug[u].label[i];
+    if (!pk_str(b, n, &at, l, sizeof sfx_plug[u].label[i])) return 0;
+    if (!l[0]) { l[0] = '-'; l[1] = 0; }                /* it has no such knob */
+  }
+  if (at >= n || b[at] > SFX_PLUG_Z) return 0;
+  sfx_plug[u].nz = b[at++];
+  for (i = 0; i < sfx_plug[u].nz; i++) {
+    struct sfx_zone *z = &sfx_plug_z[u][i];
+    if (at + 3 > n || b[at] >= SFX_P) return 0;
+    z->p = b[at]; z->lo = b[at + 1]; z->base = 0; z->show = b[at + 2] & 1; z->step = b[at + 2] >> 1 & 1;
+    at += 3;
+    if (!pk_str(b, n, &at, z->name, sizeof z->name)) return 0;
+  }
+  sfx_plug[u].z = sfx_plug_z[u];
+  sfx_plug_on |= (uint8_t)(1u << u);
+  return 1;
+}
+static const struct sfx_type *sfx_type_of(int id) {     /* an unlisted id, or a plugin not known yet: OFF's plain labels */
   int k = sfx_listed(id);
+  if (k >= 0 && id >= T_USER && sfx_plug_on >> (id - T_USER) & 1) return &sfx_plug[id - T_USER];
   return &sfx_types[k < 0 || k >= SFX_NTYPES ? 0 : k];
 }
 /* TYPE steps through the list, plus the kit's own id where the list lacks it, placed after the listed ids below it, until

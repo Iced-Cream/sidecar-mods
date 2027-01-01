@@ -13,7 +13,7 @@
 //   fresh    a project with neither takes the slots of the one before it, 1.5 s later, or as soon as the mod has told of the
 //            sounds' fingerprints (upstream's rule)
 //
-// Not here: loading a plugin and its state (the runtime's), its presets and knobs, the Rytm's USER SLOTS page.
+// Its knobs, for the Rytm: user_knobs.h. Not here: loading a plugin and its state (the runtime's), its presets, the Rytm's USER SLOTS page.
 #pragma once
 #include "../common/web.h"
 #include "known_plugins.h"
@@ -79,6 +79,7 @@ struct Slots {
   int notes_text(char* out, int cap) const { return (int)rmp_notes_format(&notes, out, (uint32_t)cap); }
   int fx_text(char* out, int cap) const;
   bool holds(int half) const;                     // it has a record, or a slot in use
+  const char* id(int s) const { return entry(s).id; }   // the plugin it names
   int plugin_for(int s) const { return find(entry(s), s >= kU); }   // of known, -1 none
 
  private:

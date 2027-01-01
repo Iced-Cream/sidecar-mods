@@ -108,7 +108,7 @@ It is off at boot and whenever the session closes. Library has the user's choice
 whenever the mod's `'R' 'V'` ("The recorder") says otherwise, which a new session always sends.
 
 **Not there yet**
-- Pages 2 and 3 (WP8), and with them a user effect's knobs past its fourth.
+- Pages 2 and 3 (WP8).
 - The stems STUTTER takes are the box's own eight voices: a Sidecar track on PRE or POST is not in them.
 - All Sound Off (the service takes a MSG of one byte, `01`): nothing on the box sends it yet.
 - Old p-locks in a project whose header carries a layout ID this build knows are not offered to the mod by core-ar2.
@@ -547,7 +547,8 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 - **MD's knobs are the drum's**: ENG (FM, PI, TRX) and TYPE name P1 to P8, and a control the drum lacks is an empty place, from
   upstream's own table (`md_tables.h`), so no service is asked. Another TYPE keeps the knobs' values, as on 0.5.3. A list turns through its whole
   range of 0 to 127, as every list here does; 0.5.3 goes one entry a click.
-- **Another machine's second page** is a table in `sm_second`, a page in `sm_info`, `nparam` 16 in `sidecar.c` and a kind in `mi_kind`.
+- **Another machine's second page** is a table in `sm_second`, a page in `sm_info`, `nparam` 16 in `sidecar.c` and a kind in `mi_kind`. The 16
+  kinds are used up, five of them by the user slots: one more needs a wider `mi_old.has`.
 - **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
   SAMPLER's entries at the first tick, after the core has placed its own.
 - **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected
@@ -614,7 +615,7 @@ A plugin assigned to a slot on the Library's page plays from the Rytm. For the e
 | | U1 to U5 | UFX1 to UFX4 |
 | --- | --- | --- |
 | Where | machines 35 to 39 | send FX TYPE 64 to 67 |
-| Knobs | A..H are the plugin's P1..P8, 64 at first | P2..P5 are its P1..P4 |
+| Knobs | A..H are the plugin's P1..P8, and the second page its P9..P16 if it has knobs there | P2..P5 are its P1..P4 |
 | Request | the track's voice group | 31 and 32, one a send FX |
 | Sound | as another machine's | send bus to the plugin, the plugin to SEND FX's inputs 3 and 4, so ROUTE, BASE, WID and the fades work as with the others |
 | Empty | reads `USER n ---`, silent (`USER n` until Library has answered); expander-core puts its `!` for a track with nothing to play in front while the selected track is on it | not in the TYPE list; a kit's own reads `!UFXn` (`UFXn` until Library has answered), silent |
@@ -632,11 +633,27 @@ project without a map by them.
 **A plugin updated under its own name** makes the link replay its offers once: the runtime keeps a name for the contents
 it first came with until a replay no longer names those.
 
+**The plugins' knobs** (`knobs.c`, in place of 0021-ext's `us` and the manifests 0.5.3's Pi sent). Library reads them from an instance
+that plays (`'U' 'D'`, `'U' 'K'`; the bytes are in `services/library/user_knobs.cpp`), so they are there about a second after the first
+track or send FX plays the plugin. Until then the knobs read P1 to P8.
+- **Names, looks, ranges and values** are the manifest's, and read as on 0.5.3's pages. A place without a knob is empty.
+- **P9 to P16** are on the second page where the manifest's `page2` is `params`, in the sound's sample words as the sample machines'.
+  Other plugins keep the voice's sample there. A bit in the sound (`sc_page2`) says whose the words are, so a kit is right before the
+  plugin is known.
+- **A plugin whose TYPE knob renames others** (MD) has its labels asked for as TYPE changes (`'U' 'L'`); the ones before stay until then.
+- **Defaults** are set when a track is put on a slot, or as soon as they are known, a minute at most. Loading a kit or a project and
+  installing a plugin set nothing. CLEAR TRACK SOUND gives them too.
+- **An effect's** labels and zones over P2 to P5 are made as 0.5.3 made them (`'U' 'Z'`). Its defaults are not set, as there.
+- **Cost**: UI task only, a few comparisons a tick once all is known. In the audio interrupt a plugin with a second page has sixteen
+  words compared in place of eight, as PLAITS.
+
+Differs from 0.5.3: the USER SLOTS page sets no defaults on a track that was already on the slot.
+
 **Not there yet**
-- The plugins' own knob names, defaults and presets; P9 to P16, and P5 to P16 of an effect. They stay at the plugin's defaults.
+- A plugin's presets: its preset knob shows a number.
 - Installing or removing a plugin from the Rytm: that is on the web page. Which slot plays which is on the USER SLOTS page too.
 - A pool sound that a trig locks is not checked for its fingerprint, only the track's own sound.
-- An effect with two inputs gets the send bus on the first, as in 0.5.3.
+- An effect with two inputs gets the send bus on the first, and its P5 to P16 have no knob on the Rytm, both as in 0.5.3.
 
 ## The card browser (`browse.c`)
 

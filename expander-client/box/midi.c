@@ -183,11 +183,12 @@ static void mi_told(int again) {        /* Play has the 33 */
    VAL1..SEL4 0, and P9..P16 0.5.3's, with SMP OFF. RAM only */
 #define MI_NAME 4                       /* a live sound's name, 16 bytes */
 enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_FM, MI_PLAITS, MI_WAVETABLE,
-       MI_MD, MI_KINDS };
+       MI_MD, MI_U1, MI_KINDS = MI_U1 + USR_MACHINES };      /* U1..U5's plugins, a kind a slot */
 static struct { const uint8_t *snd; uint8_t name[16]; uint16_t has, v[MI_KINDS][8]; } mi_old[12];      /* has: a bit a kind */
 _Static_assert(MI_KINDS <= 16, "mi_old's has");
 static const uint16_t mi_new[MI_ROWS + 1][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
                                               { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV; the others' are in samples.c's tables */
+static int pk_fresh(uint8_t *snd, int machine);          /* knobs.c */
 static int mi_kind(int machine) {
   switch (machine) {
   case MI_SLOT: return MI_VALS;
@@ -203,7 +204,11 @@ static int mi_kind(int machine) {
   }
   return MI_SAMPLE;
 }
-static int mi_kind_on(int t) { return mi_kind(sm_machine(sm_sound(t))); }
+static int mi_kind_of(const uint8_t *snd) {
+  int k = usr_machine_of(snd);
+  return k < 0 ? mi_kind(sm_machine(snd)) : USR_PAGE2(snd) ? MI_U1 + k : MI_SAMPLE;
+}
+static int mi_kind_on(int t) { return mi_kind_of(sm_sound(t)); }
 static void mi_swap(int t, int keep, int give) {
   void *pat = core_current_pattern_item();
   const uint8_t *snd = pat ? core_pattern_sound(pat, t) : 0;
@@ -219,18 +224,20 @@ static void mi_swap(int t, int keep, int give) {
   mi_old[t].snd = snd;
   /* what was set last: the sound's own words follow up to a second later, and the machine list is faster */
   for (k = 0; k < 8; k++) mi_old[t].v[keep][k] = (uint16_t)core_param_word(t, 17 + k);
-  second = give == mi_kind(snd[SC_LIVE_MACHINE]) ? sm_second(snd[SC_LIVE_MACHINE]) : 0;
+  second = give == mi_kind_of(snd) ? sm_second(snd[SC_LIVE_MACHINE]) : 0;
   for (k = 0; k < 8; k++)
     w[k] = mi_old[t].has >> give & 1 ? mi_old[t].v[give][k] : second ? (uint16_t)(second[k].def << 8) : mi_new[give <= MI_ROWS ? give : MI_SAMPLE][k];
   mi_old[t].has |= (uint16_t)(1u << keep);
   for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
 }
+static void pk_loaded(void);
 static void jn_drop(void);              /* juno.c */
 static void mi_drop(int32_t kit) {      /* -1: every kit */
   const uint8_t *item = kit < 0 ? 0 : core_kit_item(kit);
   int t;
   for (t = 0; t < 12; t++)
     if (kit < 0 || mi_old[t].snd == item + 42 + 152 * t) mi_old[t].has = 0;
+  pk_loaded();
   jn_drop();
 }
 void mi_project(int32_t how);
@@ -252,10 +259,12 @@ void mi_machine(uint32_t pre, void *sound, int32_t machine, int32_t track) {
   int was, is;
   (void)sound;
   if (track < 0 || track > 11) return;
+  if (!pre && usr_sound(track)) usr_mark(usr_sound(track), machine);
   is = mi_kind_on(track);               /* stock can return without writing */
   if (pre) {
     /* the sample list, left open, would write its slot into word 19: NO first, so that the sample's slot is what is kept */
-    if (is == MI_SAMPLE && mi_kind(machine) != MI_SAMPLE) core_sample_list_close(track, 1);
+    if (is == MI_SAMPLE && (mi_kind(machine) != MI_SAMPLE || (machine >= USR_SLOT0 && machine < USR_SLOT0 + USR_MACHINES && pk_params(machine - USR_SLOT0))))
+      core_sample_list_close(track, 1);
     mi.was[track] = (uint8_t)is;
     return;
   }
@@ -274,6 +283,7 @@ void mi_fresh(void *sound, int32_t machine);
 void mi_fresh(void *sound, int32_t machine) {
   const struct sm_knob *second = sm_second(machine);
   int k;
+  if (sound && pk_fresh(sound, machine)) return;
   if (!sound || (!second && machine != MI_SLOT)) return;
   for (k = 0; k < 8; k++) *(uint16_t *)((uint8_t *)sound + SC_LIVE_WORD(17 + k)) = second ? (uint16_t)(second[k].def << 8) : 0;
 }
@@ -308,7 +318,7 @@ int mi_no_list(int32_t id) { return id == MI_REC + 2 && (mi_here() || sm_here())
 void mi_tick(void *ctrl);
 void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); sm_fine(); sm_md_row(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
 /* The word is not a sample slot's here, and stock would move it with the sample as the sound is loaded */
-int mi_no_sample(const void *snd) { int m = sm_machine(snd); return mi_is(snd) || sm_slot(m) || sm_own(m); }
+int mi_no_sample(const void *snd) { int m = sm_machine(snd); return mi_is(snd) || sm_slot(m) || sm_own(snd, m); }
 static int mi_text(struct core_text *c) {
   int v = c->value >> 8;
   if (!mi_here()) return CORE_TEXT_PASS;

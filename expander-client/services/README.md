@@ -439,6 +439,8 @@ and the send FX slots UFX1 to UFX4 of the project play (port plan D7).
   version or a newer one that says it is compatible.
 - **Differs from 0.5.3**: `assign` refuses an effect for a machine slot, and `fx` a machine. `um=reload`, `save`, `presets` and `fxbudget`
   are not here: loading a plugin is the runtime's, and a plugin's own presets come later.
+- **What a plugin's knobs are** (`user_knobs.h`) is read for the Rytm from an instance that plays, through its service's views
+  (`exb_view`, an expander-runtime that has it: an older one answers nothing and the knobs stay P1 to P8).
 - **The Rytm's side** is the client's `box/users.c` (`../box/README.md`, "The user slots"): it offers the hash it hears, says what became
   of it (`'U' 'R'`), and tells what the project's sounds use (`'U' 'P'`). The Rytm's USER SLOTS page is a later part.
 

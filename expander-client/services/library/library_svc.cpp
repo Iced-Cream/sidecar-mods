@@ -12,7 +12,8 @@
 // CHOP's slice maps, the instruments of a sample's slices, their edits and files: slices.h, slicefile.h.
 // The project's JUNO and 6-OP FM presets, and the card's: presets.h.
 // Project bundles, the loaded project with its files as one .sidecar.zip: bundles.h, bundlefile.h.
-// Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h.
+// Which plugin each user slot plays, U1..U5 and UFX1..UFX4, and the plugins installed for them: user_slots.h, known_plugins.h. Their
+// knobs, for the Rytm: user_knobs.h.
 // The multitrack recorder and the playback of its takes, with the RECORDER service for their audio: recorder.h, takes.h.
 // The sampler, one take into a sample with its slices, with RECORDER too: sampler.h, takedsp.h.
 // The sample editor, its live play and MAKE WT: sedit_live.h.
@@ -50,6 +51,8 @@
 //     'U' 'P' seq, flags, n, n times: slot 1..5, fingerprint's high and low 7 bits, count     what the project's sounds use, from
 //                                  its records on (0.5.3's message 0x25 after its version): it decides over what is kept
 //     'U' 'T' slot 1..5, fingerprint's high and low 7 bits     a trig's, from a mod that does not send 'U' 'P'
+//     'U' 'D' 'U' 'N' 'U' 'L'      what the knobs of a slot's plugin are, its lists' names, the labels that follow its TYPE ->
+//                                  'U' 'K', 'U' 'N', 'U' 'L' (../../box/knobs.c, user_knobs.cpp)
 //   from the mod, about the recorder ("rec=..", "play=.." and "samp=.." are console lines, 'P' 'C', upstream's words):
 //     'R' 'V' voices 1..7 a bit each, voice 8, fx     the voices whose OUT is PRE or POST: a take that begins has them in both
 //                                  sides; fx 1: AUDIO IN has the FX return, so its files are named FX_L and FX_R
@@ -177,6 +180,7 @@
 #include "tables.h"
 #include "text.h"
 #include "touch.h"
+#include "user_knobs.h"
 #include "user_slots.h"
 #include "voices.h"
 
@@ -202,6 +206,7 @@ struct Library {
   slices::Slices cut;              // CHOP's slice maps
   presets::Presets pre;            // JUNO's and 6-OP FM's presets
   user::Slots um;                 // which plugin each user slot plays
+  user::Knobs plug;                // what its knobs are, for the Rytm
   recorder::Recorder rec;         // the recorder and its takes
   sampler::Sampler samp;           // the sampler
   autosamp::Auto asamp;            // the auto sampler
@@ -243,7 +248,7 @@ struct Library {
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
-    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
+    if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || plug.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
       text[0] = 'P', text[1] = 'A';
@@ -416,6 +421,7 @@ struct Library {
         lists.reload();
         pre.reload();
         um.reload();
+        plug.stop();
         sedit_live::project_changed();
         if (bun) bun->project();
         card_in();
@@ -443,6 +449,7 @@ struct Library {
     cut.step(now, playing());
     pre.step(now, &web);
     um.step(now, &web);
+    plug.step(now);
     pages::step(now);
     pair_page::step(now);
     lists_page::step(), project_page::step(now, playing());
@@ -479,6 +486,8 @@ struct Library {
     if (j < at) at = j;
     const uint32_t l = um.due(now);
     if (l < at) at = l;
+    const uint32_t l2 = plug.due(now);
+    if (l2 < at) at = l2;
     const uint32_t q = rec.due(now);
     if (q < at) at = q;
     const uint32_t w = samp.due(now);
@@ -563,6 +572,7 @@ void* make(const struct exb_make* m) {
   x->cut.init(&x->lists, &x->idx, &x->vs, &x->samp);
   x->pre.init(&x->adopt);
   x->um.init(&x->adopt);
+  x->plug.init(&x->um);
   x->browse.init(&x->idx, &x->lists, &x->pre);
   x->names_box.init(&x->lists, &x->pre);
   x->rec.came = Library::take_file, x->rec.more = Library::more_status, x->rec.ctx = x, x->rec.init();
