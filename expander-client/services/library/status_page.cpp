@@ -162,8 +162,19 @@ bool machine_on(int track, uint8_t* flag) {
   return now_.tracks;
 }
 int code_of(uint8_t flag) { return flag == kMidi ? kMidiMachine : flag == kSampler ? kSmplMachine : flag; }
+static const uint8_t kOutput[kVoices] = {0, 3, 1, 4, 6, 5, 7, 2};   // of upstream's voices BD BT SD LT CH/OH MT/HT CY/CB RS/CP
+void json(txt::Out* o) {
+  const auto name = [](uint8_t flag) { return flag == kNoMachine ? "RYTM" : user_slot_of(code_of(flag)) >= 0 ? "USER" : machine(flag); };
+  o->raw("{\"machines\":[");
+  for (int n = 0; n < kVoices; ++n) o->raw(n ? "," : "").json(name(now_.machine[kOutput[n]]));
+  o->raw("],\"src\":[");
+  for (int t = 0; t < req::kTracks; ++t) {
+    o->raw(t ? ",{\"m\":" : "{\"m\":").json(now_.tracks ? name(now_.track[t]) : "?").raw(",\"vb\":");
+    (now_.tracks ? o->num(now_.track[t]) : o->raw("-1")).ch('}');
+  }
+  o->raw("]}");
+}
 void home(dpy::Status* v) {                  // upstream's pi/engine/kernel.cpp UiStatus
-  static const uint8_t kOutput[kVoices] = {0, 3, 1, 4, 6, 5, 7, 2};   // of its voices BD BT SD LT CH/OH MT/HT CY/CB RS/CP
   for (int n = 0; n < kVoices; ++n) {
     const uint8_t m = now_.machine[kOutput[n]];
     if (m != kNoMachine) sniprintf(v->track[n], sizeof v->track[n], "%s", user_slot_of(code_of(m)) >= 0 ? "USER" : machine(m));

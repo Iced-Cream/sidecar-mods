@@ -17,10 +17,10 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
-COMMANDS = ["pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp", "asamp", "mac", "a4", "a4ch", "a4att", "fxin"]
+COMMANDS = ["voicepick", "pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp", "asamp", "mac", "a4", "a4ch", "a4att", "fxin"]
 PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets", "/um",
          *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel")), "/time"]
-SECTIONS = ["/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes", "/rec/sample", "/settings/audio"]
+SECTIONS = ["/tracks", "/voices/voice", "/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes", "/rec/sample", "/settings/audio"]
 LOAD, SAVE = 2, 4                                                 # PROJECT's why
 TEMPLATE = [[k + 1, "input", n] for k, n in enumerate("IN MAIN BD SD RS-CP BT LT MT-HT CH-OH CY-CB".split())] + [
     [11, "builtin", "PAD"], [12, "builtin", "BELLS"]]
@@ -238,7 +238,7 @@ def test_a_service_of_the_mod_gets_no_answer_to_what_is_not_the_pools(x):
 
 # ---- the page (../../web/README.md, "The channel")
 def test_the_page_hears_what_the_library_serves(x):
-    want = {"name": "Library", "topics": [], "commands": COMMANDS, "paths": PATHS, "sections": SECTIONS}
+    want = {"name": "Library", "topics": ["voices"], "commands": COMMANDS, "paths": PATHS, "sections": SECTIONS}
     mine = [m for m in x.hello if m[0] == LIBRARY]
     assert [(m[3:4], json.loads(m[4:])) for m in mine] == [(b"h", want)]
     assert [json.loads(m[4:]) for m in x.to("q", "")] == [want]

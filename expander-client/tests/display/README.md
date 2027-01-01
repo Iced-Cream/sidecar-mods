@@ -54,4 +54,8 @@ running it beside; the pages' drawing is upstream's own (above).
 VOICE for each machine, for the Rytm's own as the mod tells it and for MIDI, a knob turned there, HOME's tiles and names, SCOPE of a track and of
 another channel, and STATUS as the board's figures change.
 
+## The web page (`test_web.py`)
+
+Display's part of the web page over the page's own channel: its hello, what it sends of the status, brightness, screensaver and the lines it refuses.
+
 Not checked here: a real display, a real touch panel, and times on a Pi.

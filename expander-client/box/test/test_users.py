@@ -122,6 +122,34 @@ def test_a_plugins_new_version_takes_its_name_over(w):
     assert w.lib.sc_req(3, 5) == old and item_of(w, 3) == "PLAITS"   # the other tracks played on
 
 
+def asked_again(w, slots, n):
+    """Library as it is: it says what the slots play each time the mod asks, which is at every new grant. Runs n seconds"""
+    for _ in range(10 * n):
+        mark = len(w.box.sent)
+        w.sim.run(100)
+        if any(m.name == "MSG" and bytes(m.data) == b"UG" for m in w.box.sent[mark:]):
+            for s in slots:
+                says(w, *s, run=0)
+
+
+def test_two_plugins_of_one_name_dont_restart_the_link_again_and_again(w):
+    """the second can't play: the runtime has one service a name. It is told once, and plays when the first one goes"""
+    a, b, c = (0, PLAYS, plugin(1), 11), (1, PLAYS, plugin(2), 12), (2, PLAYS, plugin(3), 13, "VOX", "VOX", 1, False)
+    for s in (c, a, b):                                           # c is not on the card, and is offered at every answer
+        says(w, *s)
+    asked_again(w, (a, b, c), 5)
+    assert [r[1] for r in heard(w, "R") if r[0] == 1][-1] == REFUSED
+    mark = len(w.box.sent)
+    asked_again(w, (a, b, c), 30)
+    assert not w.box.of("REPLAY_END", mark)
+    says(w, 0, EMPTY)
+    asked_again(w, ((0, EMPTY), b, c), 5)
+    assert [r[1] for r in heard(w, "R") if r[0] == 1][-1] == RUNS
+    mark = len(w.box.sent)
+    asked_again(w, ((0, EMPTY), b, c), 30)
+    assert not w.box.of("REPLAY_END", mark)
+
+
 def test_one_plugin_in_two_slots_is_one_service(w):
     b = plugin(5)
     says(w, 0, PLAYS, b)

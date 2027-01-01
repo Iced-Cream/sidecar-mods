@@ -73,8 +73,8 @@
 //                                  Answered at once with 'S' 'S'; a voice asks again until it is (common/row_slots.h)
 //     'S' 'P' u14 slot             it plays this pool slot from now on (0x3FFF: none)
 //     'S' 'G' n5 frames            DSP SAMPLE, SAMPLER: so long was it silent, since it last said, because a read came late
-//     'J' 'K' k0..k5               JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these; answered with
-//                                  the same bytes once they are on their way to the mod
+//     'J' 'K' k0..k5, u8 pat       JUNO: the box's knobs CUT RES ENV ATK DEC REL are to be set to these, pat's own (+ 0x80: its
+//                                  row was edited); answered with the same bytes once they are on their way to the mod
 //   to a voice that asked for the row:
 //     'S' 'S' u14 row, u14 slot, n5 frames, n5 length, u8 whole     where the row is (0x3FFF: nowhere yet, or no longer),
 //                                  and each time that changes. frames: held there; length: the file's. whole 0: only the
@@ -107,12 +107,12 @@
 //     'C' 'A', 'C' 'L'             an audition; LAZY starts, ends or is tapped
 //   JUNO's and 6-OP FM's, who 'J' or 'F' (the bytes: ../common/preset_list.h):
 //     who 'W'                      from a voice: a piece of the project's list, asked until it has the whole -> who 'L'
-//     who 'U'                      the list is another now
+//     who 'U' u8 by_hand           the list is another now: 1 by an edit, 0 as the project's own was read
 //     who 'Q'                      what do you play -> 'J' 'V' pat, k0..k5 or 'F' 'V' pat: only from a machine that plays
 //   to every voice of the tracks, once, when this instance starts:
 //     'S' 'N'                      it is new: what a voice told an earlier one, or heard from it, no longer counts
 //   to the mod:
-//     'J' 'K' u14 voice, k0..k5    set that voice's six knobs
+//     'J' 'K' u14 voice, k0..k5, u8 pat     set the six knobs of that voice's track, while its PAT is that one (box/juno.c)
 //   to and from BOX POOL: services/boxpool/boxpool.c in expander-core. The mod opens this instance to the box for bytes
 //   (INVITE), or the pool cannot answer.
 //
@@ -158,6 +158,7 @@
 #include "pages.h"
 #include "pair_page.h"
 #include "pool_page.h"
+#include "web_voice.h"
 #include "pools.h"
 #include "presets.h"
 #include "project_page.h"
@@ -214,6 +215,7 @@ struct Library {
   bool stepped;                    // since this instance started; the page's globals are its own from then on
   web::Page web;
   pool_page::PoolPage pool;
+  web_voice::Voice shown;
   char line[400];                  // a console line
   char text[2 + 400];              // its answer
 
@@ -233,7 +235,8 @@ struct Library {
     if (out.msg(who, d, n) || fx_in.msg(who, d, n)) return;
     if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
-    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
+    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -309,9 +312,10 @@ struct Library {
       if (bundle::Bundles::mine(m)) return bun ? bun->ask(&web, m) : (void)web.result(m, 507, "no memory for bundles");
       return vs.pool_stats(), pool.ask(&web, m);
     }
-    if (m.kind != web::kCommand) return;                        // (no topics)
+    if (shown.topics.take(m) || m.kind != web::kCommand) return;
     if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
     take((const uint8_t*)m.text, (uint32_t)m.n);
+    if (txt::starts(line, "voicepick=")) return touch::line(line, sizeof line), (void)web.result(m, 200, "");
     txt::Out o(text, sizeof text);
     const int r = run(&o);
     if (r < 0) return exb_log(text), (void)web.result(m, 409, text);
@@ -395,6 +399,7 @@ struct Library {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats(), rec.opened();
         if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), um.closed(e.a), bun ? bun->closed(e.a) : void();
+        shown.topics.event(e);
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
@@ -448,6 +453,7 @@ struct Library {
     browse.step(now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
+    shown.step(&web, now);
     web.pump();
     const uint32_t a = vs.end(), b = lists.due(now, playing());
     const uint32_t c = idx.due(now, playing());
@@ -487,6 +493,8 @@ struct Library {
     if (r < at) at = r;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
+    const uint32_t u = shown.until(now);
+    if (u < at) at = u;
     if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
@@ -552,7 +560,7 @@ void* make(const struct exb_make* m) {
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));
   x->files.moved = Library::file_moved, x->files.ctx = x;
-  x->web.init(req::kLibrary, pool_page::kHello);
+  x->web.init(req::kLibrary, pool_page::kHello), x->shown.init();
   x->pool.init();
   x->out.init();
   x->fx_in.init();

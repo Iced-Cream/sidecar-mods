@@ -14,6 +14,7 @@
 #include "requests.h"
 #include "ui/remote.h"
 #include "web.h"
+#include "web_view.h"
 
 using namespace core;
 
@@ -50,7 +51,7 @@ struct Marks {
 } mk;
 constexpr int kLine = 160;               // a console line, with its end
 web::Page web_page;                      // Sidecar's web page: the console's lines
-const char kHello[] = R"({"name":"Play","topics":[],"commands":["seq","seqed","arp","midim","song"],"paths":[],"sections":[]})";
+const char kHello[] = R"({"name":"Play","topics":["seq","seqpos"],"commands":["seq","seqed","arp","midim","song"],"paths":[],"sections":["/seq"]})";
 int hungry;                              // steps since SONG's card work had its turn
 
 bool time_left(uint32_t us) { return exb_now() - step_us < us; }
@@ -125,7 +126,7 @@ void from_mod(const uint8_t* d, int n) {
       if (nb < at + 32 || b[0] >= seq::kRytmTracks || !midi::on(b[0])) return;
       if (d[0] == 0x43 && nb > at + 32 && b[at + 32]) return midi::coming(b[0], b + at);
       midi::words(b[0], b + at);
-      if (d[0] == 0x44 && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
+      if (d[0] == 0x44 && !(b[3] && kbd::take_trig(b[0])) && (b[3] || !seq::owns_voice(ui::remote_track_voice(b[0])))) live::trig(b[0], b[1], b[2]);
       return midi::said(b[0], next_frame);
     }
     case 0x3B:
@@ -140,14 +141,15 @@ void from_mod(const uint8_t* d, int n) {
       return seq::hello();
     case 0x04:                           // a trig of the box's: <track> <note> <velocity> <0 its sequencer, 1 a pad>
       if (nb < 4 || b[0] >= seq::kRytmTracks || !b[2] || midi::on(b[0])) return;   // (the MIDI machine's is the 44)
+      if (b[3] && kbd::take_trig(b[0])) return;
       live::struck(b[0], b[1]);
       if (!b[3] && seq::owns_voice(ui::remote_track_voice(b[0]))) return;   // its own trig makes no note on a track Play plays
       return live::trig(b[0], b[1], b[2]);
     case 0x11:
-      if (nb >= 1) live::trig_off(b[0]);
+      if (nb >= 1 && !kbd::take_trig_off(b[0])) live::trig_off(b[0]);
       return;
     case 0x10:                           // a pad's or key's note: <track> <note> <velocity, 0 off>
-      if (nb >= 3) live::note(b[0], b[2] != 0, b[1], b[2]);
+      if (nb >= 3 && !(b[2] ? kbd::take_trig(b[0]) : kbd::take_trig_off(b[0]))) live::note(b[0], b[2] != 0, b[1], b[2]);
       return;
     case kEditLine: {
       uint8_t out[2 + 200] = {kEditLine, 1};
@@ -175,7 +177,7 @@ void from_display(const uint8_t* d, int n) {
 // The web page's console (../../web/README.md, "The channel"): the answer goes to the log
 void from_page(const web::Msg& m) {
   if (m.kind == web::kQuery) return (void)web_page.result(m, 404, "Play has no such path");
-  if (m.kind != web::kCommand) return;   // (no topics)
+  if (web_view::take(m) || m.kind != web::kCommand) return;
   if (m.n >= kLine) return (void)web_page.result(m, 413, "the line is too long");
   char out[400] = "";
   if (!line((const uint8_t*)m.text, m.n, out, sizeof out)) return (void)web_page.result(m, 400, "not a command of Play's");
@@ -203,6 +205,7 @@ bool from_library(int who, const uint8_t* d, int n) {
 void event(const struct exb_event& e) {
   if (page::event(e)) return;
   if (web::Msg m; e.type == EXB_EV_WEB) {
+    web_view::event(e);
     if (web_page.take(e, &m)) from_page(m);
     return;
   }
@@ -223,8 +226,9 @@ void event(const struct exb_event& e) {
     case EXB_EV_BOX_SYSEX:
       fill::answer((const uint8_t*)e.data, (int)e.n);
       return song::sysex((const uint8_t*)e.data, (int)e.n);
-    case EXB_EV_MIDI:                    // the mod's note route from the box's own port
-      if (e.b >> 24 == kFromBox) song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
+    case EXB_EV_MIDI:                    // the mod's note route from the box's own port, and the core's from the keyboards
+      (e.b >> 24 == kFromBox) ? song::midi(e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127)
+                              : kbd::midi((int)(e.b >> 24), e.b & 0xFF, e.b >> 8 & 127, e.b >> 16 & 127);
       return;
     case EXB_EV_DONE:
       return song::done(e.a, (int)e.b, (int)e.n);
@@ -234,7 +238,7 @@ void event(const struct exb_event& e) {
       return;
     }
     case EXB_EV_RESET:
-      arp::link_lost(), live::reset(), voice::release_all(), midi::link_lost(true), fill::link_lost(), song::link_lost();
+      arp::link_lost(), live::reset(), kbd::stop(), voice::release_all(), midi::link_lost(true), fill::link_lost(), song::link_lost();
       return;
     default:
       return;
@@ -245,10 +249,10 @@ void begin(void* song_mem) {
   uint8_t p[4];
   stamp_lead = exb_profile(kStampTag, 0, p, sizeof p) >= 4 ? p[2] | p[3] << 8 : 0;
   clk_seen = mk.on = false;
-  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), fill::reset(), song::begin(song_mem), page::begin();
+  midi::reset(), voice::reset(), arp::reset(), seq::reset(), live::reset(), kbd::reset(), fill::reset(), song::begin(song_mem), page::begin();
   pools::reset(), pools::grants(), touch::reset();
   hungry = 0;
-  web_page.init(req::kPlay, kHello);
+  web_page.init(req::kPlay, kHello), web_view::begin(&web_page);
   voice::grants(), seq::project(), clock_now();
 }
 
@@ -273,6 +277,7 @@ void step(void* inst, const struct exb_step* s) {
   for (uint32_t k = 0; k < s->n_events; ++k) event(s->events[k]);
   uint32_t ms = now_ms();
   live::tick(ms);
+  kbd::tick(ms);
   seq::tick(ms);
   page::tick(ms);
   // At least one block a step, however slow it has been so far; while the pattern to play is still being read there are
@@ -290,12 +295,13 @@ void step(void* inst, const struct exb_step* s) {
     do hungry = 0;
     while (song::idle() && time_left(kJobUs));
   touch::tick(ms, time_left);
+  web_view::step(ms, time_left);
   web_page.pump();                       // (before the wakes below: there is one)
-  i->idle = !seq::work() && !live::open() && !midi::work();
+  i->idle = !seq::work() && !live::open() && !kbd::open() && !midi::work();
   if (seq::work() && (seq::behind() || jobs)) exb_wake(0);
   else if (!i->idle) exb_wake(kPlayUs);
   else {
-    uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), touch::wake_us());
+    uint32_t us = soonest(soonest(fill::wake_us(), song::wake_us()), soonest(touch::wake_us(), web_view::wake_us(ms)));
     if ((seq::watch() || page::busy() || pools::busy()) && (!us || us > kWatchUs)) us = kWatchUs;
     if (web_page.busy() && (!us || us > web::kAgainUs)) us = web::kAgainUs;
     if (us) exb_wake(us);

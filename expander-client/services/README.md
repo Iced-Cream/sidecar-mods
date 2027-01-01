@@ -37,7 +37,9 @@ Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128).
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
 DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
-the trig is the sequencer lane's, its note a slice's number).
+the trig is the sequencer lane's, its note a slice's number), and PLAITS', DAISYSP's and JUNO's DETUNE, SIDE and SHARE (17 to 19: an
+instance's place in a UNISON stack, `common/svc.h` Stack, set by PLAY before a trig and taken by it; `../tests/refs/check_unison.py`).
+An instance's share of the work for them is 1 to 3 % (timed on a PC, not on a Pi): what a stack costs is its instances.
 
 ## Sizes (AArch64, from `sizes.py`)
 
@@ -584,7 +586,9 @@ the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mo
 from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
-PR 137 or later) and the card's index. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+PR 137 or later) and the card's index.
+**The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
+track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG, FILL, ARP and POLY CONFIG are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -647,8 +651,9 @@ voices their slots.
 - **Play has the rows' names from it** for the FILL page, and can ask for the presets' too (lists 3 and 4) (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
   a list changed (`'P' 'S'`), again until its queue takes it.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
-  with the voice's handle. The mod sets the six knobs; the client does not do that yet.
-- **Not wired into the client yet**: the INVITE below, and the six knobs. The client asks for this service (request 14).
+  with the voice's handle. The mod says which PAT a hand chose (`'J' 'H'`, to the voice) and sets the six knobs (`../box/juno.c`). A list changed by an edit,
+  not read with its project (`'J' 'U' 1`), does it for the row that plays too.
+- **Not wired into the client yet**: the INVITE below. The client asks for this service (request 14).
 - The mod must open this instance to the box for bytes (INVITE), or the pool cannot answer.
 
 `make test-library EXPANDER_CORE=<...>` checks the lists: random edits against 0.5.3's own code, records, messages and the
@@ -659,7 +664,7 @@ browser.
 
 `make pooltest EXPANDER_CORE=<expander-core with services/boxpool>` runs both sample machines, LIBRARY and BOX POOL
 under the runtime's C build (`../tests/pool/test_shared_service.py`: two and twelve tracks, a service that comes late or is
-made again, a track that goes, JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
+made again, a track that goes; `../tests/pool/test_juno_knobs.py`: JUNO's knobs; `../tests/pool/test_instruments.py`: instruments from an .sfz on the card against upstream's renders;
 `../tests/pool/test_tables.py`: card tables;
 `../tests/pool/test_resample.py`: RESAMPLE;
 `../tests/pool/test_another_machine.py`: another machine picked on the track, and the project changed meanwhile;
@@ -892,6 +897,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+- **The web page's Modulation and Mix** are `web_status.h`: the members `lfo`, `ins` and `fx` of the status, each sent only when it changed, and
+  the topic `levels`. TRACK OUT, the inserts, the send FX and MASTER measure only while a page wants the meters. `lfo=` and `killfx` come from there.
 - **The web page's console** takes the same lines (`xy`, `scene`, `learn`, `ins=`, `mfx=`, `out=`). Their answers go to the runtime's log; a line
   that does nothing is refused with its answer.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the

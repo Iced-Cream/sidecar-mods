@@ -23,7 +23,12 @@ struct SceneLine {
         f[n] = l + from, len[n++] = i - from, from = i + 1;
       }
   }
-  bool is(int i, const char* w) const { return i < n && len[i] == (int)strlen(w) && !memcmp(f[i], w, (size_t)len[i]); }
+  bool is(int i, const char* w) const {         // in any case, as upstream's
+    if (i >= n || len[i] != (int)strlen(w)) return false;
+    for (int k = 0; k < len[i]; ++k)
+      if (upper(f[i][k]) != upper(w[k])) return false;
+    return true;
+  }
   bool dec(int i, int lo, int hi, int* v) const {
     return i < n && len[i] && f[i][0] >= '0' && f[i][0] <= '9' && number(f[i], len[i], lo, hi, v);
   }

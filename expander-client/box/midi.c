@@ -182,14 +182,26 @@ static void mi_told(int again) {        /* Play has the 33 */
    is loaded again, so that another sound's are never given. With nothing kept the sample gets stock's defaults (8.8),
    VAL1..SEL4 0, and P9..P16 0.5.3's, with SMP OFF. RAM only */
 #define MI_NAME 4                       /* a live sound's name, 16 bytes */
-enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_FM, MI_KINDS };
-static struct { const uint8_t *snd; uint8_t name[16], has; uint16_t v[MI_KINDS][8]; } mi_old[12];
+enum { MI_SAMPLE, MI_VALS, MI_ROWS, MI_GRANULAR, MI_LIVEIN, MI_CHOP, MI_MSAMP, MI_FM, MI_PLAITS, MI_WAVETABLE,
+       MI_MD, MI_KINDS };
+static struct { const uint8_t *snd; uint8_t name[16]; uint16_t has, v[MI_KINDS][8]; } mi_old[12];      /* has: a bit a kind */
+_Static_assert(MI_KINDS <= 16, "mi_old's has");
 static const uint16_t mi_new[MI_ROWS + 1][8] = { { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 },   /* TUN FIN SMP BR STA END LOP LEV */
                                               { 0 }, { 64 << 8, 64 << 8, 0, 0, 0, 120 << 8, 0, 100 << 8 } };   /* TUN FIN SMP MOD STA END LOP LEV; the others' are in samples.c's tables */
 static int mi_kind(int machine) {
-  return machine == MI_SLOT ? MI_VALS : sm_slot(machine) ? MI_ROWS : machine == SM_GRANULAR ? MI_GRANULAR :
-         machine == SM_LIVEIN ? MI_LIVEIN : machine == SM_CHOP ? MI_CHOP : machine == SM_MSAMP ? MI_MSAMP :
-         machine == SM_FM ? MI_FM : MI_SAMPLE;
+  switch (machine) {
+  case MI_SLOT: return MI_VALS;
+  case SM_DSPS: case SM_SAMPLER: return MI_ROWS;
+  case SM_GRANULAR: return MI_GRANULAR;
+  case SM_LIVEIN: return MI_LIVEIN;
+  case SM_CHOP: return MI_CHOP;
+  case SM_MSAMP: return MI_MSAMP;
+  case SM_FM: return MI_FM;
+  case SM_PLAITS: return MI_PLAITS;
+  case SM_WAVETABLE: return MI_WAVETABLE;
+  case SM_MD: return MI_MD;
+  }
+  return MI_SAMPLE;
 }
 static int mi_kind_on(int t) { return mi_kind(sm_machine(sm_sound(t))); }
 static void mi_swap(int t, int keep, int give) {
@@ -210,14 +222,16 @@ static void mi_swap(int t, int keep, int give) {
   second = give == mi_kind(snd[SC_LIVE_MACHINE]) ? sm_second(snd[SC_LIVE_MACHINE]) : 0;
   for (k = 0; k < 8; k++)
     w[k] = mi_old[t].has >> give & 1 ? mi_old[t].v[give][k] : second ? (uint16_t)(second[k].def << 8) : mi_new[give <= MI_ROWS ? give : MI_SAMPLE][k];
-  mi_old[t].has |= (uint8_t)(1u << keep);
+  mi_old[t].has |= (uint16_t)(1u << keep);
   for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
 }
+static void jn_drop(void);              /* juno.c */
 static void mi_drop(int32_t kit) {      /* -1: every kit */
   const uint8_t *item = kit < 0 ? 0 : core_kit_item(kit);
   int t;
   for (t = 0; t < 12; t++)
     if (kit < 0 || mi_old[t].snd == item + 42 + 152 * t) mi_old[t].has = 0;
+  jn_drop();
 }
 void mi_project(int32_t how);
 void mi_project(int32_t how) { (void)how; mi_drop(-1); }                       /* ev_project */
@@ -292,7 +306,7 @@ const struct core_page_fn mi_page = { 4, mi_info }, mi_page2 = { 5, mi_info };  
 int mi_no_list(int32_t id) { return id == MI_REC + 2 && (mi_here() || sm_here()); }
 /* ev_tick: a sample list still open over a sound of these machines that came with a kit or a pattern goes, and writes nothing */
 void mi_tick(void *ctrl);
-void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); sm_fine(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
+void mi_tick(void *ctrl) { (void)ctrl; sm_pages(); sm_fine(); sm_md_row(); if (mi_here() || sm_here()) core_sample_list_close(core_current_track(), 0); }
 /* The word is not a sample slot's here, and stock would move it with the sample as the sound is loaded */
 int mi_no_sample(const void *snd) { int m = sm_machine(snd); return mi_is(snd) || sm_slot(m) || sm_own(m); }
 static int mi_text(struct core_text *c) {

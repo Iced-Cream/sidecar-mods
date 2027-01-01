@@ -331,11 +331,11 @@ struct Voices {
   bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (who == pool) return from_pool(d, n), true;
     if (who == kFromMod) return false;
-    if (n == 8 && d[0] == 'J' && d[1] == 'K') {
-      uint8_t m[10] = {'J', 'K'};
+    if (n == 9 && d[0] == 'J' && d[1] == 'K') {
+      uint8_t m[11] = {'J', 'K'};
       put14(m + 2, who);
-      memcpy(m + 4, d + 2, 6);
-      if (exb_tell(m, sizeof m) == 0) exb_send(who, EXB_EV_MSG, 0, 0, d, 8, 0);
+      memcpy(m + 4, d + 2, 7);
+      if (exb_tell(m, sizeof m) == 0) exb_send(who, EXB_EV_MSG, 0, 0, d, 9, 0);
       return true;
     }
     if (n == 7 && d[0] == 'S' && d[1] == 'G') {

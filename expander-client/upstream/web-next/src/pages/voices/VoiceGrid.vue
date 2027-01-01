@@ -5,6 +5,7 @@ import Card from "../../ui/Card.vue";
 import SaveState from "../../ui/SaveState.vue";
 import { useSetting } from "../../lib/pending";
 import { useSidecar } from "../../lib/useSidecar";
+import { takes } from "../../expander/app";
 
 const MACHINES = ["plaits", "juno", "daisy", "dsps", "dd", "fm"];
 const TRACKS = ["BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB"];
@@ -23,15 +24,18 @@ const sel = ref(0);
       <li v-for="(t, v) in TRACKS" :key="t" :class="{ sel: sel === v }">
         <span class="num id">V{{ v + 1 }}</span>
         <span class="label">{{ t }}</span>
+        <span v-if="!takes('notemach')" class="now">{{ (mach[v].value.value ?? "–").toUpperCase() }}</span>
+        <template v-else>
         <label :for="`m${v}`" class="visually-hidden">V{{ v + 1 }} machine</label>
         <select :id="`m${v}`" :value="mach[v].value.value ?? ''" :disabled="!paired" @change="mach[v].set(($event.target as HTMLSelectElement).value)" @focus="sel = v">
           <option v-if="!MACHINES.includes(mach[v].value.value ?? '')" :value="mach[v].value.value ?? ''">{{ (mach[v].value.value ?? "–").toUpperCase() }}</option>
           <option v-for="m in MACHINES" :key="m" :value="m">{{ m.toUpperCase() }}</option>
         </select>
         <SaveState :state="mach[v].state.value" :msg="mach[v].msg.value" />
+        </template>
       </li>
     </ul>
-    <div class="row">
+    <div v-if="takes('drone')" class="row">
       <label for="drone" class="label">Drone</label>
       <select id="drone" :value="drone.value.value ?? -1" :disabled="!paired" @change="drone.set(+($event.target as HTMLSelectElement).value)">
         <option :value="-1">Off</option>

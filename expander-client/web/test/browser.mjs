@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // browser.mjs - the bundle as the runtime serves it, in a browser: node browser.mjs EXPANDER_RUNTIME BUNDLE.zip DISPLAY.exb LIBRARY.exb RECORDER.exb
-// The runtime is its host build (serve.py), the services on the other end of the channel t_display.cpp and the real LIBRARY. SHOTS=<folder>
+// The runtime is its host build (serve.py), the services on the other end of the channel t_display.cpp and the real LIBRARY, MODULATION and PLAY. SHOTS=<folder>
 // keeps pictures of the pages. Needs Playwright with its Chromium.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -84,8 +84,57 @@ try {
     await see("saved");
     assert.equal(await page.getByRole("radio", { name: "4 h" }).getAttribute("aria-checked"), "true");
     await shot("4-display");
+    await go("/morph");
+    await page.waitForURL(/#\/$/);
+    assert.deepEqual(await tabs("Pages"), ["Home", "Voices", "Mix", "Seq", "Rec", "Library", "Settings"]);
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await check("Tracks and Voice: each track's machine, and the selected track's knobs", async () => {
+    await go("/tracks");
+    await see("GRAN");
+    await shot("5a-tracks");
+    await go("/voices/voice");
+    assert.deepEqual(await tabs("Voices sections"), ["Voice", "Modulation", "User machines", "Presets"]);
+    await see("SD CLASSIC");
+    assert.equal(await page.getByText("Drone").count(), 0);
+    await shot("5b-voice");
+    await page.getByRole("button", { name: "T1 BD" }).click();
+    await see("GRANULAR");
+    await button("Follow the Rytm").click();
+    await see("SD CLASSIC");
+  });
+  await check("Modulation: an LFO gets a target and a depth, and is off again", async () => {
+    await go("/voices/modulation");
+    await shot("5c-modulation");
+    await go("/log");
+    await page.getByRole("textbox", { name: "Console" }).fill("lfo=1:tgt:fx1");
+    await button("Send").click();
+    await see("lfo: T1A FX1");
+    await go("/voices/modulation");
+    await page.waitForFunction(() => [...document.querySelectorAll("select")].some((s) => s.value === "FX1"));
+    await shot("5d-lfo");
+  });
+  await check("Mix: an effect on a strip, the master chain, a send FX and a sidechain", async () => {
     await go("/mix");
-    await see("no part of Sidecar that is running serves it");
+    assert.deepEqual(await tabs("Mix sections"), ["Mixer", "Master FX", "Send FX", "Sidechain"]);
+    await page.getByText("BD GRAN").first().waitFor();
+    await shot("5e-mixer");
+    await go("/mix/master");
+    await page.getByRole("radiogroup", { name: "Master source" }).getByRole("radio", { name: "The mix" }).click();
+    await page.waitForFunction(() => document.querySelector('[role=radiogroup][aria-label="Master source"] [aria-checked=true]')?.textContent.includes("The mix"));
+    await shot("5f-master");
+    await go("/mix/sends");
+    await shot("5g-sends");
+    await go("/mix/sidechain");
+    await shot("5h-sidechain");
+  });
+  await check("Seq: a track, a note by the console, and it is on the page", async () => {
+    await go("/log");
+    for (const line of ["seq=track:1:on", "seq=step:1:5:50:90"]) await page.getByRole("textbox", { name: "Console" }).fill(line), await button("Send").click(), await page.waitForTimeout(200);
+    await see("track 1 step 5: 1 notes");
+    await go("/seq");
+    await page.waitForTimeout(800);
+    await shot("5i-seq");
   });
   await check("audio: no computer switch without a device, and the Analog Four is set", async () => {
     await go("/settings/audio");
@@ -269,7 +318,7 @@ try {
     const list = page.getByRole("region", { name: "JUNO list" }), item = (name) => list.getByRole("listitem").filter({ hasText: name });
     await see("The 6-OP FM list is its ROM voices");
     assert.equal(await list.getByRole("listitem").count(), 0);
-    assert.deepEqual(await tabs("Voices sections"), ["User machines", "Presets"]);
+    assert.deepEqual(await tabs("Voices sections"), ["Voice", "Modulation", "User machines", "Presets"]);
     const gen = await page.evaluate(async () => {                 // no page of upstream's shows the card's folders yet: asked as one would
       const p = await window.xrt.page(), unit = (await p.boxes()).boxes[0].unit;
       return await new Promise((ok) => {

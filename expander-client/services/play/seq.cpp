@@ -155,6 +155,8 @@ Stats st;
 // trig, as the Rytm's own p-locks under a ringing note). STOP gives every base back.
 uint64_t rlk[kRytmTracks];      // per Rytm track, the Rytm words (bit w) its last lock set locked (kLockRytm)
 int8_t alk_owner[kVoices];      // arp locks: the track whose step locked voice v's arpeggiator, -1 none
+int8_t ilk_owner[kVoices][8];   // fx-ins: the track whose step locked voice v's INSERT param j, -1 none
+int8_t flk_owner[8];            // the send FX's (4 x slot + 0..3 for P3..P6): the same; the bases are the runtime's (exb_lock)
 struct LockSet {
   uint8_t n;
   Lock l[kLocks];
@@ -362,8 +364,7 @@ void release(int r) {
 
 // the pinned tracks
 uint16_t pins_now() { return (uint16_t)((pin_seq ? mask : 0) | pin_extra | arp_pins); }
-// Track r's locks from now (ls null: none, every base back). The send FX's and the INSERT chain's (kLockFx, kLockIns)
-// stay in the pattern and are not applied: those parameters are other services' (README.md).
+// Track r's locks from now (ls null: none, every base back).
 void apply_locks(int r, const LockSet* ls) {
   if (r < 0 || r >= kRytmTracks) return;
   int vi = voice_of(r), n = ls ? ls->n : 0;
@@ -413,6 +414,22 @@ void apply_locks(int r, const LockSet* ls) {
       alk_owner[vi] = -1;
       arp::lock(vi, r, 0, av, 0);
     }
+  }
+  // fx-ins: the voice's INSERT params and the send FX's, each owned by the track that locked it last
+  int16_t fv[8], iv[8];
+  for (int j = 0; j < 8; ++j) fv[j] = iv[j] = -1;
+  for (int i = 0; i < n; ++i) {
+    int p = ls->l[i].param, x = ls->l[i].value >> 7;
+    if (p >= kLockFx && p < kLockIns) fv[p - kLockFx] = (int16_t)x;
+    else if (p >= kLockIns && p < kLockIns + 8) iv[p - kLockIns] = (int16_t)x;
+  }
+  for (int j = 0; j < 8; ++j) {
+    if (vi >= 0 && vi < kVoices) {
+      if (iv[j] >= 0) ilk_owner[vi][j] = (int8_t)r, voice::insert_lock(vi, j, iv[j]), ++st.locks_applied;
+      else if (ilk_owner[vi][j] == r) ilk_owner[vi][j] = -1, voice::insert_lock(vi, j, -1);
+    }
+    if (fv[j] >= 0) flk_owner[j] = (int8_t)r, voice::fx_lock(j, fv[j]), ++st.locks_applied;
+    else if (flk_owner[j] == r) flk_owner[j] = -1, voice::fx_lock(j, -1);
   }
 }
 void unlock_all() {
@@ -1629,6 +1646,7 @@ void reset() {
   memset(sounding, 0, sizeof sounding), memset(opens, 0, sizeof opens);
   dirty = save_now = tracks_dirty = full_said = false;
   lset_w = 0, memset(rlk, 0, sizeof rlk), memset(alk_owner, -1, sizeof alk_owner);
+  memset(ilk_owner, -1, sizeof ilk_owner), memset(flk_owner, -1, sizeof flk_owner);
   memset(slides, 0, sizeof slides), slide_any = 0;
   memset(poly_def, 0, sizeof poly_def);
   memset(&st, 0, sizeof st);
@@ -1962,6 +1980,7 @@ void tick(uint32_t ms) {
 }
 
 // A note heard on voice vi, played on `track`: a held trig's step takes it, else recorded while the Rytm records live
+bool rytm_live_rec() { return rec_live && transport == kPlay; }
 void note(int vi, bool on, int pitch, int vel, int track) {
   if (page_note(vi, on, clampi(pitch, 0, 127), vel)) return;
   if (!rec_live || transport != kPlay || vi < 0 || reading()) return;

@@ -33,10 +33,11 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The picture over SRC (WP6.1) | `src_view.c` | Upstream's picture over the Rytm's own SRC page, for the machines that have one: see "The picture over the SRC page" |
+| JUNO's knobs | `juno.c` | A preset picked on PAT sets CUT to REL to its own values: see "JUNO's knobs follow its preset" |
 | The shortcuts' map (WP6.1) | `up_map.c` | UP held alone shows the map of Sidecar's shortcuts, and TRK's LED says who has the keys: see "The map of the shortcuts" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
-| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`) |
+| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`). Library can also ask for those values for the web page (`'P' 'Y'`), then they go without a display too |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | core-ar2's skips | `users.c` (`usr_skip`) | The mod switches on the three that change neither the sound nor the screen: the sample player's work for a voice that plays no sample (0.5.3's 0021 has its own), the delay's and the send mixer's while nothing feeds them (until the delay is first used), and stock's repeated class casts in the UI. Written at the mod's first tick and again as each project opens, after analoghealth, whose settings SAMPLE SKIP, FX SKIP and UI SKIP would otherwise switch them off there: those rows can read off while the skips run, and unticking one by hand holds until the next project. The voice skip and the reverb's and delay's clears change the sound a little and stay off |
@@ -114,7 +115,7 @@ whenever the mod's `'R' 'V'` ("The recorder") says otherwise, which a new sessio
 ## Play (`play.c`)
 
 For the expander it replaces the Rytm's half of upstream's sequencer link (0026's seq link and analog pin, 0021's trig
-reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.9.0 (`xr_mod`'s `trig` and `voices`,
+reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.19.0 (`xr_mod`'s `trig`, `voices` and `keys`,
 `msg_now`). `services/play/README.md` has the messages.
 
 Play is a control service, asked for from the start as request 12, rank 4. Until it answers, and whenever it goes, the
@@ -125,6 +126,7 @@ tracks play as without it.
 | What the box is doing | compared 20 times a second, sent when it changed, all of it again after a hello |
 | A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
 | Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
+| MIDI keyboards on the Pi, the computer's notes | with Play there, their notes for a Sidecar track and for the Rytm's own go to Play (`pl_keys`), by the core's settings KEYS and COMPUTER NOTES; without it to the track's instance, which plays trigs only, so nothing sounds |
 | Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
 | A chord on the pads while the Rytm records live | on 6-OP FM, MULTISAMPLE and GRANULAR, on a track Play does not sequence. Stock records the last pad's note; Play sends the chord (`28`) and the mod writes it into that step: the note becomes the root, and P13 to P16 (CHD INV SPR VOI) are locked. Only for a step recorded within the last second, and only if all four locks fit in the pattern: else nothing is written |
 | The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
@@ -206,6 +208,20 @@ picture of the machine, which Library draws (`services/library/src_page.h`). DAI
 - **Needs** expander-core's `xb_picture`.
 - **Differs from 0.5.3**: knob A of WAVETABLE, GRANULAR and MULTISAMPLE steps through the rows at once, with the rows around it shown. 0.5.3 opens its BANK LIST there, with
   a cursor, YES and NO. And GRANULAR's source isn't heard by itself when P1 comes to rest.
+
+## JUNO's knobs follow its preset (`juno.c`)
+
+As PAT picks another patch, CUT RES ENV ATK DEC REL are set to that patch's own six values, as turns of the knobs: the page shows them, the kit keeps
+them, and turning one afterwards moves that one alone.
+
+- **Only for a patch a hand chose**: PAT turned or set by a CC, a row picked on the touchscreen, JUNO chosen in the machine list (once that is closed), or the
+  patch in PAT's row of the project's list replaced. Another kit, pattern, project or sound keeps the knobs it was saved with, and a lock moves none.
+- **The way**: the mod sees the choice and tells the voice (`'J' 'H'`), which has the project's list and plays the six at once; the voice has Library pass them
+  back (`'J' 'K'`), and the mod sets the knobs if PAT still is that one and none of the six was turned meanwhile. Said again every 200 ms until then.
+- **Where it runs**: the UI task's tick (50 ms), nothing in the audio interrupt. A track on another machine costs a look at its sound; one on JUNO 16
+  characters and seven words read and compared.
+- **Differs from 0.5.3**, which also set the six at the first report with another kit's PAT, over the knobs that kit was saved with. Upstream's own rule
+  since 0.6.2 is the one here.
 
 ## The map of the shortcuts (`up_map.c`)
 
@@ -442,11 +458,10 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 ## Not in the skeleton
 
 - **Pages**: declared machine pages for the core's drawer.
-- **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
-  services' defaults until then.
-- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
+- **MD's old sounds**: only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
-  (decided 2026-12-20). JUNO's and 6-OP FM's
+  (decided 2026-12-20).
+- **Knob names**: JUNO's and 6-OP FM's
   project patch names and WAVETABLE's table names are on the picture over the SRC page, which Library draws; stock's page under it
   reads PAT and TBL as 0.5.3 does with no host.
 
@@ -513,12 +528,15 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | LIVE IN (48) | INPT GAIN GATE HOLD MON ATK DEC SUS | REL |
 | CHOP (49) | SRC SLC TUNE MRPH SEED NBR VEL LEV | STUT SLEN TAPE TTIM, ATK DEC DIR LOOP |
 | MULTISAMPLE (52) | INST VEL LEV RTRG ATK DEC SUS REL | TUNE FINE STRT LOOP, CHD INV SPR VOI |
+| PLAITS (44) | ENG HRM TIM MOR DEC LPG TUN LEV | PLAITS PAGE 2: TMD MMD FM AUX, FIN VEL GLD VOL |
+| WAVETABLE (46) | TBL POS WARP AMT UNI SUB CUT RES | ATK DEC SUS ENV, TBLB POSB MIX FTYP |
+| MD (42) | the eight controls of its TYPE | ENG TYPE LEV |
 | 6-OP FM (40) | its P1..P8, on records of its own | E..H: CHD INV SPR VOI. A..D are empty; 0.5.3 leaves stock's sample knobs there, which are not heard |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
   to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
-  WAVETABLE's TBL, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
+  WAVETABLE's TBL and TBLB, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
 - **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
   the flag is set only while the selected track plays DSP SAMPLE or SAMPLER (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
 - **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.
@@ -526,7 +544,12 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
 - **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
   those of DSP SAMPLE and SAMPLER, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
-  The other four and 6-OP FM have words of their own each, which start at 0.5.3's defaults.
+  The others with a second page have words of their own each, which start at 0.5.3's defaults. A kit saved by a build of this mod
+  that lacked PLAITS', WAVETABLE's and MD's pages (before 2027-01-01) has the sample's words there, so MD's LEV is 0 in it: choose the machine again.
+- **MD's knobs are the drum's**: ENG (FM, PI, TRX) and TYPE name P1 to P8, and a control the drum lacks is an empty place, from
+  upstream's own table (`md_tables.h`), so no service is asked. Another TYPE keeps the knobs' values, as on 0.5.3. A list turns through its whole
+  range of 0 to 127, as every list here does; 0.5.3 goes one entry a click.
+- **Another machine's second page** is a table in `sm_second`, a page in `sm_info`, `nparam` 16 in `sidecar.c` and a kind in `mi_kind`.
 - **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
   SAMPLER's entries at the first tick, after the core has placed its own.
 - **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected
@@ -635,7 +658,7 @@ sample puts it into the first free row of the project's SAMPLES bank A, on a pre
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.16.0, main 3c16379 or later> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.19.0 or later> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
     make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...

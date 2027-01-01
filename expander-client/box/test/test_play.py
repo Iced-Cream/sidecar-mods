@@ -98,6 +98,47 @@ def test_another_dump_in_between_is_not_plays(p):
     assert take(p, dump(0x5A)) == (STORE_PATTERN, 0)
 
 
+# --- the keyboards' notes ----------------------------------------------------------------------------------------------
+
+def note_routes(w):
+    """expander-core's: (source, channel) to instance"""
+    r = {}
+    for m in w.box.sent:
+        if m.name == "NOTE_ROUTE" and m.owner != 0:
+            r[m.route] = (m.src, m.chan, m.inst)
+        elif m.name == "NOTE_UNROUTE" and m.owner != 0:
+            r.pop(m.route, None)
+    return {v[:2]: v[2] for v in r.values()}
+
+
+@pytest.fixture
+def no_record(monkeypatch):
+    """the runtime's card has no KEYS record: the core goes by its defaults (SELECTED, COMPUTER NOTES ON)"""
+    from sim.pi import Pi
+
+    def get(pi, port, s, m):
+        pi._send(port, "REC_DONE", seq=m.seq, owner=m.owner, scope=m.scope, item=m.item, key=m.key, code=pi.C.UNKNOWN)
+    monkeypatch.setattr(Pi, "_on_rec_get", get, raising=False)
+    monkeypatch.setattr(Pi, "_on_note_unroute", lambda *a: None, raising=False)
+
+
+def test_the_keyboards_play_through_play(no_record, p):
+    any_, computer = 0x7E, 0x7F
+    play = p.lib.sc_play(1)
+    on(p, 1, 3)                                                   # 6-OP FM
+    p.lib.fc_select(1)
+    p.sim.run(400)
+    assert note_routes(p) == {(any_, 0x7F): play, (computer, 0x7F): play}
+    assert told(p, 0, 0x49, 3) == [[0]]
+    p.lib.fc_select(4)                                            # no machine of ours: Play hands a keyboard's to the Rytm
+    p.sim.run(400)
+    assert note_routes(p) == {(any_, 0x7F): play}                 # and the computer's reach it as they do without us
+    p.lib.xr_kb_set(1)
+    p.sim.run(400)
+    assert note_routes(p) == {**{(any_, c): play for c in range(12)}, (computer, 1): play}
+    assert told(p, 0, 0x49, 3)[-1] == [1]
+
+
 # --- what Play is told -------------------------------------------------------------------------------------------------
 
 def test_play_is_asked_for_and_told_everything_once_it_answers(w):  # noqa: F811

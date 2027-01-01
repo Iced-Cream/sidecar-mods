@@ -69,7 +69,7 @@ def read_log(text, fm):
                 end(*k, h, taken)
         elif len(w) < 6 or w[5].endswith(".0"):
             p, x = int(w[3]), float(w[4])
-            if (v in fm and p == 12) or now.get((v, p), 64.0) == x:   # 6-OP FM's CHD: voice.cpp's own
+            if p > 16 or (v in fm and p == 12) or now.get((v, p), 64.0) == x:   # UNISON's three and 6-OP FM's CHD: voice.cpp's own
                 continue
             now[v, p] = x
             params.append((v, p, x, h))

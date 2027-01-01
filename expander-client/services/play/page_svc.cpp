@@ -169,6 +169,7 @@ bool from_mod(int op, const uint8_t* b, int n) {
       if (n >= 2 && b[0] == 1 && b[1] == page_codes::kArp) show(&ui::kArpPage);
       if (n >= 2 && b[0] == 1 && b[1] == page_codes::kPoly) open_poly(-1, false);
       if (n >= 2 && b[0] == 2 && b[1] < seq::kRytmTracks && b[1] != selected) ++moves, seq::selected_track(selected = b[1]);
+      if (n >= 2 && b[0] == 3) kbd::mode(b[1] != 0);
       return true;
     case 0x31:
       if (n < 3) return true;

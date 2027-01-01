@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""JUNO's knob sync and the LFOs: while a newly picked patch's own sliders play, a knob the box turns ends that, and a
+"""JUNO's knob sync and the LFOs: while the own sliders of a patch picked by hand play, a knob the box turns ends that, and a
 knob an LFO or MORPH moves does not (upstream goes by mod::base_of; here by a PARAM event's value before modulation).
     check_juno_sync.py --build ../../services/build [--qemu qemu-aarch64-static]"""
 import argparse
@@ -12,7 +12,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--build", type=Path, required=True)
 ap.add_argument("--qemu", default="qemu-aarch64-static")
 a = ap.parse_args()
-PICK = "frames 12000\nmsg 0 4a4c01000000000000\nparam 0 0 2560\ntrig 0 48 100\n"           # no list of the project's; PAT 20: its own sliders play
+PICK = "frames 12000\nmsg 0 4a4c01000000000000\nparam 0 0 2560\nmsg 0 4a4814\ntrig 0 48 100\n"           # no list of the project's; PAT 20: its own sliders play
 
 
 def render(*lines):

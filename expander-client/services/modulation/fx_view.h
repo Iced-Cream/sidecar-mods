@@ -58,12 +58,13 @@ void Mod::ask_meters(int inst) {
   if (inst >= 0) exb_send(inst, EXB_EV_MSG, 0, 0, m, sizeof m, 0);
 }
 bool Mod::meter(int from, const uint8_t* d, int n) {
-  if (n != 4 || d[0] != meters::kAsk[0] || d[1] != meters::kAsk[1]) return false;
+  if (n != meters::kAnswer || d[0] != meters::kAsk[0] || d[1] != meters::kAsk[1]) return false;
   for (int c = 0; c < 2; ++c) {
     if (from == fx.master) mfx_peak[c] = d[2 + c];
     for (int t = 0; t < kTracks; ++t)
       if (uint8_t& p = out_peak[kTrackVoice[t]][c]; from == fx.out[t] && d[2 + c] > p) p = d[2 + c];
   }
+  page_meter(from, d + 4);
   return true;
 }
 
@@ -143,7 +144,8 @@ void Mod::fx_edited(Tid t) {
   if (at[t] && e[at[t] - 1].morph) e[at[t] - 1].held = true;
   pages::changed();
 }
-// ins=C:S:type:T | C:S:p1..p4:V | C:S:off | Bn:S:mix:V | C:eq:hpf|lpf|low|high:V | C:eq:off | Vn:send:B:V | B3:route:pre|post
+// ins=C:S:type:T | C:S:p1..p4:V | C:S:off | Bn:S:mix:V | C:eq:hpf|lpf|low|high:V | C:eq:off | B1|B2:eq:base|width:V | Vn:send:B:V |
+// B3:route:pre|post | C:sc:... (web_status.h)
 bool Mod::ins_line(const SceneLine& x, Text& o) {
   using namespace core::ins;
   int c = 0, v = 0;
@@ -153,6 +155,14 @@ bool Mod::ins_line(const SceneLine& x, Text& o) {
   if (s >= 0 && !slot_words(x, 2, c, s, o)) return false;
   if (s >= 0) {
     if (o.n) return true;                       // refused: it has said why
+  } else if (x.is(1, "sc")) {
+    if (!sc_line(x, c, o)) return false;
+    if (o.n) return true;
+  } else if (x.is(1, "eq") && (x.is(2, "base") || x.is(2, "width")) && (c == kBus0 || c == kBus0 + 1)) {
+    int b = 0, w = 0;
+    if (!x.dec(3, 0, 127, &v)) return false;
+    chains::filter(c - kBus0, &b, &w), chains::turn_filter(c - kBus0, x.is(2, "base") ? v : b, x.is(2, "base") ? w : v);
+    fx_edited(tid(kIns, c, 8)), fx_edited(tid(kIns, c, 9));
   } else if (x.is(1, "eq")) {
     if (!eq_words(x, 2, c)) return false;
   } else if (x.is(1, "send") && c < kVoices && x.dec(2, 1, kBuses, &v)) {
@@ -198,19 +208,27 @@ bool Mod::eq_words(const SceneLine& x, int i, int c) {
   }
   return x.is(i, "off");
 }
-// mfx=byp:0|1 | src:ret|mix | lev:V | S:type:T | S:p1..p4:V | S:mix:V | S:pair:0|1 | S:off (S 1..4) | eq:...
+// mfx=byp:0|1 | src:ret|mix | lev:V | trim:0..-24 | reset | stats | S:type:T | S:p1..p4:V | S:mix:V | S:pair:0|1 | S:off (S 1..4) | eq:...
 bool Mod::mfx_line(const SceneLine& x, Text& o) {
   namespace m = core::master;
   int v = 0, i = 0;
   if (x.is(0, "byp") && x.dec(1, 0, 1, &v)) m::set_byp(v);
   else if (x.is(0, "src") && (x.is(1, "ret") || x.is(1, "mix"))) m::set_src(x.is(1, "mix") ? m::kMix : m::kRet);
   else if (x.is(0, "lev") && x.dec(1, 0, 127, &v)) m::set_lev(v), fx_edited(tid(kMfx, 0, 0));
-  else if (x.is(0, "eq")) { if (!eq_words(x, 1, m::kEqChain)) return false; }
+  else if (x.is(0, "trim")) {
+    if (x.n != 2 || !number(x.f[1], x.len[1], -m::kTrimMax, 0, &v)) return false;
+    m::set_trim(-v);
+  } else if (x.n == 1 && x.is(0, "reset")) {    // the buses' slots keep their TYPEs and MIX
+    for (int k = 0; k < m::kSlots; ++k) core::ins::set_type(m::chain(k), m::slot(k), core::ins::kOff), m::set_mix(k, m::kMixDef), m::set_pair(k, 0);
+    for (int k = 0; k < core::ins::kEqParams; ++k) core::ins::set_eq(m::kEqChain, k, core::ins::kEqFlat(k));
+    m::set_byp(0), m::set_src(m::kRet), m::set_lev(m::kLevUnity), m::set_trim(m::kTrimDef), pages::changed();
+  } else if (x.n == 1 && x.is(0, "stats")) {    // (upstream's are its board's: here the line below is all there is)
+  } else if (x.is(0, "eq")) { if (!eq_words(x, 1, m::kEqChain)) return false; }
   else if (!x.dec(0, 1, m::kSlots, &i)) return false;
   else if (x.is(1, "pair") && x.dec(2, 0, 1, &v)) m::set_pair(i - 1, v);
   else if (!slot_words(x, 1, m::chain(i - 1), m::slot(i - 1), o)) return false;
   else if (o.n) return true;
-  o.s("mfx: ").s(m::control.byp ? "BYPASS" : "on").s(", src ").s(m::control.src == m::kMix ? "MIX" : "RET").s(", lev ").d(m::control.lev);
+  o.s("mfx: ").s(m::control.byp ? "BYPASS" : "on").s(", src ").s(m::control.src == m::kMix ? "MIX" : "RET").s(", lev ").d(m::control.lev).s(", trim ").d(-(int)m::control.trim);
   for (i = 0; i < m::kSlots; ++i)
     if (const int t = core::ins::control.type[m::chain(i)][m::slot(i)]) o.s(", ").d(i + 1).c(' ').s(core::ins::type_name(t));
   return true;
@@ -239,8 +257,8 @@ bool Mod::fx_line(int from, const char* l, int n, Text& o) {
   if (!ins && !mfx && !out) return false;
   if (x.n && (ins ? ins_line(x, o) : mfx ? mfx_line(x, o) : out_line(x, o))) return say(from, o), true;
   o = Text(o.b, o.cap);
-  if (ins) cannot(o, "ins", l, n, "ins=C:A|B:type:T|p1..p4:V|mix:V|off | C:eq:hpf|lpf|low|high:V | Vn:send:B:V | B3:route:pre|post");
-  else if (mfx) cannot(o, "mfx", l, n, "mfx=byp:0|1 | src:ret|mix | lev:V | N:type:T|p1..p4:V|mix:V|pair:0|1|off | eq:hpf|lpf|low|high:V");
+  if (ins) cannot(o, "ins", l, n, "ins=C:A|B:type:T|p1..p4:V|mix:V|off | C:eq:hpf|lpf|low|high|base|width:V | C:sc:mode|src|p1..p6|mon|off | Vn:send:B:V | B3:route:pre|post");
+  else if (mfx) cannot(o, "mfx", l, n, "mfx=byp:0|1 | src:ret|mix | lev:V | trim:-N | reset | N:type:T|p1..p4:V|mix:V|pair:0|1|off | eq:hpf|lpf|low|high:V");
   else cannot(o, "out", l, n, "out=Vn:trk|pre|post|lev:V|pan:V|wid:V");
   return say(from, o), true;
 }

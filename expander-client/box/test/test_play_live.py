@@ -39,6 +39,7 @@ from sim.link import Link, Sim  # noqa: E402
 
 DESC, PROFILE, _ = profile_tool.build(CORE / "box" / "ar2")
 GRID, MIDI, PLAITS = 1, 50, 0
+PAGE2 = [v << 8 for v in (64, 64, 0, 0, 0, 120, 0, 100)]          # PLAITS' P9..P16 as the machine list sets them: VOL 0 is silent
 SD, SD_VOICE = 1, 1
 STEP = 125                                                        # ms, a sixteenth at 120 BPM
 
@@ -703,7 +704,7 @@ def test_a_sequenced_voice_track_is_heard(w):
     w.sim.run(1000)
     assert w.said(0x2E)[-1][2:4] == [1 << SD, 0]
     w.tap("T1")
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
     w.lib.fc_voice(1, SD, 0, 0, 0, knobs, 60)
     w.sim.run(500)
     at = len(w.pi.heard(0)[0])
@@ -713,13 +714,57 @@ def test_a_sequenced_voice_track_is_heard(w):
     assert not any(max(map(abs, c)) for n, c in enumerate(out) if n != 5)
 
 
+def test_a_unison_stack_set_on_poly_config_is_heard(w):
+    """POLY CONFIG on the Rytm, the real Play and PLAITS: the mod asks for the stack's instances, and the note is as far
+    below itself as above"""
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    w.tap("UP", "TRIG")
+    w.sim.run(300)
+    w.tap("YES")
+    w.sim.run(1000)
+    w.tap("T1")
+    for k, v in enumerate((100, 0, 64, 64, 64, 127, 64, 64)):     # LEV and P1..P7, in the kit
+        w.lib.core_param_set(SD, 9 + k, v << 8, 0)
+    for k, v in enumerate(PAGE2):
+        w.lib.core_param_set(SD, 17 + k, v, 0)
+    w.sim.run(500)
+
+    def cents():                                                  # how strong the note is 50 cents down, in tune and 50 up
+        at = len(w.pi.heard(0)[0])
+        w.play(8)
+        x = w.pi.heard(0, at)[5]
+        on = next(k for k, v in enumerate(x) if abs(v) > 1 << 20)
+        return [tone(x[on + 2400:on + 2400 + 19200], 60 + c) for c in (-0.5, 0, 0.5)]
+    low, mid, high = cents()
+    assert mid > 3 * max(low, high), (low, mid, high)
+    w.tap("NO")
+    w.sim.run(500)
+    assert w.lib.sc_track_menu() == b"closed"
+    w.sim.run(500)
+    for knob, by in ((0, 1), (2, 1), (3, 127)):                   # VOICES 1, UNISON 2, DETUNE 127
+        w.lib.sc_enc(knob, by)
+        w.sim.run(200)
+    w.sim.run(2500)
+    assert w.lib.sc_track_voices(SD) == 2, why(w)
+    low, mid, high = cents()
+    assert min(low, high) > 3 * mid, (low, mid, high)
+
+
 FM, LIVE_REC = 40, 2
 CHORD_WORDS = [64] * 8 + [0] * 4                                  # P8, P1..P7; the sample words before the chord's
 
 
 def third(c):
-    """how strong note 64 is in c (Goertzel): C E G has it, and the patch on a single C (which sounds a G too) does not"""
-    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((64 - 69) / 12) / 48000)
+    """C E G has note 64, and the patch on a single C (which sounds a G too) does not"""
+    return tone(c, 64)
+
+
+def tone(c, note):
+    """how strong the note is in c (Goertzel)"""
+    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((note - 69) / 12) / 48000)
     a = b = 0.0
     for v in c:
         a, b = v + k * a - b, a
@@ -893,7 +938,7 @@ def test_an_insert_set_on_its_page_is_heard(w):
     w.lib.fc_select(SD)
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])
@@ -929,7 +974,7 @@ def test_sends_and_levels_are_moved_and_heard(w):
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.lib.fc_word(SD, 0, 0)                                       # neither SEND FX
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
     voice = 2                                                     # upstream's V3
 
     def say(*b):
@@ -976,7 +1021,7 @@ def test_an_amp_set_on_its_page_plays_its_capture(w):
     w.lib.fc_select(SD)
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.sim.run(2500)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])
@@ -1024,7 +1069,7 @@ def test_a_master_set_on_its_page_is_heard(w):
     for _ in range(40):                                           # the audio interrupt's part of box/trackout.c
         audio_block(w)
         w.sim.run(40)
-    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    knobs = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
 
     def note():
         at = len(w.pi.heard(0)[0])

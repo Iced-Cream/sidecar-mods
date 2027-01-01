@@ -125,7 +125,9 @@ static int to_display(const uint8_t* m, int n) {
   if (m[3] & 1) memcpy(to + size, to, (size_t)size);
   return 0;
 }
+static int effect[64];                       // the effects' requests (../../services/common/requests.h) granted: a handle each
 static int my_part(int req, int part, int* first, int* count) {
+  if (!part && req >= 16 && req < 64 && effect[req]) return *first = effect[req], *count = 1, 0;
   if (req == DISPLAY && part == -1 && display) return *first = 100 * DISPLAY, *count = 1, 0;
   if (req == LIBRARY && part == -1 && library) return *first = 100 * LIBRARY, *count = 1, 0;
   if (part || req < 0 || req >= TRACKS || !granted[req]) return -1;
@@ -161,6 +163,13 @@ static void print_pattern(void) {
 static int locked[TRACKS][8][18];   // the lock + 1, 0 none
 static int my_lock(int inst, int index, int value, int delay) {
   int t = inst / 100, k = inst % 100;
+  for (int q = 16; q < 64; ++q)
+    if (inst > 0 && inst == effect[q]) {
+      int64_t at = next_frame() + delay;
+      if (value == EXB_UNLOCK) printf("%lld fxlock %d %d -\n", (long long)at, q, index);
+      else printf("%lld fxlock %d %d %d\n", (long long)at, q, index, value);
+      return 0;
+    }
   if (inst < 0 || t >= TRACKS || k >= granted[t] || index < 0 || index > 17 || value < EXB_UNLOCK || value > 16383)
     return printf("%lld bad lock %d %d %d\n", (long long)frame, inst, index, value), -1;
   int was = locked[t][k][index];
@@ -576,6 +585,18 @@ int main(int argc, char** argv) {
         box_param[p - 1][q - 1] = v * 128;
       } else if (sscanf(s, "grant %d %d", &p, &q) == 2) {
         memset(locked[p - 1], 0, sizeof locked[0]), granted[p - 1] = q, event(EXB_EV_GRANT, 0, (uint32_t)q);
+      } else if (sscanf(s, "effect %d %d", &p, &q) == 2) {          // request p has its instance, a new one each time
+        static int handle = 5000;
+        if (p >= 16 && p < 64) effect[p] = q ? ++handle : 0, event(EXB_EV_GRANT, 0, 0);
+      } else if (sscanf(s, "voice %d %i", &p, &q) == 2) {           // another 33: track p's byte
+        b[0] = 0x33, b[1] = 1, vb[p - 1] = q;
+        for (int i = 0; i < TRACKS; ++i) b[2 + i] = (uint8_t)vb[i];
+        msg(b, 14);
+      } else if (sscanf(s, "keys %d", &p) == 1) {                   // KEYS: 1 by channel
+        uint8_t d[] = {0x49, 1, 3, (uint8_t)p};
+        msg(d, sizeof d);
+      } else if (sscanf(s, "usb %i %x %d %d", &p, &q, &v, &w) == 4) {   // a channel message of a MIDI device (127 the computer)
+        event(EXB_EV_MIDI, 0, (uint32_t)q | (uint32_t)v << 8 | (uint32_t)w << 16 | (uint32_t)p << 24);
       } else if (!strcmp(s, "hello")) {
         uint8_t d[] = {0x35, 1};
         msg(d, 2);

@@ -137,25 +137,3 @@ def test_a_track_that_goes_lets_its_sample_go(tmp_path):
     knobs(x, 0, STEREO, True)                                     # row 2, the track's that went: loaded again
     x.w.run(400)
     assert x.stats()["loads"] == loads + 1
-
-
-@pytest.mark.parametrize("library", [True, False])
-def test_junos_knobs_reach_the_mod_once(tmp_path, library):
-    """PAT picks a patch: the box is to set its six knobs. With no service yet, once there is one."""
-    x = Track(tmp_path, tracks=(5,), machines=("juno",), library=library)
-    t.param(x.w, x.voice["juno"], 0, 0)
-    x.w.run(200)
-    if not library:
-        assert 2 <= asks(x) <= 12                                 # its knobs, and the project's list
-        x.grant_library()
-    x.w.run(300)
-    synced = [bytes(m) for _, m in x.mod.msgs if m[:2] == b"JK"]
-    v = x.voice["juno"]
-    assert len(synced) == 1 and synced[0][2:4] == bytes([v & 127, v >> 7])
-    t.param(x.w, v, 0, 20 << 7)                                   # PAT 20
-    x.w.run(500)
-    synced = [bytes(m) for _, m in x.mod.msgs if m[:2] == b"JK"]
-    assert len(synced) == 2 and synced[1] != synced[0]
-    lost = asks(x)
-    x.w.run(300)
-    assert asks(x) == lost
