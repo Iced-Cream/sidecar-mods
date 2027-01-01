@@ -542,7 +542,7 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 | USER SLOTS (`slots_page.h`) | LEFT and RIGHT, MENU | upstream's `page_slots.cpp`, unchanged |
 | POOL (`lists_page.h`) | UP + T13 | upstream's `page_pool.cpp`, unchanged |
 | PROJECT (`project_page.h`) | UP + T12, LEFT and RIGHT, MENU | upstream's `page_project.cpp`, unchanged, but for an import's plan and its end |
-| MENU, KEYS (`menu_page.h`) | YES on SIDECAR | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
+| MENU, KEYS (`menu_page.h`) | YES on SIDECAR; UP held alone brings KEYS as a map | upstream's `page_menu.cpp`, unchanged; rows of what the port lacks are left out |
 | WEB UI (`pair_page.h`) | MENU | the port's |
 | CHOP (`chop_page.h`) | a push of B to H on a CHOP track's SRC page | upstream's `page_chop.cpp`, unchanged |
 | SAMPLE EDIT (`sedit_page.h`) | a push of B on the SRC page of DSP SAMPLE, SAMPLER or WAVETABLE; POOL's EDIT; MENU | upstream's `page_sedit.cpp`, unchanged |

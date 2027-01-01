@@ -93,7 +93,7 @@ def test_the_page_goes_when_the_link_does(m):
 
 
 def test_its_leds_show_with_the_page_alone(m):
-    shown = lambda: sorted(c for c in (m.lib.sc_led(k) for k in range(128)) if c != -1)   # noqa: E731
+    shown = lambda: sorted(c for c in (m.lib.sc_led(k) for k in range(128) if k != 100) if c != -1)   # noqa: E731  (100: TRK's, test_up_map.py)
     says(m, 0x34, 1, 1, *range(40, 56))
     assert not shown()
     want(m)

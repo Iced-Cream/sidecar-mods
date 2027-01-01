@@ -33,6 +33,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The MIDI machine (WP3.2a) | `midi.c`, `sidecar.c` | Machine 50, a track that sends MIDI: see "The MIDI machine" |
 | Library's pages (WP6.1) | `status.c` | SIDECAR, SYSTEM, MENU, USER SLOTS, POOL, PROJECT and the pairing code on the Rytm: see "Library's pages" |
 | The picture over SRC (WP6.1) | `src_view.c` | Upstream's picture over the Rytm's own SRC page, for the machines that have one: see "The picture over the SRC page" |
+| The shortcuts' map (WP6.1) | `up_map.c` | UP held alone shows the map of Sidecar's shortcuts, and TRK's LED says who has the keys: see "The map of the shortcuts" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
 | Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`) |
@@ -205,6 +206,18 @@ picture of the machine, which Library draws (`services/library/src_page.h`). DAI
 - **Needs** expander-core's `xb_picture`.
 - **Differs from 0.5.3**: knob A of WAVETABLE, GRANULAR and MULTISAMPLE steps through the rows at once, with the rows around it shown. 0.5.3 opens its BANK LIST there, with
   a cursor, YES and NO. And GRANULAR's source isn't heard by itself when P1 comes to rest.
+
+## The map of the shortcuts (`up_map.c`)
+
+UP held alone for 400 ms shows the map of Sidecar's shortcuts, with the trig keys that open a page lit, until UP is let go. It comes over the Rytm's screen and
+over a page of Sidecar's, which is there again afterwards. Library draws it (`'P' 'M'`), the same table as its KEYS page.
+
+- **No map** with FUNC, after another key, in stock's menus and lists and the Expander's, where UP is the cursor, or over a page of Library's that UP scrolls.
+- UP stays the Rytm's all the while, and UP with a key does what it does without the map.
+- **TRK's LED** blinks white, once a second, while a page of Sidecar's has the keys, and is stock's again when the page closes or steps aside for a stock menu. The
+  mod looks its number up in stock's own table, by the panel's number 55, which upstream measured in an emulator on OS 1.73 and not on a unit.
+- **Where it runs**: the UI task, a compare a key and a few a tick.
+- **Differs from 0.5.3**: with a page of Play's or Modulation's over SIDECAR, from the MENU, SIDECAR is no longer under it once the map was up. The touchscreen shows no map.
 
 ## Modulation's pages (`modulation.c`)
 
