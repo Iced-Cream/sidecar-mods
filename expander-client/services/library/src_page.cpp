@@ -30,6 +30,8 @@ constexpr uint32_t kTick = 50000, kSoon = 25000;   // us: two looks at what may 
 constexpr uint32_t kAskUs = 1000000, kLook = 250000;   // the voices are asked again; the track's machine is looked for again
 constexpr uint32_t kPlayUs = 100000, kPlaySlow = 500000;   // PLAY is asked, for a machine with chords and for the others
 constexpr uint32_t kFirst = 120000;          // a picture that waits for its voices' word does no longer
+constexpr uint32_t kWake = 60000;            // and before that its first voice is woken
+constexpr int kWhole = 8;                    // every how many asks a whole answer is due
 constexpr uint32_t kTurnMs = 1500;           // a turned knob is named
 
 touch::Parts x;
@@ -41,6 +43,9 @@ int last;                                    // the knob that changed last, alon
 uint64_t last_at, since, asked, looked, played;
 bool input, first;                           // something to draw at once; no picture of this page yet
 int inst0, insts;                             // the track's instances of the machine, inst0 -1 none
+uint32_t owes;                               // those asked for a whole answer that have not said anything since
+int asks;                                    // since they were found
+bool woken;
 uint32_t list_gen_;
 
 // ---- what the voices said
@@ -63,7 +68,7 @@ void forget() {
   tabl.any = false, tabl.got = -1, tabl.frames = 0;
   for (auto& c : cloud) c.any = c.outlined = false, c.got = -1, c.in.n = 0;
   play.known = false, play.flags = 0, play.at = 0, chord = {60, {0, 0, 0, 0}, false};
-  asked = played = looked = 0, inst0 = -1, insts = 0;
+  asked = played = looked = 0, inst0 = -1, insts = 0, owes = 0, asks = 0, woken = false;
 }
 uint32_t r32(const uint8_t* d) { return d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24; }
 uint16_t r16(const uint8_t* d) { return (uint16_t)(d[0] | d[1] << 8); }
@@ -77,12 +82,16 @@ void find() {
     int f, c;
     if (exb_part(track, k, &f, &c) == 0 && c > 0 && f == inst0) insts = c < kInsts ? c : kInsts;
   }
-  if (inst0 != was || insts != n) asked = 0;
+  if (inst0 != was || insts != n) asked = 0, owes = 0, asks = 0, woken = false;
 }
+// The member of a track's voice group that rests is not called until a trig makes it play, and what it is sent waits in its queue,
+// where too much of it would leave no room for the trig. So every kWhole-th ask wants a whole answer, and one that owes it is not
+// asked again
 void ask(uint64_t now) {
-  const uint8_t m[3] = {'V', 'L', asked == 0};
-  asked = now;
-  for (int k = 0; k < insts; ++k) exb_send(inst0 + k, EXB_EV_MSG, 0, 0, m, sizeof m, 0);
+  const uint8_t m[3] = {'V', 'L', asks % kWhole == 0};
+  asked = now, ++asks;
+  for (int k = 0; k < insts; ++k)
+    if (!(owes >> k & 1) && exb_send(inst0 + k, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0 && m[2]) owes |= 1u << k;
 }
 void ask_play(uint64_t now) {
   int p, c;
@@ -103,6 +112,7 @@ void view() {
 }
 
 bool from_voice(int k, const uint8_t* d, uint32_t n) {
+  owes &= ~(1u << k);
   const uint64_t now = exb_now();
   switch (d[1]) {
     case 'H':
@@ -234,6 +244,9 @@ void step(uint64_t now) {
   if (!on_) return;
   if (!looked || now - looked >= kLook) looked = now, find();
   if (!asked || now - asked >= kAskUs) ask(now);
+  // The machine was chosen and has not been played since: its voice rests behind the one before. Made the track's, as its first note
+  // would, it reads its knobs, loads its table or its source, and says what it plays
+  if (!woken && owes & 1 && waits() && now - asked >= kWake) woken = exb_select(inst0) == 0;
   if (!played || now - played >= (chords() ? kPlayUs : kPlaySlow)) ask_play(now);
   if (core::sample_machine(machine)) src_wave::step((uint32_t)(now / 1000));
   if (machine == core::kChopMachine) chop_page::src_step(track, now);

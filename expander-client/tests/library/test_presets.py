@@ -278,3 +278,16 @@ def test_several_053_projects_of_one_name_are_asked_for(tmp_path):
     assert log == ["presets: several 0.5.3 projects are named ONE (@001, @007): pool=import:<key> takes one"] and names(x) is None
     log = said(x, lambda: (x.pool("pool=import:@001"), x.w.run(500)))
     assert "presets: taken over from 0.5.3 (@001): JUNO 1" in log and names(x) == {0: "FIVE"}
+
+
+# ---- the names on the Rytm's own pages
+def test_the_presets_names_go_to_the_rytms_pages(x):
+    from test_library import bank_names
+    assert x.tell(bytes([*b"PE", 3, 0]))[-1][2:] == bytes([3, 0, 0, 0, 0])   # JUNO's factory patches read as the 106's buttons
+    first = bank_names(x, 4, 0)
+    assert len(first) and all(len(n) <= 9 for n in first)
+    gen, f = folder(x, "juno", "JUNO")
+    x.tell(b"PC" + f"preset=juno:set:{gen}:{f}:1:9".encode())
+    assert x.pool("juno=del:30") == "juno slot 30 emptied"
+    got = bank_names(x, 3, 0)
+    assert got[30] == "" and got[9] and got.count("") == 1 and all(len(n) <= 9 for n in got)

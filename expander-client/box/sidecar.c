@@ -158,6 +158,7 @@ static struct {
 
 #include "users.c"
 #include "browse.c"
+#include "row_names.c"
 #include "sendfx.c"
 #include "trackout.c"
 #include "inserts.c"
@@ -265,7 +266,7 @@ static int sc_live(struct xl *x, uint8_t mod, int turn) {
 static void sc_msg(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
   /* usr_msg takes whatever else Library says, so it comes after the others of Library's */
-  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !jn_msg(inst, packed, len) && !fxin_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len)) dsp_msg(inst, packed, len);
+  if (!pl_msg(inst, packed, len) && !bw_msg(inst, packed, len) && !rn_msg(inst, packed, len) && !ext_msg(inst, packed, len) && !rec_msg(inst, packed, len) && !jn_msg(inst, packed, len) && !fxin_msg(inst, packed, len) && !usr_msg(inst, packed, len) && !md_msg(inst, packed, len)) dsp_msg(inst, packed, len);
 }
 static int sc_msg_now(struct xl *x, uint8_t mod, uint16_t inst, const uint8_t *packed, int len) {
   (void)x; (void)mod;
@@ -392,12 +393,18 @@ static int sc_text_plaits(int32_t k, int32_t v, char *buf) {
 static int sc_text_daisysp(int32_t k, int32_t v, char *buf) {
   return k == 1 ? sc_put(buf, sc_dsp_eng[sc_zone(v, 3)]) : k == 5 ? sc_put(buf, sc_dsp_inp[sc_zone(v, 11)]) : 0;
 }
-/* JUNO's PAT: the factory patch as the 106's buttons, bank A/B, group 1..8, number 1..8 (0021's jn_patch_text).
-   6-OP FM's PAT: the voice's number (0021's fm_pat_text). The project's own patch names (0.5.3: the host's lists 16
-   and 17) are the control service's, not here yet. */
+/* JUNO's and 6-OP FM's PAT: the patch's name in the project's list, "---" for an empty row, past the end the last one, as it plays
+   (0021's pat_text). JUNO without a list: the factory patch as the 106's buttons, bank A/B, group 1..8, number 1..8
+   (jn_patch_text); so until the names are in, and FM's voice by its number */
+static int sc_pat(int list, int p, char *buf) {
+  int total;
+  const char *name = rn_name(list, 0, p, &total);
+  return total ? sc_put(buf, name ? name : "---") : 0;
+}
 static int sc_text_juno(int32_t k, int32_t v, char *buf) {
   int p = sc_zone(v, 128);
   if (k != 1) return 0;
+  if (sc_pat(RN_JUNO, p, buf)) return 1;
   buf[0] = p < 64 ? 'A' : 'B';
   buf[1] = (char)('1' + (p & 63) / 8);
   buf[2] = (char)('1' + p % 8);
@@ -405,15 +412,12 @@ static int sc_text_juno(int32_t k, int32_t v, char *buf) {
   return 1;
 }
 static int sc_text_fm(int32_t k, int32_t v, char *buf) {
-  return k == 1 ? sc_num(buf, 0, sc_zone(v, 128), 1) : 0;
+  int p = sc_zone(v, 128);
+  return k != 1 ? 0 : sc_pat(RN_FM, p, buf) ? 1 : sc_num(buf, 0, p, 1);
 }
-/* WAVETABLE's TBL: bank A..H (the fraction's top 3 bits) and index 0..127, as 0026's banked text ("A001"; the
-   host's table names are the control service's); WARP: the mode */
+/* WAVETABLE's TBL: the table's name; WARP: the mode */
 static int sc_text_wavetable(int32_t k, int32_t v, char *buf) {
-  if (k == 1) {
-    buf[0] = (char)('A' + ((v >> 5) & 7));
-    return sc_num(buf, 1, sc_zone(v, 128), 3);
-  }
+  if (k == 1) return sm_value(V_TABLE, v, buf);
   return k == 3 ? sc_put(buf, sc_warp[sc_zone(v & ~0xff, 9)]) : 0;   /* 0026 zones the whole value: v >> 8 x 9 / 128 */
 }
 static const struct core_machine_fns sc_fns_plaits = { sc_text_plaits, 0 };
@@ -506,7 +510,7 @@ static const struct core_knob_face *sc_face_inst(int32_t k, void *sound) { retur
 SC_VALUES(sc_text_granular, V_WIN, V_ROW, V_LOOK, V_LOOK, V_LOOK, V_LOOK, V_LOOK, V_LOOK)
 SC_VALUES(sc_text_livein, V_LOOK, V_INPT, V_LOOK, V_GATE, V_LOOK, V_MON, V_LOOK, V_LOOK)
 SC_VALUES(sc_text_chop, V_LOOK, V_ROW, V_SLC, V_SEMI, V_PCT, V_SEED, V_PCT, V_PCT)
-SC_VALUES(sc_text_msamp, V_LOOK, V_ROW, V_LOOK, V_LOOK, V_ONOFF, V_LOOK, V_LOOK, V_LOOK)
+SC_VALUES(sc_text_msamp, V_LOOK, V_INSTR, V_LOOK, V_LOOK, V_ONOFF, V_LOOK, V_LOOK, V_LOOK)
 static const struct core_machine_fns sc_fns_granular = { sc_text_granular, sc_face_src };
 static const struct core_machine_fns sc_fns_livein = { sc_text_livein, 0 };
 static const struct core_machine_fns sc_fns_chop = { sc_text_chop, sc_face_src };

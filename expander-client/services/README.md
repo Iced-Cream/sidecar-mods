@@ -583,7 +583,9 @@ file with its `ExtraPage` and a `pages::Page`, and a line in `kPages`. The pages
 (`'P' 'X'`), Library draws with upstream's page code (`pages.cpp`, `page_gfx.cpp`, `page_wave.cpp`, `page_wavegrain.cpp`, `page_chop.cpp`) and the box shows it in the place
 of its SRC page. All 45 pictures of `../tests/library/golden/src_page.script` are 0.5.3's, pixel by pixel. What moves comes from who knows it:
 each voice says its playhead, table, grains or notes, and Play the chord and whether it plays the track (`common/look.h`), only while Library asks for it.
-The sound is the same bit for bit, asked or not. JUNO's picture has the sustain of the patch that is picked; 0.5.3's has the last one played.
+A machine that was chosen after another had played rests in the track's voice group until its first trig and hears nothing of this, so WAVETABLE
+and GRANULAR, which draw what the voice has, are made the track's playing machine (`exb_select`) when they have not answered in 60 ms: what the
+machine before still sounds ends there, as at the first note. The sound is the same bit for bit, asked or not. JUNO's picture has the sustain of the patch that is picked; 0.5.3's has the last one played.
 
 **The touchscreen's pages** (`touch.h`, `touch_lists.cpp`): when Display says a page of Library's shows, Library makes its view
 as upstream's `pi/engine/*_pi.cpp` does, some of it a step, and sends what changed. A line pressed there is run as one of the
@@ -660,6 +662,8 @@ voices their slots.
   control service of another request's grant.
 - **Play has the rows' names from it** for the FILL page, and can ask for the presets' too (lists 3 and 4) (`'P' 'N'`, in pieces of 240 bytes), and is told as the mod is when
   a list changed (`'P' 'S'`), again until its queue takes it.
+- **The Rytm's own knobs have the names from it too** (`row_names.h`, `'P' 'E'`): a bank at a time, or a whole list of presets, in capitals for the
+  lists of files and cut to the 9 characters a knob shows.
 - **JUNO's knob sync** goes through it too: `'J' 'K'` from the voice, repeated until it is answered, is passed to the mod
   with the voice's handle. The mod says which PAT a hand chose (`'J' 'H'`, to the voice) and sets the six knobs (`../box/juno.c`). A list changed by an edit,
   not read with its project (`'J' 'U' 1`), does it for the row that plays too.
