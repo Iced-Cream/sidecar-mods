@@ -21,6 +21,8 @@
 // A file that LIBRARY's browser plays (../library/file_preview.h) is in LIBRARY's own pool, whole up to ten seconds, and goes
 // out beside all this: sidecar-firmware ace19d7 core/samp/preview.cpp's mix, 5 ms in and out. Nothing while none plays.
 //
+// The card's speed test (../library/sdtest.h) has this one do its reads, because only a render instance may ask for them.
+//
 // A stream has no way to start in the middle, so playback from a frame on (after a pause or another channel) lets the
 // stream pass over what is before it, as fast as the card reads.
 #include <new>
@@ -102,12 +104,19 @@ struct Inst {
   uint64_t sstart;                        // the frame of the take's first
   uint32_t bars_left;
   float slevel, speak;
+  // the card's speed test: one read
+  bool dask, dsay;
+  int dfetch;                             // -1 none
+  ReadAsk dread;
+  ReadDone ddone;
+  uint64_t dat;
   // what it says
   uint32_t since;
   bool say, say_peaks, worst;
   float fifo[2][kAhead];
   float hold[kPorts][kHold];
   float ring[2][kRing];
+  int16_t dbuf[kReadFrames * 2];
   uint8_t sink[6 * 64];                   // stress(): what a stream would have been given
 };
 
@@ -216,6 +225,9 @@ void message(Inst& x, const uint8_t* d, uint32_t n) {
     if (p.what == kPreviewStop) x.bstop = true;
     if (p.what != kPreviewPlay) return;
     x.bplay = true, x.bstop = false, x.bslot = p.slot, x.bmost = p.frames, x.bpos = x.bramp = 0, x.bfrac = 0.0f, x.bnow = p.gain;
+  } else if (d[1] == 'D' && n >= sizeof(ReadAsk)) {
+    memcpy(&x.dread, d, sizeof x.dread);
+    x.dask = x.dread.frames <= kReadFrames, x.dat = exb_now();
   } else if (d[1] == 'T' && n >= 4) {
     sample_arm(x, d, n);
   } else if (d[1] == '?') {
@@ -484,6 +496,20 @@ void preview(Inst& x, const exb_block* b) {
   x.bnow = x.bgain;
 }
 
+// A read as a voice asks for it (../msamp/msamp_svc.cpp), and how long it took, to a block
+void card_read(Inst& x) {
+  if (x.dfetch >= 0) {
+    const int got = exb_pool_fetched(x.dfetch);
+    if (!got) return;
+    x.dfetch = -1, x.dsay = true, x.ddone.ok = (uint32_t)got == x.ddone.us, x.ddone.us = (uint32_t)(exb_now() - x.dat);
+  } else if (x.dask) {
+    x.dask = false, x.ddone = {'R', 'D', x.dread.seq, 0, x.dread.frames};   // (us: the frames asked, until it is over)
+    x.dfetch = exb_pool_fetch(x.dread.slot, x.dread.pos, x.dread.frames, x.dbuf, 0);
+    if (x.dfetch < 0) x.dsay = true;
+  }
+  if (x.dsay) x.dsay = exb_send(EXB_CONTROL_OF(req::kLibrary), EXB_EV_MSG, 0, 0, &x.ddone, sizeof x.ddone, 0) != 0;
+}
+
 // ---- what it says
 
 bool working(const Inst& x) { return (x.phase != kIdle && x.phase != kEnded) || (x.play >= kCue && x.play <= kFades); }
@@ -553,6 +579,7 @@ void* make(const exb_make*) {
   Inst* x = (Inst*)exb_alloc(sizeof(Inst));
   if (!x) return nullptr;
   new (x) Inst();
+  x->dfetch = -1;
   x->say = true;                          // (LIBRARY hears that there is one)
   return x;
 }
@@ -577,9 +604,10 @@ int process(void* inst, const exb_block* b) {
   const Moves m = moves(x, b);
   if (x.sphase == kWaits || x.sphase == kTakes) sample(x, b, m);
   if (x.sphase == kTakes || x.sphase == kEnding) sample_out(x, b->frames);
+  if (x.dask || x.dsay || x.dfetch >= 0) card_read(x);
   say(x, b->frames);
   sample_say(x, b->frames);
-  return working(x) || x.bplay || x.say || x.meters || x.wave[0].runs || x.wave[1].runs || x.ssay || (x.sphase != kIdle && x.sphase != kEnded);
+  return working(x) || x.bplay || x.say || x.meters || x.wave[0].runs || x.wave[1].runs || x.ssay || x.dask || x.dsay || x.dfetch >= 0 || (x.sphase != kIdle && x.sphase != kEnded);
 }
 
 // The worst state (Q32): every source in a take, the voices in both sides, all of it by way of the held frames, a stereo file

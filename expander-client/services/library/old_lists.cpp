@@ -192,7 +192,8 @@ void Lists::line(const char* s) {
     uint32_t n;
     const int r = used(s, &i, &c, &n);
     if (r < 0) return refuse(kDamaged);
-    if (r && taken >> i & 1) l->old_used(i, c, n);
+    if (r == 1 && taken >> i & 1) l->old_used(i, c, n);
+    if (r > 1 && taken >> i & 1) l->set_ram(i, r == 3 ? -1 : c, true);
     return;
   }
   Line o;

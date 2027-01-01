@@ -3,7 +3,7 @@
 // once a control service says it serves it (channel.ts, Hello.sections), so none is there with nothing behind it.
 import type { Hello } from "./channel";
 
-const OWN = ["/", "/log", "/settings/look", "/settings/pi", "/settings/wifi", "/settings/storage", "/settings/access", "/settings/update", "/settings/about"];
+const OWN = ["/", "/log", "/settings/look", "/settings/pi", "/settings/usb", "/settings/wifi", "/settings/storage", "/settings/access", "/settings/update", "/settings/about"];
 
 /** Whether a section shows, or a page of sections: with one that does. */
 export function served(path: string, hellos: Iterable<Hello>): boolean {

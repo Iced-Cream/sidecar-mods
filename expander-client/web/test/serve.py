@@ -86,6 +86,7 @@ class World(tp.Pages):
         self.h = self.mod.grants[15 if DISPLAY else 0].control
         self.settle()
         self.pi.input(self.w.port, 0, 480, 0.5)
+        self.pi.board(0, load=(-1, 415, 330, 192), cores=4, pass_us=260, block_us=291, block_max_us=210, card_free_mb=10000, card_mb=30000)
         if LIBRARY:
             self.w.box.set_project(0x11, "ONE", count=0, why=0)   # its lists are the project's
             self.settle(500)
@@ -160,7 +161,7 @@ def board(raw):
     """/api/status with what only a board tells."""
     head, _, body = raw.partition(b"\r\n\r\n")
     s = json.loads(body)
-    s.update(STATUS, kernel=f"xrt=1 commit=0123456 box0=1935:0b48 uid0={UNIT} stream0=1 midi0=1 box1=none")
+    s.update(STATUS, kernel=f"xrt=1 commit=0123456 os=pass usbc=device box0=1935:0b48 uid0={UNIT} stream0=1 midi0=1 box1=none")
     body = json.dumps(s).encode()
     return re.sub(rb"Content-Length: \d+", b"Content-Length: %d" % len(body), head) + b"\r\n\r\n" + body
 

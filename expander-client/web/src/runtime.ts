@@ -22,6 +22,10 @@ export function kernelFields(t: string | undefined): Record<string, string> {
   return Object.fromEntries((t ?? "").split(" ").filter((w) => w.includes("=")).map((w) => [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)]));
 }
 
+/** The USB-C mode to show as chosen: what is stored, else what the port shows now (the kernel text's `usbc`). */
+export const usbMode = (stored: string | undefined, now: string | undefined): "class" | "mirror" | undefined =>
+  stored === "class" || stored === "mirror" ? stored : now === "mirror" ? "mirror" : now === "device" || now === "both" ? "class" : undefined;
+
 const PRODUCT: Record<string, string> = { "1935:0b48": "Elektron Analog Rytm MKII", "1935:0b47": "Elektron Analog Four MKII" };
 
 /** The page's status; unit: the box whose services answer (its DeviceUID), "" when there is none. */

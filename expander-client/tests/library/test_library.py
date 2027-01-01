@@ -17,7 +17,7 @@ from lib_world import LIBRARY, PROJECTS, SIDECAR, Lib, needs_c, u14
 pytestmark = needs_c
 KICK, SNARE = "/shared/Samples/kick.wav", "/shared/Samples/snare.wav"
 LIST, HALF = 0x100, 0x110                                         # services/library/pools.cpp
-COMMANDS = ["voicepick", "pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp", "asamp", "mac", "a4", "a4ch", "a4att", "fxin"]
+COMMANDS = ["voicepick", "pool", "lib", "juno", "fm", "preset", "um", "rec", "play", "samp", "asamp", "mac", "a4", "a4ch", "a4att", "fxin", "sdtest"]
 PATHS = ["/pool", "/fs/ls", "/fs/del", "/fs/mkdir", "/fs/mv", "/lists", "/presets", "/um",
          *(f"/bundle/{n}" for n in ("status", "plan", "export", "verify", "import", "cancel")), "/time"]
 SECTIONS = ["/tracks", "/voices/voice", "/library/pool", "/library/files", "/library/projects", "/voices/presets", "/voices/machines", "/rec/recorder", "/rec/takes", "/rec/sample", "/settings/audio"]
@@ -196,6 +196,33 @@ def test_a_row_in_use_or_playing_is_not_taken_away_unasked(x):
 
 
 # ---- the mod's messages
+def test_the_ram_mark_goes_with_its_row(x):
+    put(x, "A010", KICK)
+    marks = lambda: [r[10] for r in x.bank("smp", "A")["rows"]]
+    assert x.pool("pool=smp:ram:A010:on") == "pool: smp A010 always in RAM: SET" and marks() == [1]
+    for line in ("ram:A010", "ram:A010:maybe", "ram:Z1:on", "ram:all", "ram:"):
+        assert x.pool(f"pool=smp:{line}") == "pool: ram:ROW|all:on|off"
+    x.pool("pool=smp:unload:A010"), put(x, "A010", SNARE)
+    assert marks() == [0]
+    x.pool("pool=smp:undo")
+    x.pool("pool=smp:ram:all:on")
+    assert x.pool("pool=smp:ram:all:off") == "pool: smp: every row streamed as the budget allows"
+
+
+def test_the_list_goes_to_the_log_row_by_row(x):
+    put(x, "A010", KICK), put(x, "B127", SNARE)
+    def rows(line, n):
+        got = []
+        log = said(x, lambda: (got.append(x.pool(line)), x.w.run(200)))
+        assert got == [f"pool: smp: {n} rows (the list in the log)"]
+        return log
+    log = rows("pool=smp:list", 14)
+    assert log[:3] == ["pool: smp A010 EXACT kick /Samples/kick.wav", "pool: smp B127 EXACT snare /Samples/snare.wav", "pool: smp H001 INPUT IN"]
+    assert len(log) == 14 and log[-1] == "pool: smp H012 BUILT-IN BELLS"
+    assert rows("pool=smp:list:B", 1) == log[1:2] and rows("pool=smp:list:C", 0) == []
+    assert x.pool("pool=smp:list:Z") == "pool: list:BANK, A..H"
+
+
 def test_the_mod_is_told_of_changes_and_asks_what_a_row_holds(x):
     got = x.tell(b"PCpool=smp:set:A001:" + KICK.encode())
     assert [m for m in got if m[:2] == b"PS"] == [b"PS\x01"]
@@ -721,6 +748,26 @@ def test_an_instrument_in_use_is_asked_for_first_and_its_samples_load(m):
     assert m.row("inst", "A003")[2] == 0
 
 
+def test_a_row_always_in_ram_is_held_whole(tmp_path):
+    instruments(tmp_path, long="<control> sidecar_load=stream\n<region> sample=long.wav\n")
+    with wave.open(str(tmp_path / "Expander" / SET[1:] / "long.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(48000), w.writeframes(b"\1\2" * 96000)
+    m = Lib(tmp_path, "MULTISAMPLE")
+    m.project("ONE"), m.indexed()
+    read(m, f"pool=inst:set:A003:{SET}/long.sfz")
+    assert said(m, lambda: (m.select("A003"), m.w.run(1000))) == ["msamp: long: 1 regions, 1 samples, 1 from the card"]
+    assert m.pool("pool=inst:ram:A003:on") == "pool: inst A003 always in RAM: SET"
+    assert m.bank("inst", "A")["rows"][0][10] == 1
+    m.w.run(1500)
+    m.project("ONE", 1, SAVE), card(m)
+    y = Lib(tmp_path, "MULTISAMPLE")                                # kept with the project; from the next load on
+    y.project("ONE", 1), y.indexed()
+    assert said(y, lambda: (y.select("A003"), y.w.run(1000))) == ["msamp: long: 1 regions, 1 samples"]
+    assert y.pool("pool=inst:ram:A003:0") == "pool: inst A003 streamed as the budget allows: SET"
+    assert y.bank("inst", "A")["rows"][0][10] == 0
+    assert y.pool("pool=inst:ram:all:1") == "pool: inst: every row always in RAM" and y.bank("inst", "A")["rows"][0][10] == 1
+
+
 def test_a_member_that_moved_is_found_by_its_content(m, tmp_path):
     read(m, f"pool=inst:set:A003:{SET}/a.sfz")
     m.select("A003")
@@ -792,7 +839,7 @@ def test_a_053_projects_lists_are_taken_over(tmp_path):
     p = tmp_path / ".rytm/projects/@001"
     (p / "samples.pool.txt").write_text(smp(tmp_path, ("A010", "kick"), ("C127", "snare")) + "H001 input IN\nH011 builtin PAD\n")
     (p / "wavetables.pool.txt").write_text("#sidecar wtpool 1\nA001 builtin PWM\n")
-    (p / "pool-used.txt").write_text("#sidecar poolused 1\nsmp A010 3\nram smp C127\n")
+    (p / "pool-used.txt").write_text("#sidecar poolused 1\nsmp A010 3\nram smp C127\nram wt *\n")
     before = {f.name: f.read_bytes() for f in p.iterdir()}
     x, log = opened(tmp_path)
     assert log == ["pools: taken over from 0.5.3 (@001): SAMPLES 4, WAVETABLES 1"]
@@ -801,6 +848,7 @@ def test_a_053_projects_lists_are_taken_over(tmp_path):
     assert short(x.bank("smp", "H")["rows"]) == [TEMPLATE[0], TEMPLATE[10]]   # what the list does not name is empty
     assert short(x.bank("wt", "A")["rows"]) == [[1, "builtin", "PWM"]]
     assert [x.row("smp", r)[3] for r in ("A010", "C127")] == [1, 0]
+    assert [r[10] for b in "AC" for r in x.bank("smp", b)["rows"]] == [0, 1] and x.bank("wt", "A")["rows"][0][10] == 1
     card(x)
     assert x.record(LIST).exists() and x.record(LIST + 1).exists() and not x.record(LIST + 2).exists()
     now = tmp_path / OWN / "projects/@001"

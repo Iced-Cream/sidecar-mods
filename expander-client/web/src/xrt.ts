@@ -10,6 +10,9 @@ export interface WifiSettings {
   ip: string; netmask: string; gw: string; dns: string; change: "kept" | "waiting" | "trying" | "failed";
 }
 export interface Settings { wifi: WifiSettings; midi_bridge: boolean; usb_c: "cmdline" | "class" | "mirror"; cpu_mhz: number; needs_restart: boolean }
+/** /api/settings/wifi/networks: GET the last scan's, PUT scan again */
+export interface Network { ssid: string; rssi: number; ch: number; secured: boolean }
+export interface Networks { scanning: boolean; scans: number; age_s: number | null; networks: Network[] }
 /** GET /api/update */
 export interface Update { board: number; commit: string; state: string; to: string; from: string; why: string; trial: boolean; kept_in_s: number | null }
 

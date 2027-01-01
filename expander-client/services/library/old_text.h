@@ -131,14 +131,20 @@ struct List {
   }
 };
 
-// pool-used.txt's: 1 a row's count, 0 nothing for this service, -1 not this format
+// pool-used.txt's: 1 a row's count, 2 a row always in RAM, 3 a list, 0 nothing, -1 not this format
 inline int used(const char* s, int* list, int* code, uint32_t* count) {
   if (!*s || *s == '#') return 0;
   const char* sp = txt::find(s, ' ');
   char tag[8];
   if (!sp || sp == s || sp - s >= (int)sizeof tag) return -1;
   txt::copy(tag, sizeof tag, s, (size_t)(sp - s));
-  if (txt::same(tag, "ram")) return 0;   // ("always in RAM": every sample is, here)
+  if (txt::same(tag, "ram")) {
+    const char* row = txt::find(s = sp + 1, ' ');
+    if (!row || row - s >= (int)sizeof tag) return -1;
+    txt::copy(tag, sizeof tag, s, (size_t)(row - s)), ++row;
+    if ((*list = pools::list_of(tag)) < 0) return -1;
+    return txt::same(row, "*") ? 3 : pools::parse_row(row, code, &s) && !*s ? 2 : -1;
+  }
   *list = pools::list_of(tag), s = sp + 1;
   return *list >= 0 && pools::parse_row(s, code, &s) && *s++ == ' ' && number(&s, ~0u, count) && !*s ? 1 : -1;
 }

@@ -35,6 +35,13 @@ export function readEngine(status: Status | null, last: StatsLines): Engine {
   const c = e?.match(/cpu c1 ([\d.]+) c2 ([\d.]+) c3 ([\d.]+)/);
   const render = c ? [+c[1], +c[2], +c[3]] : [null, null, null];
   const asleep0 = num(/asleep (\d+) \d+ \d+ \d+ %/, last.idle);
+  // the Expander's Library service says the same as a member of the status, once a second
+  const own = st.engine as { cores: (number | null)[]; blockMax: number; passMax: number; budget: number } | undefined;
+  if (own) {
+    const seen = own.cores.slice(1, 4).filter((x): x is number => x !== null);
+    return { cores: own.cores.slice(0, 4), busiest: seen.length ? Math.max(...seen) : null, blockMax: seen.length ? own.blockMax : null,
+      passMax: seen.length ? own.passMax : null, budget: own.budget || null, mhz: typeof st.cpu?.mhz === "number" ? st.cpu.mhz : null, fifo: null };
+  }
   const f = e?.match(/fifo min (\d+) max (\d+) target (\d+)/);
   return {
     cores: [asleep0 === null ? null : Math.max(0, 100 - asleep0), ...render],

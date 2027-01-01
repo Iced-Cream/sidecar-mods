@@ -5,6 +5,8 @@
 //   0x100 + list                 the project has a list of its own: 'P' 'L' version min; none: the template
 //   0x103                        the used set: 'P' 'U' version min, then a row seen playing each: u16 list << 10 | code,
 //                                u16 times
+//   0x104                        what is always in RAM, none when nothing is: 'P' 'A' version min, then u16 list << 10 | code each,
+//                                row 0 of bank A: the whole list
 //   0x110 + list * 16 + half     half a bank, half = bank * 2 + (row >= 64), none when it is empty:
 //                                'P' 'R' version min, u8 rows, then a row each: u8 row, u8 type, u8 id, u8 channels,
 //                                u32 frames (an instrument's: its samples), u32 rate, u8 name length, name, u8 path length, path,
@@ -21,11 +23,12 @@ using namespace txt;
 
 namespace {
 constexpr uint8_t kVersion = 2;
-constexpr int kKeyList = 0x100, kKeyUsed = 0x103, kKeyHalf = 0x110;
+constexpr int kKeyList = 0x100, kKeyUsed = 0x103, kKeyRam = 0x104, kKeyHalf = 0x110;
 constexpr int kPerList = 1 + kHalves, kLoads = kLists * kPerList + 1;
 constexpr uint32_t kHeadBit = 1u << kHalves;
 constexpr uint64_t kUsedDelay = 1000000, kRetry = 1000000;
 constexpr int kMaxFails = 3;
+constexpr int kTellRows = 4;   // a step: rows that "list" puts in the log
 
 const char* const kTags[kLists] = {"smp", "wt", "inst"};
 const char* const kInputNames[kInputs] = {"IN", "MAIN", "BD", "SD", "RS-CP", "BT", "LT", "MT-HT", "CH-OH", "CY-CB"};
@@ -179,13 +182,14 @@ void Pools::init() {
     for (int c = 0; c < kCodes; ++c) clear(e[i][c], c);
 }
 void Pools::reload() {   // what was not written is the other project's, or older than what the records say
-  ++loads, load = 0, wait = false, used_dirty = false;
+  ++loads, load = 0, wait = false, used_dirty = ram_dirty = false, tell_end = 0;
   for (auto& x : l) x.dirty = 0, x.soft = 0, x.fails = 0, x.undo = false, x.locked = false, x.why = "";
 }
 void Pools::put(int i, int c, const Entry& n) {
   Entry& x = e[i][c];
   const bool other = x.type != n.type || x.id != n.id || !same(x.path, n.path) || (x.has_sha && n.has_sha && memcmp(x.sha, n.sha, 32));
   if (!other && same(x.name, n.name) && x.has_sha == n.has_sha) return;
+  ram_dirty |= load < 0 && x.ram != n.ram;
   x = n;
   key[i][c] = has_file(n) ? key_of(n.path) : 0;
   sum[i][c] = has_file(n) && n.has_sha ? sum_of(n.sha) : 0;
@@ -282,6 +286,7 @@ bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT 
         const int w = buf[at] | buf[at + 1] << 8, li = w >> 10;
         if (li < kLists) used[li][w & 1023] = (uint16_t)(buf[at + 2] | buf[at + 3] << 8);
       }
+    load_ram();
     if (take_old(ctx, nullptr)) return load = kLoads, true;
     load = -1, at_row = 0;
     return true;
@@ -300,6 +305,34 @@ bool Pools::load_one() {   // false: the records are not in yet, EXB_EV_PROJECT 
   if (why) lock(i, why), load += kPerList - 1 - k;
   else ++load;
   return true;
+}
+void Pools::load_ram() {
+  for (int i = 0; i < kLists; ++i) {
+    l[i].ram_all = false;
+    for (Entry& x : e[i]) x.ram = false;
+  }
+  const int n = exb_rec_get(0, kKeyRam, buf, kRecord);
+  if (n <= 4 || head(buf, n, 'A')) return;   // (as the used set: losing it costs little)
+  for (int at = 4; at + 2 <= n; at += 2) {
+    const int w = buf[at] | buf[at + 1] << 8, i = w >> 10, c = w & 1023;
+    if (i >= kLists) continue;
+    if (c) e[i][c].ram = true;
+    else l[i].ram_all = true;
+  }
+}
+void Pools::save_ram(uint64_t now) {
+  int n = 4;
+  put_head(buf, 'A');
+  for (int i = 0; i < kLists; ++i)
+    for (int c = 0; c < kCodes; ++c)
+      if (c ? e[i][c].ram : l[i].ram_all) buf[n++] = (uint8_t)c, buf[n++] = (uint8_t)(i << 2 | c >> 8);
+  if (exb_rec_put(0, kKeyRam, buf, n > 4 ? n : 0) == 0) ram_dirty = false;
+  else used_at = now;
+}
+void Pools::set_ram(int i, int c, bool on) {
+  bool& x = c < 0 ? l[i].ram_all : e[i][c].ram;
+  if (x == on) return;
+  x = on, ram_dirty = true, used_at = exb_now(), changed |= 1u << i;
 }
 void Pools::old_wait() { load = kLoads; }
 void Pools::old_done() { load = -1, at_row = 0, changed |= (1u << kLists) - 1; }
@@ -352,19 +385,20 @@ void Pools::step(uint64_t now, bool playing) {
     if (!wait && load < kLoads) load_one();
     return;
   }
+  if (tell_at < tell_end) tell_rows();
   if (!playing)
     for (auto& x : l) x.dirty |= x.soft, x.soft = 0;
   if (now >= retry_at && save_one(now)) return;
   if (at_row >= 0 || gen != idx->gen) return resolve_some();
-  if (used_dirty && !playing && now - used_at >= kUsedDelay) save_used(now);
+  if ((used_dirty || ram_dirty) && !playing && now - used_at >= kUsedDelay) used_dirty ? save_used(now) : save_ram(now);
 }
 uint32_t Pools::due(uint64_t now, bool playing) const {
   if (load >= 0) return wait || load >= kLoads ? ~0u : 0;
-  if (at_row >= 0 || gen != idx->gen) return 0;
+  if (at_row >= 0 || gen != idx->gen || tell_at < tell_end) return 0;
   uint64_t at = ~0ull;
   for (const auto& x : l)
     if (x.dirty && x.fails < kMaxFails) at = retry_at;
-  if (used_dirty && !playing && used_at + kUsedDelay < at) at = used_at + kUsedDelay;
+  if ((used_dirty || ram_dirty) && !playing && used_at + kUsedDelay < at) at = used_at + kUsedDelay;
   return at == ~0ull ? ~0u : at <= now ? 0 : (uint32_t)(at - now);
 }
 
@@ -589,7 +623,7 @@ bool Pools::command(const char* p, bool playing, Out* o) {
   }
   int i = -1;
   const char* r = find_after(a, &i);
-  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|fill|accept|input|builtin|unused|shown|undo"), true;
+  if (!r) return o->raw("pool=smp|wt|inst:set|replace|add|take|clear|unload|fill|accept|input|builtin|assign|ram|list|unused|shown|undo"), true;
   const char* k = kTags[i];
   auto res = [&](int c, int rr, const char* what) {
     char row[5] = "-";
@@ -669,10 +703,39 @@ bool Pools::command(const char* p, bool playing, Out* o) {
     const bool on = fill(ctx, i, b, OnCard(r + 7).p);
     return o->raw(k).raw(" bank ").ch((char)('A' + b)).raw(on ? ": filling from " : ": cannot fill from ").raw(r + 7), true;
   }
-  if (starts(r, "assign") || starts(r, "ram") || starts(r, "list"))
-    return o->raw(k).raw(": not in this version"), true;
-  o->raw(k).raw(": set|replace|add|take|clear|unload|fill|accept|input|builtin|unused|shown|undo");
+  if (starts(r, "ram:")) {
+    const bool all = starts(q, "all");
+    if (all) end = q + 3;
+    const bool row = all || parse_row(q, &c, &end), on = row && (same(end, ":on") || same(end, ":1"));
+    if (!on && !(row && (same(end, ":off") || same(end, ":0")))) return o->raw("ram:ROW|all:on|off"), true;
+    const char* what = on ? "always in RAM" : "streamed as the budget allows";
+    const int rr = all ? l[i].locked || load >= 0 ? (int)kErrLocked : (int)kOk : check(i, c);
+    if (rr != kOk) return all ? (o->raw(k).raw(": ").raw(result_text(rr)), true) : res(c, rr, what);
+    set_ram(i, all ? -1 : c, on);
+    return all ? (o->raw(k).raw(": every row ").raw(what), true) : res(c, kOk, what);
+  }
+  if (same(r, "list") || starts(r, "list:")) {   // (the rows follow the answer, some a step; upstream's come before it)
+    const int b = bank_at(q);
+    if (*q && (b < 0 || q[1])) return o->raw("list:BANK, A..H"), true;
+    tell_list = i, tell_at = *q ? code(b, 0) : 0, tell_end = *q ? tell_at + kRows : kCodes;
+    uint32_t n = 0;
+    for (c = tell_at; c < tell_end; ++c) n += row_of(c) && e[i][c].type != kEmpty;
+    return o->raw(k).raw(": ").num(n).raw(" rows (the list in the log)"), true;
+  }
+  o->raw(k).raw(": set|replace|add|take|clear|unload|fill|accept|input|builtin|assign|ram|list|unused|shown|undo");
   return true;
+}
+void Pools::tell_rows() {
+  for (int n = 0, k = 0; tell_at < tell_end && n < kTellRows && k < kRows; ++tell_at, ++k) {
+    const Entry& x = e[tell_list][tell_at];
+    if (x.type == kEmpty || !row_of(tell_at)) continue;
+    char row[5], t[40 + kName + kPath];
+    row_text(tell_at, row);
+    Out o(t, sizeof t);
+    o.raw("pool: ").raw(kTags[tell_list]).ch(' ').raw(row).ch(' ').raw(state_text(x)).ch(' ').raw(x.name);
+    if (has_file(x)) o.ch(' ').raw(x.path + 7);   // (past "/shared", as upstream names it)
+    exb_log(t), ++n;
+  }
 }
 const char* Pools::find_after(const char* a, int* list) {   // past "smp:", null when it is none of them
   for (int i = 0; i < kLists; ++i)
@@ -700,7 +763,7 @@ void Pools::bank_rows(int i, int bank, int from, int end, const char* (*path)(co
     if (!*first) o->ch(',');
     *first = false;
     o->ch('[').num((uint32_t)r).raw(",\"").raw(kTypes[x.type]).raw("\",").json(x.name).raw(",\"").raw(state_text(x)).raw("\",");
-    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).ch(',').num64(x.size).ch(',').num(x.type == kInstrument ? x.frames : 0).ch(',').num(x.ch).raw(",0]");
+    o->json(path(x.path)).ch(',').num(used[i][c]).ch(',').num((uint32_t)users(ctx, i, c)).ch(',').num64(x.size).ch(',').num(x.type == kInstrument ? x.frames : 0).ch(',').num(x.ch).raw(always_ram(i, c) ? ",1]" : ",0]");
   }
 }
 void Pools::unused_json(int i, int from, int end, bool* first, Out* o) const {

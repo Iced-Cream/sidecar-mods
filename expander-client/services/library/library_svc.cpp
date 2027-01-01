@@ -19,6 +19,7 @@
 // The sample editor, its live play and MAKE WT: sedit_live.h.
 // Its pages on the box's screen: pages.h (SIDECAR and SYSTEM: status_page.h, REC: rec_page.h, USER SLOTS:
 // slots_page.h, SAMPLE and AUTO: samp_page.h, POOL: lists_page.h, PROJECT: project_page.h, CHOP: chop_page.h, WEB UI: pair_page.h, MIDI: midi_page.h, MENU and KEYS: menu_page.h).
+// The card's speed test: sdtest.h.
 // The card in the Rytm's own sample browser, and LOAD TO PROJ there: box_browser.h.
 //
 // Messages (EXB_EV_MSG, 7-bit bytes but for text; u14 is two bytes and n5 five, low first; a row is upstream's
@@ -140,6 +141,7 @@
 //   the commands "rec=...", "play=..."   the recorder, and its takes' playback; the answer in the log, a refusal in the
 //                                command's result too
 //   the commands "samp=..."      the sampler; the same
+//   the commands "sdtest=..."     the card's speed test; the same
 //   POST /time                   the browser's clock, for the takes' names: the Expander has none
 //   the commands "sedit=..."      the sample editor; upstream's words, the answer in the log
 //   60 01 <text>             from Display: a console line, as a command above; the views it wants go to it (touch.h)
@@ -177,6 +179,7 @@
 #include "row_names.h"
 #include "samp_page.h"
 #include "sampler.h"
+#include "sdtest.h"
 #include "sedit_live.h"
 #include "sedit_page.h"
 #include "slices.h"
@@ -220,6 +223,7 @@ struct Library {
   autosamp::Auto asamp;            // the auto sampler
   outside::Outside out;            // the computer's and the Analog Four's sound
   fxin::FxIn fx_in;                // what AUDIO IN carries here
+  sdtest::Test card_test;
   box_browser::Browser browse;    // the card in the Rytm's browser
   bundle::Bundles* bun;            // null: the runtime had no memory for them
   int adopt;                       // the job that moves a 0.5.3 card's folders, -1 none
@@ -255,7 +259,7 @@ struct Library {
     if (status_page::live(who, d, n) || touch::msg(who, d, n) || bank_list::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || scope_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
-    if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
+    if (card_test.msg(d, n) || asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
     if (ins.msg(who, d, n) || tabs.msg(who, d, n) || cut.msg(who, d, n) || pre.msg(who, d, n) || plug.msg(who, d, n) || upre.msg(who, d, n) || um.msg(who, d, n) || samp.msg(who, d, n) || rec.msg(who, d, n) || vs.msg(who, d, n) || n < 2 || d[0] != 'P') return;
     if (d[1] == 'C') {
       take(d + 2, n - 2);
@@ -263,7 +267,7 @@ struct Library {
       txt::Out o(text + 2, (int)sizeof line);
       int r = lists_page::command(line, playing(), &o) || lists.command(line, playing(), &o) || lib(&o) ? 1 : pre.command(line, who, false, &o);
       if (!r) r = cut.command(line, who, false, &o);
-      if (!r && (upre.command(line, exb_now(), &o) || um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || fx_in.command(line, &o) || sedit_live::command(line, &o))) r = 1;
+      if (!r && (upre.command(line, exb_now(), &o) || um.command(line, &o) || rec.command(line, &o) || sampled(&o) || out.command(line, &o) || fx_in.command(line, &o) || tested(&o) || sedit_live::command(line, &o))) r = 1;
       if (r == 1) answer(who, text, 2 + o.n);
     } else if (d[1] == 'G' && n >= 5 && d[2] < pools::kLists && get14(d + 3) < (uint32_t)pools::kCodes) {
       const int l = d[2], c = (int)get14(d + 3), users = vs_users(this, l, c);
@@ -295,6 +299,7 @@ struct Library {
     if (!r) r = sampled(o);
     if (!r) r = out.command(line, o);
     if (!r) r = fx_in.command(line, o);
+    if (!r) r = tested(o);
     return r ? r : sedit_live::command(line, o);
   }
   void log(txt::Out* o) { web::log(text, o->n); }
@@ -341,6 +346,7 @@ struct Library {
     log(&o);
     web.result(m, 200, "");
   }
+  int tested(txt::Out* o) { return card_test.command(line, playing() || rec.busy(), o); }
   int sampled(txt::Out* o) {
     const int r = samp.command(line, o->b, o->cap);
     if (r) o->n = (int)strlen(o->b);
@@ -384,7 +390,7 @@ struct Library {
   void adopted_all() {
     idx.start(), pre.card.start(exb_now());
     um.start(), upre.start();
-    rec.start(), samp.start(), asamp.start();
+    rec.start(), samp.start(), asamp.start(), card_test.load();
     if (bun) bun->start();
   }
   void changes() {   // once a step, however much an edit changed
@@ -408,7 +414,8 @@ struct Library {
       touch::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       bank_list::begin({&lists, &idx, &vs, &tabs, &ins, &cut, &pre, &rec});
       const uint32_t rest = tables::kBlock + 64 + sedit_live::kMemory;
-      file_preview::begin(sample_bytes, rest);
+      card_test.begin(sample_bytes, rest);
+      file_preview::begin(sample_bytes, rest + sdtest::kBlock);
       sedit_live::begin({&lists, &idx, &vs, take_file, this, sample_bytes < rest ? sample_bytes : rest});
     }
     vs.start();
@@ -438,7 +445,7 @@ struct Library {
         if (bun) bun->project();
         card_in();
         its.start();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !upre.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && !file_preview::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !upre.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !card_test.done(e) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && !file_preview::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
@@ -472,7 +479,8 @@ struct Library {
     asamp.step(now, s->frame, playing());
     out.step();
     fx_in.step();
-    if (samp.take_changed() | asamp.take_changed() | out.take_changed() | fx_in.take_changed()) rec.refresh();
+    card_test.step(now);
+    if (card_test.take_changed() | samp.take_changed() | asamp.take_changed() | out.take_changed() | fx_in.take_changed()) rec.refresh();
     rec.step(now, &web);
     if (bun) bun->step(&web, now, playing());
     browse.step(now, playing());
@@ -515,6 +523,8 @@ struct Library {
     if (t < at) at = t;
     const uint32_t x = fx_in.due();
     if (x < at) at = x;
+    const uint32_t x2 = card_test.due(now);
+    if (x2 < at) at = x2;
     const uint32_t v = pages::due(now);
     if (v < at) at = v;
     const uint32_t v2 = bank_list::due(now), v3 = file_preview::due(now);
@@ -554,7 +564,7 @@ struct Library {
     static_cast<Library*>(x)->changed(path, there);
     if (!there) static_cast<Library*>(x)->idx.rescan(exb_now());   // (a take's folder)
   }
-  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o), o->raw(",\"asamp\":"), static_cast<Library*>(x)->asamp.json(o), static_cast<Library*>(x)->out.json(o), static_cast<Library*>(x)->fx_in.json(o); }
+  static void more_status(void* x, txt::Out* o) { o->raw(",\"samp\":"), static_cast<Library*>(x)->samp.json(o), o->raw(",\"asamp\":"), static_cast<Library*>(x)->asamp.json(o), static_cast<Library*>(x)->out.json(o), static_cast<Library*>(x)->fx_in.json(o), static_cast<Library*>(x)->card_test.json(o); }
   static void bundle_file(void* x, const char* path) { static_cast<Library*>(x)->came(path, true); }
   static void refound(void* x, int list, int code) {
     if (list == pools::kSamples) static_cast<Library*>(x)->vs.refound(code);
@@ -601,6 +611,7 @@ void* make(const struct exb_make* m) {
   x->pool.init();
   x->out.init();
   x->fx_in.init();
+  x->card_test.init();
   x->sample_bytes = m->sample_bytes;
   x->adopt = -1, x->adopted = x->ready = x->stepped = false, x->untold = x->unsaid = 0;
   return x;
@@ -619,7 +630,7 @@ const struct exb_control kControl = {EXB_IF, nullptr, make, step, draw, nullptr}
 // The queue: every voice's two messages at once, and what the pool and the mod send
 EXB_DESC = {.name = "LIBRARY", .version = 1, .kind = EXB_KIND_CONTROL, .queue = 192, .inst_bytes = sizeof(Library) + 64,
             .inst_want = sizeof(Library) + sizeof(bundle::Bundles) + sizeof(loopfind::Finder) + 192,
-            .sample_bytes = 64, .sample_want = tables::kBlock + 64 + sedit_live::kMemory + file_preview::kBytes, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
+            .sample_bytes = 64, .sample_want = tables::kBlock + 64 + sedit_live::kMemory + sdtest::kBlock + file_preview::kBytes, .stream_channels = recorder::kStreamChannels + sampler::kStreamChannels, .stream_bits = 24};
 EXB_PORTS = {};
 EXB_PARAMS = {{.name = "NONE", .def = 0, .mod = EXB_MOD_OFF, .hi = 16383}};
 EXB_ENTRY { return &kControl; }

@@ -35,4 +35,7 @@ bool live(uint16_t who, const uint8_t* d, uint32_t n);   // LIVE IN's level, gat
 // The web page's part of it (Tracks, the mixer's names): {"machines":[the short name on each of upstream's voices, in their order],
 // "src":[{"m","vb"} of each track]}, RYTM the Rytm's own sound, "?" not said (upstream's pi/engine/bridge.cpp track_src_json)
 void json(txt::Out* o);
+// The runtime's figures for the web page's Home and Storage: {"engine":{"cores":[busy % of each, null not measured],"blockMax",
+// "passMax","budget"},"underruns":n,"sd":{"freeMB","totalMB"}}; times in microseconds, "sd" only with a card
+void figures(txt::Out* o);
 }  // namespace status_page

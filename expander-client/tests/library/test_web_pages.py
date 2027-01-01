@@ -258,3 +258,13 @@ def test_a_full_track_fits(x):
     x.to("s", "seq 0", wait=20, to=PLAY)
     x.w.run(1500)
     assert len(play(x, "seq")[-1]["notes"]) == 128
+
+
+def test_the_expanders_figures_once_a_second_while_a_page_is_open(x):
+    x.w.pi.board(0, load=(-1, 415, 330, 192), cores=4, pass_us=260, block_us=291, block_max_us=210, underruns=3, card_free_mb=2048, card_mb=30000)
+    s = status(x, LIBRARY)
+    assert s["engine"] == {"cores": [None, 41.5, 33.0, 19.2], "blockMax": 210, "passMax": 260, "budget": 291}
+    assert s["underruns"] == 3 and s["sd"] == {"freeMB": 2048, "totalMB": 30000}
+    x.w.pi.board(0, load=(-1, 995), cores=2)
+    s = status(x, LIBRARY)
+    assert s["engine"]["cores"] == [None, 99.5] and s["underruns"] == 0

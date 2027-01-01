@@ -68,6 +68,7 @@ class Auto(Samp):
         """Until it is in one of these states; the page's status of it."""
         for _ in range(ms // 50):
             self.tick(50)
+            self.heard()                                         # (the page reads all along, as a browser does)
             if self.pool("asamp").split()[1] in [WORDS[s] for s in states]:
                 self.tick(1000)                                   # (the page is told twice a second)
                 return self.now()["asamp"]

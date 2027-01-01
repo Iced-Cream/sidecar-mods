@@ -57,7 +57,7 @@ def pool(r, i):
 
 def seen(r):
     out = [f"{t} {row} {r.choice([0, 1, 3, 70000, 2**32 - 1])}" for t in ("smp", "wt", "inst") for row in rows(r)[:200]]
-    return out + r.choice([[], ["ram smp *"], ["ram inst A001", "ram wt B002"]])
+    return out + r.choice([[], ["ram smp *"], ["ram inst A001", "ram wt B002"], ["ram inst *", "ram smp H127"], ["ram inst"], ["ram drum A001"], ["ram wt A200"], ["ram wt A001 x"]])
 
 
 def text(r, i):

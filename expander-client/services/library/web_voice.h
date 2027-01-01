@@ -4,7 +4,8 @@
 //                    its "gen" and, as upstream's web page, without the pattern's locks. Each 200 ms while a page wants it, sent
 //                    when it is another than the last
 // The machines themselves ("machines", "src"; status_page.h) are members of the status, pushed on their own as they change, so the
-// recorder's and sampler's part does not carry them twice a second.
+// recorder's and sampler's part does not carry them twice a second. So are the runtime's figures (status_page.h figures()), once a
+// second while a page is open and when they are others than the last.
 //
 //   to the mod:  'P' 'Y' 0|1   a page shows the selected track: 'P' 'K' (touch.h) is wanted though VOICE does not show. Said again
 //                each 5 s while one does
@@ -46,14 +47,20 @@ inline void json(const sidecar_voice_view_t& v, web::Json& o) {
 class Voice {
  public:
   web::Topics<1> topics;
-  void init() { topics.init(kTopics), n_ = 0, side_ = 0, filling_ = on_ = false, other_ = true, at_ = said_ = 0; }
+  void init() { topics.init(kTopics), n_ = 0, side_ = 0, filling_ = on_ = false, other_ = true, at_ = said_ = told_ = 0, figures_[0] = 0; }
   void machines() { other_ = true; }               // they may be others
   void step(web::Page* web, uint64_t now) {
-    if (topics.opened()) other_ = true;
+    if (topics.opened()) other_ = true, told_ = 0, figures_[0] = 0;
     if (other_ && topics.any() && !web->busy()) {
       txt::Out o(status_, sizeof status_);
       status_page::json(&o);
       if (!o.full && web->push(0, "status", status_, o.n)) other_ = false;
+    }
+    if (topics.any() && (!told_ || now - told_ >= kFiguresUs) && !web->busy()) {
+      txt::Out o(status_, sizeof status_);
+      status_page::figures(&o);
+      if (txt::same(status_, figures_) || o.full) told_ = now;
+      else if (web->push(0, "status", status_, o.n)) told_ = now, txt::copy(figures_, sizeof figures_, status_);
     }
     const bool on = topics.every(0, kLeastMs, kMs) != 0;
     if (on != on_ || (on && now - said_ >= kSayUs)) {
@@ -73,17 +80,21 @@ class Voice {
   }
   uint32_t until(uint64_t now) const {             // microseconds until step() has work, ~0u none
     const uint32_t every = topics.every(0, kLeastMs, kMs) * 1000;
-    if (other_ && topics.any()) return kFillUs;
-    return !every ? (on_ ? 0 : ~0u) : filling_ ? kFillUs : due(now) ? 0 : (uint32_t)(every - (now - at_));
+    if (topics.any() && (other_ || !told_ || now - told_ >= kFiguresUs)) return kFillUs;
+    const uint32_t a = voice_until(now, every), b = topics.any() ? (uint32_t)(kFiguresUs - (now - told_)) : ~0u;
+    return a < b ? a : b;
   }
 
  private:
-  static constexpr uint32_t kLeastMs = 100, kMs = 200, kSayUs = 5000000, kFillUs = 1000;
+  uint32_t voice_until(uint64_t now, uint32_t every) const {
+    return !every ? (on_ ? 0 : ~0u) : filling_ ? kFillUs : due(now) ? 0 : (uint32_t)(every - (now - at_));
+  }
+  static constexpr uint32_t kLeastMs = 100, kMs = 200, kSayUs = 5000000, kFiguresUs = 1000000, kFillUs = 1000;
   bool due(uint64_t now) const { return !at_ || topics.due(0) || now - at_ >= topics.every(0, kLeastMs, kMs) * 1000ull; }
-  char text_[2][2048], status_[768];
+  char text_[2][2048], status_[768], figures_[320];            // figures_: as they went out last
   int n_, side_;                                   // of the last that went out, and which of the two it is
   bool filling_, on_, other_;                      // other_: the status's members are to be sent
-  uint64_t at_, said_;
+  uint64_t at_, said_, told_;                       // told_: when the figures went out last
 };
 
 }  // namespace web_voice

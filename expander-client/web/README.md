@@ -34,7 +34,7 @@ Sidecar's control services. Upstream's client, pages and stores stay as they are
 
 ## What shows
 
-Home (overview, log) and Settings' Look, Expander, Storage, Wi-Fi, Access, Update and About stand on the runtime alone and
+Home (overview, log) and Settings' Look, Expander, USB-C, Storage, Wi-Fi, Access, Update and About stand on the runtime alone and
 always show. Every other page or section shows once a running control service names it in its hello, so none is there
 with nothing behind it. A service names a section only when it serves all that section asks for;
 `../upstream/web-next/PARITY.md` lists that, row by row.
@@ -43,12 +43,13 @@ with nothing behind it. A service names a section only when it serves all that s
 |---|---|
 | Pairing: code, resume, stale pairing | The runtime's pairing. "Show it on the Rytm" is gone: the code is asked for on the Rytm |
 | Forget every device | `xrt.py unpair`, with the Expander's key |
-| Home's CPU, FIFO, underrun and power figures | Hidden: the runtime does not report them |
-| Wi-Fi | No list of networks: the runtime does not look for them. The name is typed |
-| USB-C | Not here: the runtime stores the mode but does not read it yet |
+| Home's CPU and underruns | The runtime's figures, which the Library service passes on once a second while a page is open and something changed. "Block max" is the longest block of the last second, against the block's own time. Core 0 has no figure |
+| Home's FIFO and power figures | Hidden: the runtime has no FIFO to the Rytm and does not report the power |
+| Wi-Fi | `src/WifiCard.vue`: the networks around (`/api/settings/wifi/networks`), or a name typed. A scan starts as the section opens, and by "Scan again" |
+| USB-C | `src/UsbCard.vue`: class compliant or Overbridge, from the next restart. Without a choice here the mode is the boot folder's (`usb=` in `cmdline.txt`) |
 | Audio | `src/AudioCard.vue`: IN L/R (inputs or FX return), computer audio, and the Analog Four into the Rytm, which 0.5.3 has in `cmdline.txt` (`a4=`, `a4ch=`, `a4att=`). No MIDI notes, output or FIFO |
 | MIDI bridge | Left out (port plan R12) |
-| Storage's eject, card test and bench | Not here: the runtime has none |
+| Storage | The card's free room and its speed test (`../services/README.md`, "The card's speed test"). No eject, which upstream has for USB drives, and no bench |
 | Update | The Expander's own boot file; Sidecar's parts come with the mod |
 | Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
 | Tracks, Voices' Voice | The Library's: the machine and SRC values of every voice as the Rytm last sent them, and what the card offers for SOURCE. As on upstream's web page, a p-lock is not shown. The machine is text: it is picked on the Rytm, and DRONE and the choice of a machine by MIDI note, which upstream has for a stock Rytm, are left out. The names over V1 to V8 in Voices and the Mixer are upstream's page's, which does not follow its engine's order (BD, BT, SD, LT, CH/OH, MT/HT, CY/CB, RS/CP) |
@@ -57,7 +58,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Settings' Display | Display's, so only with a display: brightness and screensaver |
 | Library's Files | The card's shared folder, so "/" is `/Expander/shared`. A file goes in one request once its pieces are there, at most 64 MB. Files Sidecar did not write are shown, but not renamed or deleted. No "free" figure. Of `Go to`, the folders the card does not have say so |
 | Library's Projects | Bundles, `src/BundlesCard.vue`: the project loaded on the Rytm to the card, and import, download and delete of the card's bundles. No list of projects, Delete or trash (decided 2026-12-23). A bundle from this computer goes to the card first, at most 64 MB |
-| Rec's Recorder and Takes | The Library's recorder (`../services/README.md`, "The recorder"), on the SD card only. `src/host.ts` tells it this browser's clock, for the takes' names. No free space, and the card's speed is a guess. The Sample section has the sampler and the auto-sampler |
+| Rec's Recorder and Takes | The Library's recorder (`../services/README.md`, "The recorder"), on the SD card only. `src/host.ts` tells it this browser's clock, for the takes' names. The card's speed is a guess. The Sample section has the sampler and the auto-sampler |
 | Voices' User machines | The same slots. A plugin is installed from files of this computer, its `.exb` together with the `index.json` that `make catalog` in `../plugins` wrote; the page checks the hash, puts the file in the card's library (the `library` grant) and tells the Library service. No online catalogue: upstream's has no plugins for the Expander |
 | Classic page | Left out |
 
