@@ -306,3 +306,29 @@ def test_a_subfolder_open_while_the_pi_starts_again_comes_back_by_itself(w):
     assert browser(w, deep) == was
     up = w.lib.sc_drive_parent(deep)
     assert list(browser(w, up)) == ["808"] and w.lib.sc_drive_parent(up) == 0
+
+
+def edit_opened(w):
+    """a push of B on SRC, and its release: what SAMPLE EDIT shows"""
+    for flags in (1, 16):
+        assert w.lib.sc_push(w.lib.sc_src_id(DSPS, 1), 0, 1, flags)
+    w.sim.run(3000)
+    return w.pic()
+
+
+@pytest.mark.parametrize("struck", [False, True])
+def test_sample_edit_opens_the_row_smp_shows(w, struck):
+    """SMP turned, and the pad struck before the turn went out by itself: the trig brings the row to the voice alone, and
+    SAMPLE EDIT asks what the knob holds. A turn to another row and back was the way out of NO SAMPLE."""
+    w.lib.fc_select(SD)
+    w.lib.sc_set_machine(SD, DSPS)
+    w.sim.run(1500)
+    fill(w, 1, "tone")
+    nothing = edit_opened(w)
+    w.tap("NO")
+    w.sim.run(1500)
+    w.lib.fc_word(SD, SMP, 1 << 8)
+    if struck:
+        assert loud(hit(w, 1, 500))[SD_VOICE] > LOUD, why(w)
+    w.sim.run(1500)
+    assert edit_opened(w) != nothing, why(w)
