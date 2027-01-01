@@ -8,7 +8,7 @@ from test_client import GAIN_UNITY, NONE14, on, w  # noqa: F401
 from test_inserts import KEY, TYPE, ends, have
 from test_modulation import m, says, to_modulation  # noqa: F401
 
-REQ, IN, OUT = 46, 419, 491                                       # INSERT BUS's request, the ways into the buses, bus 3's out
+REQ, IN, OUT = 46, 431, 503                                       # INSERT BUS's request, the ways into the buses, bus 3's out
 B3, M1 = 10, 11
 POST = 1
 STAGE = 18                                                        # the tracks' TRACK OUT

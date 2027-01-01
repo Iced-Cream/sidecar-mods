@@ -11,7 +11,7 @@
  *   - OUT is the service's: it fades between its ports, each with its own route, so a new OUT needs no answer of the Pi's;
  *   - after a kit change a track keeps the old kit's values until its first note in the new one, which they go ahead of, in
  *     the same audio block (decided 2026-12-23; 0.5.3 took them up to 50 ms after the change);
- *   - the core's track mute gates every route a track leaves by, its feed for the send FX too (xr_outs);
+ *   - the core's track mute gates every route a track leaves by, its feeds for the send FX too (xr_outs);
  *   - the page is drawn here and opens on UP + AMP, as upstream's.
  */
 #include <analog-rytm-mk2/load.h>
@@ -42,7 +42,7 @@ static int trk_value(void *kit, int voice, int f) {
   return f == TRK_OUT && v >= OUT_COUNT ? OUT_TRK : v;
 }
 
-/* --- the link: a request and eight routes a track ------------------------------------------------------------------- */
+/* --- the link: a request and nine routes a track ------------------------------------------------------------------- */
 
 /* the service's ports and parameters */
 #define TRK_IN_L 0
@@ -144,7 +144,7 @@ static int ins_stereo(int t, uint8_t st);
 /* Track t's routes: the group into the service, through the track's INSERT where it has one, and the service's ports out. With the service refused (no room, or a Pi
    that lacks it) the voice goes straight to its track at the voice gain; while it is still asked for, nothing plays. */
 static void trk_routes(int t) {
-  uint16_t g = trk[t].group, i = trk[t].inst, ret = xr_return();
+  uint16_t g = trk[t].group, i = trk[t].inst, ret = xr_return(), stutter = sfx_stutter();
   int dry = i == XW_NONE14 && ((sc_reqs[TRK_REQ + t].st & XL_REQ_NOITEM) ||
                                ((sc_reqs[TRK_REQ + t].st & (XL_REQ_GRANTED | XL_REQ_DUE | XL_REQ_ASKING)) == XL_REQ_GRANTED));
   int up = g != XW_NONE14 && i != XW_NONE14, n = TRK_ROUTE_OUT(t), v = trk_voice[t], k, k_pre, k_post;
@@ -152,7 +152,8 @@ static void trk_routes(int t) {
                   1u << trk_value(TRK_KIT(TRK_AUDIO_KIT()), v, TRK_OUT);
   struct xw_end gl = { 1, g, 0 }, gr = { 1, g, 1 }, il = { 1, i, TRK_IN_L }, ir = { 1, i, TRK_IN_R };
   struct xw_end trk_o = { 1, i, TRK_P_TRK }, feed = { 1, i, TRK_P_FEED };
-  struct xw_end voice = { 0, (uint16_t)(TRK_CH_VOICE + v), 0 }, stem = { 1, ret, (uint8_t)(XR_RET_STEM + v) };
+  struct xw_end voice = { 0, (uint16_t)(TRK_CH_VOICE + v), 0 }, stem = { 1, ret, (uint8_t)(XR_RET_STEM + v) },
+                stems = { 1, stutter, SFX_STEMS };
   uint16_t x = ins_through(t, g, i);
   int by = (up || (dry && g != XW_NONE14)) && x != XW_NONE14;
   struct xw_end xl = { 1, x, 0 }, xr = { 1, x, 1 };
@@ -182,6 +183,7 @@ static void trk_routes(int t) {
     trk_route(n + 4 + k, k_post, post, to_post);
   }
   trk_route(n + 3, k_pre || k_post, feed, stem);
+  trk_route(n + 6, (k_pre || k_post) && stutter != XW_NONE14, feed, stems);   /* in the place of the voice's silent stem */
 }
 
 static int pl_sequences(int t);                         /* play.c: Play has the track's notes, and no trig comes for them */

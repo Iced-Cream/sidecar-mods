@@ -10,7 +10,7 @@ from test_modulation import m, says, to_modulation  # noqa: F401
 from test_trackout import params
 
 PLAIN, DEAREST, WITH_AMP = 21, 22, 24                                   # the builds, as items.toml has them
-REQ, OUT, STEM = 47, 195, 199                                     # its request, its ways out, the stems' into it
+REQ, OUT, STEM = 47, 207, 211                                     # its request, its ways out, the stems' into it
 SENDFX = 13                                                       # the first send FX's PRE L R, POST L R
 M1, M2, MIX = 11, 12, 2
 MAIN, FX = 0, 2

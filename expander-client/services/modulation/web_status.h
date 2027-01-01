@@ -393,7 +393,8 @@ bool Mod::sc_line(const SceneLine& x, int c, Text& o) {
   return true;
 }
 
-// Every tail of the effects ends (upstream's all_sound_off: a burst is one)
+// Every tail of the effects ends (upstream's all_sound_off: a burst is one). The voices play on, as on 0.5.3 with a Rytm that
+// has the mod. A track's INSERT has none of the send TYPEs, so nothing of it is ended
 void Mod::kill_fx(uint32_t now) {
   const bool again = killed_ms && now - killed_ms < 100;
   killed_ms = now | 1;

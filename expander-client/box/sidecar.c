@@ -107,13 +107,13 @@ static int sc_num(char *buf, int n, int v, int digits) {   /* v at n, at least d
 #define BUS_REQ (INS_REQ + XR_TRACKS)
 #define MST_REQ (BUS_REQ + 1)
 #define SC_NREQS (MST_REQ + 1)
-/* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then six a track out of its
-   TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R), then the right of each group, then
+/* Route numbers: 0..11 each track's group into its TRACK OUT (left), 12..29 the send FX's, then seven a track out of its
+   TRACK OUT (in a row, for the core's mute: TRK, PRE L and R, FEED, POST L and R, FEED into STUTTER), then the right of each group, then
    the send FX's user slots, then the recorder's, then two a track out of its INSERT, then the master's, then the box's channels into GRANULAR and LIVE IN,
    twelve a track (samples.c), the sidechains' sources (inserts.c), and the voices' ways into the buses, six a track, with bus 3's way out (buses.c), then the Analog Four's and the computer's (outside.c): last, so
    that where the box has no route left it is one of these that is refused. */
 #define TRK_ROUTE_IN_L(t) (t)
-#define TRK_NOUTS 6
+#define TRK_NOUTS 7
 #define TRK_ROUTE_OUT(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * (t))
 #define TRK_ROUTE_IN_R(t) (SFX_ROUTE + SFX_NROUTES + TRK_NOUTS * XR_TRACKS + (t))
 #define SFX_ROUTE_USER TRK_ROUTE_IN_R(XR_TRACKS)
