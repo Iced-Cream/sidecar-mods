@@ -728,6 +728,8 @@ def test_a_unison_stack_set_on_poly_config_is_heard(w):
     w.tap("T1")
     for k, v in enumerate((100, 0, 64, 64, 64, 127, 64, 64)):     # LEV and P1..P7, in the kit
         w.lib.core_param_set(SD, 9 + k, v << 8, 0)
+    for k, v in enumerate(PAGE2):
+        w.lib.core_param_set(SD, 17 + k, v, 0)
     w.sim.run(500)
 
     def cents():                                                  # how strong the note is 50 cents down, in tune and 50 up
