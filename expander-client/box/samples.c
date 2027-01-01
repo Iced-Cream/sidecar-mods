@@ -57,13 +57,24 @@
 
 static int sm_slot(int m) { return m == SM_DSPS || m == SM_SAMPLER; }          /* P11 is SMP */
 static const struct sm_knob *sm_second(int m);
-static int sm_own(int m) { return sm_second(m) != 0; }     /* a second page and sample words of its own */
+static const struct sm_knob *pk_second(int k);             /* knobs.c: of a user slot's plugin */
+static const struct core_page *pk_page(int k);
+static const struct core_knob_face *pk_face(int k, int p);
+static int pk_text(int k, int p, int32_t v, char *buf);
+/* a second page and sample words of its own; a user slot's sound says itself whose its words are */
+static int sm_own(const void *snd, int m) {
+  return usr_machine_of(snd) >= 0 ? (int)USR_PAGE2(snd) : sm_second(m) != 0;
+}
 static int sm_machine(const void *snd) { return snd ? ((const uint8_t *)snd)[SC_LIVE_MACHINE] : -1; }
 static const uint8_t *sm_sound(int t) {
   void *pat = core_current_pattern_item();
   return pat && t >= 0 && t < 12 ? core_pattern_sound(pat, t) : 0;
 }
-static int sm_here(void) { int m = sm_machine(sm_sound(core_current_track())); return sm_slot(m) || sm_own(m) ? m : 0; }
+static int sm_here(void) {
+  const uint8_t *snd = sm_sound(core_current_track());
+  int m = sm_machine(snd);
+  return sm_slot(m) || sm_own(snd, m) ? m : 0;
+}
 
 /* --- the four's second page, and what their values read ------------------------------------------------------------------ */
 
@@ -178,7 +189,7 @@ static const struct sm_knob *sm_second(int m) {
   case SM_WAVETABLE: return sm_wavetable;
   case SM_MD: return sm_md;
   }
-  return 0;
+  return m >= USR_SLOT0 && m < USR_SLOT0 + USR_MACHINES ? pk_second(m - USR_SLOT0) : 0;
 }
 
 /* --- the pages ---------------------------------------------------------------------------------------------------------- */
@@ -193,8 +204,10 @@ static const struct core_page sm_plaits_page = { 4, "PLAITS PAGE 2", { SM_REC + 
 static const struct core_page sm_wavetable_page = SM_PAGE("WAVETABLE");
 static const struct core_page sm_md_page = { 4, "MD", { SM_REC, SM_REC + 1, SM_REC + 2, 0, 0, 0, 0, 0 } };
 static const struct core_page *sm_info(int32_t page) {
+  int m = sm_here();
   (void)page;
-  switch (sm_here()) {
+  if (m >= USR_SLOT0 && m < USR_SLOT0 + USR_MACHINES) return pk_page(m - USR_SLOT0);
+  switch (m) {
   case SM_GRANULAR: return &sm_granular_page;
   case SM_LIVEIN: return &sm_livein_page;
   case SM_CHOP: return &sm_chop_page;
@@ -295,9 +308,10 @@ static const struct core_knob_face *sm_face(int32_t id, void *sound) {
   const uint8_t *snd = sound ? sound : sm_sound(core_current_track());
   int k = id - SM_REC, m = sm_machine(snd);
   if (k < 0 || k > 7) return 0;
-  if (sm_own(m)) {
+  if (sm_own(snd, m)) {
     static struct core_knob_face own[8];
     const struct sm_knob *n = &sm_second(m)[k];
+    if (usr_machine_of(snd) >= 0) return pk_face(usr_machine_of(snd), 8 + k);
     own[k].label = n->label; own[k].name = n->name; own[k].look = n->look;
     if (n->text == V_ROW) return sm_banked(&own[k], snd, 17 + k, n->def);
     own[k].min = 0; own[k].max = n->max << 8; own[k].def = n->def << 8;
@@ -326,8 +340,9 @@ const struct core_knob_faces sm_faces = { SM_REC, SM_REC + 7, sm_face };
 
 static int sm_text(struct core_text *c) {
   int m = sm_here(), k = c->id - SM_REC, v = c->value;
-  if (m && sm_own(m) && k >= 0 && k <= 7) {
+  if (m && !sm_slot(m) && k >= 0 && k <= 7) {
     int kind = sm_second(m)[k].text, e;
+    if (m >= USR_SLOT0 && m < USR_SLOT0 + USR_MACHINES) return pk_text(m - USR_SLOT0, 8 + k, v, c->buf);
     if (kind != V_TYPE) return sm_value(kind, v, c->buf);
     e = sm_md_engine(0);
     return sc_put(c->buf, mdt_type_names[mdt_base[e] + sc_zone(v & ~0xff, mdt_count[e])]);

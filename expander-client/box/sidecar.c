@@ -169,6 +169,7 @@ static struct {
 #include "samples.c"
 #include "recorder.c"
 #include "midi.c"
+#include "knobs.c"
 #include "params.c"
 static int sc_mine(int m);
 #include "modulation.c"
@@ -320,8 +321,9 @@ static struct xr_machine sc_machines[SC_NMACH] = {
             XR_PNONE, XR_PNONE),
   SC_MACH16(SC_CHOP, "CHOP", "CHOP", 1 << 1, 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
   SC_MACH16(SC_MSAMP, "MULTISAMP", "MSMP", 1 << 1, 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
-#define SC_USER(k) { .slot = USR_SLOT0 + (k), .item = SC_ITEMS_U1 + (k), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
-                     .base = usr_base[k], .base_label = usr_label[k] }
+/* nparam is 16 while its plugin has a second page of knobs (knobs.c) */
+#define SC_USER(k) { .slot = USR_SLOT0 + (k), .item = SC_ITEMS_U1 + (k), .page = XR_NONE, .plays = 1, .param = { SC_P16 }, \
+                     .nparam = 8, .base = usr_base[k], .base_label = usr_label[k] }
   SC_USER(0), SC_USER(1), SC_USER(2), SC_USER(3), SC_USER(4),
 };
 
@@ -529,9 +531,12 @@ SC_SHARED(sc_machine_msamp, SC_MSAMP, sc_looks_msamp, &sc_fns_msamp, K("Release"
           KC("Instrument", "INST", 0), K("Velocity", "VEL", 127), K("Level", "LEV", 100), K("Release Trig", "RTRG", 0),
           K("Attack", "ATK", 64), K("Decay", "DEC", 64), K("Sustain", "SUS", 64));
 
-/* the user slots: any plugin's P1..P8, so plain names and dials */
+/* the user slots: plain names and dials, until the slot's plugin has said what its knobs are (knobs.c) */
 #define SC_USER_ENTRY(sym, k) \
-  SC_ENTRY(sym, SC_USER1 + (k), sc_looks_md, 0, K("Param 8", "P8", 64), K("Param 1", "P1", 64), K("Param 2", "P2", 64), \
+  static int sym##_text(int32_t p, int32_t v, char *buf) { return pk_text(k, (p - 1) & 7, v, buf); } \
+  static const struct core_knob_face *sym##_face(int32_t p, void *sound) { (void)sound; return pk_face(k, (p - 1) & 7); } \
+  static const struct core_machine_fns sym##_fns = { sym##_text, sym##_face }; \
+  SC_ENTRY(sym, SC_USER1 + (k), sc_looks_md, &sym##_fns, K("Param 8", "P8", 64), K("Param 1", "P1", 64), K("Param 2", "P2", 64), \
            K("Param 3", "P3", 64), K("Param 4", "P4", 64), K("Param 5", "P5", 64), K("Param 6", "P6", 64), K("Param 7", "P7", 64))
 SC_USER_ENTRY(sc_machine_u1, 0);
 SC_USER_ENTRY(sc_machine_u2, 1);
