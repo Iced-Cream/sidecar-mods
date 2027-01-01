@@ -35,6 +35,7 @@
 #include "xb_decl.h"
 #include "ar2/xr.h"
 #include "wire/xw.h"
+#include "../upstream/engines/MDKit/glue/md_tables.h"   /* MD's engines, types and the names of their controls (MIT) */
 #include "items.h"                                      /* pack.py from items.toml: sc_items, SC_ITEMS_* */
 
 #ifndef SC_PAYLOAD
@@ -294,19 +295,21 @@ struct xb_decl sc_decl = { .mod = &sc_mod, .items = sc_items, .nitems = SC_ITEMS
 #define SC_PARAM { 7, 0, 1, 2, 3, 4, 5, 6 }
 #define SC_MACH(i, nm, lb, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = SC_PARAM, \
                              .base = nm, .base_label = lb, .name = nm, .label = lb, __VA_ARGS__ }
+/* P9..P16 too, the SMPL page's sample words (samples.c). jump: the block words that pick a thing */
+#define SC_MACH16(i, nm, lb, jump, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = { __VA_ARGS__ }, \
+                                    .nparam = 16, .jumps = (jump), .base = nm, .base_label = lb, .name = nm, .label = lb }
+#define SC_P16 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15
 static struct xr_machine sc_machines[SC_NMACH] = {
-  SC_MACH(SC_PLAITS, "PLAITS", "PLTS"),
+  SC_MACH16(SC_PLAITS, "PLAITS", "PLTS", 0, SC_P16),
   SC_MACH(SC_JUNO, "JUNO", "JUNO"),
   SC_MACH(SC_DAISYSP, "DAISYSP", "DSP"),
  /* P13..P16 are the chord, the sample words 21..24 (samples.c); it has no P9..P12 */
   { .slot = SC_SLOT(SC_FM), .item = SC_FM, .page = XR_NONE, .plays = 1, .nparam = 16, .base = "6-OP FM", .base_label = "6OP",
     .name = "6-OP FM", .label = "6OP", .param = { 7, 0, 1, 2, 3, 4, 5, 6, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, 12, 13, 14, 15 } },
-  SC_MACH(SC_MD, "MD", "MD"),
-  SC_MACH(SC_WAVETABLE, "WAVETABLE", "WTBL", .jumps = 1 << 1),   /* TBL (P1) names a table */
+  SC_MACH16(SC_MD, "MD", "MD", 0, 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE),   /* P9..P11 ENGINE TYPE LEV */
+  SC_MACH16(SC_WAVETABLE, "WAVETABLE", "WTBL", 1 << 1 | 1 << 12, SC_P16),   /* TBL (P1) and TBLB (P13) name a table */
   /* P9..P16 too, the sample words (samples.c); SAMPLER has no use for P1..P8 */
   /* jumps: bit 10 SMP (P11), bit 1 the row in P1 */
-#define SC_MACH16(i, nm, lb, jump, ...) { .slot = SC_SLOT(i), .item = (i), .page = XR_NONE, .plays = 1, .param = { __VA_ARGS__ }, \
-                                    .nparam = 16, .jumps = (jump), .base = nm, .base_label = lb, .name = nm, .label = lb }
   SC_MACH16(SC_DSPS, "DSP SAMPLE", "DSPS", 1 << 10, 7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15),
   SC_MACH16(SC_SAMPLER, "SAMPLER", "SMPR", 1 << 10, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE, XR_PNONE,
             8, 9, 10, 11, 12, 13, 14, 15),
@@ -435,6 +438,17 @@ static const struct core_machine_look sc_looks_md[8] = { SC_DIAL, SC_DIAL, SC_DI
 static const struct core_machine_look sc_looks_wavetable[8] = { SC_DIAL, SC_NAME, SC_DIAL, SC_NAME, SC_DIAL, SC_DIAL,
                                                                 SC_LEVEL, SC_BIPOL };
 
+/* MD's eight controls are the drum's (samples.c), by its ENGINE and TYPE: their names follow them */
+static const struct core_knob_face *sc_face_md(int32_t k, void *sound) {
+  static struct core_knob_face f[8];
+  const char *const *n = mdt_label[sm_md_set(sound)][(k - 1) & 7];   /* P8, P1..P7 */
+  k &= 7;
+  f[k].name = n[0][0] ? n[0] : "-";
+  f[k].label = n[1][0] ? n[1] : "-";
+  return &f[k];
+}
+static const struct core_machine_fns sc_fns_md = { 0, sc_face_md };
+
 #define SC_FLAGS (CORE_MACHINE_ORDER | CORE_MACHINE_LOOKS | CORE_MACHINE_FNS)
 #define SC_ENTRY(sym, i, looks, fns, ...) \
   const struct core_machine sym = { SC_SLOT(i), xr_engine, -1, 0xFF, SC_FLAGS, sc_machines[i].name, \
@@ -451,9 +465,9 @@ SC_ENTRY(sc_machine_daisysp, SC_DAISYSP, sc_looks_daisysp, &sc_fns_daisysp, K("L
 SC_ENTRY(sc_machine_fm, SC_FM, sc_looks_fm, &sc_fns_fm, K("Length", "LEN", 64),
          K("Patch", "PAT", 45), K("Timbre", "TIM", 64), K("Morph", "MOR", 64), K("Decay", "DEC", 64),
          K("LPG Colour", "LPG", 64), KC("Tune", "TUN", 64), K("Level", "LEV", 100));
-SC_ENTRY(sc_machine_md, SC_MD, sc_looks_md, 0, K("Param 8", "P8", 100),
-         K("Param 1", "P1", 45), K("Param 2", "P2", 64), K("Param 3", "P3", 64), K("Param 4", "P4", 64),
-         K("Param 5", "P5", 64), K("Param 6", "P6", 64), K("Param 7", "P7", 64));
+SC_ENTRY(sc_machine_md, SC_MD, sc_looks_md, &sc_fns_md, K("Param 8", "P8", 24),   /* FM BD, as 0.5.3 starts it */
+         K("Param 1", "P1", 0), K("Param 2", "P2", 64), K("Param 3", "P3", 32), K("Param 4", "P4", 127),
+         K("Param 5", "P5", 35), K("Param 6", "P6", 14), K("Param 7", "P7", 64));
 SC_ENTRY(sc_machine_wavetable, SC_WAVETABLE, sc_looks_wavetable, &sc_fns_wavetable, K("Resonance", "RES", 0),
          K("Table", "TBL", 1), K("Position", "POS", 0), K("Warp", "WARP", 0), K("Amount", "AMT", 0),
          K("Unison", "UNI", 0), K("Sub Osc", "SUB", 0), K("Cutoff", "CUT", 64));

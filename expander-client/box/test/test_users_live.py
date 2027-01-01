@@ -7,7 +7,7 @@ import hashlib
 import pytest
 
 from test_client import HERE, NONE14, SLOTS, blk
-from test_play_live import PLAITS, w, why  # noqa: F401  (it skips the module where there is no runtime)
+from test_play_live import PAGE2, PLAITS, w, why  # noqa: F401  (it skips the module where there is no runtime)
 from test_sendfx import TYPE, put, text
 
 PLUGINS = HERE.parents[1] / "plugins" / "build" / "host"
@@ -112,7 +112,7 @@ def test_a_user_effect_is_heard_on_the_fx_return(w):
     w.lib.fc_machine(SD, SLOTS[PLAITS])
     w.lib.fc_word(SD, 0, 100 << 8)                                # SFX1
     w.sim.run(2500)
-    words = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8)
+    words = blk(60 << 8, 64 << 8, 64 << 8, 64 << 8, 60 << 8, 100 << 8, 64 << 8, 64 << 8, *PAGE2)
     w.lib.fc_voice(SD_VOICE - 4, SD, 1, 110, 0, words, 60)
     out = hears(w)
     assert out[SD_VOICE] > LOUD and max(out[2:4]) < QUIET         # OFF: nothing returns

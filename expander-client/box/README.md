@@ -443,11 +443,10 @@ of LEV, PAN and WID (Modulation, request 13), and PRE and POST tracks in STUTTER
 ## Not in the skeleton
 
 - **Pages**: declared machine pages for the core's drawer.
-- **P9..P16** on the SMPL page (smpl_machines): MD's ENGINE, TYPE and LEV and WAVETABLE's second page play at the
-  services' defaults until then.
-- **Knob names**: MD's are generic (P1..P8); its TYPE-dependent names come with its page. Only MD's own page is
+- **MD's old sounds**: only MD's own page is
   ported: 0.5.3's untagged DIGIDRUM sounds (0.3.0's page, ENG and labels per engine) are legacy and not carried
-  (decided 2026-12-20). JUNO's and 6-OP FM's
+  (decided 2026-12-20).
+- **Knob names**: JUNO's and 6-OP FM's
   project patch names and WAVETABLE's table names are on the picture over the SRC page, which Library draws; stock's page under it
   reads PAT and TBL as 0.5.3 does with no host.
 
@@ -514,12 +513,15 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
 | LIVE IN (48) | INPT GAIN GATE HOLD MON ATK DEC SUS | REL |
 | CHOP (49) | SRC SLC TUNE MRPH SEED NBR VEL LEV | STUT SLEN TAPE TTIM, ATK DEC DIR LOOP |
 | MULTISAMPLE (52) | INST VEL LEV RTRG ATK DEC SUS REL | TUNE FINE STRT LOOP, CHD INV SPR VOI |
+| PLAITS (44) | ENG HRM TIM MOR DEC LPG TUN LEV | PLAITS PAGE 2: TMD MMD FM AUX, FIN VEL GLD VOL |
+| WAVETABLE (46) | TBL POS WARP AMT UNI SUB CUT RES | ATK DEC SUS ENV, TBLB POSB MIX FTYP |
+| MD (42) | the eight controls of its TYPE | ENG TYPE LEV |
 | 6-OP FM (40) | its P1..P8, on records of its own | E..H: CHD INV SPR VOI. A..D are empty; 0.5.3 leaves stock's sample knobs there, which are not heard |
 
 - **SMP** is a row of the list: its index in the value and its bank, A to H, in the fraction, so p-locks carry both. A turn moves
   the index and keeps the bank, at both ends of the range too. It reads `A001`; 0 is OFF. It goes to the Pi at the value it is set
   to (expander-core's `jumps`), because stock's smoothing would pass through rows of other banks. An LFO, a performance or a route moves it in whole rows of its bank.
-  WAVETABLE's TBL, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
+  WAVETABLE's TBL and TBLB, GRANULAR's and CHOP's SRC and MULTISAMPLE's INST do the same.
 - **A saved p-lock** keeps the bank when the record's fine flag is set, as 0.5.3 did on a record of its own. SMP's record is stock's, so
   the flag is set only while the selected track plays DSP SAMPLE or SAMPLER (`sm_fine`). Such a lock takes two of the pattern's 72 lock rows.
 - **MOD** (ONE LOOP SLICE GRAIN STRCH PLUCK WAVE) names STA, END and LOP for its mode, as on 0.5.3.
@@ -527,7 +529,12 @@ It needs expander-core 0.14.0 (`nparam`: P9..P16 with trigs and changes, and the
   LFOs, CCs and saving are stock's. SMP is not one of the project's sample slots: no sample list, no reference kept with the sound.
 - **Changing machines.** `mi_swap` (midi.c) gives each kind of machine its words back: a stock sample's, the MIDI machine's, or
   those of DSP SAMPLE and SAMPLER, which share theirs, so the sample stays from one to the other. New ones start at SMP OFF, END 120, LEV 100.
-  The other four and 6-OP FM have words of their own each, which start at 0.5.3's defaults.
+  The others with a second page have words of their own each, which start at 0.5.3's defaults. A kit saved by a build of this mod
+  that lacked PLAITS', WAVETABLE's and MD's pages (before 2027-01-01) has the sample's words there, so MD's LEV is 0 in it: choose the machine again.
+- **MD's knobs are the drum's**: ENG (FM, PI, TRX) and TYPE name P1 to P8, and a control the drum lacks is an empty place, from
+  upstream's own table (`md_tables.h`), so no service is asked. Another TYPE keeps the knobs' values, as on 0.5.3. A list turns through its whole
+  range of 0 to 127, as every list here does; 0.5.3 goes one entry a click.
+- **Another machine's second page** is a table in `sm_second`, a page in `sm_info`, `nparam` 16 in `sidecar.c` and a kind in `mi_kind`.
 - **The SRC page** of a machine is a table of record ids in the OS that core-ar2 has no call for. `sm_pages` writes DSP SAMPLE's and
   SAMPLER's entries at the first tick, after the core has placed its own.
 - **The four's P1..P8** need eight knob records each, and the OS has none left: they share one set, which follows the selected

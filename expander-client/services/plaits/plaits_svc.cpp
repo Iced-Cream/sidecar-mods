@@ -5,7 +5,7 @@
 // unchanged, in upstream/engines/Plaits.
 //
 // Parameters, as the Rytm's PLAITS page: P1 ENG (17 zones, machines.h kPlaitsModels) P2 HRM P3 TIM P4 MOR P5 DEC
-// P6 COL P7 TUN P8 LEV / P9 FIN P10 FM P11 AUX P12 TMD P13 MMD P14 VEL P15 GLD P16 VOL. Then OUT ST
+// P6 COL P7 TUN P8 LEV / P9 FM P10 FIN P11 AUX P12 TMD P13 MMD P14 VEL P15 GLD P16 VOL. Then OUT ST
 // (16) and a UNISON stack's three (../common/svc.h Stack).
 #include <new>
 
@@ -145,7 +145,7 @@ EXB_DESC = {.name = "PLAITS", .version = 1, .kind = EXB_KIND_RENDER, .out_count 
 EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 #define P(n, d) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}
 EXB_PARAMS = {P("ENG", 45), P("HRM", 64), P("TIM", 64), P("MOR", 64), P("DEC", 64), P("COL", 64), P("TUN", 64),
-              P("LEV", 100), P("FIN", 64), P("FM", 64), P("AUX", 0), P("TMD", 0), P("MMD", 0), P("VEL", 120),
+              P("LEV", 100), P("FM", 64), P("FIN", 64), P("AUX", 0), P("TMD", 0), P("MMD", 0), P("VEL", 120),
               P("GLD", 0), P("VOL", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
               {.name = "DETUNE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
               {.name = "SIDE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},

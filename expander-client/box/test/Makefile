@@ -2,7 +2,7 @@
 # The Sidecar client mod on a PC: sidecar.c over expander-core's Rytm box layer and its stand-in core
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
-#   make live       test_play_live.py, test_users_live.py, test_samples_live.py and test_outside_live.py: the mod with the real Play, Library, plugins and machines on expander-runtime's C runtime. Builds the
+#   make live       test_play_live.py, test_users_live.py, test_samples_live.py, test_second_pages_live.py and test_outside_live.py: the mod with the real Play, Library, plugins and machines on expander-runtime's C runtime. Builds the
 #                   services' host blobs with g++ 13. Needs expander-core 0.19.0 and an
 #                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
@@ -45,7 +45,7 @@ live: all
 	$(MAKE) -C ../../services EXPANDER_RUNTIME=$(abspath $(RUNTIME)) \
 	  $(patsubst %,build/host/%.exb,plaits juno daisy fm md wavetable dsps sampler granular livein chop msamp sendfx trackout play library recorder modulation display insert sendfxins master masterfx insertamp masteramp insertbus)
 	$(MAKE) -C ../../plugins EXPANDER_RUNTIME=$(abspath $(RUNTIME)) sc_acid ufx_bbd
-	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py test_samples_live.py test_outside_live.py $(PYTEST_ARGS)
+	EXPANDER_LIVE=1 $(RUN) $(PY) -m pytest -q -p no:cacheprovider test_play_live.py test_users_live.py test_samples_live.py test_second_pages_live.py test_outside_live.py $(PYTEST_ARGS)
 
 # items.h as pack.py writes it, from stand-in blobs with the services' names (the cross check needs only the names)
 cross:
