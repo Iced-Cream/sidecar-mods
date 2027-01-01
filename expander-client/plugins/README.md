@@ -67,10 +67,15 @@ The service is `build/aarch64/NAME.exb`, with `NAME` from the plugin's Makefile 
 
 A machine with a side input renders like an effect, straight into the block, 12 frames a call at most.
 
-**Presets** (`load_entry`): the native file goes to the instance as MSG pieces, `'R' 'P'`, u16 offset, u16 total (little
-endian), bytes; up to 4096 in all. After the last piece the knobs with role `preset` take the plugin's values, each told to
-the control instance as a PARAM, then a MSG `'R' 'P'` and one byte: 0 loaded, 1 refused by the plugin, 2 pieces missing.
-Send a trig that needs the preset after its pieces.
+**Presets** (`shim/presets.h`; only in a machine whose manifest has a knob `"text": "preset"`, the others' builds have nothing of it):
+what 0.5.3 does for a voice, by its own `rmp_presets.cpp`. The instance asks the control service for its plugin's list, which has the
+values of the generic files (`.txt`). So those play at once. A native file, for `load_entry`, is asked for when it is first wanted and
+comes in pieces, 4096 bytes at most.
+- **The sound's own preset** is what the mod says it is (`'R' 'H'`). Its values for the knobs with role `preset` are told to the
+  control service, and from there the Rytm's knobs take them. A knob with role `offset` is added to the preset's value, 64 is none.
+- **Any other that PRE picks is a step's lock**: it plays until the next trig, and nobody is told. A trig waits for a native one 2 ms at
+  most, as in 0.5.3; the last one of each of the two kinds is kept, so it waits only the first time.
+- The messages: `../services/library/user_presets.h`.
 
 **The page**: the plugin's own `view()` ids are 0..255. An EXB's tables have no room for short labels, looks and list names,
 so the service gives them as text views, for the control service that draws the page:
@@ -108,7 +113,6 @@ Names in the last column are upstream's plugins at `ace19d7`.
 | `rmp3_host.board`, `cpu_mhz` | 0 | none |
 | A sample rate other than 48000 | The instance is refused | none |
 | `max_voices`, poly tracks | The control service's: it asks for the instances and shares out the notes | `hush1`, `modele`, `nusaw`, `raffo`, `sophie`, `vox`, `mdkit` |
-| Preset lists, the `preset` knob, role `offset` | The control service's | `v2_test` |
 
 Also as upstream: a plugin's globals are one set a loaded copy, shared by all its instances. MIST's grains draw from one
 random generator and MODEL E's analog drift is seeded by a count, so their voices differ from one another and from run to

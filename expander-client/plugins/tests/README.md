@@ -5,7 +5,7 @@
 | Check | What it shows | Result (2026-12-21) |
 |---|---|---|
 | `check_refs.py` | each plugin that has references, built for AArch64 and loaded by the runtime's own loader under qemu-user (`../../tests/refs/run_service.c`), against upstream's host renders | bit exact: 1,131 of 1,131 cases over 34 services, all 32 of the catalogue among them |
-| `check_shim.py` | what those do not use: the pool, native presets, setup and the shared part, the transport and its edges, stereo and mono routes, effects cut at events, the side input, views. With upstream's `v2_test` and `api3_test` and our `t_side` | all pass, AArch64 and host |
+| `check_shim.py` | what those do not use: the pool, presets (the sound's, p-locked ones, offsets, native files), setup and the shared part, the transport and its edges, stereo and mono routes, effects cut at events, the side input, views. With upstream's `v2_test` and `api3_test` and our `t_side` | all pass, AArch64 and host |
 | `two_cores.c` | two instances of one loaded copy, with different knobs, rendered at the same time on two threads: each must give what it gives alone. Every machine but MIST (one random generator for all its voices, as upstream) | host: no sample differs, 26 services |
 | `check_runtime.py` | ten machines in the whole C runtime, over its simulated box: loaded, tried, timed, granted, trigged and heard. Then every service of the catalogue from the card's library, offered by hash alone | AArch64: 12 of 12 cases bit exact. Host: exact or one int16 step. 32 of 32 services loaded and granted on both |
 

@@ -29,7 +29,6 @@ using PoolInfo = struct exb_pool_info;
 constexpr int kMaxBlock = 16;                  // rmp3_block.n's most
 constexpr bool kEffect = RXB_EFFECT, kDirect = RXB_EFFECT || RXB_AUX;
 constexpr int kInputs = RXB_IN + RXB_AUX;
-constexpr uint32_t kPresetMax = 4096;          // upstream's most for a native preset file
 
 const rmp3_plugin* v3() { return RXB_V3 ? (const rmp3_plugin*)rmp_entry.reserved[RMP_P_V3] : nullptr; }
 
@@ -167,6 +166,11 @@ struct Transport {
 
 struct Range { uint8_t lo, hi; };
 constexpr Range kRange[16] = RXB_RANGES;
+}  // namespace
+#ifdef RXB_PRE
+#include "presets.h"
+#endif
+namespace {
 
 // ---- the plugin on one voice, or in one send slot
 struct Plugin {
@@ -177,10 +181,17 @@ struct Plugin {
   uint32_t gen = 0;
   Transport xp;
   const uint64_t* now = nullptr;               // the stream frame of the chunk being rendered (svc::Runner)
-#if RXB_LOAD_ENTRY
-  uint8_t preset[kPresetMax];
-  uint32_t preset_have = 0;
-  int control = -1;
+#ifdef RXB_PRE
+  struct Entry : Presets::Host {
+    Plugin* m;
+    int load(const uint8_t* b, int n, int16_t values[16]) override {
+      const auto f = rmp_load_entry_of(&rmp_entry);
+      return f ? f(m->st, b, (int32_t)n, values) : 1;
+    }
+  } entry;
+  Presets presets;
+  struct { bool on; uint8_t note, vel; uint64_t at; } held = {};   // a trig that waits for its preset
+  static constexpr uint32_t kHold = 96;        // frames at most (upstream's kNoteHoldUs)
 #endif
 
   void enter() {
@@ -189,6 +200,9 @@ struct Plugin {
     if (v3() && v3()->voice_attach) v3()->voice_attach(st, &at);
     if (rmp_voice_fn f = RXB_API >= 2 ? rmp_voice_enter_of(&rmp_entry) : nullptr) f(st);
     dirty = true, live = false;
+#ifdef RXB_PRE
+    presets.reset(), held.on = false;
+#endif
   }
   void restart() {                             // the box's stream came back: as a voice that leaves and starts again
     if (rmp_voice_fn f = RXB_API >= 2 ? rmp_voice_leave_of(&rmp_entry) : nullptr) {
@@ -199,58 +213,74 @@ struct Plugin {
     }
     enter();
   }
+  void play(int note, int vel) {
+    live = true;
+    if (rmp_entry.note_on) rmp_entry.note_on(st, (float)note, (float)(vel < 1 ? 1 : vel) / 127.0f);
+  }
+#ifdef RXB_PRE
+  void report(bool trig) {
+    float q[16];
+    presets.report(p, trig, *now, q);
+    if (rmp_entry.params) rmp_entry.params(st, q);
+    dirty = false;
+  }
+  void again() {                               // the knobs are as they were, their preset is another
+    float q[16];
+    presets.params(p, *now, q);
+    if (rmp_entry.params) rmp_entry.params(st, q);
+  }
+  void settle() {
+    if (dirty) report(false);
+  }
+  void trig(int note, int vel) {
+    report(true);
+    if (presets.loading()) held = {true, (uint8_t)note, (uint8_t)vel, *now}, live = true;
+    else held.on = false, play(note, vel);
+  }
+  void fire() {
+    if (held.on) held.on = false, play(held.note, held.vel);
+  }
+  void tick() {                                // before a block is rendered
+    if (presets.tick(p, *now)) again();
+    if (held.on && (!presets.loading() || *now - held.at >= kHold)) fire();
+  }
+#else
   void settle() {                              // upstream's params() of a report; an effect's knobs are b->p only
     if (dirty && !kEffect && rmp_entry.params) rmp_entry.params(st, p);
     dirty = false;
   }
+  void trig(int note, int vel) { settle(), play(note, vel); }
+  void fire() {}
+  void tick() {}
+#endif
   void event(const svc::Ev& e) {
     if (e.type == EXB_EV_PARAM) {
       if (e.a < 16) p[e.a] = (float)e.b * (1.0f / 128.0f), dirty = true;
+#ifdef RXB_PRE
+      presets.knob(e.a);
+#endif
     } else if (e.type == EXB_EV_TRIG) {
-      settle();
-      live = true;
-      if (rmp_entry.note_on) rmp_entry.note_on(st, (float)e.a, (float)(e.b < 1 ? 1 : e.b) / 127.0f);
+      trig((int)e.a, (int)e.b);
     } else if (e.type == EXB_EV_RELEASE) {
       settle();
+      fire();                                  // (a trig that waits plays first)
       if (live && rmp_entry.note_off) rmp_entry.note_off(st);
     } else if (e.type == EXB_EV_RESET) {
       restart();
     }
   }
-  // A native preset file in pieces: 'R' 'P', u16 offset, u16 total, bytes (little endian). The last piece loads it:
-  // the preset knobs take the values the plugin gives (PARAM to the control instance, for the box's page), and a MSG
-  // 'R' 'P' and one byte says how it went: 0, 1 refused by the plugin, 2 pieces missing.
-  void msg(int, const uint8_t* d, int n) {
-#if RXB_LOAD_ENTRY
-    if (n < 6 || d[0] != 'R' || d[1] != 'P') return;
-    const uint32_t off = d[2] | (uint32_t)d[3] << 8, total = d[4] | (uint32_t)d[5] << 8, len = (uint32_t)n - 6;
-    uint8_t answer[3] = {'R', 'P', 0};
-    if (off == 0) preset_have = 0;
-    if (off != preset_have || total > kPresetMax || off + len > total) answer[2] = 2;
-    else {
-      memcpy(preset + off, d + 6, len);
-      if ((preset_have += len) < total) return;
-      int16_t v[16];
-      for (int16_t& x : v) x = -1;
-      if (rmp_load_entry_of(&rmp_entry)(st, preset, (int32_t)total, v)) answer[2] = 1;
-      else {
-        for (int k = 0; k < 16; ++k) {
-          if (v[k] < 0 || !(RXB_PRESET_KNOBS >> k & 1)) continue;
-          const int x = v[k] < kRange[k].lo ? kRange[k].lo : v[k] > kRange[k].hi ? kRange[k].hi : v[k];
-          p[k] = (float)x;
-          exb_send(control, EXB_EV_PARAM, k, x * 128, nullptr, 0, 0);
-        }
-        dirty = true;
-        settle();
-      }
-    }
-    preset_have = 0;
-    exb_send(control, EXB_EV_MSG, 0, 0, answer, sizeof answer, 0);
+  void msg(int, const uint8_t* d, int n) {     // Library's, about presets
+#ifdef RXB_PRE
+    if (presets.msg(d, n, p, *now)) again();
 #else
     (void)d, (void)n;
 #endif
   }
+#ifdef RXB_PRE
+  bool sounding() const { return live || presets.busy(); }
+#else
   bool sounding() const { return live; }
+#endif
 
   // n frames of the plugin's own floats; r null: a mono route
   void block(float* l, float* r, int n, const float* const* in) {
@@ -277,6 +307,7 @@ struct Plugin {
 
   // svc::Runner's: 12 frames of a machine as upstream's rows
   bool render(int16_t* rl, int16_t* rr, bool st_out) {
+    tick();
     if (!live) {                               // silent until its first trig
       memset(rl, 0, kBlock * sizeof *rl), memset(rr, 0, kBlock * sizeof *rr);
       return false;
@@ -305,12 +336,14 @@ int process_direct(Inst* x, const exb_block* b) {
   const uint32_t most = kEffect ? kMaxBlock : kBlock;
   uint32_t e = 0;
   for (uint32_t f = 0; f < b->frames;) {
+    x->run.next = b->frame + f;                // (m.now)
     for (; e < b->n_events && b->events[e].frame <= f; ++e) {
       const exb_event& v = b->events[e];
       if (v.type == EXB_EV_MSG) m.msg(v.a, (const uint8_t*)v.data, (int)v.n);
       else m.event({b->frame + f, v.type, v.a, v.b});
     }
     m.settle();
+    m.tick();
     uint32_t n = b->frames - f < most ? b->frames - f : most;
     if (e < b->n_events && b->events[e].frame - f < n) n = b->events[e].frame - f;
     float* l = b->out[0] + f;
@@ -327,7 +360,7 @@ int process_direct(Inst* x, const exb_block* b) {
     }
     f += n;
   }
-  return kEffect || m.live;
+  return kEffect || m.sounding();
 }
 
 int process(void* inst, const exb_block* b) {
@@ -357,8 +390,8 @@ void* make(const exb_make* m) {
   if (!g.st || (arena && !g.at.arena)) return nullptr;
   for (int k = 0; k < 16; ++k) g.p[k] = (float)kParamTable[k].def * (1.0f / 128.0f), g.was[k] = -1.0f;
   g.now = &x->run.next;
-#if RXB_LOAD_ENTRY
-  g.control = svc::control_of();
+#ifdef RXB_PRE
+  g.entry.m = &g, g.presets.init(&g.entry);
 #endif
   g.enter();
   return x;

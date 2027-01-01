@@ -246,3 +246,83 @@ def test_an_effects_labels_and_zones(u):
         assert labels()[0] == b"P2", bad
     says(u, 5, PLAYS, plugin(4, ins=2), tag=4, label="FUZZ", name="FUZZ")
     assert labels() == [b"P2", b"P3", b"P4", b"P5"]
+
+
+PICKS = [("PRE", "Preset", DIAL, PRESET, 0, 0, 127, 0)] + KNOBS[1:]
+
+
+def names(w, all_, first, *given, slot=0, list_=1):  # noqa: F811
+    lib(w, *b"UF", slot, list_, all_, first, len(given), *[b for g in given for b in s(g)], run=100)
+
+
+def test_the_preset_knob_reads_as_its_presets_name(u):
+    set_machine(u, T, SLOT)
+    describes(u, knobs=PICKS)
+    assert text(u, 1, 3) == "3" and asked(u, "Q")[-1] == [0, 0]
+    names(u, 3, 0, "BASS", "A long name 1")
+    u.sim.run(600)
+    assert asked(u, "Q")[-1] == [0, 2]                             # the rest of them
+    assert [text(u, 1, v) for v in (0, 1, 2, 9)] == ["BASS", "A long name", "2", "9"]
+    names(u, 3, 2, "ZAP")
+    n = len(asked(u, "Q"))
+    u.sim.run(3000)
+    assert len(asked(u, "Q")) == n and [text(u, 1, v) for v in (2, 9, 127)] == ["ZAP"] * 3
+    names(u, 1, 0, list_=2)                                        # the folder changed
+    assert asked(u, "Q")[-1] == [0, 0] and text(u, 1, 0) == "0"
+    names(u, 1, 0, "ONE", list_=2)
+    assert text(u, 1, 5) == "ONE"
+    names(u, 0, 0, list_=3)
+    assert text(u, 1, 5) == "---"
+    for bad in ([0, 4, 200, 0, 1, 1, 65], [0, 4, 1, 0, 1, 9, 65], [0, 4, 1, 0, 2, 1, 65, 1, 65], [7, 4, 1, 0, 1, 1, 65], [0], []):
+        lib(u, *b"UF", *bad, run=20)
+
+
+def test_a_plugin_without_a_preset_knob_has_no_names_asked_for(u):
+    set_machine(u, T, SLOT)
+    describes(u)
+    assert not asked(u, "Q")
+
+
+def test_the_voices_hear_which_preset_the_sound_has(u):
+    def heard():
+        return [(m.inst, m.data[2]) for m in u.box.sent if m.name == "MSG" and bytes(m.data[:2]) == b"RH"]
+    set_machine(u, T, SLOT)
+    assert not heard()
+    describes(u, knobs=PICKS)
+    first = u.lib.sc_req(T, 5)
+    got = heard()
+    assert got and got == [(first + i, 0) for i in range(len(got))]   # its default, each of them once
+    puts(u, [5, 1])
+    u.sim.run(300)
+    assert heard()[len(got):] == [(i, 5) for i, _ in got]
+    puts(u, [5, 9])
+    u.sim.run(300)
+    assert len(heard()) == 2 * len(got)
+    set_machine(u, T, 0)
+    set_machine(u, T, SLOT)
+    assert len(heard()) == 3 * len(got)
+
+
+def test_a_loaded_presets_values_are_set(u):
+    def loaded(entry, all_, *pairs, track=T, slot=0):
+        lib(u, *b"UW", track, slot, entry, all_, len(pairs), *[b for p in pairs for b in p], run=100)
+    set_machine(u, T, SLOT)
+    loaded(0, 3, (1, 19))                                          # before its knobs are known: after its defaults
+    describes(u, knobs=PICKS)
+    want = [0, 19, *DEFAULTS[2:]]
+    assert words(u) == want
+    loaded(0, 3, (1, 20), (9, 30))
+    want[1], want[9] = 20, 30
+    assert words(u) == want
+    puts(u, [2])
+    want[0] = 2
+    loaded(0, 3, (1, 21))                                          # turned on since
+    loaded(2, 3, (1, 22), slot=1)
+    loaded(2, 3, (1, 22), track=3)
+    loaded(2, 3, (1, 22), track=12)
+    lib(u, *b"UW", T, 0, 2, 3, 5, 1, 22, run=100)                  # cut short
+    assert words(u) == want
+    puts(u, [99])                                                  # past the last one: the last
+    loaded(2, 3, (1, 22), (20, 1))
+    want[:2] = 99, 22
+    assert words(u) == want
