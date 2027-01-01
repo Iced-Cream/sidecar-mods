@@ -46,6 +46,8 @@
 #define PL_FONT_COLS 7
 #define PL_FONT_EACH 4                  /* characters a message, one message a tick */
 #define PL_QN 32
+#define PL_REAL_ROUTE 3                 /* this mod's note route for the real-time bytes (1 and 2 are Modulation's) */
+#define PL_REAL 0x7e                    /* as its channel: F8, FA, FB, FC and nothing else (expander-runtime docs/WIRE.md) */
 
 static struct xb_page pl_page = { .inst = XW_NONE14, .page = XN_SCREEN };
 
@@ -55,7 +57,7 @@ static struct {
   uint8_t up, up_said, fn, fn_said, page;   /* UP, FUNC held, and Play was told of them; PAGE held and Play's */
   uint8_t opening, seq_view;            /* opened, not yet on top; UP + TRIG brought the SEQ page */
   uint8_t lit, led[16], pled[4];        /* 34 and 2F */
-  uint8_t font, route;                  /* the next character of the font; the note route is due */
+  uint8_t font, route, real;            /* the next character of the font; the note route is due; the real-time route is made */
   uint8_t h, t, q[PL_QN][12];           /* what waits for room in the link: the length, then the bytes */
 } pp = { .font = PL_FONT_LAST + 1, .pled = { PL_NONE, PL_NONE, PL_NONE, PL_NONE } };
 
@@ -366,17 +368,27 @@ static int pp_font(int first, int (*send)(const uint8_t *d, int n)) {   /* the n
   return send(m, n) ? c : first;
 }
 
+/* a note route from the Rytm's own port to Play */
+static int pp_route(int route, int chan) {
+  uint8_t out[24];
+  struct xw_box_note_route r;
+  r.seq = (uint8_t)xl_seq(&xb_link, sc_decl.place);
+  r.owner = sc_decl.place; r.route = (uint16_t)route; r.src = XW_NOTE_SRC_BOX; r.chan = (uint8_t)chan; r.inst = pl.inst;
+  return xl_send(&xb_link, out, xw_enc_box_note_route(out, sizeof out, &r)) != 0;
+}
 /* each tick once Play has answered; `again`: it wants everything */
 static void pp_tick(int again) {
-  if (again) { pp.font = PL_FONT_FIRST; pp.route = 1; }
+  int real = mi_any();
+  if (again) { pp.font = PL_FONT_FIRST; pp.route = 1; pp.real = 0; }
   if (pp.opening && xb_page_on_top(&pl_page)) pp.opening = 0;
   pp_flush();
-  if (pp.route) {
+  if (pp.route && pp_route(0, PL_NONE)) pp.route = 0;
+  /* the Rytm's clock, start, continue and stop (24 clocks a beat), which MIDI passes on to USB-A: only while a track is on it */
+  if (real && !pp.real) pp.real = (uint8_t)pp_route(PL_REAL_ROUTE, PL_REAL);
+  else if (!real && pp.real) {
     uint8_t out[24];
-    struct xw_box_note_route r;
-    r.seq = (uint8_t)xl_seq(&xb_link, sc_decl.place);
-    r.owner = sc_decl.place; r.route = 0; r.src = XW_NOTE_SRC_BOX; r.chan = PL_NONE; r.inst = pl.inst;
-    if (xl_send(&xb_link, out, xw_enc_box_note_route(out, sizeof out, &r))) pp.route = 0;
+    struct xw_box_note_unroute u = { .owner = sc_decl.place, .route = PL_REAL_ROUTE };
+    if (xl_send(&xb_link, out, xw_enc_box_note_unroute(out, sizeof out, &u))) pp.real = 0;
   }
   pp.font = (uint8_t)pp_font(pp.font, pl_send);
 }

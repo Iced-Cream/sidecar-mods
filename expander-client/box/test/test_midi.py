@@ -52,6 +52,30 @@ def test_play_is_told_which_tracks_are_midi(p):
     assert told(p, mark, 0x33)[-1][-2:] == [0, 2]
 
 
+def test_the_rytms_clock_goes_to_play_while_a_track_is_midi(p, monkeypatch):
+    """A second note route of the box's own port, for its real-time bytes alone (channel 7E): a stopped project without the machine
+    has no 24 messages a beat."""
+    from sim.pi import Pi
+    monkeypatch.setattr(Pi, "_on_note_unroute", lambda *a: None, raising=False)
+
+    def real(mark=0):
+        return [(m.name, m.route) + ((m.src, m.chan, m.inst) if m.name == "NOTE_ROUTE" else ()) for m in p.box.sent[mark:]
+                if m.name in ("NOTE_ROUTE", "NOTE_UNROUTE") and m.owner == p.lib.sc_place() and m.route == 3]
+    p.sim.run(400)
+    assert real() == []
+    p.lib.sc_set_machine(TRACK, MIDI)
+    p.sim.run(400)
+    assert real() == [("NOTE_ROUTE", 3, 125, 0x7E, p.lib.sc_play(1))]
+    mark = len(p.box.sent)
+    p.lib.sc_set_machine(8, MIDI)
+    p.lib.sc_set_machine(TRACK, 0)
+    p.sim.run(400)
+    assert real(mark) == []
+    p.lib.sc_set_machine(8, 0)
+    p.sim.run(400)
+    assert real(mark) == [("NOTE_UNROUTE", 3)]
+
+
 def test_a_new_midi_track_starts_with_its_ccs_off_and_quiet(p):
     p.lib.sc_set_machine(TRACK, MIDI)
     assert (p.lib.fc_last_set(0), p.lib.fc_last_set(1), p.lib.fc_last_set(2)) == (TRACK, 24, 0)

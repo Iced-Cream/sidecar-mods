@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/play/fill_names.cpp - what upstream core/seq/filltargets.cpp asks of the machines for FILL's targets and their
 // values' names: MD's engines and types, PLAITS' models, the built-in presets of JUNO and 6-OP FM (the banks their
-// services play). The pool's rows are pool_rows.cpp's.
+// services play). The project's lists are
+// pool_rows.cpp's, a user slot's machine is user_slots.cpp's.
 #include "glue/md_tables.h"
 #include "juno_patches.h"
 #include "machines.h"
@@ -32,8 +33,8 @@ const Page* page_for_machine(int machine) {  // (upstream core/ui/pages.cpp's li
 
 namespace presets {
 constexpr int kFmBank = 32, kFmBanks = 3;
-int rows(int kind) { return kind == kIxJuno ? 128 : kFmBank * kFmBanks; }
-const char* row_name(int kind, int r, char* b, int cap) {
+int built_in_rows(int kind) { return kind == kIxJuno ? 128 : kFmBank * kFmBanks; }
+const char* built_in_name(int kind, int r, char* b, int cap) {
   if (kind == kIxJuno) return sniprintf(b, (size_t)cap, "%s", juno::kPatches[r & 127].name), b;
   static const uint8_t* const banks[kFmBanks] = {plaits::syx_bank_0, plaits::syx_bank_1, plaits::syx_bank_2};
   const uint8_t* v = banks[r / kFmBank % kFmBanks] + 128 * (r % kFmBank) + 118;   // a packed voice's name, its last ten bytes

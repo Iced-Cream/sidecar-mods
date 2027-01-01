@@ -917,6 +917,8 @@ offsets, the messages, the record keys and where each target is are at the top o
 - **Kept** as the kit's item records (keys 0x20 LFOs, 0x21 scenes, 0x22 the XY pad, 0x23 the effects), or the project's for a kit with none
   of its own. The learned controllers are the box's (scope 1, key 0x21), as in 0.5.3.
 - **Idle**, with no LFO aimed, no scene on the fader, no learned controller moved and the pad let go, it asks for no wake.
+- **The MIDI machine** has no instance: what moves its words goes to Play, which has them (`common/midi_mod.h`): only what changed, once
+  a tick, while a track is on it. Play says which tracks are, their words, for the pages, and their notes, for LFOs on TRIG and the sidechains.
 - **MIDI learn** hears what the client mod's two note routes bring: the Rytm's own controllers (port 0) and those of every
   USB-A device (port 1 up: the runtime's number + 1, where 0.5.3 had four ports). It is armed and read by upstream's console
   lines (message 60: `learn=V3:P5:20`, then move the control), and for the fader and its scenes by Library's MIDI page. A list too long for one message goes on in the next.

@@ -11,20 +11,38 @@
 
 namespace core {
 namespace ui {
-bool fill_batch(int, int, int*, int*) { return false; }   // (the last quick load on the Rytm: not known here)
+bool fill_batch(int t, int kind, int* first, int* last) {   // the last quick load on the Rytm
+  const pools::Batch b = pools::batch(t);
+  return b.kind == kind && (*first = b.first, *last = b.last, true);
+}
 int remote_track_src14(int t) {                           // the pool row track t's sound has, two bytes in one number
   return voice::held(t, remote_track_machine(t) == kDspSample ? 10 : 0);
 }
 }  // namespace ui
 
 namespace page {
+// The targets are others than the page has: a user slot's machine has come, or the names of its presets, or a list is longer now
+static bool stale() {
+  namespace ft = filltargets;
+  ft::Def d[ft::kMax];
+  memset((void*)d, 0, sizeof d);
+  const int n = ui::P.track >= 0 ? ft::for_track(ui::P.track, d, ft::kMax) : 0;
+  bool same = n == ui::P.nd;
+  for (int k = 0; same && k < n; ++k) {
+    const ft::Def &a = d[k], &b = ui::P.defs[k];
+    same = a.values == b.values && a.arg == b.arg && a.n == b.n && a.p1 == b.p1 && a.g.where == b.g.where && a.g.type == b.g.type && !strcmp(a.label, b.label);
+  }
+  return !same;
+}
+static uint32_t seen;                        // what has come in, of both kinds
 static bool late;                            // the page opened before the pool's rows were in: its targets once they are
 
 void open_fill() {
-  pools::ask_again();
+  pools::ask_again(), um::opened();
   const bool was = ui::P.on;
   const int track = ui::P.track;
   ui::fill_page_open(-1);
+  seen = pools::changes() + um::changes();
   if (!was || track != ui::P.track) late = !pools::ready();
 }
 void fill_reset() { ui::fill_page_reset(), late = false; }
@@ -42,7 +60,9 @@ bool fill_picture(uint32_t ms, bool all) {
   };
   static From from;
   static int slots, trigs;
-  if (late && pools::ready()) late = false, load_targets();
+  const uint32_t in = pools::changes() + um::changes();
+  if (late && pools::ready()) late = false, seen = in, load_targets();
+  if (in != seen && (seen = in, stale())) load_targets();
   memset((void*)&now, 0, sizeof now);
   const ft::Def* d = def();
   now.track = P.track, now.nd = P.nd, now.cur = P.cur, now.func = P.func;

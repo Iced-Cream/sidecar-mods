@@ -60,6 +60,8 @@
 //   'N' channel velocity tracks   a note of the Rytm's own tracks (which, a bit each, 2 bytes): the send FX's LFOs on TRIG and
 //                   the SIDECHAINs on PUMP that listen to one. The mod sends them while the last 'N' on it got from here has
 //                   on 1: something waits for them
+//   'W' ..          from Play, which has the MIDI machine's words: the tracks on it, their words and notes; to it, what moves those
+//                   words, as no instance has them (../common/midi_mod.h)
 //   'I' ..          the effects' settings and what the mod has of them (effect_feed.h)
 //   60 01 text      a line of upstream's console: learn, learn=fader|a|b|NAME[:DEPTH], learn=clear:N, learn=off, xy,
 //                   xy=pos:X:Y, xy=up, xy=set:x|y:SLOT:TARGET:DEPTH, xy=clear:x|y:SLOT, xy=hold:0|1
@@ -71,6 +73,7 @@
 #include "../common/detent_turn.h"
 #include "../common/display_feed.h"
 #include "../common/learn_msg.h"
+#include "../common/midi_mod.h"
 #include "../common/requests.h"
 #include "../common/web.h"
 #include "chains.h"
@@ -182,6 +185,12 @@ struct Mod {
   uint8_t out_peak[8][2], mfx_peak[2];          // since the last view
   uint32_t view_ms, names_ms;
   int plays[8];                                 // the instance of each voice that was trigged last, -1 none
+  int midi_play;                                // Play, as it said that
+  uint16_t midi_tracks;                         // the tracks on the MIDI machine, a bit each
+  uint8_t midi_voices;                          // ... and their voices
+  uint16_t midi_word[midi_mod::kVoices][midi_mod::kPs];   // their words, x 128
+  bool midi_due, midi_all;                      // Play has not all of what moves their words; it is to forget what it has
+  midi_mod::Entry midi_told[midi_mod::kVoices][midi_mod::kPs];   // what it has
 
   bool loaded, lfo_dirty, scene_dirty, fx_dirty, lfo_locked, scene_locked, xy_locked, fx_locked, learn_read, learn_locked;
   int kit;                                      // the kit these are of, -1 the project's own
@@ -198,6 +207,7 @@ struct Mod {
     morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
     ins_feed.reset(), ins_feed.only(0, sizeof(sidecar_insfx_view_t)), mfx_feed.reset(), mfx_feed.only(0, sizeof(sidecar_mfx_view_t));
     for (int& x : plays) x = -1;
+    midi_none();
     rate = r, play = selected = edit_side = -1, kit = -1, tempo = 1200, idle = true;
     for (auto& t : g)
       for (Group& x : t) x.first = -1;
@@ -273,6 +283,7 @@ struct Mod {
       if (exb_part(kPlayReq, -1, &first, &n) != 0 || n < 1) first = -1;
       if (first != play) {
         play = first;
+        if (first < 0) midi_tracks = 0, midi_voices = 0, midi_due = false;   // (another Play says its own)
         for (int t = 0; t < kTracks; ++t) play_steps[t] = play < 0 ? 0 : steps_of(play, t * 16, 16);
       }
       for (int s = 0; s < 2; ++s) fx.fx[s] = first_of(req::kSendFx + s), fx.plugin[s] = first_of(req::kSendFxUser + s);
@@ -424,6 +435,47 @@ struct Mod {
       calls += apply(x), x.dirty = false;
       if (!x.live) drop(x);
     }
+    if (midi_voices) to_midi();
+  }
+  // The MIDI machine's words, to Play: those moved otherwise than it has it
+  void to_midi() {
+    uint8_t m[3 + sizeof midi_told] = {midi_mod::kOp, midi_mod::kMoves, midi_all};
+    int n = 3;
+    for (int v = 0; v < midi_mod::kVoices; ++v)
+      for (int p = 0; midi_voices >> v & 1 && p < midi_mod::kPs; ++p) {
+        const int k = at[tid(kV, v, p)];
+        const int s = k ? e[k - 1].s : EXB_MOD_ONE, o = k ? e[k - 1].o : 0;   // (none of its knobs is a list: upstream's remote_is_list)
+        const midi_mod::Entry x = {(uint8_t)(v << 4 | p), 0, (uint16_t)s, (int16_t)(o < -kFaderMax ? -kFaderMax : o > kFaderMax ? kFaderMax : o)};
+        const midi_mod::Entry& was = midi_told[v][p];
+        if (midi_all ? s == EXB_MOD_ONE && !o : x.scale == was.scale && x.offset == was.offset) continue;
+        memcpy(m + n, &x, sizeof x), n += (int)sizeof x;
+      }
+    if (n == 3 && !midi_all) return void(midi_due = false);
+    midi_due = exb_send(midi_play, EXB_EV_MSG, 0, 0, m, n, 0) != 0;
+    if (midi_due) return;                       // (all of it again at the next tick)
+    if (midi_all) midi_none();
+    for (int i = 3; i < n; i += (int)sizeof(midi_mod::Entry)) {
+      midi_mod::Entry x;
+      memcpy(&x, m + i, sizeof x), midi_told[x.at >> 4][x.at & 15] = x;
+    }
+    midi_all = false;
+  }
+  void midi_none() {
+    for (auto& v : midi_told)
+      for (midi_mod::Entry& x : v) x = {0, 0, EXB_MOD_ONE, 0};
+  }
+  void from_midi(int from, const uint8_t* d, int n) {
+    if (d[1] == midi_mod::kTracks && n >= 4) {
+      midi_play = from, midi_tracks = (uint16_t)u16(d + 2), midi_voices = 0;
+      for (int t = 0; t < kTracks; ++t) midi_voices |= (uint8_t)((midi_tracks >> t & 1) << kTrackVoice[t]);
+      midi_all = midi_due = midi_voices != 0;
+      pages::changed();                         // (its knobs' names)
+    } else if (d[1] == midi_mod::kWords && n >= 3 + 2 * midi_mod::kPs && d[2] < midi_mod::kVoices) {
+      for (int p = 0; p < midi_mod::kPs; ++p) midi_word[d[2]][p] = (uint16_t)u16(d + 3 + 2 * p);
+    } else if (d[1] == midi_mod::kNotes && n >= 4) {
+      for (int t = 0; t < kTracks; ++t)
+        if (u16(d + 2) >> t & 1) lfo.trigged(kTrackVoice[t]), pump(1u << t, kTrackVoice[t]);
+    }
   }
   // The time nothing was to do, up to a tick ago, with the settings it passed under: upstream's LFOs ran on through it
   void catch_up(const exb_step* st) {
@@ -434,7 +486,7 @@ struct Mod {
     last_us = st->now_us - 1000;
   }
   bool busy() const {
-    if (hi || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy() || feed_fx.busy()) return true;
+    if (hi || midi_due || sc.gliding() || sc.mn || learn.moves() || pad.busy() || rytm.busy() || feed_fx.busy()) return true;
     for (const LfoSet& s : lfo.set)
       if (s.t) return true;
     return false;
@@ -795,6 +847,9 @@ struct Mod {
       for (int k = 0; kTrackVoice[t] == v && inst < 0 && k < kParts; ++k) inst = g[t][k].first;
     return inst;
   }
+  // A voice whose track is on the MIDI machine has no instance: its knobs' names are upstream's core/ui/page_lfo.cpp's (kMidi)
+  bool voice_midi(int v) const { return midi_voices >> v & 1 && voice_inst(v) < 0; }
+  bool voice_plays(int v) const { return voice_inst(v) >= 0 || voice_midi(v); }
   uint32_t voice_used(int v) const {            // the Ps its machine has a name for, a bit each; all when it has none, or is none
     const int inst = voice_inst(v);
     uint32_t m = 0;
@@ -828,6 +883,7 @@ struct Mod {
       });
       return at < 0 ? 64.0f : at;
     }
+    if (kind_of(t) == kV && voice_midi(index_of(t))) return (float)midi_word[index_of(t)][param_of(t)] / 128.0f;
     const int inst = kind_of(t) == kV ? voice_inst(index_of(t)) : -1, v = inst >= 0 ? exb_param_value(inst, param_of(t)) : -1;
     return v >= 0 ? (float)v / 128.0f : 64.0f;
   }
@@ -837,6 +893,10 @@ struct Mod {
     Text o(b, cap);
     if (inst >= 0 && exb_param_info(inst, p, &x) == 0) {
       for (int i = 0; i < EXB_NAME_MAX && x.name[i]; ++i) o.c(x.name[i]);
+    } else if (voice_midi(v) && p < midi_mod::kPs) {
+      static const char kMidi[midi_mod::kPs][5] = {"DST", "CHAN", "BANK", "SBNK", "PROG", "PB", "AT", "MW",
+                                                      "VAL1", "VAL2", "VAL3", "VAL4", "SEL1", "SEL2", "SEL3", "SEL4"};
+      o.s(kMidi[p]);
     } else {
       o.c('P').d(p + 1);
     }
@@ -858,6 +918,7 @@ struct Mod {
       view.tm[t] = 2;                           // a stock machine, unless a service plays the track
       for (const Group& x : g[t])
         if (x.first >= 0) view.tm[t] = 1;
+      if (midi_tracks >> t & 1) view.tm[t] = 1;
     }
     for (int a = 0; a < kAxes; ++a)
       for (int i = 0; i < kSlots; ++i) {
@@ -978,7 +1039,8 @@ void Mod::step(const exb_step* st) {
         if (v.n > 3 && d[3]) notes = false, feed_fx.ask_again();   // a new link: the mod has forgotten what it was told
         rytm.box(d + 3, (int)v.n - 3, ms(st));
       }
-    } else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
+    } else if (d[0] == midi_mod::kOp && v.a != 0x3FFF) from_midi(v.a, d, (int)v.n);
+    else if (d[0] == 'L') lfo_msg(v.a, d, (int)v.n);
     else if (d[0] == 'M' && d[1] == 'I') learn_page(v.a, d[2], v.n > 3 ? d[3] : 0);
     else if (d[0] == 'M') scene_msg(v.a, d, (int)v.n, st);
     else if (d[0] == 'I') fx_msg(d, (int)v.n, v.a == 0x3FFF);

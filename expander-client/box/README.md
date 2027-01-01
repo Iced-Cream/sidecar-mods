@@ -281,6 +281,7 @@ The header says it for a second: `A FRQ 67 >64`, the lock and how it stands to t
 until PAGE is let go, another key comes or 300 ms are over. SEQ mode, Sidecar's own pages and the Rytm's menus and lists (SMP's, while it is open) keep PAGE.
 
 NOT LOCKABLE: the TRIG page, a list to pick from (a patch, a table, a sample of DSP SAMPLE or SAMPLER), SEND FX and AMPLITUDE 2, a machine's knob that does nothing.
+All sixteen of the MIDI machine's lock, as in 0.5.3.
 Turns of SEND FX's and AMPLITUDE 2's knobs stop at the encoder (`sl_enc`), before core-ar2 has them.
 0.5.3 locks from its INSERT and MASTER pages as well; the port's INSERT, MASTER and INSERT OUT pages do not lock from there yet.
 
@@ -500,6 +501,11 @@ expander. Its audio block sends Play the trigs with their sixteen values (`44`),
 one in 16 blocks a voice, the newest value always goes) and the releases (`11`); Play sends the MIDI, and hands back what goes
 out of the Rytm's own MIDI OUT. A pad on a track Play sequences goes as a note (`10`), as on the other machines. `33` tells
 Play which tracks are on it. Without Play the track is silent.
+
+Upstream passes the Rytm's own clock, start, continue and stop on to USB-A while a voice sends there. `pp_tick`
+(play_pages.c) makes a second note route to Play for those bytes (channel `7E`) while a track is on the machine, and takes it back
+when none is: 24 more messages a beat from the expander's USB to Play, none on the Rytm's CPU. The destination is not looked at.
+A runtime without that channel refuses the route, and the clock is not passed on.
 
 Stock runs a voice's code only from its first trig after power-on, and a new kit's words reach a track with its first trig
 there. A track that only Play plays has neither, so `mi_give` sends its values from the audio interrupt, as they were last set.

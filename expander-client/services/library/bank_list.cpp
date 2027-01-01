@@ -155,12 +155,33 @@ bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
   }
   return true;
 }
+// FILL's page has the last quick load of a track as its FROM and TO (../play/pool_rows.cpp)
+static struct Batch {
+  int kind, first, last;
+} batches[req::kTracks];
+static uint16_t batch_news;
+static void batch_step() {
+  const BankListState s = src_bank_state();
+  for (int kind = 0; s.on && s.track >= 0 && s.track < req::kTracks && kind < ::pools::kLists; ++kind) {
+    Batch& b = batches[s.track];
+    int first, last;
+    if (!fill_batch(s.track, kind, &first, &last) || (b.kind == kind + 1 && b.first == first && b.last == last)) continue;
+    b = {kind + 1, first, last}, batch_news |= (uint16_t)(1u << s.track);
+  }
+  int play, count;
+  if (!batch_news || exb_part(req::kPlay, -1, &play, &count) != 0) return;
+  const int t = __builtin_ctz(batch_news);
+  uint8_t m[8] = {'P', 'Q', (uint8_t)t, (uint8_t)(batches[t].kind - 1)};
+  rows::put14(m + 4, (uint32_t)batches[t].first), rows::put14(m + 6, (uint32_t)batches[t].last);
+  if (exb_send(play, EXB_EV_MSG, 0, 0, m, sizeof m, 0) == 0) batch_news &= (uint16_t)(batch_news - 1);
+}
 void step(uint64_t now) {
+  batch_step();
   if (owes) owes = exb_tell(files, sizeof files) != 0;
   row_step(now);
 }
 uint32_t due(uint64_t now) {
-  if (owes) return kAgain;
+  if (owes || batch_news) return kAgain;
   if (row.st == row.kNone) return ~0u;
   if (now >= row.at) return kAgain;
   const uint32_t left = (uint32_t)(row.at - now);
