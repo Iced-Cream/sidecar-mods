@@ -17,6 +17,7 @@ box pool, is checked by sound in `../pool`.
   0.5.3 project's slots, `/um`. The plugins in it are made up: the Library never opens one.
 - `test_sampler.py` has the sampler on the same clicks: its sources, starts and ends, files, rows and names. The work on a take (trim, gain, slices,
   the WAV's bytes) is compared with upstream's functions on 1500 random takes by `samp_check.cpp`, `make check-samp` in `services/`.
+- `test_web_pages.py` has the web page's Tracks, Voice, Modulation, Mix and Seq: what Library, Modulation and Play send, when, and what they do with the page's lines.
 - `test_console.py` has the web page's console at Play and Modulation: what they say they take, their lines, answers and refusals.
 - `test_autosamp.py` has the auto sampler with a real JUNO and 6-OP FM as its spare machine, an external synth's MIDI and sound, and runs that are
   cancelled or fail. `samp_check.cpp` compares its loop finder with upstream's on 250 sounds.
@@ -74,7 +75,10 @@ box pool, is checked by sound in `../pool`.
 - `test_bundle_parts.py` has the bundles' patterns, kits, songs and unused takes, with Play and Modulation running and the test as
   the client mod. With `SIDECAR_FIRMWARE` and `BUNDLE_ORACLE` as above, 0.5.3's bundle job also imports a bundle from here and
   exports the same patterns, settings and songs again.
-- `check_texts` (built below) reads and writes random LFO, scene, XY pad, INSERT and sequencer settings files, damaged ones too, with
+- `test_old_settings.py` has a 0.5.3 project's patterns, kit settings, songs and learned controllers taken over when it is first opened: what
+  the project has already, a save and a reload, damaged and cut files, several projects of one name. With `BUNDLE_ORACLE` 0.5.3's own code
+  writes the card.
+- `check_texts` (built below) reads and writes random LFO, scene, XY pad, INSERT, sequencer settings and learned controllers' files, damaged ones too, with
   0.5.3's code and with the Library's (`kit_texts.h`), and compares what comes out: `check_texts 9000`.
 - `make -C ../../services check-bundles UPSTREAM=<sidecar-firmware>` writes and reads 2,000 random bundles and damaged ones in
   pieces, against upstream's `zip.cpp` and `manifest.cpp`.

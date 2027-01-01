@@ -36,7 +36,7 @@ is host-tested the same way, with the test in the service's place; neither an em
 | The shortcuts' map (WP6.1) | `up_map.c` | UP held alone shows the map of Sidecar's shortcuts, and TRK's LED says who has the keys: see "The map of the shortcuts" |
 | The recorder (WP5.2) | `recorder.c` | Takes of the Rytm's channels and Sidecar's voices, and the REC page: see "The recorder" |
 | Modulation (WP3.2b) | `modulation.c` | The request for the modulation service (LFOs, MORPH, MIDI learn, the XY pad) and its two note routes: the Rytm's own controllers and every USB-A device's. Not the computer's, which the Rytm would lose. It tells the service which kit plays, each track's own machine, the selected track, where the QUICK PERF knob is and, while an LFO of the send FX waits for them, the trigs of the Rytm's own machines, and opens its LFO, MORPH and INSERT pages: see "Modulation's pages" |
-| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`) |
+| Display (WP6.2) | `display.c` | The touchscreen app of an expander that has a display: the service is offered and asked for (request 15, rank 41, shed before all that sounds) only while the runtime names its PANEL service, and told to show HOME. Play, Modulation and Library fill its pages. UP + T1 to T10 and T12 to T14 turn them (see "Library's pages"), and VOICE, SOURCE and CHOP give way to each other as the selected track's machine asks. Library is told the selected track (`'L' 'K'`, `recorder.c`) and, while VOICE shows, its machine and SRC values as they change (`'P' 'K'`), and may turn a knob of a track that plays one of the services (`'P' 'W'`). Library can also ask for those values for the web page (`'P' 'Y'`), then they go without a display too |
 | Scenes from the Rytm's pages | `scene_lock.c` | PAGE + T15 or T16 held on a page of the Rytm's: a knob locks its parameter in MORPH's scene A or B: see "Scenes from the Rytm's own pages" |
 | The Rytm's own parameters | `params.c` | 0026's "pm": the offsets, overrides and MORPH parts Modulation sends are laid on the words the voices read, every block, before and after the LFO pass. Up to 128 at once, on a sound's words, its velocity and aftertouch amounts and the trigs' velocity. Nothing is written into a kit or a pattern. A scene of the Rytm's stays above an override, a step lock of Play's counts as the word's own value. All of it ends at another kit or a reload, and fades when the link goes or 250 ms pass without a message. The Rytm's scene and PERF macros too |
 | core-ar2's skips | `users.c` (`usr_skip`) | The mod switches on the three that change neither the sound nor the screen: the sample player's work for a voice that plays no sample (0.5.3's 0021 has its own), the delay's and the send mixer's while nothing feeds them (until the delay is first used), and stock's repeated class casts in the UI. Written at the mod's first tick and again as each project opens, after analoghealth, whose settings SAMPLE SKIP, FX SKIP and UI SKIP would otherwise switch them off there: those rows can read off while the skips run, and unticking one by hand holds until the next project. The voice skip and the reverb's and delay's clears change the sound a little and stay off |
@@ -114,7 +114,7 @@ It is off at boot and whenever the session closes, so a service asks again after
 ## Play (`play.c`)
 
 For the expander it replaces the Rytm's half of upstream's sequencer link (0026's seq link and analog pin, 0021's trig
-reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.9.0 (`xr_mod`'s `trig` and `voices`,
+reports and arpeggiator words). It needs core-ar2 0.38 and expander-core 0.19.0 (`xr_mod`'s `trig`, `voices` and `keys`,
 `msg_now`). `services/play/README.md` has the messages.
 
 Play is a control service, asked for from the start as request 12, rank 4. Until it answers, and whenever it goes, the
@@ -125,6 +125,7 @@ tracks play as without it.
 | What the box is doing | compared 20 times a second, sent when it changed, all of it again after a hello |
 | A pattern change | stock names the new pattern while the old one's last step starts; Play is told at the step where the new one sounds |
 | Trigs | a track Play sequences, holds open, arpeggiates or plays chords on gives it its trigs or pads; every other track's go straight to its instance |
+| MIDI keyboards on the Pi, the computer's notes | with Play there, their notes for a Sidecar track and for the Rytm's own go to Play (`pl_keys`), by the core's settings KEYS and COMPUTER NOTES; without it to the track's instance, which plays trigs only, so nothing sounds |
 | Live recording | a track Play sequences records in Play, and the Rytm's own pattern gets nothing |
 | A chord on the pads while the Rytm records live | on 6-OP FM, MULTISAMPLE and GRANULAR, on a track Play does not sequence. Stock records the last pad's note; Play sends the chord (`28`) and the mod writes it into that step: the note becomes the root, and P13 to P16 (CHD INV SPR VOI) are locked. Only for a step recorded within the last second, and only if all four locks fit in the pattern: else nothing is written |
 | The analog voice under a Play track | its amp envelope held open and its filter envelope off, so the voice's own chain is a static path; closed with a stock decay when Play says the track is silent |
@@ -405,7 +406,7 @@ list. E is DEC on 0.5.3 for DSP SAMPLE and SAMPLER and the width for GRANULAR, w
 **Where the values live.** Kit fields, one set for each of the eight voices (RS and CP share one, as do MT and HT, CH and OH,
 CY and CB), as in 0.5.3. They stay with the kit in its project, and read as their defaults (TRK, 100, C, 64) after a SysEx
 dump (not one Play writes back) or a move to another project. They take no p-locks, as in 0.5.3. 0.5.3 kept them on the Pi's card and not in the Rytm's
-kit, so a 0.5.3 project starts with the defaults.
+kit, so Library sets them in a 0.5.3 project's kits when it is first opened (`services/README.md`).
 
 **The service.** One TRACK OUT (`trackout.exb`; ports and parameters in `services/README.md`) for each track on a Sidecar
 machine, on TRK too: it applies the voice gain and the track's limit. Request 18 + track, ranked with the voice.
@@ -642,7 +643,7 @@ sample puts it into the first free row of the project's SAMPLES bank A, on a pre
 
 ## Test (cloud or PC)
 
-    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.16.0, main 3c16379 or later> RUNTIME=<expander-runtime at its PIN> \
+    make -C expander-client/box/test test EXPANDER_CORE=<expander-core 0.19.0 or later> RUNTIME=<expander-runtime at its PIN> \
         ELEK=<elekloader>/elekloader/sdk/include
     make -C expander-client/box/test cross EXPANDER_CORE=... ELEK=...     # gcc-m68k-linux-gnu, mod.src.json's flags
     make -C expander-client/box/test live EXPANDER_CORE=... RUNTIME=... ELEK=...

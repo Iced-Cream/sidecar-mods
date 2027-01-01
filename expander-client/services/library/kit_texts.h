@@ -22,4 +22,10 @@ int text(What w, const uint8_t* rec, int n, char* out, int cap);
 // kInserts: its other part is in ins_text.h's `kit` after it, and in `left` what the port has no place for
 int record(What w, const char* text, uint32_t n, uint8_t rec[kRecord]);
 
+// 0.5.3's learn.txt, the learned controllers, which are no project's: Modulation's record of the box (kLearnKey) into rec,
+// its length, 0 for one of a newer Sidecar's. qp: what it says of QPERF FADER (kQperfKey), -1 nothing. bad: the lines this build
+// cannot read, or has no room for; 0.5.3 takes the others too
+constexpr int kLearnKey = 0x21, kQperfKey = 0x20, kLearnBytes = 4 + 32 * 8;
+int learned(const char* text, uint32_t n, uint8_t rec[kLearnBytes], int* qp, int* bad);
+
 }  // namespace kit_texts

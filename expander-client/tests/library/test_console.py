@@ -39,7 +39,7 @@ def test_both_say_what_they_take_when_a_page_opens_or_asks(x):
 def test_every_command_they_name_is_taken(x):
     for to in (PLAY, MODULATION):
         for word in json.loads([m for m in x.hello if m[0] == to][-1][4:])["commands"]:
-            line = {"seq": "seq=quant:1", "seqed": "seqed=show:0"}.get(word, word if word in ("arp", "midim", "song", "xy", "scene", "learn") else f"{word}=nothing")
+            line = {"seq": "seq=quant:1", "seqed": "seqed=show:0"}.get(word, word if word in ("arp", "midim", "song", "xy", "scene", "learn", "lfo", "killfx") else f"{word}=nothing")
             (code, _), _ = x.cmd(line, to)
             assert code != 400, line
 

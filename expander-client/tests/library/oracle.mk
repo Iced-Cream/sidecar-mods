@@ -22,8 +22,8 @@ $(B)/mod_pages_oracle: $(POOLS_TESTS)mod_pages_oracle.cpp $(CORE_OBJ) $(B)/liben
 # and CHOP's editor's (test_chop_page.py):  ... build/chop_page_oracle
 $(B)/chop_page_oracle: $(POOLS_TESTS)chop_page_oracle.cpp $(CORE_OBJ) $(B)/libengines.a
 	$(CXX) $(CXXFLAGS) -o $@ $< $(CORE_OBJ) $(B)/libengines.a
-# and the check of a bundle's texts (check_texts.cpp), which reads five of its sources in; the port's chains.cpp has upstream's names, so its namespace gets another:  SERVICES=...  build/check_texts
-TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o seq/seq.o fx/insert_card.o),$(CORE_OBJ))
+# and the check of a bundle's texts (check_texts.cpp), which reads six of its sources in; the port's chains.cpp has upstream's names, so its namespace gets another:  SERVICES=...  build/check_texts
+TEXTS_OBJ := $(filter-out $(addprefix $(B)/obj/,lfo.o mod/scene.o mod/xypad.o mod/learn.o seq/seq.o fx/insert_card.o),$(CORE_OBJ))
 TEXTS_SRC := library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp
 TEXTS_PORT := $(patsubst %.cpp,$(B)/texts/%.o,$(TEXTS_SRC))
 $(B)/texts/%.o: $(SERVICES)/%.cpp $(wildcard $(SERVICES)/library/*_text*.h $(SERVICES)/modulation/*.h)

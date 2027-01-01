@@ -5,7 +5,8 @@
 // unchanged, in upstream/engines/Plaits.
 //
 // Parameters, as the Rytm's PLAITS page: P1 ENG (17 zones, machines.h kPlaitsModels) P2 HRM P3 TIM P4 MOR P5 DEC
-// P6 COL P7 TUN P8 LEV / P9 FM P10 FIN P11 AUX P12 TMD P13 MMD P14 VEL P15 GLD P16 VOL.
+// P6 COL P7 TUN P8 LEV / P9 FM P10 FIN P11 AUX P12 TMD P13 MMD P14 VEL P15 GLD P16 VOL. Then OUT ST
+// (16) and a UNISON stack's three (../common/svc.h Stack).
 #include <new>
 
 #include "svc.h"
@@ -29,6 +30,7 @@ struct Plaits {
   plaits::Patch patch;
   plaits::Modulations mod;
   float p[16];
+  svc::Stack stack;                  // UNISON
   float target, note, level;
   bool live, trig;
 
@@ -57,7 +59,7 @@ struct Plaits {
     patch.lpg_colour = p[5] / 127.0f;
   }
   void play(int n, int vel) {   // play_mono's PLAITS branch
-    target = n + roundf(p[6] - 64) + (p[9] - 64) / 64.0f;
+    target = n + roundf(p[6] - 64) + (p[9] - 64) / 64.0f + stack.semis;
     if (p[14] <= 0) note = target;
     float sens = p[13] / 127.0f;
     float l = (1 - sens + sens * (vel < 1 ? 1 : vel) / 127.0f) * p[7] / 127.0f;
@@ -144,5 +146,8 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 #define P(n, d) {.name = n, .def = (uint16_t)((d) * 128), .mod = EXB_MOD_CONT, .lo = 0, .hi = 16383}
 EXB_PARAMS = {P("ENG", 45), P("HRM", 64), P("TIM", 64), P("MOR", 64), P("DEC", 64), P("COL", 64), P("TUN", 64),
               P("LEV", 100), P("FM", 64), P("FIN", 64), P("AUX", 0), P("TMD", 0), P("MMD", 0), P("VEL", 120),
-              P("GLD", 0), P("VOL", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+              P("GLD", 0), P("VOL", 100), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
+              {.name = "DETUNE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SIDE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SHARE", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

@@ -714,13 +714,55 @@ def test_a_sequenced_voice_track_is_heard(w):
     assert not any(max(map(abs, c)) for n, c in enumerate(out) if n != 5)
 
 
+def test_a_unison_stack_set_on_poly_config_is_heard(w):
+    """POLY CONFIG on the Rytm, the real Play and PLAITS: the mod asks for the stack's instances, and the note is as far
+    below itself as above"""
+    scale(w)
+    w.lib.fc_select(SD)
+    w.lib.fc_machine(SD, SLOTS[PLAITS])
+    w.sim.run(2500)
+    w.tap("UP", "TRIG")
+    w.sim.run(300)
+    w.tap("YES")
+    w.sim.run(1000)
+    w.tap("T1")
+    for k, v in enumerate((100, 0, 64, 64, 64, 127, 64, 64)):     # LEV and P1..P7, in the kit
+        w.lib.core_param_set(SD, 9 + k, v << 8, 0)
+    w.sim.run(500)
+
+    def cents():                                                  # how strong the note is 50 cents down, in tune and 50 up
+        at = len(w.pi.heard(0)[0])
+        w.play(8)
+        x = w.pi.heard(0, at)[5]
+        on = next(k for k, v in enumerate(x) if abs(v) > 1 << 20)
+        return [tone(x[on + 2400:on + 2400 + 19200], 60 + c) for c in (-0.5, 0, 0.5)]
+    low, mid, high = cents()
+    assert mid > 3 * max(low, high), (low, mid, high)
+    w.tap("NO")
+    w.sim.run(500)
+    assert w.lib.sc_track_menu() == b"closed"
+    w.sim.run(500)
+    for knob, by in ((0, 1), (2, 1), (3, 127)):                   # VOICES 1, UNISON 2, DETUNE 127
+        w.lib.sc_enc(knob, by)
+        w.sim.run(200)
+    w.sim.run(2500)
+    assert w.lib.sc_track_voices(SD) == 2, why(w)
+    low, mid, high = cents()
+    assert min(low, high) > 3 * mid, (low, mid, high)
+
+
 FM, LIVE_REC = 40, 2
 CHORD_WORDS = [64] * 8 + [0] * 4                                  # P8, P1..P7; the sample words before the chord's
 
 
 def third(c):
-    """how strong note 64 is in c (Goertzel): C E G has it, and the patch on a single C (which sounds a G too) does not"""
-    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((64 - 69) / 12) / 48000)
+    """C E G has note 64, and the patch on a single C (which sounds a G too) does not"""
+    return tone(c, 64)
+
+
+def tone(c, note):
+    """how strong the note is in c (Goertzel)"""
+    k = 2 * math.cos(2 * math.pi * 440 * 2 ** ((note - 69) / 12) / 48000)
     a = b = 0.0
     for v in c:
         a, b = v + k * a - b, a
@@ -1035,7 +1077,7 @@ def test_a_master_set_on_its_page_is_heard(w):
     out = note()
     plain = out[0]
     assert w.lib.sc_mst(0) == NONE14 and max(map(abs, plain)) > 1 << 20 and not any(map(abs, out[5]))
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 6, ("YES",)):
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 8, ("YES",)):
         w.tap(*keys)
         w.sim.run(300)
     w.sim.run(500)

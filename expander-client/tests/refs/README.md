@@ -24,6 +24,7 @@ others are byte-identical to the WP0.1 set. The tool and the renders are in the 
 
 GRANULAR, CHOP, MULTISAMPLE and LIVE IN have cases of their own (`sampled_cases.py`), each rendered in a process of its
 own. Their inputs (samples, live audio, slice maps and instruments as numbers) are beside the renders in `inputs/`.
+`check_unison.py` checks DETUNE, SIDE and SHARE of PLAITS, DAISYSP and JUNO, and that they change nothing at their defaults. It needs no references.
 `check_messages.py` checks what has no reference: the messages to and from the control service and the least memory.
 
 The renders are `render_voices`' rows after `kVoiceGain` (0.35 in Q15). A service stops before the INSERT chain and

@@ -57,6 +57,10 @@ Display takes upstream's own lines from its pages and from the mod: `uistyle=`, 
 `brightness=`, `screensaver=`, `touchcal=` and `res=`. They are one record in the box's scope (key 0x30), where upstream
 has them in `sidecar.txt`.
 
+The web page's Settings have brightness and screensaver (`screensaver=`, `brightness=`, the same lines; `../../web/README.md`), and
+Display's part of the status says how they stand.
+For this Display needs the runtime's WEB service, as Play, Library and Modulation do: none of them starts on an expander without a card or with its network off (`web=0`).
+
 ## Where it differs from upstream
 
 - **Other display sizes.** Upstream has pages for 800x480, 1024x600 and 1280x720. A bigger display shows the 800x480

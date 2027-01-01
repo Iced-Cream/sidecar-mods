@@ -37,7 +37,9 @@ Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128).
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
 DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
-the trig is the sequencer lane's, its note a slice's number).
+the trig is the sequencer lane's, its note a slice's number), and PLAITS', DAISYSP's and JUNO's DETUNE, SIDE and SHARE (17 to 19: an
+instance's place in a UNISON stack, `common/svc.h` Stack, set by PLAY before a trig and taken by it; `../tests/refs/check_unison.py`).
+An instance's share of the work for them is 1 to 3 % (timed on a PC, not on a Pi): what a stack costs is its instances.
 
 ## Sizes (AArch64, from `sizes.py`)
 
@@ -186,6 +188,25 @@ from expander-runtime.
   not among those that move; moved into `Expander/shared` by hand, the files are found by their content.
 - **Step times** for three full lists with 21,000 samples of instruments, the least of twelve host runs for each step: 14 us
   at most. Times three is an estimate for a Pi 4 (42 us); not measured on one.
+
+**A project's other settings from 0.5.3** (`old_settings.h`) come the same way, by the same key, when it is first opened: its patterns
+(`seq/<key>/pNNN.sqp`), each kit's LFOs, scenes, XY pad and INSERT settings (`lfo`, `scene`, `xy`, `ins`: `<key>/kNNN.txt`, and
+`<key>.txt` for the kits without their own), the sequencer's settings (`tracks.txt`) and the song takes (`songs/<key>/`). They become
+the records and takes of Play and Modulation, read by the code that imports a bundle. The card's learned controllers and QPERF FADER
+(`learn.txt`) belong to no project: they become the box's when the Library first starts, unless it has some already.
+
+- **Once, and only what is missing**: a pattern, or a kit's setting, that the project has a record of stays. At the end the project gets a mark
+  (record 0x170), so a pattern cleared later does not come back. A project loaded again without a save has lost the mark with the
+  rest, and takes it all over again; the songs are files and stay. `pool=import:<key>` does not look at the mark.
+- **Only while the Rytm stands still**, and not while a song take is recorded or a bundle job runs. Meanwhile a bundle job is refused. It waits
+  for the box to say which item each pattern and kit is, and ends without the mark if that takes too long: the next opening goes on.
+- **The Rytm's own part** of the INSERT settings (OUT and the filters of buses 1 and 2) is set in the kits where it is still a new kit's.
+- **Left out**: a file that is damaged or a newer Sidecar's (counted in the log, the file stays), OUT's DEC, an OUT in the settings for
+  every kit, and 0.5.3's saved and previous copies (`.sqs`, `.prv`, `kits/`). Of `learn.txt` only the lines that cannot be read are. A
+  file 0.5.3 was cut in the middle of writing is read from its `.prev`.
+- **The cost** is one file or a few records a step, only while it runs; a project with the mark costs one record read and, in a box without
+  learned controllers, one look for `learn.txt`. One without the
+  mark and without old files costs a look for six folders and five files each time it is opened or saved.
 
 **WAVETABLE's tables** (`tables.h`, `levels.h`; upstream's loader in `core/wavetable/wavetable.cpp`): a WAVETABLES row's file is
 read, each frame (256 at most) worked out into ten band-limited levels, and the voices read them from this service's own
@@ -565,7 +586,9 @@ the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mo
 from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
-PR 137 or later) and the card's index. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+PR 137 or later) and the card's index.
+**The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
+track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG, FILL, ARP and POLY CONFIG are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -857,6 +880,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+- **The web page's Modulation and Mix** are `web_status.h`: the members `lfo`, `ins` and `fx` of the status, each sent only when it changed, and
+  the topic `levels`. TRACK OUT, the inserts, the send FX and MASTER measure only while a page wants the meters. `lfo=` and `killfx` come from there.
 - **The web page's console** takes the same lines (`xy`, `scene`, `learn`, `ins=`, `mfx=`, `out=`). Their answers go to the runtime's log; a line
   that does nothing is refused with its answer.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the
@@ -892,7 +917,6 @@ offsets, the messages, the record keys and where each target is are at the top o
   runtime says whether a track's INSERT AMP has room (NO ROOM if not); MASTER has two, as in 0.5.3.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
 `make test-modulation` runs 28 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,

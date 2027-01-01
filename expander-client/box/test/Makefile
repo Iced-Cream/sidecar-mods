@@ -3,10 +3,10 @@
 # (box/test/fakecore.c), against expander-runtime's model runtime.
 #   make test       test_client.py, flashed and +Drive
 #   make live       test_play_live.py, test_users_live.py, test_samples_live.py, test_second_pages_live.py and test_outside_live.py: the mod with the real Play, Library, plugins and machines on expander-runtime's C runtime. Builds the
-#                   services' host blobs with g++ 13. Needs expander-core 0.16.0 and an
+#                   services' host blobs with g++ 13. Needs expander-core 0.19.0 and an
 #                   expander-runtime with taps and EXB_EV_GRANT (main 9b4338c or later); PYTEST_ARGS: e.g. -k sequenced
 #   make cross      compile sidecar.c as the box build does (gcc-m68k-linux-gnu, mod.src.json's flags)
-# EXPANDER_CORE is an expander-core checkout with xr_return_to (0.16.0) and box/tools/keys.py (main 3c16379 or later),
+# EXPANDER_CORE is an expander-core checkout with xr_mod's keys (0.19.0),
 # RUNTIME expander-runtime at the commit its link/wire/PIN names, ELEK the sdk/include of an elekloader checkout with core-ar2 0.38 (ev_ob_send, core_pattern_old_locks, CORE_MACHINE_BORROW, core_knob_no_lists, core_param_word, core_sample_list_close, CORE_MACHINE_SHARE, core_drive_say and core_ext_keep).
 EXPANDER_CORE ?= ../../../../expander-core
 RUNTIME ?= ../../../../expander-runtime

@@ -78,7 +78,7 @@ msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp library/seq_engine.cpp \
-  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
+  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/old_settings.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/outside.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
   library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \
@@ -265,6 +265,7 @@ test: all build/aarch64/run_service build/aarch64/nam_part
 	python3 ../tests/refs/check_refs.py --refs $(REFS) --qemu $(QEMU) --build build $(MACHINES)
 	python3 ../tests/refs/check_messages.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_juno_sync.py --build build --qemu $(QEMU)
+	python3 ../tests/refs/check_unison.py --build build --qemu $(QEMU)
 	python3 ../tests/refs/check_fx.py --refs $(FX_REFS) --more $(FX_MORE) --qemu $(QEMU) --build build $(EFFECTS)
 	python3 ../tests/refs/check_user_fx.py --qemu $(QEMU) --build build
 	python3 ../tests/refs/check_trackout.py --qemu $(QEMU) --build build
@@ -303,7 +304,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
 	DISPLAY_EXB=$(abspath build/host/display.exb) CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
 	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=256 PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py ../tests/display/test_web.py
 
 .PHONY: all sizes test test-play test-modulation test-display
 
@@ -317,7 +318,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop dsps sampler wavetable,build/host/$(s).exb)
+test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop dsps sampler wavetable trackout sendfx sendfxins insert insertamp insertbus master masteramp masterfx,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

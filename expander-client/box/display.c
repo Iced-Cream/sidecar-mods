@@ -8,7 +8,7 @@
  *   72 01 page                             to Display: that page, in front, by upstream's number (sidecar_ui.h); 0 HOME
  *   74 01 page, n5 feeds                   from Display: what it shows and the views it wants (services/common/display_feed.h)
  *   'P' 'K' track, flag, machine, v1..v8   to Library, which fills VOICE (services/library/touch.h): the selected track, only while
- *                                          VOICE shows, and as any of it changes
+ *                                          VOICE shows, or the web page's Voice ('P' 'Y' on, from Library), and as any of it changes
  *
  * The keys are 0.5.3's: UP + T1 to T8 are the touchscreen's sidebar, T9 its SCOPE. SONG, REC, STATUS, PROJECT and POOL come up there
  * instead of on the Rytm's screen while there is a display (UP + YES still opens SIDECAR on the Rytm) (pi/engine/voice_pi.cpp OwnPages). A page that follows the selected track gives way to
@@ -29,6 +29,7 @@ static struct {
   uint8_t due;                                          /* 72 is */
   uint8_t show;                                         /* its page */
   uint8_t page, voice;                                  /* what it shows; it wants VOICE's view */
+  uint8_t web;                                          /* a web page does */
   uint8_t track, follows;                               /* the track it was last at, and that one's page */
   uint8_t said[13];                                     /* 'P' 'K', as Library has it; [0] 0: not */
   uint16_t lib;                                         /* that Library */
@@ -92,8 +93,8 @@ static void dsp_follow(void) {                          /* another track, or ano
 static void dsp_voice(void) {
   uint8_t m[sizeof dsp.said];
   int t = core_current_track(), k, w;
-  if (lib.inst != dsp.lib) { dsp.lib = lib.inst; dsp.said[0] = 0; }
-  if (!dsp.voice || t < 0 || t >= XR_TRACKS) return;
+  if (lib.inst != dsp.lib) { dsp.lib = lib.inst; dsp.said[0] = dsp.web = 0; }
+  if (!(dsp.voice || dsp.web) || t < 0 || t >= XR_TRACKS) return;
   m[0] = 'P'; m[1] = 'K'; m[2] = (uint8_t)t;
   m[3] = st_machine(t);
   m[4] = m[3] == PL_NONE ? (uint8_t)(sm_machine(sm_sound(t)) & 0x7f) : 0;
@@ -106,6 +107,12 @@ static void dsp_voice(void) {
   for (k = 0; k < (int)sizeof m; k++) dsp.said[k] = m[k];
 }
 
+static void dsp_web(int on) {
+  if (on && !dsp.web) dsp.said[0] = 0;
+  dsp.lib = lib.inst;                                   /* (that Library's word) */
+  dsp.web = on != 0;
+}
+
 /* ev_tick, after usr_tick */
 void dsp_tick(void *ctrl);
 void dsp_tick(void *ctrl) {
@@ -114,6 +121,7 @@ void dsp_tick(void *ctrl) {
   if (!sc_decl.on) return;
   if (!dsp.init) { dsp_item()->state = XL_IT_FAILED; dsp.init = 1; }   /* before the link opens: not offered (users.c) */
   if (xl_state(&xb_link) != XL_OPEN) return;
+  dsp_voice();                                          /* (for a web page also without a display) */
   here = xl_service(&xb_link, XW_SERVICE_PANEL) >= 0;
   if (here && !dsp.on) {
     dsp.on = 1;
@@ -130,7 +138,6 @@ void dsp_tick(void *ctrl) {
   }
   if (dsp.inst == XW_NONE14) return;
   dsp_follow();
-  dsp_voice();
   if (dsp.due) {
     uint8_t out[24], page[3] = { 0x72, 1, dsp.show };
     struct xw_box_msg m = { dsp.inst, XW_NONE14, page, sizeof page };

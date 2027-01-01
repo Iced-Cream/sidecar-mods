@@ -3,7 +3,8 @@
 // plan WP5.2, D13): the three POOL lists (pools.h), and which of their samples are in expander-core's BOX POOL for the
 // voices that have them (voices.h). It is the control blob of the request req::kLibrary (common/requests.h), one
 // instance for the mod. Its first start with a 0.5.3 card moves that card's folders into the shared folder and its settings
-// into the mod's own (D10); a project's pool lists in those become its records when it is first opened (old_lists.h).
+// into the mod's own (D10); a project's pool lists in those become its records when it is first opened (old_lists.h), and so do its patterns, its kits'
+// settings and its songs (old_settings.h).
 //
 // Its files are known by their content, from an index of the card's shared folder (index.h).
 // An INSTRUMENTS row's .sfz, its samples and its regions for MULTISAMPLE: instruments.h.
@@ -150,10 +151,12 @@
 #include "menu_page.h"
 #include "midi_page.h"
 #include "old_lists.h"
+#include "old_settings.h"
 #include "outside.h"
 #include "pages.h"
 #include "pair_page.h"
 #include "pool_page.h"
+#include "web_voice.h"
 #include "pools.h"
 #include "presets.h"
 #include "project_page.h"
@@ -189,6 +192,7 @@ struct Library {
   files_page::FilesPage files;
   voices::Voices vs;
   old::Lists was;                  // a 0.5.3 project's lists on their way in
+  old::Settings its;              // ... and its patterns, kit settings and songs
   inst::Instruments ins;          // the INSTRUMENTS rows' samples and regions
   tables::Tables tabs;             // the WAVETABLES rows' levels
   slices::Slices cut;              // CHOP's slice maps
@@ -208,6 +212,7 @@ struct Library {
   bool stepped;                    // since this instance started; the page's globals are its own from then on
   web::Page web;
   pool_page::PoolPage pool;
+  web_voice::Voice shown;
   char line[400];                  // a console line
   char text[2 + 400];              // its answer
 
@@ -225,8 +230,10 @@ struct Library {
   void msg(uint16_t who, const uint8_t* d, uint32_t n) {
     if (n >= 3 && d[0] == dpy::kLine && d[1] == 1 && who != kFromMod) return touched(d + 2, n - 2);
     if (out.msg(who, d, n)) return;
+    if (n >= 2 && its.msg(who == 0x3FFF, d, (int)n)) return;
     if (bun && n >= 2 && bun->msg(who == 0x3FFF, d, (int)n)) return;
-    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || status_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
+    if (status_page::msg(who, d, n)) return shown.machines();     // (the web page's status has the machines)
+    if (touch::msg(who, d, n) || src_page::msg(who, d, n) || chop_page::msg(who, d, n) || sedit_page::msg(who, d, n) || pages::msg(who, d, n) || rec_page::msg(who, d, n) || midi_page::msg(who, d, n) || browse.msg(who, d, n)) return;
     if (vs.pool >= 0 && who == vs.pool) ins.from_pool(d, n), cut.from_pool(d, n);
     sedit_live::heard(who, d, n);
     if (asamp.msg(who, d, n)) return;   // (its machine is one like the tracks')
@@ -301,9 +308,10 @@ struct Library {
       if (bundle::Bundles::mine(m)) return bun ? bun->ask(&web, m) : (void)web.result(m, 507, "no memory for bundles");
       return vs.pool_stats(), pool.ask(&web, m);
     }
-    if (m.kind != web::kCommand) return;                        // (no topics)
+    if (shown.topics.take(m) || m.kind != web::kCommand) return;
     if (m.n >= (int)sizeof line) return (void)web.result(m, 413, "the line is too long");
     take((const uint8_t*)m.text, (uint32_t)m.n);
+    if (txt::starts(line, "voicepick=")) return touch::line(line, sizeof line), (void)web.result(m, 200, "");
     txt::Out o(text, sizeof text);
     const int r = run(&o);
     if (r < 0) return exb_log(text), (void)web.result(m, 409, text);
@@ -387,6 +395,7 @@ struct Library {
         web::Msg m;
         if (e.b == EXB_WEB_OPEN) vs.pool_stats(), rec.opened();
         if (e.b == EXB_WEB_CLOSE) pool.closed(e.a), files.closed(e.a), pre.closed(e.a), um.closed(e.a), bun ? bun->closed(e.a) : void();
+        shown.topics.event(e);
         if (web.take(e, &m)) page(m);
       }
       else if (e.type == EXB_EV_OPEN) vs.pool_check(), ins.pool_check(), cut.pool_check();
@@ -401,18 +410,21 @@ struct Library {
         sedit_live::project_changed();
         if (bun) bun->project();
         card_in();
-      } else if (e.type == EXB_EV_DONE && !was.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
+        its.start();
+      } else if (e.type == EXB_EV_DONE && !was.done(e) && !its.done(e) && !sedit_live::done(e) && !idx.done(e) && !files.done(e) && !ins.done(e) && !tabs.done(e) && !cut.done(e) && !pre.done(e) && !um.done(e) && !samp.done(e) && !asamp.done(e) && !rec.done(e) && !(bun && bun->done(e)) && !project_page::done(e) && !touch::done(e) && !src_page::done(e) && adopt > 0 && e.a == (uint32_t)adopt) {
         adopt = -1;
         adopted_all();   // (not before: a 0.5.3 card's folders are in the shared folder now)
         vs.files_came(), ins.files_came(), tabs.files_came(), cut.files_came();
       }
     }
-    if (first && !adopted && records_in()) card_in();
+    if (first && !adopted && records_in()) card_in(), its.start();
     if (wake) vs.wake();
     const uint64_t now = exb_now();
     idx.step(now, playing());
     lists.step(now, playing());
     was.step(now);
+    its.step(now, playing(), bun && bun->runs());
+    if (bun) bun->held = its.working();
     fill.step(playing());
     files.step(&web, now);
     ins.step(now, playing());
@@ -436,6 +448,7 @@ struct Library {
     browse.step(now, playing());
     changes();
     pool.step(&web, lists, vs.ram);
+    shown.step(&web, now);
     web.pump();
     const uint32_t a = vs.end(), b = lists.due(now, playing());
     const uint32_t c = idx.due(now, playing());
@@ -445,6 +458,8 @@ struct Library {
     if (d < at) at = d;
     const uint32_t f = was.due(now);
     if (f < at) at = f;
+    const uint32_t f2 = its.due(now);
+    if (f2 < at) at = f2;
     const uint32_t g = tabs.due(now);
     if (g < at) at = g;
     const uint32_t h = cut.due(now);
@@ -471,6 +486,8 @@ struct Library {
     if (r < at) at = r;
     const uint32_t k = bun ? bun->due(now) : ~0u;
     if (k < at) at = k;
+    const uint32_t u = shown.until(now);
+    if (u < at) at = u;
     if (pool.writing() || fill.busy() || files.working() || lists_page::busy() || project_page::busy()) at = 0;
     else if ((web.busy() || pool.waiting() || files.waiting() || um.waiting() || (bun && bun->waiting()) || untold) && at > kSendUs) at = kSendUs;
     if (at != ~0u) exb_wake(at);
@@ -483,7 +500,8 @@ struct Library {
     Library* y = static_cast<Library*>(x);
     if (!key) return y->was.start();
     const bool presets = y->pre.import(key), slots = y->um.import(key);   // (the key is all three's)
-    return y->was.start(key) || presets || slots;
+    const bool settings = y->its.start(key);
+    return y->was.start(key) || presets || slots || settings;
   }
   static bool fill_bank(void* x, int list, int bank, const char* folder) { return static_cast<Library*>(x)->fill.start(list, bank, folder); }
   static bool read(void* x, int code, int bank, const char* path, int confirm, bool take) {
@@ -518,6 +536,7 @@ void* make(const struct exb_make* m) {
   x->lists.init();
   x->lists.read_sfz = Library::read, x->lists.take_old = Library::take_old;
   x->was.init(&x->lists, &x->adopt);
+  x->its.init(&x->adopt);
   x->lists.idx = &x->idx, x->lists.refound = Library::refound, x->lists.fill = Library::fill_bank;
   x->fill.init(&x->lists, &x->idx);
   x->files.init(&x->idx);
@@ -534,7 +553,7 @@ void* make(const struct exb_make* m) {
   x->samp.came = Library::take_file, x->samp.ctx = x, x->samp.init(&x->lists, &x->rec);
   x->asamp.came = Library::take_file, x->asamp.ctx = x, x->asamp.init(&x->lists, &x->pre, &x->samp, (loopfind::Finder*)exb_alloc(sizeof(loopfind::Finder)));
   x->files.moved = Library::file_moved, x->files.ctx = x;
-  x->web.init(req::kLibrary, pool_page::kHello);
+  x->web.init(req::kLibrary, pool_page::kHello), x->shown.init();
   x->pool.init();
   x->out.init();
   x->sample_bytes = m->sample_bytes;

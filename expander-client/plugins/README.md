@@ -44,6 +44,8 @@ The service is `build/aarch64/NAME.exb`, with `NAME` from the plugin's Makefile 
    it wants go in `ARGS`: `make plugin DIR=.../mdkit ARGS="FAM=md MANIFEST=md.json"`.
 2. **Manifest**: the name, version, knob names, defaults, ranges and lists become the service's declared parameters. The
    version must fit an EXB header: `a.b.c` with a up to 15, b and c up to 31.
+   A service's internal name must be its own on the box: a plugin named like one of Sidecar's services (MD) is `MD USER`
+   inside, and still shows as MD.
 3. **Licence**: the manifest's `licence` must be known to go with GPL-3.0-or-later, or the build refuses it (port plan D11;
    the list is in `describe.py`). This reads the text only: whoever wraps a plugin still checks its sources.
 4. **Stress**: the expander times a service in its dearest state and holds that much of a core for each instance. Without
