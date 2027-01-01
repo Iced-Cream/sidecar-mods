@@ -68,7 +68,7 @@ def same(got, name, rows=(0, 64), but=()):
     want, off = GOLDEN[name], []
     for y in range(*rows):
         for x in range(128):
-            if (y < 9 and x >= 75) or any(a <= x < b and c <= y < d for a, b, c, d in but):
+            if (y < 9 and x >= 71) or any(a <= x < b and c <= y < d for a, b, c, d in but):
                 continue
             if (want[16 * y + x // 8] ^ got[16 * y + x // 8]) >> (7 - x % 8) & 1:
                 off.append((x, y))
@@ -182,7 +182,7 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         seen.append(now)
         x.press("DOWN")
     rows = len(seen)
-    assert rows == 18                                             # POLY CONFIG ARP SAMPLE AUTO SONG REC LFO MORPH MASTER SAMPLE EDIT PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
+    assert rows == 19                                             # POLY CONFIG ARP SAMPLE AUTO SONG REC SCOPE LFO MORPH MASTER SAMPLE EDIT PROJECT STATUS SYSTEM USER SLOTS FILL MIDI WEB UI KEYS
     x.press(*["UP"] * rows)
     assert x.picture() == menu
     shown = []
@@ -190,18 +190,18 @@ def test_the_menu_leads_to_every_page_and_to_plays(x):
         x.press(*["DOWN"] * n)
         before = len(x.told(b"PO"))
         x.press("YES")
-        others = {0: 39, 1: 38, 4: 6, 6: 33, 7: 14, 8: 36, 14: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
+        others = {0: 39, 1: 38, 4: 6, 7: 33, 8: 14, 9: 36, 15: 16}                      # Play's and Modulation's: the mod asks it, and SIDECAR waits under it
         if n in others:
             assert x.told(b"PO")[before:] == [bytes([*b"PO", others[n]])] and x.picture() == first
         else:
             assert len(x.told(b"PO")) == before
             shown.append(x.picture())
-            if n != 11:
+            if n != 12:
                 x.press("NO")
         assert x.picture() == first and not x.closed(), n         # NO: a level up
         x.press("YES"), x.press(*["UP"] * rows)
         assert x.picture() == menu
-    assert len(set(shown)) == 11 and shown[5] == first
+    assert len(set(shown)) == 12 and shown[6] == first
     x.press("NO", "NO")
     assert x.closed()
 
@@ -237,7 +237,7 @@ def allow(x):
 
 
 def pairing(x):
-    x.press("YES", *["DOWN"] * 16, "YES")
+    x.press("YES", *["DOWN"] * 17, "YES")
 
 
 def font():

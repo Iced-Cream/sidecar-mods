@@ -94,7 +94,7 @@ def test_its_keys_again_show_auto_and_then_sample(x):
     assert x.picture()[:16 * 30] == sample[:16 * 30] and not x.closed()
     x.press("RIGHT")                                              # its neighbour
     assert x.picture() == auto
-    x.press("LEFT", "LEFT")
+    x.press("LEFT", "LEFT", "LEFT")                               # SCOPE between them
     assert x.leds() is not None                                   # REC
 
 

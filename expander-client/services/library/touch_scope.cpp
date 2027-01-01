@@ -6,6 +6,7 @@
 
 #include "rec_page.h"
 #include "touch.h"
+#include "ui/extra.h"
 #include "../common/rec_msg.h"
 
 extern "C" int sniprintf(char* out, size_t cap, const char* f, ...);   // ../play/libc.cpp
@@ -17,7 +18,6 @@ constexpr int kVoiceShift = 2;               // VOICE's columns: four entries, s
 constexpr int kNone = -1;
 // a track's stem, by the Rytm's voices in track order (BD SD RS/CP BT LT MT/HT CH/OH CY/CB)
 constexpr uint8_t kTrackSrc[12] = {1, 2, 3, 3, 4, 5, 6, 6, 7, 7, 8, 8};
-const char* const kNames[SSC_SOURCES] = {"MAIN", "BD", "SD", "RS/CP", "BT", "LT", "MT/HT", "CH/OH", "CY/CB", "IN L", "IN R"};
 
 recorder::Recorder* rec_;
 struct {
@@ -34,7 +34,7 @@ int level;
 
 void follow(int src, int shift, uint64_t now) {
   if (src != g.src || shift != g.shift) {    // start over: what came before is another source's
-    g.src = src, g.shift = shift, ++g.tag, g.sent = false;
+    g.src = src, g.shift = shift, g.tag = (g.tag + 1) & 0x7F, g.sent = false;
     g.hw = g.hn = g.cursor = g.sn = 0;
   }
   if (g.sent && now - g.asked < kAsk) return;
@@ -70,7 +70,7 @@ namespace touch_scope {
 void begin(const touch::Parts& p) { rec_ = p.rec, memset(&g, 0, sizeof g), g.src = kNone, level = 0; }
 void leave() { g.src = kNone; }              // (RECORDER stops by itself)
 bool msg(uint16_t who, const uint8_t* d, uint32_t n) {
-  if (n < 4 || d[0] != 'R' || d[1] != 'W' || who != rec_->recorder()) return false;
+  if (n < 4 || d[0] != 'R' || d[1] != 'W' || d[2] & 0x80 || who != rec_->recorder()) return false;
   if (g.src == kNone || d[2] != g.tag || n < 4u + 4u * d[3]) return true;
   g.heard = true, g.last = exb_now();
   for (int i = 0; i < d[3]; ++i) {
@@ -92,8 +92,7 @@ void fill(sidecar_scope_view_t* o, int want, int tb, int track, uint64_t now) {
   } else {
     o->ncols = window(o), o->cursor = -1;
   }
-  const bool fx = rec_->shown().fx;
-  for (int s = 0; s < SSC_SOURCES; ++s) sniprintf(o->name[s], sizeof o->name[s], "%s", fx && s >= 9 ? s == 9 ? "FX L" : "FX R" : kNames[s]);
+  for (int s = 0; s < SSC_SOURCES; ++s) sniprintf(o->name[s], sizeof o->name[s], "%s", core::ui::tap_source_name(s));
   uint16_t in[SSC_CH];
   rec_page::touch_peaks(in);
   for (int c = 0; c < SSC_CH; ++c) o->peak[c] = (unsigned)((uint64_t)in[c] * SSC_FS / 32767);

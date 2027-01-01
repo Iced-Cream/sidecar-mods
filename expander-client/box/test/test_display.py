@@ -83,8 +83,8 @@ def test_library_is_told_the_selected_track(w):  # noqa: F811
 
 HOME, SET, FX, SEQ, PAT, MACHINE, VOICE = 0, 1, 2, 4, 5, 7, 8
 SONG, REC, SCOPE, STATUS, PROJECT, POOL, CHOP, MORPH = 10, 11, 12, 13, 14, 15, 17, 20
-ALONE = {"T1": HOME, "T2": SEQ, "T3": PAT, "T4": VOICE, "T5": FX, "T8": SET, "T9": SCOPE}
-SHARED = {"T6": SONG, "T7": REC, "T10": STATUS, "T12": PROJECT, "T13": POOL}
+ALONE = {"T1": HOME, "T2": SEQ, "T3": PAT, "T4": VOICE, "T5": FX, "T8": SET}
+SHARED = {"T6": SONG, "T7": REC, "T9": SCOPE, "T10": STATUS, "T12": PROJECT, "T13": POOL}
 
 
 def turned_to(w, mark):  # noqa: F811
@@ -131,6 +131,14 @@ def test_without_a_display_its_own_keys_do_nothing(w, key):  # noqa: F811
     assert tap(w, "UP", key)[1] == STACK
     w.sim.run(300)
     assert not to_library(w, b"PO", mark) and w.lib.sc_rec_page() == OUT
+
+
+def test_without_a_display_scope_is_the_rytms_page(w):  # noqa: F811
+    w.sim.run(4000)
+    mark = len(w.box.sent)
+    assert tap(w, "UP", "T9")[1] == STACK
+    w.sim.run(300)
+    assert to_library(w, b"PO", mark) == [[9]]
 
 
 # --- VOICE ---------------------------------------------------------------------------------------------------------------------
