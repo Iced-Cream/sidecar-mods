@@ -60,6 +60,7 @@ struct Bundles {
   // Told of a file this put into the shared folder
   void (*came)(void* ctx, const char* path);
   void* ctx;
+  bool held;                                          // an old project's settings are on their way in (old_settings.h): no new job
 
   void init(pools::Pools* l, presets::Lists* p, user::Slots* u, card::Index* i);
   void start() { if (!swept_) swept_ = true, st_ = kTidy; }   // the card is there: what a power cut left goes
@@ -83,6 +84,7 @@ struct Bundles {
     const char *name, *msg, *waits, *from;            // from: the project the bundle is of
     uint32_t slots, absent;                           // the user slots it sets, a bit each; those whose plugin is not here
   };
+  bool runs() const { return st_ != kIdle && st_ != kReady; }
   Shown shown() const;
   const char* ask_now(What w, const char* path, uint32_t epoch, bool playing, bool takes = true);
 

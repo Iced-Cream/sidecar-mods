@@ -405,7 +405,7 @@ list. E is DEC on 0.5.3 for DSP SAMPLE and SAMPLER and the width for GRANULAR, w
 **Where the values live.** Kit fields, one set for each of the eight voices (RS and CP share one, as do MT and HT, CH and OH,
 CY and CB), as in 0.5.3. They stay with the kit in its project, and read as their defaults (TRK, 100, C, 64) after a SysEx
 dump (not one Play writes back) or a move to another project. They take no p-locks, as in 0.5.3. 0.5.3 kept them on the Pi's card and not in the Rytm's
-kit, so a 0.5.3 project starts with the defaults.
+kit, so Library sets them in a 0.5.3 project's kits when it is first opened (`services/README.md`).
 
 **The service.** One TRACK OUT (`trackout.exb`; ports and parameters in `services/README.md`) for each track on a Sidecar
 machine, on TRK too: it applies the voice gain and the track's limit. Request 18 + track, ranked with the voice.

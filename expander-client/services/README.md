@@ -187,6 +187,25 @@ from expander-runtime.
 - **Step times** for three full lists with 21,000 samples of instruments, the least of twelve host runs for each step: 14 us
   at most. Times three is an estimate for a Pi 4 (42 us); not measured on one.
 
+**A project's other settings from 0.5.3** (`old_settings.h`) come the same way, by the same key, when it is first opened: its patterns
+(`seq/<key>/pNNN.sqp`), each kit's LFOs, scenes, XY pad and INSERT settings (`lfo`, `scene`, `xy`, `ins`: `<key>/kNNN.txt`, and
+`<key>.txt` for the kits without their own), the sequencer's settings (`tracks.txt`) and the song takes (`songs/<key>/`). They become
+the records and takes of Play and Modulation, read by the code that imports a bundle. The card's learned controllers and QPERF FADER
+(`learn.txt`) belong to no project: they become the box's when the Library first starts, unless it has some already.
+
+- **Once, and only what is missing**: a pattern, or a kit's setting, that the project has a record of stays. At the end the project gets a mark
+  (record 0x170), so a pattern cleared later does not come back. A project loaded again without a save has lost the mark with the
+  rest, and takes it all over again; the songs are files and stay. `pool=import:<key>` does not look at the mark.
+- **Only while the Rytm stands still**, and not while a song take is recorded or a bundle job runs. Meanwhile a bundle job is refused. It waits
+  for the box to say which item each pattern and kit is, and ends without the mark if that takes too long: the next opening goes on.
+- **The Rytm's own part** of the INSERT settings (OUT and the filters of buses 1 and 2) is set in the kits where it is still a new kit's.
+- **Left out**: a file that is damaged or a newer Sidecar's (counted in the log, the file stays), OUT's DEC, an OUT in the settings for
+  every kit, and 0.5.3's saved and previous copies (`.sqs`, `.prv`, `kits/`). Of `learn.txt` only the lines that cannot be read are. A
+  file 0.5.3 was cut in the middle of writing is read from its `.prev`.
+- **The cost** is one file or a few records a step, only while it runs; a project with the mark costs one record read and, in a box without
+  learned controllers, one look for `learn.txt`. One without the
+  mark and without old files costs a look for six folders and five files each time it is opened or saved.
+
 **WAVETABLE's tables** (`tables.h`, `levels.h`; upstream's loader in `core/wavetable/wavetable.cpp`): a WAVETABLES row's file is
 read, each frame (256 at most) worked out into ten band-limited levels, and the voices read them from this service's own
 sample block. Needs `exb_pool_fill` from expander-runtime (PR 114).
@@ -908,7 +927,6 @@ offsets, the messages, the record keys and where each target is are at the top o
   runtime says whether a track's INSERT AMP has room (NO ROOM if not); MASTER has two, as in 0.5.3.
 - **A scene is locked from the Rytm's own pages** too, as in 0.5.3 (`scene_edit.h`; the keys and knobs are `box/scene_lock.c`): PAGE + T15 held is scene A,
   PAGE + T16 scene B, a turn locks that parameter, a push takes the lock out, T1 to T12 pick the side's scene. The service answers with the line in the Rytm's header.
-- **Not here yet**: reading 0.5.3's LFO, scene, learn and XY files (the library's).
 
 `make test-modulation` runs 28 scenarios recorded from 0.5.3's own core (`../tests/modulation/check.py`) through the
 AArch64 service and compares every voice's P1..P16 and every effect's knob after every millisecond and at every report, each answer of the console,

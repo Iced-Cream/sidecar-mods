@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // tests/library/check_texts.cpp - the texts of a project bundle that the port has as records (services/library/kit_texts.h)
 // against upstream 0.5.3's own readers and writers of them: core/lfo.cpp, core/mod/scene.cpp, core/mod/xypad.cpp,
-// core/fx/insert_card.cpp and core/seq/seq.cpp's tracks.txt, whose sources are read in here for what they keep to themselves.
+// core/fx/insert_card.cpp, core/mod/learn.cpp and core/seq/seq.cpp's tracks.txt, whose sources are read in here for what they keep to themselves.
 //   check_texts N        N random texts of each kind, three in four with something damaged (but
 //                      tracks.txt, of which both read what they find and pass over the rest)
 // Each is read by both: both take it whole or neither does, and what each then writes is the same. The text of our own
-// record, read back, is the same record.
+// record, read back, is the same record. Of learn.txt, which 0.5.3 has for the card, the routes read are compared.
 #include "lfo.cpp"
 //
 #include "mod/scene.cpp"
@@ -15,6 +15,8 @@
 #include "seq/seq.cpp"
 //
 #include "fx/insert_card.cpp"
+//
+#include "mod/learn.cpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -116,6 +118,27 @@ bool up_ins(const std::string& t, std::string* out, bool* left) {
   if (store::get(fn, &d, &n) == store::kPresent) out->assign((const char*)d, n);
   return ok;
 }
+// learn.txt's routes, the first of each controller (the others are never played), as the record has them; how many lines it cannot read
+int up_learn(const std::string& t, std::string* rec, int* qp) {
+  learn::reset();
+  learn::g_qp_saved = -1;
+  char b[96];
+  uint32_t at = 0;
+  int bad = 0;
+  for (int k; (k = fmt::next_line(bytes(t), (uint32_t)t.size(), &at, b, sizeof b)) >= 0;)
+    if (k && b[0] != '#') bad += !learn::take_line(b);
+  const learn::Route* r;
+  const int n = learn::routes(&r);
+  rec->clear();
+  for (int i = 0; i < n; ++i) {
+    if (learn::find(r[i].port, r[i].ch, r[i].cc) != i) continue;
+    const bool to = r[i].what == learn::kTarget;
+    const uint8_t x[8] = {r[i].port, r[i].ch, r[i].cc, r[i].what, (uint8_t)(to ? r[i].t : 0), (uint8_t)(to ? r[i].t >> 8 : 0), (uint8_t)(to ? r[i].depth : 0), 0};
+    rec->append((const char*)x, 8);
+  }
+  *qp = learn::g_qp_saved;
+  return bad;
+}
 std::string target(bool any) {
   static const char* const kNone[] = {"V0:P1", "V13:P1", "RT1:0", "RFX:3", "Q2:P1", "V", ":"};
   for (int k = 0; k < 200; ++k) {
@@ -206,6 +229,16 @@ std::string tracks_text() {
   }
   return t;
 }
+std::string learn_text() {
+  std::string t = "#sidecar learn 1\n";
+  if (up_to(2)) t += "QP " + pick({"muted", "off", "always", "on"}) + "\n";
+  for (int k = up_to(28); k > 0; --k) {
+    const int w = up_to(8);
+    t += "R " + num(up_to(up_to(40) ? 5 : 7)) + " " + num(1 + up_to(up_to(40) ? 16 : 18)) + " " + num(up_to(up_to(40) ? 128 : 140)) + " " +
+         (w < 3 ? pick({"fader", "a", "b"}) : core::target(!up_to(40)) + (up_to(9) ? " " : ":") + num(up_to(up_to(40) ? 128 : 150) - 64)) + "\n";
+  }
+  return t;
+}
 void damage(std::string* t) {
   for (int k = 1 + up_to(3); k > 0 && !t->empty(); --k) {
     const size_t at = (size_t)up_to((int)t->size());
@@ -261,6 +294,21 @@ int main(int argc, char** argv) {
     }
     printf("%s: %d texts, %d taken whole\n", kName[w], n, took);
   }
+  int whole = 0;
+  for (int i = 0; i < n && bad < 5; ++i) {
+    std::string t = learn_text(), there;
+    if (up_to(2)) {                                     // (its first line stays: the version is this reader's alone to refuse)
+      std::string rest = t.substr(17);
+      damage(&rest), t = t.substr(0, 17) + rest;
+    }
+    int up_qp, qp, miss;
+    const int up = core::up_learn(t, &there, &up_qp), k = learned(t.data(), (uint32_t)t.size(), rec, &qp, &miss);
+    whole += !up;
+    if (up == miss && up_qp == qp && k == 4 + (int)there.size() && rec[1] == there.size() / 8 && !memcmp(rec + 4, there.data(), there.size())) continue;
+    ++bad;
+    printf("learn %d: upstream %d bad, %d routes, QP %d; here %d, %d, %d\n  the text: %s\n", i, up, (int)there.size() / 8, up_qp, miss, rec[1], qp, t.c_str());
+  }
+  printf("learn: %d texts, %d taken whole\n", n, whole);
   printf("ins: of those taken %d with a DEC and %d with a crossed HPF and LPF, which stay out\n",
          core::cut_decays, core::cut_crossed);
   return bad != 0;

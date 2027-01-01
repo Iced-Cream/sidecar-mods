@@ -636,7 +636,7 @@ def said(x, what):
             os.dup2(err, 2), os.close(err), os.environ.pop("PLAT_HOST_LOG")
         f.seek(0)
         log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
-    return [ln for ln in log if ln.startswith(("pool", "msamp:", "presets:", "um:")) and not ln.endswith("on the card and built in")]
+    return [ln for ln in log if ln.startswith(("pool", "msamp:", "presets:", "um:", "settings:")) and not ln.endswith("on the card and built in")]
 
 
 def read(x, line):

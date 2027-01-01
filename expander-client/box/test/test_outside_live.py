@@ -89,7 +89,7 @@ def test_both_go_through_master(x):
     to a voice does not"""
     assert x.sim.until(lambda: x.lib.sc_md() != NONE14, 30_000)
     live.scale(x)
-    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 6, ("YES",)):
+    for keys in (("UP", "YES"), ("YES",), *[("DOWN",)] * 8, ("YES",)):
         x.tap(*keys)
         x.sim.run(300)
     x.sim.run(500)

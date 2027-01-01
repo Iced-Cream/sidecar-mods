@@ -207,10 +207,11 @@ def test_an_lfo_on_modl_changes_the_capture(tmp_path):
     s = World(tmp_path / "x", [("a.namb", namb(weights(1))), ("b.namb", namb(weights(2)))])
     s.set((VOICE, 0, AMP), (VOICE, P1, 30))
     modl = 4 << 11 | VOICE << 5
-    for m in ([ord("L"), ord("S"), 0, 0, 4], [ord("L"), ord("S"), 0, 1, 0], [ord("L"), ord("S"), 0, 4, 256 - 63], [ord("L"), ord("T"), 0, modl & 255, modl >> 8]):
+    for m in ([ord("L"), ord("S"), 0, 0, 4], [ord("L"), ord("S"), 0, 1, 0], [ord("L"), ord("S"), 0, 2, 1], [ord("L"), ord("S"), 0, 2, 0],
+              [ord("L"), ord("S"), 0, 4, 63], [ord("L"), ord("T"), 0, modl & 255, modl >> 8]):
         s.msg(s.m, m)
     s.w.run(900)
-    assert near(s.level(), want)                                    # a slow square, in its lower half here, 25 s long
+    assert near(s.level(), want)                                    # a slow square, begun by turning SYNC on and off: its upper half, 25 s long
 
 
 def test_the_master_plays_a_pair_and_refuses_a_third(tmp_path):
