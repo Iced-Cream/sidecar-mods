@@ -225,11 +225,13 @@ static void mi_swap(int t, int keep, int give) {
   mi_old[t].has |= (uint16_t)(1u << keep);
   for (k = 0; k < 8; k++) core_param_set(t, 17 + k, w[k], 0);
 }
+static void jn_drop(void);              /* juno.c */
 static void mi_drop(int32_t kit) {      /* -1: every kit */
   const uint8_t *item = kit < 0 ? 0 : core_kit_item(kit);
   int t;
   for (t = 0; t < 12; t++)
     if (kit < 0 || mi_old[t].snd == item + 42 + 152 * t) mi_old[t].has = 0;
+  jn_drop();
 }
 void mi_project(int32_t how);
 void mi_project(int32_t how) { (void)how; mi_drop(-1); }                       /* ev_project */

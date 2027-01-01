@@ -11,12 +11,15 @@
 // row is the 106's 18 sysex bytes, an empty one is silent). A new instance's first events wait for it, 200 ms at most.
 //   'J' 'Q'                   LIBRARY asks what plays; answered with 'J' 'V' PAT k0..k5, the six sliders as they sound
 //
-// The knob sync (upstream's 15 to the Rytm): when the sound's PAT picks another patch, the patch's own six sliders
-// (CUT RES ENV ATK DEC REL) play until the box's knobs carry them or move, and the box is told to set them: this
-// service sends 'J' 'K' k0..k5 to the control service, which passes them to the box and answers with the same bytes.
-// It is sent again until that answer comes, or the knobs carry the six or move. Upstream's rule for when a report syncs:
-// a 0x03 (knobs only, here PARAM events with no TRIG at that point) or the first report of the voice as JUNO (here the
-// first after make, or after a RESET).
+// The knob sync (upstream's 15 to the Rytm): when a hand picks another patch, the box's knobs CUT RES ENV ATK DEC REL are to
+// be the patch's own six sliders.
+//   'J' 'H' PAT               the mod (box/juno.c): PAT was chosen by hand. The patch's six play with that PAT until the box's
+//                             knobs carry them or move
+//   'J' 'K' k0..k5, PAT       to LIBRARY, for the mod: set the knobs to these. + 0x80 on PAT: nobody turned it, the patch in its
+//                             row of the list was replaced. LIBRARY answers with the same bytes; sent again until then
+//   'J' 'U' 1                 the list is another by an edit (preset_list.h): only then does a changed row set knobs
+// What a voice plays is no choice of a hand: another kit's PAT, a lock's, a new instance's first one. 0.5.3 took those for one
+// too, and wrote the patch's six over the knobs a kit was saved with; upstream's own rule since 0.6.2 is this one.
 #include <new>
 
 #include "preset_list.h"
@@ -36,19 +39,19 @@ struct Juno {
   float own[16];              // the box's P1..P16 as last sent: what the knob sync goes by
   float p[16];                // what plays: in, with the held six over P2..P7 while the sync holds
   presets::List<presets::kJunoBytes, presets::kJunoPiece> list;
-  int pat, key;               // juno_pat (-1 none yet), juno_key
-  uint8_t kb[18], hold[6], from[6], rytm[6];
-  bool holding, fresh, live, trig_seen;
-  uint8_t tell[8];            // a 'J' 'K' the control service has not answered yet
+  int pat, hold_pat;          // juno_pat (-1 none yet); the one chosen by hand that holds
+  uint8_t kb[18], hold[6], from[6], rytm[6];   // kb: the patch that plays
+  bool holding, heard, edited, live, trig_seen;   // heard: rytm has the box's knobs
+  uint8_t tell[9];            // a 'J' 'K' the control service has not answered yet
   bool telling;
   int wait;                   // chunks until it is sent again, 0: at the next (make cannot send)
   bool asked;                 // LIBRARY wants to know what plays
 
   void init() {
     voice.Init(48000.0f);
-    pat = key = -1;
-    holding = false;
-    fresh = true;
+    pat = hold_pat = -1;
+    holding = heard = edited = false;
+    memset(kb, 0, sizeof kb), memset(rytm, 0, sizeof rytm);
     live = trig_seen = telling = false;
     list.init();
     wait = 0;
@@ -56,48 +59,53 @@ struct Juno {
     static const float kInit[16] = {45, 64, 64, 64, 64, 64, 64, 100, 64, 64, 0, 0, 0, 120, 0, 100};   // voices_init's
     for (int k = 0; k < 16; ++k) in[k] = own[k] = p[k] = kInit[k];
   }
-  // juno_pick: the patch PAT picks; its key (factory p, 128 + list slot)
-  int pick(int pt, const uint8_t** b) const {
-    if (!list.rows) {
-      *b = juno::kPatches[pt & 127].b;
-      return pt & 127;
-    }
-    if (pt == 127 && list.rows == kMaxList && list.used[126] && !memcmp(list.b[126], juno::kPatches[126].b, 18)) {
-      *b = juno::kPatches[127].b;   // a list seeded with the factory's rows: PAT 127 is still B88
-      return 127;
-    }
-    int slot = pt >= list.rows ? list.rows - 1 : pt;
-    *b = list.used[slot] ? list.b[slot] : kQuiet;
-    return 128 + slot;
+  // juno_pick: the patch PAT picks
+  const uint8_t* pick(int pt) const {
+    if (!list.rows) return juno::kPatches[pt & 127].b;
+    if (pt == 127 && list.rows == kMaxList && list.used[126] && !memcmp(list.b[126], juno::kPatches[126].b, 18))
+      return juno::kPatches[127].b;   // a list seeded with the factory's rows: PAT 127 is still B88
+    const int slot = pt >= list.rows ? list.rows - 1 : pt;
+    return list.used[slot] ? list.b[slot] : kQuiet;
   }
-  void select(int pt, bool sync, bool force) {   // juno_select
-    pt = pt < 0 ? 0 : pt > 127 ? 127 : pt;
-    const uint8_t* b;
-    int k = pick(pt, &b);
-    voice.UsePatch(list.rows && memcmp(b, juno::kPatches[pt & 127].b, 18) ? b : nullptr, "");
-    if (sync) {
-      pat = pt;
-      if (force || k != key || memcmp(b, kb, 18) != 0) {
-        key = k;
-        memcpy(kb, b, 18);
-        for (int i = 0; i < 6; ++i) hold[i] = b[kJunoByte[i]] & 0x7f, from[i] = rytm[i];
-        tell[0] = 'J', tell[1] = 'K';
-        for (int i = 0; i < 6; ++i) tell[2 + i] = hold[i];
-        telling = true, wait = 0;
-        holding = true;
-      }
-    }
+  void select(int pt) {       // juno_select
+    pat = pt < 0 ? 0 : pt > 127 ? 127 : pt;
+    const uint8_t* b = pick(pat);
+    voice.UsePatch(list.rows && memcmp(b, juno::kPatches[pat].b, 18) ? b : nullptr, "");
+    memcpy(kb, b, 18);
     if (holding) {
       bool same = true, moved = false;
       for (int i = 0; i < 6; ++i) {
         same = same && rytm[i] == hold[i];
         moved = moved || rytm[i] != from[i];
       }
-      if (same || moved) holding = false, telling = telling && !wait;   // (said once is enough now)
-      else
+      if (same || moved) holding = false;
+      else if (pat == hold_pat)
         for (int i = 0; i < 6; ++i) p[1 + i] = hold[i];
     }
     voice.SetKnobs(p);
+  }
+  void sync(int mark) {       // the box's knobs are to be the patch's own six
+    tell[0] = 'J', tell[1] = 'K', tell[8] = (uint8_t)(pat | mark);
+    for (int i = 0; i < 6; ++i) tell[2 + i] = kb[kJunoByte[i]] & 0x7f;
+    telling = true, wait = 0;
+  }
+  void chosen(int pt) {       // juno_sound_pat; the PARAM with this PAT may come after it
+    for (int k = 0; k < 16; ++k) p[k] = in[k];
+    p[0] = (float)pt;
+    holding = false;
+    select(pt);
+    sync(0);
+    memcpy(hold, tell + 2, 6), memcpy(from, rytm, 6);
+    hold_pat = pat, holding = true;
+    for (int i = 0; i < 6; ++i) p[1 + i] = hold[i];
+    voice.SetKnobs(p);
+  }
+  void relist() {             // juno_relist
+    uint8_t was[18];
+    memcpy(was, kb, 18);
+    for (int k = 0; k < 16; ++k) p[k] = in[k];
+    select(pat);
+    if (edited && memcmp(was, kb, 18)) sync(0x80);
   }
   void event(const svc::Ev& e) {
     switch (e.type) {
@@ -113,9 +121,9 @@ struct Juno {
       case EXB_EV_RELEASE:
         voice.NoteOff();
         break;
-      case EXB_EV_RESET:   // the stream came back: the held note goes; the next report is the voice's first again
+      case EXB_EV_RESET:   // the stream came back: the held note goes
         voice.NoteOff();
-        fresh = true;
+        holding = false;
         break;
       default:
         break;
@@ -128,20 +136,23 @@ struct Juno {
       int r = (int)own[1 + i];  // mod::base_of: an LFO on a knob is no turn of it
       rytm[i] = (uint8_t)(r < 0 ? 0 : r > 127 ? 127 : r);
     }
-    const bool f = fresh;
-    fresh = false;
-    select((int)p[0], !trig_seen || f, f);
+    if (!heard) heard = true, memcpy(from, rytm, 6);   // (a hand was faster than the first report)
+    select((int)p[0]);
   }
   void settle() {
     if (!trig_seen) report();   // a report with no trig (0x03); a trig's report ran before its note
     trig_seen = false;
   }
   void msg(int, const uint8_t* d, int n) {
+    if (n >= 2 && d[0] == 'J' && d[1] == 'U') edited = n >= 3 && d[2];
     if (const int r = list.take('J', d, n); r >= 0) {
-      if (r && pat >= 0) select(pat, true, false);   // juno_relist
+      if (r && pat >= 0) relist();
+      if (n >= 2 && d[1] == 'L') edited = false;
+    } else if (n == 3 && d[0] == 'J' && d[1] == 'H') {
+      chosen(d[2] & 127);
     } else if (n == 2 && d[0] == 'J' && d[1] == 'Q') {
       asked = true;
-    } else if (n >= 8 && !memcmp(d, tell, 8)) {
+    } else if (n >= 9 && !memcmp(d, tell, 9)) {
       telling = false;
     }
   }
@@ -155,7 +166,7 @@ struct Juno {
   bool render(int16_t* l, int16_t* r, bool) {
     list.ask('J', (int)in[0]);
     if (asked) say();
-    if (telling && (!wait || !--wait) && exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, tell, 8, 0) == 0)
+    if (telling && (!wait || !--wait) && exb_send(svc::control_of(), EXB_EV_MSG, 0, 0, tell, 9, 0) == 0)
       wait = svc::kAskAgain;
     if (!live) {
       for (int s = 0; s < svc::kBlock; ++s) l[s] = r[s] = 0;
@@ -189,7 +200,6 @@ void stress(void* inst) {
   Juno& j = x->m;
   float k[16] = {4, 127, 100, 127, 0, 127, 127, 127};   // A15 Moving Strings: LFO and chorus; CUT RES ENV up, LEN held
   for (int i = 0; i < 16; ++i) j.in[i] = j.own[i] = k[i];
-  j.fresh = false;
   j.report();
   j.voice.NoteOn(60, 1.0f);
   j.live = true;
