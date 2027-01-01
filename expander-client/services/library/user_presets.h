@@ -15,7 +15,7 @@
 //   'R' 'W' entry, all, u16 knobs, their values     to here: the sound's preset was loaded: the Rytm's knobs follow
 //   'R' 'S'                           what would a preset of what you play be -> 'R' 'V' 16 values, 255: not in it
 //   'R' 'H' pre                       from the mod: what the sound's own preset knob is (a voice's PRE may be a step's)
-// To the mod and from it:
+// To the mod and from it, and with Play, whose FILL page has the names too (../play/user_slots.cpp):
 //   'U' 'Q' slot, from                to here: the names -> 'U' 'F'
 //   'U' 'F' slot, rev, all, from, n, n names (a length, its bytes)      n 0: the list is another
 //   'U' 'W' track, slot, entry, all, n, n times: knob, value
@@ -51,7 +51,7 @@ struct Presets {
   };
   struct Voice { uint16_t inst; uint8_t track, list; bool on, tell; };
   struct Load { uint16_t inst; uint8_t which, rev, entry, list; };
-  struct Ask { uint8_t slot, from; };
+  struct Ask { uint8_t slot, from; uint16_t who; };
   enum St : uint8_t { kIdle, kFolder, kEntry, kText, kLoadEntry, kLoadText, kLoadSend, kSave };
   static constexpr int kLists = kU + 1;
 
@@ -62,7 +62,7 @@ struct Presets {
   int n_loads, n_asks;
   rmp_preset_names nm;                             // of the list read last
   bool card, got;
-  uint8_t st, at_list, news;                       // news: the slots whose mod is to hear that the list is another
+  uint8_t st, at_list, news, play_news;            // news: the slots whose mod, Play is to hear that the list is another
   int job, code, len, entry, sent, pages, here;    // pages: how much of page is the folder being read; here: the entry in it
   uint32_t from, print;
   uint64_t retry_at, scan_at, checked;

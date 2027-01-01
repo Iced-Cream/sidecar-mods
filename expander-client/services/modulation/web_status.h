@@ -55,7 +55,7 @@ bool Mod::lfo_piece(Text& o) {
   const int np = Lfos::params(k);
   // a voice's Ps by the machine it plays, "-" one that has no name for it
   const uint32_t used = k == kV ? voice_used(index_of(s.t)) : 0;
-  const bool there = k == kV && voice_inst(index_of(s.t)) >= 0;
+  const bool there = k == kV && voice_plays(index_of(s.t));
   char b[12];
   const auto label = [&](int p) -> const char* {
     if (k != kV) return core::mod::param_label(tid(k, index_of(s.t), p), b, sizeof b);

@@ -9,6 +9,7 @@ case through run_play and says what must come out.
 import argparse
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -407,6 +408,45 @@ def midi_sequenced():
     check("the console's line says where each voice sends", b"USBA/1" in bytes(tells(log, "60")[-1][1][1:]), tells(log, "60"))
 
 
+def midi_realtime():
+    """core/tests/test_midim.cpp's realtime: to USB-A only while a voice sends there"""
+    head = "midi 3 2\nframes 100000\n"
+    def bytes_(at):
+        return "".join(f"{at + 480 * i} midi {s} 0\n" for i, s in enumerate(("fa", "f8", "fc", "fb")))
+    log = run(head + knobs(480, 3, words(USBA)) + bytes_(4800) + knobs(9600, 3, words(DIN)) + bytes_(14400))
+    said("the Rytm's start, clock, stop and continue go to USB-A while a voice sends there", log,
+         (4800, "3:FA 3:F8 3:FC 3:FB"), (9600, ""), (14400, ""))
+    log = run(head + knobs(480, 3, words(USBC)) + bytes_(4800))
+    said("... and not for the computer", log, (4800, ""))
+
+
+def moves(at, *entries, every=0):
+    """Modulation's: (voice, P, scale, offset) each"""
+    return f"{at} mod " + " ".join(f"{x:02x}" for x in b"WM" + bytes([every]) + b"".join(
+        struct.pack("<BBHh", v << 4 | p, 0, s, o) for v, p, s, o in entries)) + "\n"
+
+
+def midi_moved():
+    head = "midi 3 2\nmodulation\nframes 200000\n"
+    p = words(DIN, 1, CC1=75, VL1=10)
+    one = 16384
+    log = run(head + knobs(480, 3, p) + moves(4800, (2, VL1, one, 20 * 128)) + moves(9600, (2, VL1, one // 2, 20 * 128)) +
+              knobs(14400, 3, change(p, VL1=20)) + moves(19200, (2, VL1, one, -128 * 128)) + trig(24000, 3, 60, 100, change(p, VL1=20)) +
+              moves(28800, every=1) + off(33600, 3))
+    said("Modulation moves a word: scaled and added to what the box has, and held in its range", log,
+         (4800, "1:B14A1E"), (9600, "1:B14A19"), (14400, "1:B14A1E"), (19200, "1:B14A00"), (24000, "1:913C64"), (28800, "1:B14A14"),
+         (33600, "1:813C00"))
+    log = run(head + knobs(480, 3, p) + moves(4800, (2, CHN, one, 8 * 128), (2, PRG, one, 5 * 128)) + trig(9600, 3, 60, 100, p))
+    got = [m for f, m in out(log) if f >= 4800]
+    check("... the channel and the program as any other", got[-1] == "1:923C64" and "1:C204" in got, got)
+    told = [(int(w[0]), bytes(int(x, 16) for x in w[3:])) for w in log if w[1:3] == ["tell", "mod"]]
+    check("Modulation is told the tracks, the voice's words as they change, and the notes",
+          [m for _, m in told if m[1:2] == b"T"][-1] == b"WT\x04\x00" and b"WN\x04\x00" in [m for f, m in told if 9600 <= f < 9700] and
+          [struct.unpack("<16H", m[3:]) for _, m in told if m[:3] == b"WW\x02"][-1] == tuple(x * 128 for x in p), told)
+    log = run(head + knobs(480, 3, p) + moves(4800, (2, VL1, one, 20 * 128)) + plays(9600, {3: 2}) + plays(14400, {3: 0x7F}, [3]) + knobs(19200, 3, p))
+    check("... a track that leaves the machine is moved no more when it returns", [m for f, m in out(log) if f >= 14400 and m.startswith("1:B14A")][-1:] == ["1:B14A0A"], out(log))
+
+
 # FILL. The patterns are run_play's Rytm's, written and read as stock dumps
 VALUES, CLEAR, UNDO = 1, 2, 3
 UP, DOWN, PING, RND, SHUF, SPRD = range(6)
@@ -470,6 +510,36 @@ def fills():
               fill(52800, VALUES, values=range(1, 101), order=RND, seed=5) + end)
     check("... the same seed gives the same values", len(pattern(log, 1)[0]["lock 2 11"]) == 4 and results(log)[-1] == (1, 1, "NO CHANGE") and
           writes(log) == ["0"], (pattern(log, 1), results(log)))
+
+
+def fill_page():
+    """What the page offers, by what its YES writes; the names by what it shows"""
+    rows_ = "row smp A010 KICK\nrow smp A011 SNARE\nrow smp A012 HAT\nrow smp A013 CLAP\n"
+    head = rows_ + FILL_HEAD.replace("200000", "400000") + "4800 select 2\n9600 open 16\n"
+    yes, show_ = "24000 tap 44\n", "96000 shot a\n100000 rytm show 0\n"
+
+    def target(k, before=""):
+        return run(f"machine 2 0x52\n{head}0 knob 2 1 100\n{before}" + "".join(f"{14400 + 480 * i} tap 41\n" for i in range(k)) + yes + show_)
+
+    def wrote(log):
+        return {k: v for k, v in pattern(log)[0].items() if k.startswith("lock")}
+    dsps = "machine 2 0x22\n" + head
+    log = run(dsps.replace("4800 select", "4800 quick 2 smp 11 13\n4800 select") + yes + show_)
+    check("FILL's page: FROM and TO are the track's last quick load", wrote(log) == {"lock 2 11": ["1:11.0", "5:12.0", "9:13.0", "13:11.0"]}, pattern(log))
+    log = run(dsps.replace("4800 select", "4800 quick 3 smp 11 13\n4800 select") + yes + show_)
+    check("... and not another track's", "1:10.0" in wrote(log).get("lock 2 11", []), pattern(log))
+    log = run("row j A005 MINE\nrow j A009 OTHER\nmachine 2 0x0a\n" + head + yes + show_)
+    check("... a project's own JUNO presets: the rows that hold one", wrote(log) == {"lock 2 1": ["1:5", "5:9", "9:5", "13:9"]}, pattern(log))
+    shots = [[w[-1] for w in run("row j A005 " + n + "\nrow j A009 OTHER\nmachine 2 0x0a\n" + head + show_) if w[1] == "shot"] for n in ("MINE", "YOURS")]
+    check("... by their own names", shots[0] and shots[0] != shots[1], shots)
+    got = [wrote(target(k)) for k in range(3)]
+    check("... a user slot's machine: its list knob, the one whose names follow it, its sample", got ==
+          [{"lock 2 1": ["1:0", "5:64", "9:0", "13:64"]}, {"lock 2 2": ["1:0", "5:43", "9:86", "13:0"]}, got[2]] and list(got[2]) == ["lock 2 5"], got)
+    names = "".join(f"0 upreset {n}\n" for n in ("Loud", "Native", "Quiet"))
+    got = [wrote(target(k, names)) for k in (2, 3)]
+    check("... its presets, once it has some", got[0] == {"lock 2 4": ["1:0", "5:1", "9:2", "13:0"]} and list(got[1]) == ["lock 2 5"], got)
+    late = target(2, names.replace("0 upreset", "12000 upreset"))
+    check("... also when they come with the page open", wrote(late) == got[0], pattern(late))
 
 
 def fill_guards():
@@ -701,7 +771,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, effect_locks, unison, keyboards, touch_pattern):
+    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, midi_realtime, midi_moved, fills, fill_page, fill_guards, effect_locks, unison, keyboards, touch_pattern):
         part()
     sys.exit(failed > 0)
 

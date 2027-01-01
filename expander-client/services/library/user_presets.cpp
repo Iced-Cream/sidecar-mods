@@ -47,15 +47,20 @@ int Presets::voice(uint16_t who) {
     if (v[k].on && v[k].inst == who) return k;
   return -1;
 }
+// (not there, or no room: it asks again as its page opens)
+static void say_play(const uint8_t* d, int n) {
+  int play, count;
+  if (exb_part(req::kPlay, -1, &play, &count) == 0) exb_send(play, EXB_EV_MSG, 0, 0, d, n, 0);
+}
 bool Presets::msg(uint16_t who, const uint8_t* d, uint32_t n) {
-  if (who == rows::kFromMod) {
-    if (n < 4 || d[0] != 'U' || d[1] != 'Q') return false;
+  if (n >= 4 && d[0] == 'U' && d[1] == 'Q') {
     if (d[2] >= kU || d[3] >= kMost) return true;
     for (int i = 0; i < n_asks; ++i)
-      if (ask[i].slot == d[2]) return ask[i].from = d[3], true;
-    if (n_asks < kAskNames) ask[n_asks++] = {d[2], d[3]};
+      if (ask[i].slot == d[2] && ask[i].who == who) return ask[i].from = d[3], true;
+    if (n_asks < kAskNames) ask[n_asks++] = {d[2], d[3], who};
     return true;
   }
+  if (who == rows::kFromMod) return false;
   if (n < 2 || d[0] != 'R') return false;
   if (d[1] == 'I' && n == 2) {
     struct exb_view about;                             // (the id and the files' ending are in the plugin itself)
@@ -172,7 +177,7 @@ void Presets::scanned() {
   x.print = print, x.n = x.ix.n, x.rev = (uint8_t)(x.rev == 255 ? 1 : x.rev + 1);
   for (Voice& y : v) y.tell |= y.on && y.list == at_list;
   for (int s = 0; s < kU; ++s)
-    if (slot_list(s) == at_list) news |= (uint8_t)(1u << s);
+    if (slot_list(s) == at_list) news |= (uint8_t)(1u << s), play_news |= (uint8_t)(1u << s);
 }
 // A native preset for a voice. The list may have changed since: then the voice has another by now, and asks anew
 void Presets::load_step(uint64_t now) {
@@ -220,9 +225,11 @@ void Presets::tell() {
     y.tell = false;
   }
   for (int s = 0; s < kU; ++s) {
-    const int k = news >> s & 1 ? slot_list(s) : -1;
+    const int k = (news | play_news) >> s & 1 ? slot_list(s) : -1;
     const uint8_t w[7] = {'U', 'F', (uint8_t)s, k < 0 ? (uint8_t)0 : l[k].rev, k < 0 ? (uint8_t)0 : l[k].n, 0, 0};
-    if (k >= 0 && exb_tell(w, sizeof w)) return;
+    if (k >= 0 && play_news >> s & 1) say_play(w, sizeof w);
+    play_news &= (uint8_t)~(1u << s);
+    if (k >= 0 && news >> s & 1 && exb_tell(w, sizeof w)) return;
     news &= (uint8_t)~(1u << s);
   }
   for (int i = 0; i < n_asks; ++i) {
@@ -232,7 +239,7 @@ void Presets::tell() {
     uint8_t f[7 + kNamesAnswer * RMP_PRESET_NAME] = {'U', 'F', (uint8_t)s, k < 0 ? (uint8_t)1 : l[k].rev, k < 0 ? (uint8_t)0 : l[k].n, ask[i].from};
     int n = 7;
     for (int e = ask[i].from; k >= 0 && e < l[k].n && f[6] < kNamesAnswer; ++e, ++f[6]) n += text_to(f + n, nm.name[e], RMP_PRESET_NAME - 1);
-    if (exb_tell(f, n)) return;
+    if (ask[i].who == rows::kFromMod ? exb_tell(f, n) : exb_send(ask[i].who, EXB_EV_MSG, 0, 0, f, n, 0)) return;
     ask[i--] = ask[--n_asks];
   }
 }

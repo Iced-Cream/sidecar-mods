@@ -277,7 +277,7 @@ build/host/lanes_check: ../tests/play/lanes_check.cpp play/song_lanes.h $(wildca
 	  $(addprefix ../upstream/core/song/,replay.cpp model.cpp)
 
 # Play against upstream's sequencer (../tests/play/README.md)
-test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb build/host/lanes_check
+test-play: $(foreach t,host aarch64,build/$(t)/play.exb build/$(t)/run_play) build/host/library.exb build/host/modulation.exb build/host/lanes_check
 	build/host/lanes_check
 	python3 ../tests/play/check_touch.py
 	python3 ../tests/play/check_touch.py --target aarch64

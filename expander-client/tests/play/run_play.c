@@ -70,9 +70,11 @@ static void* my_alloc(size_t n) {
 static int my_core(void) { return -1; }
 static void my_log(const char* s) { printf("%lld log %s\n", (long long)frame, s); }
 // Library (../../services/library/library_svc.cpp) as far as FILL's page asks it: the three POOL lists' rows, the template's
-// and the case's
+// and the case's, the JUNO and FM presets (lists 3 and 4), and the presets of the plugin in U1
 #define LIBRARY 14
-static struct { uint8_t type; char name[40]; } rows[3][1024];
+static struct { uint8_t type; char name[40]; } rows[5][1024];
+static char upreset[16][14];                // ... and how many
+static int nupreset;
 static int library;                          // the case has rows
 static struct { uint8_t b[240]; int n; } said[8];   // its messages, for the next step
 static int nsaid;
@@ -86,9 +88,17 @@ static void set_up_rows(void) {
   for (int k = 0; k < 12; ++k) set_row(0, 7 * 128 + 1 + k, k < 10 ? 3 : 4, smp[k]);
 }
 static int row_code(const char* s) { return (s[0] - 'A') * 128 + atoi(s + 1); }   // "A001"
-static int list_of(const char* s) { return s[0] == 's' ? 0 : s[0] == 'w' ? 1 : 2; }
+static int list_of(const char* s) { return s[0] == 's' ? 0 : s[0] == 'w' ? 1 : s[0] == 'j' ? 3 : s[0] == 'f' ? 4 : 2; }
 static void ask_library(const uint8_t* d, int n) {
-  if (n != 5 || d[0] != 'P' || d[1] != 'N' || d[2] > 2 || nsaid == 8) { printf("%lld bad message to Library\n", (long long)frame); return; }
+  if (n == 4 && d[0] == 'U' && d[1] == 'Q' && nsaid < 8) {
+    uint8_t* m = said[nsaid].b;
+    int k = 7, e = d[3], all = d[2] ? 0 : nupreset;
+    memcpy(m, "UF", 2), m[2] = d[2], m[3] = 1, m[4] = (uint8_t)all, m[5] = d[3], m[6] = 0;
+    for (; e < all && m[6] < 2; ++e, ++m[6]) m[k] = (uint8_t)strlen(upreset[e]), memcpy(m + k + 1, upreset[e], m[k]), k += 1 + m[k];
+    said[nsaid++].n = k;
+    return;
+  }
+  if (n != 5 || d[0] != 'P' || d[1] != 'N' || d[2] > 4 || nsaid == 8) { printf("%lld bad message to Library\n", (long long)frame); return; }
   int c = d[3] | d[4] << 7, k = 7;
   uint8_t* m = said[nsaid].b;
   memcpy(m, d, 5);
@@ -106,6 +116,9 @@ static void ask_library(const uint8_t* d, int n) {
 // (../../services/common/display_feed.h), what its pages want and the lines their keys make
 #define DISPLAY 15
 enum { FEED_SEQ = 2, FEED_PATTERN = 3, FEED_VOICE = 4, FEED_SONG = 14 };
+// Modulation (../../services/modulation) as far as Play sees it: its request's handle, and what it is told (common/midi_mod.h)
+#define MODULATION 13
+static int modulation;                       // the case has one
 static int display;                          // the case has one
 static sidecar_seq_view_t seq_view[2];       // as it comes in, and as shown
 static sidecar_song_view_t song_view[2];
@@ -130,6 +143,7 @@ static int my_part(int req, int part, int* first, int* count) {
   if (!part && req >= 16 && req < 64 && effect[req]) return *first = effect[req], *count = 1, 0;
   if (req == DISPLAY && part == -1 && display) return *first = 100 * DISPLAY, *count = 1, 0;
   if (req == LIBRARY && part == -1 && library) return *first = 100 * LIBRARY, *count = 1, 0;
+  if (req == MODULATION && part == -1 && modulation) return *first = 100 * MODULATION, *count = 1, 0;
   if (part || req < 0 || req >= TRACKS || !granted[req]) return -1;
   return *first = 100 * req, *count = granted[req], 0;
 }
@@ -137,6 +151,11 @@ static int my_send(int inst, int type, int a, int b, const void* data, int n, in
   int t = inst / 100, k = inst % 100;
   if (library && inst == 100 * LIBRARY && type == EXB_EV_MSG) return ask_library(data, n), 0;
   if (display && inst == 100 * DISPLAY && type == EXB_EV_MSG) return to_display(data, n);
+  if (modulation && inst == 100 * MODULATION && type == EXB_EV_MSG) {
+    printf("%lld tell mod", (long long)frame);
+    for (int i = 0; i < n; ++i) printf(" %02x", ((const uint8_t*)data)[i]);
+    return printf("\n"), 0;
+  }
   if (inst < 0 || t >= TRACKS || k >= granted[t] || delay < 0 || delay > 4096) return printf("%lld bad send %d %d %d\n", (long long)frame, inst, type, delay), -1;
   int64_t at = next_frame() + delay;
   if (at < last_at[t][k]) at = last_at[t][k];   // an instance's queue is in order
@@ -211,6 +230,21 @@ static int my_info(int inst, int index, struct exb_param* out) {
   for (int k = 0; k < nnames; ++k)
     if (names[k].track == t && names[k].param == index) memcpy(out->name, names[k].name, sizeof out->name);
   return 0;
+}
+// What a plugin's service says of its knobs (../../plugins/README.md, "The page"): a list, one whose names follow it, a dial, a
+// preset knob and a sample
+static int my_view(int inst, int id, struct exb_view* v) {
+  static const struct { int id; const char* text[5]; } views[] = {
+    {0x1100, {"ENG", "3", "3", "2"}}, {0x2000, {"ONE", "TWO"}}, {0x1101, {"TYP", "3", "3", "0"}}, {0x1102, {"CUT", "0", "0", "0"}},
+    {0x1103, {"PRE", "0", "6", "0"}}, {0x1104, {"SMP", "0", "7", "0"}}, {0x1200, {"2", "1", "3", "2 3"}},
+    {0x3000, {"SAW", "SQR"}}, {0x3100, {"KICK", "SNARE", "HAT"}}};
+  if (inst < 0 || inst / 100 >= TRACKS || inst % 100 >= granted[inst / 100]) return -1;
+  for (size_t i = 0; i < sizeof views / sizeof *views; ++i)
+    if (views[i].id == id) {
+      for (v->lines = 0; views[i].text[v->lines]; ++v->lines) snprintf(v->text[v->lines], sizeof v->text[0], "%s", views[i].text[v->lines]);
+      return 0;
+    }
+  return -1;
 }
 static int ports;
 static int my_tell(const void* d, int n) {
@@ -349,7 +383,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_send", (exb_fn)my_send}, {"exb_lock", (exb_fn)my_lock}, {"exb_tell", (exb_fn)my_tell}, {"exb_midi_out", (exb_fn)my_midi},
     {"exb_box_midi", (exb_fn)my_box_midi}, {"exb_now", (exb_fn)my_now}, {"exb_wake", (exb_fn)my_wake},
     {"exb_clock", (exb_fn)my_clock}, {"exb_live", (exb_fn)my_live}, {"exb_param_value", (exb_fn)my_value},
-    {"exb_param_info", (exb_fn)my_info}, {"exb_page", (exb_fn)my_page}, {"exb_page_dirty", (exb_fn)my_dirty}, {"exb_keys", (exb_fn)my_keys},
+    {"exb_param_info", (exb_fn)my_info}, {"exb_view", (exb_fn)my_view}, {"exb_page", (exb_fn)my_page}, {"exb_page_dirty", (exb_fn)my_dirty}, {"exb_keys", (exb_fn)my_keys},
     {"exb_profile", (exb_fn)my_profile}, {"exb_rec_get", (exb_fn)my_get0}, {"exb_rec_put", (exb_fn)my_put0},
     {"exb_job", (exb_fn)my_job}, {"exb_file_list", (exb_fn)my_list}, {"exb_file_read", (exb_fn)my_read},
     {"exb_file_write", (exb_fn)my_write}, {"exb_file_append", (exb_fn)my_append}, {"exb_web_folder", (exb_fn)my_web_folder}, {"exb_web", (exb_fn)no_web},
@@ -441,6 +475,7 @@ int main(int argc, char** argv) {
     if (sscanf(l, "row %7s %7s %39s", lt, rt, nm) == 3) library = 1, set_row(list_of(lt), row_code(rt), 2, nm);
     else if (sscanf(l, "frames %lld", &at) == 1) frames = at;
     else if (!strcmp(l, "display")) display = 1;
+    else if (!strcmp(l, "modulation")) modulation = 1;
     else if (sscanf(l, "bpm %lf", &bpm) == 1) period = 48000 * 60 / bpm / 4;
     else if (sscanf(l, "machine %d %i", &t, &v) == 2) vb[t - 1] = v, granted[t - 1] = 8, sampler[t - 1] = strstr(l, "sampler") != 0;
     else if (sscanf(l, "midi %d %d", &t, &v) == 2) vb[t - 1] = v, on_midi |= 1 << (t - 1);
@@ -613,6 +648,12 @@ int main(int argc, char** argv) {
       } else if (sscanf(s, "row %7s %7s %39s", lt, rt, nm) == 3) {   // set, or `-`: emptied
         set_row(list_of(lt), row_code(rt), nm[0] == '-' ? 0 : 2, nm[0] == '-' ? "" : nm);
         if (nsaid < 8) memcpy(said[nsaid].b, "PS", 2), said[nsaid].b[2] = (uint8_t)(1 << list_of(lt)), said[nsaid++].n = 3;
+      } else if (!strncmp(s, "upreset ", 8) && nupreset < 16) {   // another preset of U1's
+        snprintf(upreset[nupreset++], sizeof upreset[0], "%s", s + 8);
+        if (nsaid < 8) memcpy(said[nsaid].b, "UF\0\0", 4), said[nsaid].b[4] = (uint8_t)nupreset, said[nsaid].b[5] = said[nsaid].b[6] = 0, said[nsaid++].n = 7;
+      } else if (sscanf(s, "quick %d %7s %d %d", &p, lt, &q, &v) == 4) {   // the last quick load on a track
+        if (nsaid < 8) memcpy(said[nsaid].b, "PQ", 2), said[nsaid].b[2] = (uint8_t)(p - 1), said[nsaid].b[3] = (uint8_t)list_of(lt), said[nsaid].b[4] = q & 127,
+          said[nsaid].b[5] = (uint8_t)(q >> 7), said[nsaid].b[6] = v & 127, said[nsaid].b[7] = (uint8_t)(v >> 7), said[nsaid++].n = 8;
       } else if (!strncmp(s, "rytm ", 5)) {
         rytm_command(s + 5);
       } else if (sscanf(s, "midi %x %d %d", &p, &q, &v) >= 2) {   // the Rytm's own, by the mod's note route
@@ -635,10 +676,12 @@ int main(int argc, char** argv) {
       } else {                 // a message's bytes: a 2D's, or after `raw` all of them
         uint8_t d[256] = {0x2D, 1};
         int z = 2, o = 0;
-        if (!strncmp(s, "raw ", 4)) s += 4, z = 0;
+        const int mod = !strncmp(s, "mod ", 4);   // `mod`: from Modulation
+        if (!strncmp(s, "raw ", 4) || mod) s += 4, z = 0;
         for (unsigned h; z < 256 && sscanf(s, "%x%n", &h, &o) == 1; s += o) d[z++] = (uint8_t)h;
         if (d[0] == 0x2D && d[2] == 5) xmutes = (d[3] | d[4] << 7) & 0xFFF;
         msg(d, z);
+        if (mod) ev[nev - 1].a = 100 * MODULATION;
       }
     }
     for (int i = 0, k = 0; i < nanswers;) {
