@@ -356,7 +356,7 @@ def scenarios():
              "MFX:B3B", "O2:PAN", "T3:SPD", "T3:SWG", "T12:RLOW", "R1:MODE", "R4:GATE", "LOOP:BAL", "RT1:FRQ", "RT8:VM1", "RT2:MUL", "RT4:P8", "RT12:WAV", "RFX:TIM", "RFX:SEQ"]
     for k, name in enumerate(names):
         s.at(70 + 10 * k).line(f"scene=lock:1:{name}:{s.r.choice([0, 127, 64, '50.5', '127.99', '0.004', s.r.randrange(128)])}")
-    for name in ("FX1:P2", "FX2:P5", "I2:A3", "B3:S1", "M1:E4", "RT7:P1"):     # (not shown: here they go by number)
+    for name in ("FX1:P2", "FX2:P5", "I2:A3", "B3:S1", "M1:E4", "RT7:P1"):
         s.line(f"scene=lock:2:{name}:5")
     s.line("scene").at(600).mview().mwant(9).at(700).mview().mwant(30).at(800).mview().mwant(200).at(900).mview().mwant(0)
     s.line("scene=lock:1:v1:p3:3").line("scene=unlock:1:V1:P2").line("scene=unlock:1:V1:P2").line("scene=copy:1:12").line("scene=ab:1:12")
@@ -373,6 +373,25 @@ def scenarios():
         s.at(1500 + 10 * n).line(f"scene=copy:3:{n}")
     s.at(1700).rytm(0, *stock[:6], 3, 127, *stock[8:]).line("scene=sel:1").line("scene=clear:1").line("scene=lock:1:RT8:VM1:4").line("scene=lock:1:RT2:MUL:4")
     s.line("scene=lock:1:RT1:VM4:4").line("scene=lock:1:RT7:SYN8:4").mwant(0).at(1800).mview().line("scene=ab:0:0").at(1900)
+
+    # the names of the effects' knobs, which go by their TYPEs: on the XY page, its picker and the MORPH page
+    s = out["fx_names"] = S(25)
+    effects(s.at(1), lambda: 64).rep(0).rep(1).want(0).mwant(0)
+    slots = "OFF FILTER CRUSH DRIVE EQ COMP DELAY TREMOLO RINGMOD SAT".split()
+    for n in range(14):
+        s.at(20 + 700 * n).type(0, n).type(1, (n + 5) % 14)
+        for c, name in enumerate([f"V{v}" for v in range(1, 9)] + ["B1", "B2", "B3"]):
+            s.at(s.t + 4).fxline(f"ins={name}:A:type:{slots[(n + c) % 10]}").at(s.t + 4).fxline(f"ins={name}:B:type:{slots[(n + 3 * c) % 10]}")
+            s.at(s.t + 4).fxline(f"ins={name}:sc:mode:{('pump', 'duck', 'off')[(n + c) % 3 if n else 0]}")
+        for m in range(4):
+            s.at(s.t + 4).fxline(f"mfx={m + 1}:type:{slots[(n + m) % 10]}")
+        s.at(250 + 700 * n).line(f"xy=set:x:1:FX{1 + n % 2}:P{2 + n % 4}:10").line(f"xy=set:x:2:I{1 + n % 8}:{'AB'[n % 2]}{1 + n % 4}:10")
+        s.line(f"xy=set:y:1:I{1 + n % 8}:E{1 + n % 4}:10").line(f"xy=set:y:2:I{1 + n % 8}:S{1 + n % 6}:10").line(f"xy=set:y:3:B{1 + n % 3}:A{1 + n % 4}:10")
+        s.line("scene=clear:1").line("scene=sel:1")
+        for name in ("FX1:P3", "FX2:P4", f"I{1 + n % 8}:A2", f"I{1 + n % 8}:B{1 + n % 4}", f"I{1 + n % 8}:E3", f"I{1 + n % 8}:S2", "B3:A1", "M1:B2"):
+            s.line(f"scene=lock:1:{name}:5")
+        s.at(700 + 700 * n).view(0).mview()
+    s.at(s.t + 10)
 
     # the touchscreen's INSERTS and MASTER pages: every TYPE in every place, every line their keys say, and an LFO on a knob
     # (the first two buses' HPF and LPF never cross: the Rytm's kit has them as BASE and WIDTH, which cannot say that)

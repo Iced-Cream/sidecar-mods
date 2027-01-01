@@ -75,6 +75,7 @@
 #include "../common/learn_msg.h"
 #include "../common/midi_mod.h"
 #include "../common/requests.h"
+#include "../common/send_names.h"
 #include "../common/web.h"
 #include "chains.h"
 #include "effect_feed.h"
@@ -85,10 +86,12 @@
 #include "mod_pages.h"
 #include "rytm.h"
 #include "scene.h"
+#include "shim/fx/send_fx.h"
 #include "shim/lfo.h"
 #include "shim/mod/mod.h"
 #include "shim/mod/scene.h"
 #include "targets.h"
+#include "spectrum.h"
 #include "xy.h"
 
 namespace {
@@ -120,19 +123,20 @@ struct Group { int first, count; uint32_t steps; };
 
 constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
 
-const char kHello[] = R"({"name":"Modulation","topics":["levels"],"commands":["xy","scene","learn","lfo","ins","mfx","out","killfx"],"paths":[],"sections":["/voices/modulation","/mix/mixer","/mix/master","/mix/sends","/mix/sidechain"]})";
+const char kHello[] = R"({"name":"Modulation","topics":["levels","spectrum"],"commands":["xy","scene","learn","lfo","ins","mfx","out","killfx"],"paths":[],"sections":["/voices/modulation","/mix/mixer","/mix/master","/mix/sends","/mix/sidechain"]})";
 
 struct SceneLine;                               // a line's words (scene_line.h)
 // What the web page shows (web_status.h): its part of upstream's status, in members sent one at a time, and the levels
 struct WebShow {
   enum Part { kLfo, kIns, kFx, kPartCount };
   static constexpr int kStrips = 12;            // V1..V8 B1..B3 M
-  web::Topics<1> topics;
+  web::Topics<2> topics;
   char text[12 * 1024], levels[2][160];         // (what goes out is not copied)
   int part, at, n;                              // the member that is made, its next piece and its length so far; part -1: none
   uint32_t told[kPartCount], round_ms, soon_ms, again_ms, levels_ms;   // told: each one's hash; soon, again: after a command, 0 none
   uint16_t peak[kStrips], limiter;              // since the last levels, 65535 full scale; what the master's limiter took off
   int side;                                     // of `levels`, the one that went last
+  Spectrum spec;
 };
 
 struct Mod {
@@ -227,7 +231,8 @@ struct Mod {
   void page_meter(int from, const uint8_t* d);
   void web_levels(uint32_t now);
   bool web_piece(Text& o), lfo_piece(Text& o), ins_piece(Text& o), fx_piece(Text& o);   // true: that was the member's last
-  uint32_t web_step(uint32_t now);              // microseconds to its next step, ~0 none
+  bool web_spectrum(const exb_step* st);
+  uint32_t web_step(const exb_step* st);        // microseconds to its next step, ~0 none
   void lfo_line(int from, const char* l, int n, Text& o);
   bool sc_line(const SceneLine& x, int c, Text& o);
   void kill_fx(uint32_t now);
@@ -824,6 +829,7 @@ struct Mod {
   // The web page's console (../../web/README.md, "The channel"): the answer goes to the log, a refusal back too
   void page(const web::Msg& m, const exb_step* st) {
     if (m.kind == web::kQuery) return (void)web.result(m, 404, "Modulation has no such path");
+    if (m.kind == web::kSubscribe && m.n > 9 && !memcmp(m.text, "spectrum ", 9)) show_web.spec.pick(m.text + 9, m.n - 9);
     if (show_web.topics.take(m) || m.kind != web::kCommand) return;
     if (web.busy() && why[0]) return (void)web.result(m, 503, "busy, try again");   // (a refusal's words are still on their way)
     why[0] = 0;
@@ -902,15 +908,46 @@ struct Mod {
       o.c('P').d(p + 1);
     }
   }
-  void names() {                                // the picker's; the effects go by number
+  // What the screens call a target's parameter now, which is not a voice's: the Rytm's own by the track's machine, the effects'
+  // by their TYPE, as upstream's lfo::param_name: "CUT" of a send FX, "ACUT" of slot A, "QHPF" of the POST EQ, "STHR" of the
+  // SIDECHAIN; "-" and "A-": the TYPE has no such knob
+  void param_label(Tid t, Text& o) const {
+    const int i = index_of(t), p = param_of(t);
+    if (is_remote(kind_of(t))) {
+      rytm.param_label(t, o);
+    } else if (kind_of(t) == kFx) {
+      const int type = core::fx::control.knob[i][0];
+      const char* l = chains::fx_label(type, p);
+      exb_param x;
+      if (l) o.s(l);
+      else if (type >= send_names::kFirstUser && fx.plugin[i] >= 0 && exb_param_info(fx.plugin[i], p, &x) == 0) plugin_name(x, p, o);
+      else o.c('-');
+    } else if (kind_of(t) == kIns) {
+      using namespace core::ins;
+      const int s = p >> 2 & 1, type = control.type[i][s];
+      const char* l = p >= 12 ? core::sc::label(sc_mode(i), p - 12) : p >= 8 ? eq_labels().label[p - 8] : type ? labels(type).label[p & 3] : "-";
+      o.c(p >= 12 ? 'S' : p >= 8 ? 'Q' : "AB"[s]);
+      for (int k = 0; l[k] && k < (p >= 8 ? 3 : 4); ++k) o.c(l[k]);
+      if (!l[0]) o.c('-');
+    } else {
+      param_name(t, o);
+    }
+  }
+  static void plugin_name(const exb_param& x, int p, Text& o) {   // as its service calls it; "P<n>" is none
+    char own[EXB_NAME_MAX + 1] = {}, number[8];
+    memcpy(own, x.name, EXB_NAME_MAX), Text(number, sizeof number).c('P').d(p + 1);
+    if (!own[0] || !strcmp(own, number)) return (void)o.c('-');
+    for (int k = 0; own[k] && k < 4; ++k) o.c(own[k]);
+  }
+  void names() {                                // the picker's
     for (int v = 0; v < 8; ++v)
       for (int p = 0; p < 16; ++p) voice_name(v, p, view.vl[v][p], sizeof view.vl[v][p]);
     for (int f = 0; f < 2; ++f)
-      for (int p = 0; p < 4; ++p) { Text o(view.fl[f][p], sizeof view.fl[f][p]); param_name(tid(kFx, f, p), o); }
+      for (int p = 0; p < 4; ++p) { Text o(view.fl[f][p], sizeof view.fl[f][p]); param_label(tid(kFx, f, p), o); }
     for (int c = 0; c < 13; ++c)
-      for (int p = 0; p < 12; ++p) { Text o(view.il[c][p], sizeof view.il[c][p]); param_name(tid(kIns, c, p), o); }
+      for (int p = 0; p < 12; ++p) { Text o(view.il[c][p], sizeof view.il[c][p]); param_label(tid(kIns, c, p), o); }
     for (int t = 0; t < kTracks; ++t)
-      for (int p = 0; p < 8; ++p) { Text o(view.rl[t][p], sizeof view.rl[t][p]); rytm.param_label(tid(kRs, t, 9 + p), o); }
+      for (int p = 0; p < 8; ++p) { Text o(view.rl[t][p], sizeof view.rl[t][p]); param_label(tid(kRs, t, 9 + p), o); }
   }
   void compose() {                              // the view as it is now
     view.valid = 1, view.hold = pad.hold, view.touching = pad.touch, view.active = pad.on(), view.locked = xy_locked;
@@ -930,8 +967,8 @@ struct Mod {
         if (!x.t) continue;
         Text n(y.name, sizeof y.name), l(y.label, sizeof y.label);
         Pad::target_name(x.t, n);
-        if (is_remote(kind_of(x.t))) { prefix_name(x.t, l), rytm.param_label(x.t, l.c(':')); continue; }
-        if (kind_of(x.t) != kV) { l.s(y.name); continue; }
+        if (x.t == kMorphT) { l.s(y.name); continue; }
+        if (kind_of(x.t) != kV) { prefix_name(x.t, l), param_label(x.t, l.c(':')); continue; }
         char p[EXB_NAME_MAX + 1];
         voice_name(index_of(x.t), param_of(x.t), p, 5);
         prefix_name(x.t, l), l.c(':').s(p);
@@ -1064,7 +1101,7 @@ void Mod::step(const exb_step* st) {
   if (!idle || sending || morph_sending || ins_making || ins_sending || mfx_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
   if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
-  if (const uint32_t w = web_step(ms(st)); w < wait) wait = w;
+  if (const uint32_t w = web_step(st); w < wait) wait = w;
   if (leased && wait > 100000) wait = 100000;
   web.pump();                                   // (before this step's wake: there is one)
   if (web.busy() && wait > web::kAgainUs) wait = web::kAgainUs;

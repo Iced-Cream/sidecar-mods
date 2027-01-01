@@ -53,7 +53,7 @@ with nothing behind it. A service names a section only when it serves all that s
 | Update | The Expander's own boot file; Sidecar's parts come with the mod |
 | Black box, Lag now | The runtime's log as a file. Lag now shows when a service takes `lagnow` |
 | Tracks, Voices' Voice | The Library's: the machine and SRC values of every voice as the Rytm last sent them, and what the card offers for SOURCE. As on upstream's web page, a p-lock is not shown. The machine is text: it is picked on the Rytm, and DRONE and the choice of a machine by MIDI note, which upstream has for a stock Rytm, are left out. The names over V1 to V8 in Voices and the Mixer are upstream's page's, which does not follow its engine's order (BD, BT, SD, LT, CH/OH, MT/HT, CY/CB, RS/CP) |
-| Voices' Modulation, Mix | Modulation's: LFOs, inserts, send FX, sidechain and master, with the level meters. OUT's DEC and the spectrum are not served |
+| Voices' Modulation, Mix | Modulation's: LFOs, inserts, send FX, sidechain and master, with the level meters and a strip's spectrum. OUT's DEC is not served |
 | Seq | Play's: the grid of the track the Rytm shows, the playhead, SONG and ARP |
 | Settings' Display | Display's, so only with a display: brightness and screensaver |
 | Library's Files | The card's shared folder, so "/" is `/Expander/shared`. A file goes in one request once its pieces are there, at most 64 MB. Files Sidecar did not write are shown, but not renamed or deleted. No "free" figure. Of `Go to`, the folders the card does not have say so |
@@ -91,7 +91,7 @@ why not. Play takes `seq`, `seqed`, `arp`, `midim` and `song`, Modulation `xy`, 
 lines of upstream's console, and `lfo` and `killfx` (All Sound Off for the effects), which the page's own controls send. Library's are in
 its hello (`../services/library/pool_page.h`); Display takes `screensaver` and `brightness`.
 
-Topics beside `status`: `levels` (Modulation), `voices` (Library), `seq` and `seqpos` (Play). A service makes one only while
+Topics beside `status`: `levels` and `spectrum` (Modulation), `voices` (Library), `seq` and `seqpos` (Play). A service makes one only while
 a page wants it, and sends it only when it changed.
 
 Pieces come in order; a push with a piece missing is dropped. The topic `status` needs no `s`: a service pushes its part of
