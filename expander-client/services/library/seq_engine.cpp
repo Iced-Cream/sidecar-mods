@@ -21,6 +21,13 @@ int load() {
   if (store::load(p, meta, at)) return at = {-1, 0}, 0;
   return moved(was) ? 1 : -1;
 }
+bool kept() {
+  if (meta.locked || meta.head) return true;
+  for (const auto& t : meta.page)
+    for (const uint32_t s : t)
+      if (s) return true;
+  return false;
+}
 bool locked() { return meta.locked; }
 int pack(uint8_t* out, int cap) {
   bool any = p.seed || p.seed_fixed || p.key || p.scale || p.qnt;

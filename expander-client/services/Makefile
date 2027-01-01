@@ -78,7 +78,7 @@ msamp_SRC := msamp/msamp_svc.cpp
 library_SRC := library/library_svc.cpp library/pools.cpp library/index.cpp library/instruments.cpp library/old_lists.cpp \
   library/tables.cpp library/levels.cpp ../upstream/core/wavetable/tables.cpp library/slices.cpp library/slicefile.cpp library/slicefields.cpp \
   library/presets.cpp library/preset_lists.cpp library/preset_index.cpp library/old_presets.cpp library/bundlefile.cpp library/bundles.cpp library/bundle_parts.cpp library/kit_texts.cpp library/ins_text.cpp modulation/chains.cpp modulation/send_labels.cpp library/seq_engine.cpp \
-  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
+  library/user_slots.cpp library/known_plugins.cpp library/old_slots.cpp library/old_settings.cpp library/slots_engine.cpp library/recorder.cpp library/takes.cpp library/rec_engine.cpp \
   library/sampler.cpp library/takedsp.cpp library/samp_engine.cpp library/autosamp.cpp library/loopfind.cpp \
   library/pages.cpp library/rec_page.cpp library/status_page.cpp library/outside.cpp library/menu_page.cpp library/slots_page.cpp library/pair_page.cpp library/lists_page.cpp library/project_page.cpp library/midi_page.cpp library/box_browser.cpp \
   library/samp_page.cpp library/chop_page.cpp library/touch.cpp library/touch_lists.cpp library/touch_voice.cpp library/fm_panel.cpp library/touch_scope.cpp \

@@ -1103,9 +1103,11 @@ void Bundles::closed(int page) {
   n_asks_ = kept;
 }
 const char* Bundles::ask_now(What w, const char* path, uint32_t epoch, bool playing, bool takes) {
-  const bool runs = st_ != kIdle && st_ != kReady;
+  const bool runs = this->runs();
   const char* no = nullptr;
-  if (w == kCancel && runs && st_ != kTidy) {
+  if (held && (w == kExport || w == kVerify || w == kImport)) {
+    no = "the project's settings from 0.5.3 are being taken over: try again in a moment";
+  } else if (w == kCancel && runs && st_ != kTidy) {
     if (st_ == kMove || st_ > kRowsIn || (st_ == kRowsIn && !dry_)) no = "too late: the files are being put in their places";
     else halt(), txt::copy(msg_, sizeof msg_, "cancelled"), finish(pCancelled);
   } else if (w == kCancel && st_ == kReady) {

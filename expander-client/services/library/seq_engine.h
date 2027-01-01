@@ -14,6 +14,7 @@ constexpr uint8_t kNewest = 4;          // the file's versions this build writes
 // The pattern `index` (0..127), whose records are of the box's item `item`
 void begin(int index, int item);
 int load();                             // 1 more, 0 all of it is here, -1 the records are not in yet
+bool kept();                            // after that: the project has a record of it
 bool locked();                          // a record of it this build cannot read: it is left as it is
 int pack(uint8_t* out, int cap);        // as a file: its length, 0 for a pattern with nothing in it
 bool unpack(const uint8_t* d, int n);   // a file in the place of what was loaded; false: this build cannot read all of it
