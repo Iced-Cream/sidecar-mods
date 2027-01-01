@@ -46,7 +46,7 @@ struct Voice {
   uint16_t sel;                       // the row it has
   uint16_t play;                      // the slot it plays
   uint16_t pin_sel, pin_play;         // the slots the pool holds for it
-  uint8_t req, part;                  // the track and machine it is
+  uint8_t req;                        // its track
   bool on, from;                      // from: it reads the box pool (exb_pool_from)
 };
 struct Ram {   // BOX POOL's figures, budget 0 until it has told them
@@ -158,9 +158,17 @@ struct Voices {
     for (int k = 0; k < kVoices; ++k) pins(k);
   }
 
-  static bool in_part(int track, int part, int inst) {
-    int first, count;
-    return exb_part(track, part, &first, &count) == 0 && inst >= first && inst < first + count;
+  // Whether a track's request has the instance. Its place there says nothing: the box asks with the machine picked last in
+  // front, and the others keep their instances in other places.
+  static bool on_track(int track, int inst) {
+    for (int p = 0, first, count; p < kParts; ++p)
+      if (exb_part(track, p, &first, &count) == 0 && inst >= first && inst < first + count) return true;
+    return false;
+  }
+  static int track_of(int inst) {     // -1: on none
+    for (int t = 0; t < req::kTracks; ++t)
+      if (on_track(t, inst)) return t;
+    return -1;
   }
   int voice(uint16_t inst) {
     int fr = -1;
@@ -168,20 +176,16 @@ struct Voices {
       if (v[k].on && v[k].inst == inst) return k;
       if (!v[k].on && v[k].pin_sel == kNoSlot && v[k].pin_play == kNoSlot && fr < 0) fr = k;
     }
-    if (fr < 0) return -1;
-    for (int t = 0; t < req::kTracks; ++t)
-      for (int p = 0; p < kParts; ++p) {
-        if (!in_part(t, p, inst)) continue;
-        v[fr] = Voice{inst, 0, kNoSlot, kNoSlot, kNoSlot, (uint8_t)t, (uint8_t)p, true, false};
-        for (Row& w : row) w.asked &= ~(1ull << fr);
-        return fr;
-      }
-    return -1;
+    const int t = fr < 0 ? -1 : track_of(inst);
+    if (t < 0) return -1;
+    v[fr] = Voice{inst, 0, kNoSlot, kNoSlot, kNoSlot, (uint8_t)t, true, false};
+    for (Row& w : row) w.asked &= ~(1ull << fr);
+    return fr;
   }
-  // a voice no longer where it was in its track's request is gone, and its pins with it
+  // a voice no longer in its track's request is gone, and its pins with it
   void voices_check() {
     for (int k = 0; k < kVoices; ++k)
-      if (v[k].on && !in_part(v[k].req, v[k].part, v[k].inst)) v[k].on = false, v[k].play = kNoSlot, pins(k);
+      if (v[k].on && !on_track(v[k].req, v[k].inst)) v[k].on = false, v[k].play = kNoSlot, pins(k);
   }
   void hello() {
     static const uint8_t m[2] = {'S', 'N'};

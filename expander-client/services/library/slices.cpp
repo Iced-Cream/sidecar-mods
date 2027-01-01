@@ -77,18 +77,15 @@ int Slices::voice(uint16_t who) {
     if (v[k].on && v[k].inst == who) return k;
     if (!v[k].on && fr < 0) fr = k;
   }
-  for (int t = 0; fr >= 0 && t < req::kTracks; ++t)
-    for (int p = 0; p < voices::kParts; ++p)
-      if (voices::Voices::in_part(t, p, who)) {
-        v[fr] = Voice{};
-        v[fr].inst = who, v[fr].req = (uint8_t)t, v[fr].part = (uint8_t)p, v[fr].on = true, v[fr].slot = -1;
-        return fr;
-      }
-  return -1;
+  const int t = fr < 0 ? -1 : voices::Voices::track_of(who);
+  if (t < 0) return -1;
+  v[fr] = Voice{};
+  v[fr].inst = who, v[fr].req = (uint8_t)t, v[fr].on = true, v[fr].slot = -1;
+  return fr;
 }
 void Slices::voices_check() {
   for (int k = 0; k < kVoices; ++k) {
-    if (!v[k].on || voices::Voices::in_part(v[k].req, v[k].part, v[k].inst)) continue;
+    if (!v[k].on || voices::Voices::on_track(v[k].req, v[k].inst)) continue;
     v[k] = Voice{};
     v[k].slot = -1;
     for (Slot& x : slot) x.has &= ~(1u << k), x.due &= ~(1u << k);

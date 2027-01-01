@@ -43,7 +43,7 @@ struct Slot {
 };
 struct Voice {
   uint16_t inst, a, b;                     // the rows it has, codes, 0 none
-  uint8_t req, part, uses;                 // uses: the slots it plays, a bit each
+  uint8_t req, uses;                       // uses: the slots it plays, a bit each
   uint8_t gone;                            // slots to tell it of that are another table's now
   bool on, from, news;                     // news: it is to forget what it was told of card rows
 };
