@@ -78,6 +78,8 @@ def port(service, knobs, lines, frames, n, stereo=False):
             head.append(f"@{i} param 0 {OUT_ST} {16383 if stereo else 0}")
             if service in NO_LIST:
                 head.append(f"@{i} {NO_LIST[service]}")
+            if service == "juno":   # 0.5.3 took a first report for a choice of its PAT; here the mod says it was one
+                head.append(f"@{i} msg 0 4a48{knobs[0]:02x}")
         case.write_text("\n".join(head + lines) + "\n")
         b = f"{opt.build}/{opt.target}"
         run(([opt.qemu] if opt.target == "aarch64" else []) + [f"{b}/run_service", f"{b}/{service}.exb", case, out])
