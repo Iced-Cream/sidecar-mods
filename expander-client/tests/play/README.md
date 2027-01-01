@@ -8,7 +8,7 @@ Port plan WP3.2a: the service must play what upstream Sidecar 0.5.3's sequencer 
   the notes and the locked parameters with upstream's, kept in `golden/`. The same note must start and end on the same
   block of 12 frames, with the same velocity. `--target aarch64` runs the AArch64 build under qemu-user, and options of
   `run_play` go after `--` (`-- --late 5:900`: one step in a hundred 0.9 ms late).
-- `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken,
+- `check_service.py` has what has no counterpart upstream or was rebuilt: pads, trigs, instances granted and taken, UNISON, the effects' locks, MIDI keyboards,
   recording, records, a full card, the messages, and FILL with its guards, against a small stand-in for the Rytm's
   dumps (`rytm.h`). Its MIDI machine checks expect the bytes upstream's own test does
   (`core/tests/test_midim.cpp`).
@@ -69,6 +69,9 @@ line a command, `FRAME COMMAND`:
 |---|---|
 | `edit LINE` | an edit line, as upstream's console takes it |
 | `play`, `play 1`, `stop`, `pause` | the box's transport (`play 1` continues) |
+| `effect REQUEST 0/1` | the instance of an effect's request (16, 17 the send FX, 31, 32 their plugins, 34 up the INSERTs) goes or comes |
+| `voice TRACK BYTE` | the track plays another voice or machine |
+| `keys 0/1`, `usb DEVICE STATUS D1 D2` | KEYS (1 by channel), and a message of a MIDI keyboard on the Pi (127 the computer; STATUS in hex) |
 | `pattern NOW NEXT` | the pattern and the queued one (127 none) |
 | `switch TO` | the queued pattern starts |
 | `master N` | the pattern's change length, in sixteenths |

@@ -4,7 +4,8 @@
 // hold), voice_report's JUNO path, play_mono's JUNO branch, voice_note_off's and render_voices' JUNO parts. The engine
 // (juno::Voice, the 106's factory patches from shorepine/amy) is upstream's, unchanged, in upstream/engines/Juno.
 //
-// Parameters: P1 PAT P2 CUT P3 RES P4 ENV P5 ATK P6 DEC P7 REL P8 LEN (the Rytm's JUNO page; P9..P16 unused here).
+// Parameters: P1 PAT P2 CUT P3 RES P4 ENV P5 ATK P6 DEC P7 REL P8 LEN (the Rytm's JUNO page; P9..P16 unused here),
+// then OUT ST (16) and a UNISON stack's three (../common/svc.h Stack).
 //
 // The project's JUNO list (upstream's junolib) is LIBRARY's; each instance asks it for the whole (../common/preset_list.h; a
 // row is the 106's 18 sysex bytes, an empty one is silent). A new instance's first events wait for it, 200 ms at most.
@@ -30,6 +31,7 @@ const uint8_t kQuiet[18] = {0};
 
 struct Juno {
   juno::Voice voice;
+  svc::Stack stack;           // UNISON
   float in[16];               // P1..P16 as they play, the LFOs and MORPH on them
   float own[16];              // the box's P1..P16 as last sent: what the knob sync goes by
   float p[16];                // what plays: in, with the held six over P2..P7 while the sync holds
@@ -105,7 +107,7 @@ struct Juno {
       case EXB_EV_TRIG:
         trig_seen = true;
         report();
-        voice.NoteOn(e.a, (e.b < 1 ? 1 : e.b) / 127.0f);
+        voice.NoteOn((float)e.a + stack.semis, (e.b < 1 ? 1 : e.b) / 127.0f);
         live = true;
         break;
       case EXB_EV_RELEASE:
@@ -205,5 +207,8 @@ EXB_PORTS = {{"OUT L", 0}, {"OUT R", EXB_PORT_PAIR}};
 EXB_PARAMS = {{.name = "PAT", .def = 0, .mod = EXB_MOD_STEP, .steps = 128, .lo = 0, .hi = 16383},
               P("CUT", 64), P("RES", 64), P("ENV", 64), P("ATK", 64), P("DEC", 64), P("REL", 64), P("LEN", 64),
               P("P9", 64), P("P10", 64), P("P11", 64), P("P12", 64), P("P13", 64), P("P14", 64), P("P15", 64),
-              P("P16", 64), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383}};
+              P("P16", 64), {.name = "OUT ST", .def = 0, .mod = EXB_MOD_OFF, .steps = 2, .lo = 0, .hi = 16383},
+              {.name = "DETUNE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SIDE", .def = 8192, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383},
+              {.name = "SHARE", .def = 16383, .mod = EXB_MOD_OFF, .lo = 0, .hi = 16383}};
 EXB_ENTRY { return &kRender; }

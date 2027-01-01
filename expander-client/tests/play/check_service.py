@@ -548,6 +548,42 @@ def effect_locks():
     check("a slide between two locks moves the knob", len(set(v)) > 50 and v[0] == 10 and v[-1] == 100 and v == sorted(v), v)
 
 
+def unison():
+    """POLY CONFIG's UNISON, DETUNE and SPREAD on the instance pool's machines (upstream core/inst.cpp play_on, start)"""
+    def told(log, at, before):
+        """{parameter: value} as instance `at` has them at stream frame `before`"""
+        return {int(w[3]): round(float(w[4]) * 128) for w in log if w[1] == "param" and w[5] == "@" + at and int(w[3]) > 16 and int(w[0]) <= before}
+    head = "machine 1 0x00\nframes 130000\n480 edit seq=track:1:on\n480 edit seq=step:1:1:60:100\n"
+    play = "4800 play\n24000 stop\n"
+    cfg = "0 edit seq=poly:1:voices=1,unison=3,detune=127,spread=127\n"
+    log = run(head + "voices 1 3\n" + cfg + play)
+    on = ons(log, "1.")[:3]
+    check("UNISON 3: a note is a trig in three instances at one frame", sorted(o[3] for o in on) == ["@1.0", "@1.1", "@1.2"] and len({o[0] for o in on}) == 1 and
+          all(o[1:3] == (60, 100) for o in on), log)
+    got = [told(log, f"1.{k}", on[0][0]) for k in range(3)]
+    check("... 50 cents down, in tune and 50 up, left, middle and right, at 1/sqrt(3)",
+          [(g.get(17, 8192), g.get(18, 8192), g.get(19)) for g in got] == [(4096, 0, 9459), (8192, 8192, 9459), (12288, 16383, 9459)], got)
+    first = {w[5]: k for k, w in reversed(list(enumerate(log))) if w[1] == "on"}
+    check("... told before their trig", all(k < first[w[5]] for k, w in enumerate(log) if w[1] == "param" and int(w[3]) > 16), log)
+    off = offs(log, "1.")
+    check("... and end together", sorted(o[2] for o in off[:3]) == ["@1.0", "@1.1", "@1.2"] and len({o[0] for o in off[:3]}) == 1, off)
+    check("the mod is asked for as many instances", any(b[1] == 3 for _, b in tells(log, "66")), tells(log, "66"))
+    log = run(head + "voices 1 4\n0 edit seq=poly:1:voices=2,unison=2,detune=64\n480 edit seq=step:1:3:64:100\n" + play)
+    on = ons(log, "1.")
+    check("VOICES 2, UNISON 2: the next note has the other pair", [o[3] for o in on[:4]] == ["@1.0", "@1.1", "@1.2", "@1.3"] and [o[1] for o in on[:4]] == [60, 60, 64, 64], on)
+    log = run(head + "voices 1 2\n" + cfg + play)
+    on = ons(log, "1.")[:2]
+    check("fewer instances granted: the stack is cut to them", [o[3] for o in on] == ["@1.0", "@1.1"] and
+          [told(log, f"1.{k}", on[0][0]).get(17) for k in range(2)] == [4096, 12288] and told(log, "1.0", on[0][0]).get(19) == 11585, log)
+    log = run(head.replace("0x00", "0x48") + "voices 1 3\n" + cfg + play)   # 6-OP FM has a pool of its own
+    check("a machine with its own voices has no stack", not any(w[1] == "param" and int(w[3]) > 16 for w in log) and
+          not any(b[1] == 3 for _, b in tells(log, "66")), log)
+    log = run(head + "voices 1 3\n" + cfg + "4800 play\n12000 edit seq=poly:1:voices=1,unison=1\n")
+    last = [o for o in ons(log, "1.") if o[0] > 12000]
+    check("UNISON back at 1: one instance, in tune, in the middle and at full level", last and all(o[3] == "@1.0" for o in last) and
+          told(log, "1.0", last[0][0]) == {17: 8192, 18: 8192, 19: 16383}, log)
+
+
 def keyboards():
     """MIDI keyboards on the Pi and the computer's notes (EXB_EV_MIDI), after upstream core/keys.cpp"""
     def box(log):
@@ -651,7 +687,7 @@ def main():
     a.add_argument("--build", default=os.path.join(HERE, "../../services/build"))
     a.add_argument("--target", default="host", choices=["host", "aarch64"])
     opt = a.parse_args()
-    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, effect_locks, keyboards, touch_pattern):
+    for part in (pads, written, trigs, counts, chop, instances, recording, track_edits, records, full, messages, midi_words, midi_ends, midi_wire, midi_sequenced, fills, fill_guards, effect_locks, unison, keyboards, touch_pattern):
         part()
     sys.exit(failed > 0)
 

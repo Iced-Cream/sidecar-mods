@@ -37,7 +37,9 @@ Parameters 0..15 are the Rytm's P1..P16, decoded as upstream does (value / 128).
 has two outputs, L and R: upstream's voice row before the INSERT chain (the reference check applies kVoiceGain).
 Extra parameters: MD's LAYOUT (17: MD's page or DIGIDRUM's, from the report's sound tag), WAVETABLE's FENV (17),
 DSP SAMPLE's and SAMPLER's DEC (17: OUT PRE / POST's decay), GRANULAR's WID (17: the OUT page's width), CHOP's LANE (17:
-the trig is the sequencer lane's, its note a slice's number).
+the trig is the sequencer lane's, its note a slice's number), and PLAITS', DAISYSP's and JUNO's DETUNE, SIDE and SHARE (17 to 19: an
+instance's place in a UNISON stack, `common/svc.h` Stack, set by PLAY before a trig and taken by it; `../tests/refs/check_unison.py`).
+An instance's share of the work for them is 1 to 3 % (timed on a PC, not on a Pi): what a stack costs is its instances.
 
 ## Sizes (AArch64, from `sizes.py`)
 

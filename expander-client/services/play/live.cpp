@@ -124,7 +124,7 @@ void close_window(int r) {
   write_back(r, root, d);
 }
 
-// How many instances each track plays at once, for the mod's requests: a track whose notes are Play's has its poly
+// How many instances each track plays at once (the notes, each UNISON times), for the mod's requests: a track whose notes are Play's has its poly
 // config's, and the last one selected whose machine takes a hand's chords has those, as have the ones MIDI keys play by
 // channel. Every other plays one: its notes
 // are the Rytm's own trigs. (Upstream has its engines standing by; here an instance is asked for.)
@@ -135,7 +135,6 @@ uint16_t by_keys;                           // the tracks keys have played
 int notes_at_once(int r, seq::PolyCfg c) {
   int m = ui::remote_track_machine(r);
   const inst::Decl* d = m < 0 || m == 0x7F || midi::on(r) ? nullptr : inst::builtin(m);
-  c.unison = 0;
   if (m == kChopMachine) return 1;       // it plays its slices together itself
   return d ? inst::resolve(c, *d).instances : 1;
 }

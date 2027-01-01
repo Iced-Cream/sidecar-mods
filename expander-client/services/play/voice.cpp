@@ -7,15 +7,17 @@
 // A poly config (seq.h PolyCfg) resolves as upstream's (inst_alloc.cpp, unchanged), then to at most the instances the box
 // granted. The machines with a note pool of their own upstream (6-OP FM, WAVETABLE ...) are allocated the same way: their
 // services are one voice an instance too. Only CHOP plays its notes on one instance: its slices choke each other there.
-// UNISON plays one instance a note: the services take no detune or pan yet. A track on the MIDI machine has no
+// UNISON plays a note on that many instances of PLAITS, DAISYSP or JUNO, each told its detune, side and share of the
+// level before the trig (../common/svc.h Stack). Lane l's are first + l x unison onwards. A track on the MIDI machine has no
 // instances: its notes are midi.cpp's.
+#include <math.h>
 #include <string.h>
 
 #include "exb.h"
 #include "inst.h"
 #include "nmach.h"
 #include "play.h"
-#include "requests.h"
+#include "svc.h"
 #include "ui/remote.h"
 #include "voices.h"
 
@@ -33,7 +35,9 @@ struct Tk {
   int vb;                                // the 33's byte, -1 not reported
   int first, count;                      // its instances now
   int lanes;                             // the notes at once as last resolved; 1: `mono` is the note
+  int unison;                            // the instances a note, as last resolved
   int mono;                              // -1 none
+  uint16_t stack[inst::kMaxInst][svc::kStackParams];   // what each was told
   inst::Alloc a;
   uint32_t off_ms[inst::kMaxInst];       // when the lane's note ended
   uint32_t last_ms;                      // the last note on or off, 0 none yet
@@ -59,16 +63,25 @@ void lock_now(int r, int k) {
   int value = k == kChd && t.chd_off ? 0 : t.locked >> k & 1 ? t.val[k] : EXB_UNLOCK;
   for (int i = 0; i < t.count; ++i) exb_lock(t.first + i, k, value, delay());
 }
+constexpr uint16_t kPlain[svc::kStackParams] = {8192, 8192, 16383};
+void stack(Tk& t, int i, const uint16_t* want) {   // instance i's place in a stack, for its next trig
+  for (int k = 0; i < t.count && k < svc::kStackParams; ++k)
+    if (t.stack[i][k] != want[k] && !exb_send(t.first + i, EXB_EV_PARAM, svc::kStackParam + k, want[k], nullptr, 0, delay()))
+      t.stack[i][k] = want[k];
+}
+void note_to(const Tk& t, int lane, int type, int note, int vel) {   // to every instance of the lane's stack
+  for (int k = 0; k < t.unison; ++k) send(t.first + lane * t.unison + k, type, note, vel);
+}
 void release_track(int r) {
   Tk& t = tk[r];
   if (midi::on(r)) return midi::trig_off(r, frame), midi::play_off(r, -1, frame);
-  if (t.mono >= 0) send(t.first, EXB_EV_RELEASE, t.mono, 0), t.mono = -1, t.last_ms = now_ms();
+  if (t.mono >= 0) note_to(t, 0, EXB_EV_RELEASE, t.mono, 0), t.mono = -1, t.last_ms = now_ms();
   for (int n = 0; n < 128; ++n)
     if (t.slices[n >> 5] >> (n & 31) & 1) send(t.first, EXB_EV_RELEASE, n, 0), t.last_ms = now_ms();
   memset(t.slices, 0, sizeof t.slices);
   for (int l = 0; l < t.a.lanes; ++l)
     if (t.a.lane[l].held) {
-      send(t.first + l, EXB_EV_RELEASE, t.a.lane[l].note, 0);
+      note_to(t, l, EXB_EV_RELEASE, t.a.lane[l].note, 0);
       t.a.lane[l].held = false, t.off_ms[l] = t.last_ms = now_ms();
     }
 }
@@ -78,7 +91,8 @@ void look(int r) {                       // the instances granted now
   if (exb_part(kRequest0 + r, 0, &first, &count) || count < 0) first = -1, count = 0;
   if (first == t.first && count == t.count) return;
   t.first = first, t.count = count;      // (instances that went took their notes and locks along)
-  t.mono = -1, t.lanes = 0, inst::reset(t.a, 1);
+  t.mono = -1, t.lanes = 0, t.unison = 1, inst::reset(t.a, 1);
+  for (auto& s : t.stack) memcpy(s, kPlain, sizeof s);
   memset(t.slices, 0, sizeof t.slices);
   for (int k = 0; k < 16; ++k)
     if (t.locked >> k & 1 || (k == kChd && t.chd_off)) lock_now(r, k);
@@ -150,7 +164,10 @@ int of(int vi) {
 namespace voice {
 void reset() {
   memset(tk, 0, sizeof tk), memset(v, 0, sizeof v), memset(on_voice, -1, sizeof on_voice);
-  for (Tk& t : tk) t.vb = t.first = t.mono = -1, inst::reset(t.a, 1);
+  for (Tk& t : tk) {
+    t.vb = t.first = t.mono = -1, t.unison = 1, inst::reset(t.a, 1);
+    for (auto& s : t.stack) memcpy(s, kPlain, sizeof s);
+  }
   memset(send_fx, -1, sizeof send_fx), memset(plugin, -1, sizeof plugin), memset(insert, -1, sizeof insert);
   memset(fx_want, -1, sizeof fx_want), memset(ins_want, -1, sizeof ins_want);
   frame = 0;
@@ -226,8 +243,9 @@ void trig(int r, int note, int vel) {
   if (t.count <= 0) return;
   track(t.vb & 7, r);
   chord_words_off(r, false);
-  if (t.lanes > 1) release_track(r);
-  t.lanes = 1, t.mono = note, t.last_ms = now_ms();
+  if (t.lanes > 1 || t.unison > 1) release_track(r);
+  stack(t, 0, kPlain);
+  t.lanes = t.unison = 1, t.mono = note, t.last_ms = now_ms();
   send(t.first, EXB_EV_TRIG, note, vel);
 }
 void trig_off(int r) {
@@ -235,10 +253,12 @@ void trig_off(int r) {
   release_track(r);
 }
 void own_trigs(int r) {
-  if (!tk[r].chd_off) return;
+  Tk& t = tk[r];
+  if (!t.chd_off && !memcmp(t.stack[0], kPlain, sizeof kPlain)) return;
   const int64_t was = frame;
   frame = tk[r].chd_at;                  // not before that note, which may still be ahead
   chord_words_off(r, false);
+  stack(t, 0, kPlain);                   // (what sounds keeps its own)
   frame = was;
 }
 bool busy(int vi, uint32_t ms) {
@@ -276,21 +296,22 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
     uint32_t& held = t.slices[note >> 5];
     if (t.mono >= 0) release_track(r);   // (a trig's)
     if (held & bit) send(t.first, EXB_EV_RELEASE, note, 0);
-    t.lanes = 1, held |= bit, t.last_ms = ms ? ms : 1;
+    t.lanes = t.unison = 1, held |= bit, t.last_ms = ms ? ms : 1;
     if (lane) exb_lock(t.first, kLane, 16383, delay());
     send(t.first, EXB_EV_TRIG, note, vel < 1 ? 1 : vel);
     if (lane) exb_lock(t.first, kLane, EXB_UNLOCK, delay());   // the Rytm's own trigs reach it without Play
     return true;
   }
-  seq::PolyCfg one = cfg;
-  one.unison = 0;
-  int lanes = resolve(one, *d).instances;
-  if (lanes > t.count) lanes = t.count;
-  if (lanes < 1) lanes = 1;
+  const Resolved want = resolve(cfg, *d);
+  int unison = want.unison, lanes = want.lanes;
+  if (unison * lanes > t.count) {        // fewer granted: resolve's own cut, the stack before the notes
+    if (unison > t.count) unison = t.count;
+    lanes = t.count / unison;
+  }
   chord_words_off(r, true), t.chd_at = frame;
-  if (lanes != t.lanes) {                // (re)configured: a fresh set
+  if (lanes != t.lanes || unison != t.unison) {                // (re)configured: a fresh set
     release_track(r);
-    t.lanes = lanes, t.mono = -1;
+    t.lanes = lanes, t.unison = unison, t.mono = -1;
     uint32_t steals = t.a.steals;
     reset(t.a, lanes);
     t.a.steals = steals;
@@ -299,10 +320,21 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
   uint32_t ms = now_ms();
   t.last_ms = ms ? ms : 1;
   if (vel < 1) vel = 1;
+  auto start = [&](int lane) {
+    for (int k = 0; k < unison; ++k) {
+      float cents, pan;
+      unison_offset(cfg, unison, k, &cents, &pan);
+      const int at[3] = {8192 + (int)roundf(cents * 81.92f), 8192 + (int)roundf(pan * 8192.0f), (int)roundf(16383.0f / sqrtf((float)unison))};
+      uint16_t v[3];
+      for (int j = 0; j < 3; ++j) v[j] = (uint16_t)(at[j] > 16383 ? 16383 : at[j]);
+      stack(t, lane * unison + k, v);
+    }
+    note_to(t, lane, EXB_EV_TRIG, play, vel);
+  };
   if (lanes == 1) {                      // mono: a new note retriggers it (the old one choked)
     if (t.mono >= 0 && t.mono != note) ++t.a.steals;
     t.mono = note;
-    send(t.first, EXB_EV_TRIG, play, vel);
+    start(0);
     return true;
   }
   for (int l = 0; l < lanes; ++l) {      // no word of a tail's level comes back: the longer released, the quieter
@@ -314,9 +346,9 @@ bool play_on(int vi, int note, int vel, const seq::PolyCfg& cfg, bool lane) {
   int stole = 0, was[kMaxInst];
   bool held[kMaxInst];
   for (int l = 0; l < lanes; ++l) was[l] = t.a.lane[l].note, held[l] = t.a.lane[l].held;
-  int l = note_on(t.a, one, note, &stole);
-  if (held[l]) send(t.first + l, EXB_EV_RELEASE, was[l], 0);
-  send(t.first + l, EXB_EV_TRIG, play, vel);
+  int l = note_on(t.a, cfg, note, &stole);
+  if (held[l]) note_to(t, l, EXB_EV_RELEASE, was[l], 0);
+  start(l);
   return true;
 }
 bool resolve_for(int vi, const seq::PolyCfg& cfg, Resolved* r, int* machine) {
@@ -343,12 +375,12 @@ void play_off(int vi, int note) {
     return;
   }
   if (t.lanes == 1) {
-    if (t.mono == note) send(t.first, EXB_EV_RELEASE, note, 0), t.mono = -1, t.last_ms = ms ? ms : 1;
+    if (t.mono == note) note_to(t, 0, EXB_EV_RELEASE, note, 0), t.mono = -1, t.last_ms = ms ? ms : 1;
     return;
   }
   int l = note_off(t.a, note);
   if (l < 0) return;
-  send(t.first + l, EXB_EV_RELEASE, note, 0);
+  note_to(t, l, EXB_EV_RELEASE, note, 0);
   t.off_ms[l] = ms, t.last_ms = ms ? ms : 1;
 }
 }  // namespace inst
