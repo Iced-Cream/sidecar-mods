@@ -8,7 +8,7 @@
 //                   if (page.take(ev, &m)) { ... page.result(m, 200, ""); }
 //                   and at its end: page.pump();
 //
-// A page's subscription ends when it closes: EXB_WEB_CLOSE still comes to the service, which drops it there.
+// A page's subscription ends when it closes: EXB_WEB_CLOSE still comes to the service, which drops it there (Topics).
 // What is sent waits here while the runtime has no room and goes out in order. The text is not copied: it stays as it is
 // until pump() has sent it (busy()). No allocation, and of the C library memcpy, memmove and memset only.
 // pump() may ask for a wake, and an instance has one: a service with wakes of its own asks for them after it, no later than
@@ -129,6 +129,79 @@ class Page {
   const char* hello_;
   Out out_[kOut];
   uint8_t buf_[kPiece];
+};
+
+// Which open page wants which of a service's N topics, and how often. Every EXB_EV_WEB goes to event(), every message of a
+// page that take() gave to take().
+template <int N>
+class Topics {
+ public:
+  static constexpr int kPages = 8;
+  void init(const char* const* names) { memset(this, 0, sizeof *this), names_ = names; }
+  void event(const exb_event& e) {
+    if (e.type != EXB_EV_WEB || (e.b != EXB_WEB_OPEN && e.b != EXB_WEB_CLOSE)) return;
+    for (One& p : page_)
+      if (p.open && p.page == e.a) p.open = false;
+    if (e.b == EXB_WEB_OPEN) find(e.a), fresh_ = true;
+  }
+  // A subscription or its end: true. Any message says that its page is open, which a service made later was not told
+  bool take(const Msg& m) {
+    One* p = find(m.page);
+    if (m.kind != kSubscribe && m.kind != kUnsubscribe) return false;
+    int w = 0, ms = 0;
+    while (w < m.n && m.text[w] != ' ') ++w;
+    for (int i = w + 1; i < m.n && m.text[i] >= '0' && m.text[i] <= '9' && ms < 10000; ++i) ms = ms * 10 + (m.text[i] - '0');
+    for (int t = 0; p && t < N; ++t) {
+      int k = 0;
+      while (k < w && names_[t][k] == m.text[k]) ++k;
+      if (k != w || names_[t][k]) continue;
+      p->ms[t] = m.kind == kUnsubscribe ? 0 : static_cast<uint16_t>(ms ? ms : 1);
+      p->due[t] = m.kind == kSubscribe;
+    }
+    return true;
+  }
+  bool any() const {                     // some page is open
+    for (const One& p : page_)
+      if (p.open) return true;
+    return false;
+  }
+  bool opened() {                        // one more is, since the last call
+    const bool x = fresh_;
+    return fresh_ = false, x;
+  }
+  uint32_t every(int t, uint32_t lo, uint32_t def) const {   // ms between two pushes, by the page that wants them most often; 0 none does
+    uint32_t ms = 0;
+    for (const One& p : page_)
+      if (const uint32_t x = !p.open || !p.ms[t] ? 0 : p.ms[t] == 1 ? def : p.ms[t] < lo ? lo : p.ms[t]; x && (!ms || x < ms)) ms = x;
+    return ms;
+  }
+  // To each page that wants it: one that asked since its last gets it also when it is no news. False: nobody was sent it
+  bool push(Page& web, int t, const char* json, int n, bool news) {
+    bool sent = false;
+    for (One& p : page_)
+      if (p.open && p.ms[t] && (news || p.due[t]) && web.push(p.page, names_[t], json, n)) p.due[t] = false, sent = true;
+    return sent;
+  }
+  bool due(int t) const {                // somebody asked and has had nothing yet
+    for (const One& p : page_)
+      if (p.open && p.ms[t] && p.due[t]) return true;
+    return false;
+  }
+
+ private:
+  struct One { int page; bool open, due[N]; uint16_t ms[N]; };
+  One* find(int page) {
+    One* free = nullptr;
+    for (One& p : page_) {
+      if (p.open && p.page == page) return &p;
+      if (!p.open && !free) free = &p;
+    }
+    if (free) memset(free, 0, sizeof *free), free->page = page, free->open = true, fresh_ = true;
+    return free;
+  }
+  const char* const* names_;
+  bool fresh_;
+  One page_[kPages];
 };
 
 }  // namespace web

@@ -19,6 +19,9 @@
 #ifdef SVC_SENDS
 #include "clock.h"
 #endif
+#ifdef SVC_BUS
+#include "meters.h"
+#endif
 
 namespace {
 
@@ -43,6 +46,7 @@ struct Inst {
   bool stereo;
 #ifdef SVC_BUS
   float limit;                // 0 none
+  meters::Peaks peaks;        // of what the voices send into the bus, upstream's meter of B3
 #endif
 };
 
@@ -64,6 +68,9 @@ int process(void* inst, const exb_block* b) {
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
+#ifdef SVC_BUS
+      if (x.peaks.asked(e)) continue;
+#endif
       x.c.msg((const uint8_t*)e.data, (int)e.n);
 #ifdef SVC_SENDS
       if (e.n == 1 && *(const uint8_t*)e.data == 1) ++x.c.sends.kill;
@@ -83,6 +90,12 @@ int process(void* inst, const exb_block* b) {
   x.c.sends.clock = x.clock.word(b->frame, b->frames);
 #endif
   const uint32_t n = b->frames;
+#ifdef SVC_BUS
+  if (x.peaks.on()) {
+    for (int k = 0; k < 2; ++k) x.peaks.add(k, b->in[k], n, 1.0f);
+    x.peaks.block(n);
+  }
+#endif
   float *l = b->out[0], *r = b->out[1];
   memcpy(l, b->in[0], sizeof(float) * n);
   memcpy(r, b->in[x.stereo ? 1 : 0], sizeof(float) * n);

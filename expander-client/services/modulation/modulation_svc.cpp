@@ -55,8 +55,8 @@
 //   'P' 'O' code    a page on the box's screen (mod_pages.h); 63 01 ..  the Rytm's font (common/rytm_font.h)
 //   'M' 'I' ..      MIDI learn for a page (../common/learn_msg.h)
 //   'B' 'R'         from Library: an import wrote the kits' records, read them again
-//   60 01 text      a line of upstream's console: xy, scene, learn, ins=, mfx=, out=. The web page's console has them too (EXB_EV_WEB,
-//                   ../common/web.h): their answers go to the log
+//   60 01 text      a line of upstream's console: xy, scene, learn, lfo, ins=, mfx=, out=, killfx. The web page has them too (EXB_EV_WEB,
+//                   ../common/web.h): their answers go to the log. What it shows is in web_status.h
 //   'N' channel velocity tracks   a note of the Rytm's own tracks (which, a bit each, 2 bytes): the send FX's LFOs on TRIG and
 //                   the SIDECHAINs on PUMP that listen to one. The mod sends them while the last 'N' on it got from here has
 //                   on 1: something waits for them
@@ -117,9 +117,20 @@ struct Group { int first, count; uint32_t steps; };
 
 constexpr int kLearnBytes = 4 + (int)sizeof(Route) * kRoutes;
 
-const char kHello[] = R"({"name":"Modulation","topics":[],"commands":["xy","scene","learn","ins","mfx","out"],"paths":[],"sections":[]})";
+const char kHello[] = R"({"name":"Modulation","topics":["levels"],"commands":["xy","scene","learn","lfo","ins","mfx","out","killfx"],"paths":[],"sections":["/voices/modulation","/mix/mixer","/mix/master","/mix/sends","/mix/sidechain"]})";
 
 struct SceneLine;                               // a line's words (scene_line.h)
+// What the web page shows (web_status.h): its part of upstream's status, in members sent one at a time, and the levels
+struct WebShow {
+  enum Part { kLfo, kIns, kFx, kPartCount };
+  static constexpr int kStrips = 12;            // V1..V8 B1..B3 M
+  web::Topics<1> topics;
+  char text[12 * 1024], levels[2][160];         // (what goes out is not copied)
+  int part, at, n;                              // the member that is made, its next piece and its length so far; part -1: none
+  uint32_t told[kPartCount], round_ms, soon_ms, again_ms, levels_ms;   // told: each one's hash; soon, again: after a command, 0 none
+  uint16_t peak[kStrips], limiter;              // since the last levels, 65535 full scale; what the master's limiter took off
+  int side;                                     // of `levels`, the one that went last
+};
 
 struct Mod {
   Lfos lfo;
@@ -149,6 +160,7 @@ struct Mod {
 
   static constexpr int kToPage = -1;            // whose line it is: the web page's
   web::Page web;
+  WebShow show_web;
   bool refused;                                 // the last line did nothing, and its answer says why
   char why[kLineMax + 1];                       // ... to the page
   dpy::Wants wants;                             // Display's, and its instance
@@ -181,7 +193,7 @@ struct Mod {
   static_assert(sizeof rec >= (size_t)chains::kFxMost, "the longest record is a kit's scenes");
 
   void init(uint32_t r) {
-    lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init(), web.init(req::kModulation, kHello);
+    lfo.clear(), sc.init(), learn.init(), pad.init(), rytm.init(), web.init(req::kModulation, kHello), web_init();
     feed.reset(), feed.only(0, sizeof(sidecar_xy_view_t)), display = -1;
     morph_feed.reset(), morph_feed.only(0, sizeof(sidecar_morph_view_t));
     ins_feed.reset(), ins_feed.only(0, sizeof(sidecar_insfx_view_t)), mfx_feed.reset(), mfx_feed.only(0, sizeof(sidecar_mfx_view_t));
@@ -200,6 +212,16 @@ struct Mod {
   bool compose_ins();                           // true: the view is whole
   void compose_mfx();
   void fx_edited(Tid t);
+  // ---- the web page (web_status.h)
+  void web_init();
+  void page_meter(int from, const uint8_t* d);
+  void web_levels(uint32_t now);
+  bool web_piece(Text& o), lfo_piece(Text& o), ins_piece(Text& o), fx_piece(Text& o);   // true: that was the member's last
+  uint32_t web_step(uint32_t now);              // microseconds to its next step, ~0 none
+  void lfo_line(int from, const char* l, int n, Text& o);
+  bool sc_line(const SceneLine& x, int c, Text& o);
+  void kill_fx(uint32_t now);
+  uint32_t killed_ms;
   bool ins_line(const SceneLine& x, Text& o), mfx_line(const SceneLine& x, Text& o), out_line(const SceneLine& x, Text& o);
   bool slot_words(const SceneLine& x, int i, int c, int s, Text& o), eq_words(const SceneLine& x, int i, int c);
 
@@ -719,6 +741,10 @@ struct Mod {
       say(from, o);
     } else if (begins(l, n, "scene")) {
       scene_line(from, l, n, ms(st), o, m);
+    } else if (begins(l, n, "lfo")) {
+      lfo_line(from, l, n, o);
+    } else if (n == 6 && begins(l, n, "killfx")) {
+      kill_fx(ms(st)), o.s("send FX: all sound off"), say(from, o);
     } else if (n > 4 && l[3] == '=') {
       return fx_line(from, l, n, o);
     } else if (begins(l, n, "learn")) {
@@ -745,10 +771,11 @@ struct Mod {
   // The web page's console (../../web/README.md, "The channel"): the answer goes to the log, a refusal back too
   void page(const web::Msg& m, const exb_step* st) {
     if (m.kind == web::kQuery) return (void)web.result(m, 404, "Modulation has no such path");
-    if (m.kind != web::kCommand) return;        // (no topics)
+    if (show_web.topics.take(m) || m.kind != web::kCommand) return;
     if (web.busy() && why[0]) return (void)web.result(m, 503, "busy, try again");   // (a refusal's words are still on their way)
     why[0] = 0;
     if (!line(kToPage, m.text, m.n, st)) return (void)web.result(m, 400, "not a command of Modulation's");
+    show_web.soon_ms = (ms(st) + 40) | 1, show_web.again_ms = (ms(st) + 250) | 1;   // the page sees its own click at once, as upstream's
     web.result(m, refused ? 409 : 200, why), web.pump();   // (at once: `why` is free again for the next one)
   }
 
@@ -914,6 +941,7 @@ struct Mod {
 #include "scene_edit.h"
 #include "scene_line.h"
 #include "fx_view.h"
+#include "web_status.h"
 
 namespace {
 void Mod::step(const exb_step* st) {
@@ -929,6 +957,7 @@ void Mod::step(const exb_step* st) {
     if (v.type == EXB_EV_MSG && meter(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_MSG && captures::answer(v.a, d, (int)v.n)) continue;
     if (v.type == EXB_EV_WEB) {
+      show_web.topics.event(v);
       if (web::Msg m; web.take(v, &m)) page(m, st);
       continue;
     }
@@ -961,6 +990,7 @@ void Mod::step(const exb_step* st) {
   mod_pages::morph.frame = playing && !knob ? mod_pages::kPlaying : mod_pages::kStill;
   pages::step(st->now_us);
   save();                                     // (an arrow held)
+  const bool leased = chains::end_mons(ms(st));
   to_effects();
   ask_notes();
   idle = !busy();
@@ -968,6 +998,8 @@ void Mod::step(const exb_step* st) {
   if (!idle || sending || morph_sending || ins_making || ins_sending || mfx_sending) wait = wait < 500 ? wait : 500;   // the next pass, a millisecond from this one
   else if (view_wake() < wait) wait = view_wake();
   if (const uint32_t amps = to_amps(st); amps < wait) wait = amps;
+  if (const uint32_t w = web_step(ms(st)); w < wait) wait = w;
+  if (leased && wait > 100000) wait = 100000;
   web.pump();                                   // (before this step's wake: there is one)
   if (web.busy() && wait > web::kAgainUs) wait = web::kAgainUs;
   if (wait != ~0u) exb_wake(wait);

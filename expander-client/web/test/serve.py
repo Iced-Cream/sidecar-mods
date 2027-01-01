@@ -4,7 +4,7 @@
   python3 serve.py EXPANDER_RUNTIME BUNDLE.zip [DISPLAY.exb [LIBRARY.exb [RECORDER.exb]]]
 The runtime, its web side, card and simulated box are the ones its own tests use (tests/test_pages.py); here its clock
 follows this machine's, and what comes in on the port goes to it as the board's listener would hand it on. The host build
-has no board, so the heat, clock and kernel text of /api/status are made up below. Port 8101 is the test's hand on the Rytm and the
+has no board, so the heat, clock and kernel text of /api/status are made up below. MODULATION and PLAY stand beside LIBRARY's file, and are there too. Port 8101 is the test's hand on the Rytm and the
 network: /code asks for a pairing code, /allow lets browsers pair, /revoke forgets them, /down and /up are a board that
 does not answer, /unplug and /plug the box, /library?SHA256 whether the card's library has that file. LIBRARY is the real one (../services/library), with three files on the card, and so is
 RECORDER, whose MASTER hears clicks from the box; what
@@ -23,7 +23,7 @@ import wave
 
 RT, BUNDLE = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 DISPLAY, LIBRARY, RECORDER = ([pathlib.Path(a).resolve() for a in sys.argv[3:6]] + [None] * 3)[:3]
-os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1", PLAT_HOST_MEMORY="128")   # (Library asks for more than a test's usual 16 MB)
+os.environ.update(EXPANDER_RUNTIME="c", PLAT_HOST_LOG="1", PLAT_HOST_MEMORY="256")   # (Library asks for more than a test's usual 16 MB)
 sys.path[:0] = [str(RT / "tests"), str(RT)]
 os.chdir(RT)
 import test_pages as tp  # noqa: E402
@@ -40,6 +40,9 @@ def mod(bundle, owner=3):
     if LIBRARY:
         items.append((tp.K.BLOB, "LIBRARY", LIBRARY.read_bytes(), 1))
         requests.append(tp.ModReq(14, [], control="LIBRARY"))
+    for req, name in ((13, "MODULATION"), (12, "PLAY")) if LIBRARY else ():
+        items.append((tp.K.BLOB, name, LIBRARY.with_name(name.lower() + ".exb").read_bytes(), 1))
+        requests.append(tp.ModReq(req, [], control=name))
     if RECORDER:
         items.append((tp.K.BLOB, "RECORDER", RECORDER.read_bytes(), 1))
         requests.append(tp.ModReq(30, [["RECORDER", 1, 1]]))
@@ -86,6 +89,9 @@ class World(tp.Pages):
         if LIBRARY:
             self.w.box.set_project(0x11, "ONE", count=0, why=0)   # its lists are the project's
             self.settle(500)
+            on = self.mod.grants[14].control                      # T1 GRANULAR, T2 the Rytm's own SD CLASSIC, selected
+            for m in ([*b"PT", 0x38, *[0x7F] * 7, *[0] * 9, 0x38, *[0x7F] * 11], b"LK\1", [*b"PK", 1, 0x7F, 3, *range(20, 100, 10)]):
+                self.w.box.send("MSG", inst=on, stamp=tp.NONE, data=bytes(m))
 
     def allow(self):
         print("allow:", self.api("PUT", f"/api/pages/{self.mod.ident:08x}/by-code?grants={GRANTS}"))

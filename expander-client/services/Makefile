@@ -303,7 +303,7 @@ test-display: $(foreach t,host aarch64,build/$(t)/display.exb build/$(t)/display
 	python3 ../tests/display/run_twin.py --build build --qemu $(QEMU)
 	DISPLAY_EXB=$(abspath build/host/display.exb) CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \
 	  EXPANDER_RUNTIME=c PLAT_HOST_MEMORY=256 PYTHONPATH=$(RT)/tests:$(RT) \
-	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py
+	  python3 -m pytest -q -p no:cacheprovider --rootdir ../tests/display ../tests/display/test_runtime.py ../tests/display/test_services.py ../tests/display/test_library_touch.py ../tests/display/test_web.py
 
 .PHONY: all sizes test test-play test-modulation test-display
 
@@ -317,7 +317,7 @@ pooltest: $(foreach s,juno fm dsps sampler granular chop msamp livein wavetable 
 	  python3 -m pytest -q $(abspath ../tests/pool) $(PYTEST_ARGS)
 
 # LIBRARY's pool lists: edits against upstream's answers, records, messages, the page (../tests/library)
-test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop dsps sampler wavetable,build/host/$(s).exb)
+test-library: $(foreach s,library play recorder granular msamp juno fm modulation chop dsps sampler wavetable trackout sendfx sendfxins insert insertamp insertbus master masteramp masterfx,build/host/$(s).exb)
 	$(MAKE) -C $(EXPANDER_CORE)/services EXPANDER_RUNTIME=$(RT) build/host/boxpool_small.exb
 	cd $(RT)/tests && PYTHONPATH=$(RT):$(RT)/tests EXPANDER_RUNTIME=c SERVICES_BUILD=$(abspath build/host) \
 	  CORE_SERVICES_BUILD=$(abspath $(EXPANDER_CORE))/services/build/host \

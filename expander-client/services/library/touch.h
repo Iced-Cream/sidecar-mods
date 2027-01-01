@@ -51,6 +51,7 @@ void refused(const char* line, const char* why);   // it was not done: for the p
 bool done(const struct exb_event& e);        // EXB_EV_DONE: false: not its job
 void step(uint64_t now, bool playing);
 uint32_t due(uint64_t now);                  // microseconds until step() has work, ~0u none
+const sidecar_voice_view_t* web_voice();     // VOICE's view for the web page (web_voice.h), made in as many calls as it takes: null until it is whole
 }  // namespace touch
 
 // ---- the machine view and the POOL page (touch_lists.cpp)

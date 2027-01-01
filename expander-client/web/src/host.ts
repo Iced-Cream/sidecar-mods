@@ -407,7 +407,8 @@ export class Host {
       let v: unknown;
       try { v = JSON.parse(r.text); } catch { return; }
       if (r.topic === "status") {
-        this.parts.set(r.from, v as Record<string, unknown>);
+        // a service may send its members one at a time: the others stay as they were
+        this.parts.set(r.from, { ...this.parts.get(r.from), ...(v as Record<string, unknown>) });
         this.pushStatus();
       } else if (this.topics.has(r.topic)) this.push(r.topic, v);
     } else if (this.waiting.get(r.id)?.from === r.from) this.done(r.id, r.kind === "result" ? r.code : 200, r.text);

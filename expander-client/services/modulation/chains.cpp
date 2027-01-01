@@ -25,6 +25,7 @@ constexpr int kFiltered = 2;                    // buses 1 and 2: their HPF and 
 uint8_t g_knob[kChains][kSlots][kParams];
 uint8_t g_eq[kChains][kEqParams];
 uint8_t g_mode[kChains], g_src[kChains], g_scp[kChains][sc::kParams], g_mon[kChains];
+uint32_t g_mon_until[kChains];                 // 0: no web page's
 uint8_t g_pair[master::kSlots];
 uint8_t g_send[kVoices][kBuses];               // the voices' levels into the buses
 static_assert(sizeof g_send == chains::kSendBytes, "the record's");
@@ -273,7 +274,7 @@ int sc_mode(int c) { return valid(c) ? g_mode[c] : 0; }
 int sc_src(int c) { return valid(c) ? g_src[c] : 0; }
 int sc_param(int c, int k) { return valid(c) && k >= 0 && k < sc::kParams ? g_scp[c][k] : 0; }
 void set_sc_mon(int c, bool on) {               // (heard, never kept)
-  if (valid(c)) g_mon[c] = on && g_mode[c] == sc::kDuck, g_changed = true;
+  if (valid(c)) g_mon_until[c] = 0, g_mon[c] = on && g_mode[c] == sc::kDuck, g_changed = true;
 }
 bool sc_mon(int c) { return valid(c) && g_mon[c]; }
 void sc_mon_off_all() {
@@ -442,6 +443,27 @@ bool take_filter(int bus, uint8_t* base, uint8_t* width) {
 void off_main_is(uint8_t stems) { master::control.off_main = stems, master::control.known = 1; }
 void filter_is(int bus, int base, int width) {
   if (bus >= 0 && bus < kFiltered) g_filter[bus] = {u7(base), u7(width), false};
+}
+void filter(int bus, int* base, int* width) { *base = g_filter[bus].base, *width = g_filter[bus].width; }
+void turn_filter(int bus, int base, int width) { g_filter[bus] = {u7(base), u7(width), true}; }
+int sends() { return sends_used(); }
+
+void lease_mon(int c, bool on, uint32_t ms) {
+  ins::set_sc_mon(c, on);
+  if (on && ins::sc_mon(c)) g_mon_until[c] = (ms + 3000) | 1;
+}
+void renew_mon(int c, uint32_t ms) {
+  if (valid(c) && g_mon[c] && g_mon_until[c]) g_mon_until[c] = (ms + 3000) | 1;
+}
+bool end_mons(uint32_t ms) {
+  bool runs = false;
+  for (int c = 0; c < kChains; ++c) {
+    if (!g_mon_until[c]) continue;
+    if (!g_mon[c]) g_mon_until[c] = 0;          // (another way ended it)
+    else if ((int32_t)(ms - g_mon_until[c]) > 0) ins::set_sc_mon(c, false);
+    else runs = true;
+  }
+  return runs;
 }
 
 bool on(int c) {

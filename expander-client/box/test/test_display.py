@@ -168,6 +168,23 @@ def test_library_hears_the_selected_track_only_while_voice_shows(w):  # noqa: F8
     assert [m[0] for m in heard(w, mark)] == [6]
 
 
+def test_library_hears_it_for_a_web_page_too_and_without_a_display(w):  # noqa: F811
+    lib, page = w.lib.sc_library(), lambda on: (w.pi._send(w.port, "MSG", owner=0, inst=w.lib.sc_library(), data=bytes([*b"PY", on])), w.sim.run(300))
+    w.lib.fc_select(3), w.sim.run(500)
+    assert lib != NONE14 and w.lib.sc_display() == NONE14 and not heard(w)
+    page(1)
+    assert [m[0] for m in heard(w)] == [3]
+    mark = len(w.box.sent)
+    page(1)                                                               # said again, as it is every 5 s
+    assert not heard(w, mark)
+    w.lib.fc_select(5), w.sim.run(300)
+    assert [m[0] for m in heard(w, mark)] == [5]
+    page(0)
+    mark = len(w.box.sent)
+    w.lib.fc_select(6), w.sim.run(500)
+    assert not heard(w, mark)
+
+
 def test_a_new_library_hears_the_track_again(w):  # noqa: F811
     plugged(w)
     wants(w, VOICE, FEED)

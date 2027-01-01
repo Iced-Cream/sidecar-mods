@@ -26,7 +26,7 @@ class Bench(test_panel.Bench):
 
     def __init__(self, split=True, n=1, size=(800, 480), card=None, up=True):
         self.size = size
-        lib().rt_test_loop_display(*size, 60)
+        lib().rt_test_loop_display(*size, 60), lib().rt_test_loop_full(64 << 20)   # with every service: Display talks to the web page
         self.sim = test_loop.Sim()
         self.pi = test_loop.LoopPi(self.sim, 1, split=split, card=card)
         link = test_loop.Link(self.sim, CODEC)
@@ -80,7 +80,7 @@ def bench():
     yield make
     for b in made:
         b.pi.close()
-    lib().rt_test_loop_display(0, 0, 0)
+    lib().rt_test_loop_display(0, 0, 0), lib().rt_test_loop_full(0)
 
 
 def colours(p):

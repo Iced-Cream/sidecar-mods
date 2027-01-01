@@ -565,7 +565,9 @@ the mod (`'P' 'K'`) while the page shows, and a knob turned there goes to the mo
 from what RECORDER hears of the box's channels, gathered to the columns the page shows and sent only while one of the two is up (at most
 860 messages a second, at 43 ms a screen; 215 for VOICE). HOME has the machines' names, the effects
 and the project from `status_page.cpp`, twice a second. STATUS is made there too, once a second, from `exb_board` (expander-runtime
-PR 137 or later) and the card's index. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
+PR 137 or later) and the card's index.
+**The web page's Tracks and Voice** (`web_voice.h`) are made from the same: while a page wants `voices` the mod is asked for the selected
+track's values (`'P' 'Y' 1`, said again every 5 s; 0: no more), with a display or without one. `machines` and `src` are parts of the status. The part of a step that does this: 9 us at most on a PC once a page is up, 41 as CHOP's opens.
 
 SONG, FILL, ARP and POLY CONFIG are Play's pages and LFO and MORPH are MODULATION's, each service with a page of its own on the box. The MENU reaches them through
 the mod (`'P' 'O'`, `common/page_codes.h`), and SIDECAR is under them when they close. In 0.5.3 LEFT and RIGHT reach SONG too; here they stay among Library's pages.
@@ -857,6 +859,8 @@ offsets, the messages, the record keys and where each target is are at the top o
   from here (feed 9 of `common/display_feed.h`), at most about 1 KB a step and only while the page or HOME's tile is on.
   A voice's parameters have the names of the service that plays it. The send FX's and inserts' go by number (`P2`, `A1`)
   where 0.5.3 names them by TYPE. The looper is not offered, as in 0.5.3.
+- **The web page's Modulation and Mix** are `web_status.h`: the members `lfo`, `ins` and `fx` of the status, each sent only when it changed, and
+  the topic `levels`. TRACK OUT, the inserts, the send FX and MASTER measure only while a page wants the meters. `lfo=` and `killfx` come from there.
 - **The web page's console** takes the same lines (`xy`, `scene`, `learn`, `ins=`, `mfx=`, `out=`). Their answers go to the runtime's log; a line
   that does nothing is refused with its answer.
 - **The touchscreen's MORPH page** the same way: `scene=...` lines and feed 7 (`scene_line.h`), upstream's `morph_pi.cpp` and the

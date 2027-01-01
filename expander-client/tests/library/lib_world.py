@@ -25,6 +25,7 @@ PLAY, LIBRARY, RECORDER, SPARE, MODULATION = 12, 14, 30, 33, 13             # se
 SIDECAR = 0x1D382AA0                                              # the mod's stable id: a 0.5.3 card's folders are its
 BLOB = {"GRANULAR": "granular", "MULTISAMPLE": "msamp", "CHOP": "chop", "JUNO": "juno", "6-OP FM": "fm",
         "DSP SAMPLE": "dsps", "SAMPLER": "sampler", "WAVETABLE": "wavetable"}
+EFFECTS = {18: ("TRACK OUT", "trackout", 3), 16: ("SEND FX", "sendfx", 1), 46: ("INSERT BUS", "insertbus", 2), 47: ("MASTER", "master", 1)}
 LISTS = ("smp", "wt", "inst")
 PROJECTS = {"ONE": 0x11, "TWO": 0x22}
 # the keys a page may take, by the names the Rytm's profile gives them; here a key's code is its place in the list
@@ -72,9 +73,10 @@ class Heard(list):
 
 
 class Lib(test_pages.Pages):
-    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=(), modulation=False, play=False):
+    def __init__(self, card, machine="GRANULAR", recorder=False, screen=None, spares=(), modulation=False, play=False, effects=False):
         """`screen`: the box has one (width, height, bits a pixel) and KEYS. `recorder`: RECORDER too, each of its inputs from the box's channel 0 at a gain of its own (PORT_GAIN).
-        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`, `play`: MODULATION, PLAY too."""
+        `spares`: machines the auto sampler may ask for, which play into RECORDER's last input. `modulation`, `play`: MODULATION, PLAY too.
+        `effects`: the first track plays through its TRACK OUT and MASTER, and send FX 1 and bus 3 are there."""
         def blob(label, path):
             return (K.BLOB, label, path.read_bytes(), 1)
         core = Mod(3, items=[blob("BOX POOL", CORE / "boxpool_small.exb")], requests=[ModReq(0, [], control="BOX POOL")],
@@ -87,15 +89,21 @@ class Lib(test_pages.Pages):
                 out.update({50 + p: ((1, h, p), (0, p, 0), world.UNITY) for p in (0, 1)})
                 if g.get(SPARE) and sum(g[SPARE].counts):
                     out[52] = ((1, g[SPARE].handles(0)[0], 0), (1, h, 36), world.UNITY)
+            if g.get(18) and sum(g[18].counts):
+                o, m = g[18].handles(0)[0], g[47].handles(0)[0]
+                out.update({70: ((1, g[0].group, 0), (1, o, 0), world.UNITY), 71: ((1, g[0].group, 1), (1, o, 1), world.UNITY)})
+                out.update({72 + p: ((1, o, 1 + p), (1, m, 2 + p), world.UNITY) for p in (0, 1)})
             return out
         bundle = test_pages.bundle_bytes(card)
         mod = Mod(4, items=[blob(machine, SERVICES / f"{BLOB[machine]}.exb"), blob("LIBRARY", SERVICES / "library.exb"),
                             (K.WEB, "~T WEB", bundle, 1)] + [blob("RECORDER", SERVICES / "recorder.exb")] * recorder
                   + [blob(m, SERVICES / f"{BLOB[m]}.exb") for m in spares if m != machine]
-                  + [blob("MODULATION", SERVICES / "modulation.exb")] * modulation + [blob("PLAY", SERVICES / "play.exb")] * play,
+                  + [blob("MODULATION", SERVICES / "modulation.exb")] * modulation + [blob("PLAY", SERVICES / "play.exb")] * play
+                  + [(*blob(n, SERVICES / f"{f}.exb")[:3], v) for n, f, v in EFFECTS.values()] * effects,
                   requests=[ModReq(0, [[machine, 1, 1]], plays=1), ModReq(LIBRARY, [], control="LIBRARY")]
                   + [ModReq(RECORDER, [["RECORDER", 1, 1]])] * recorder + [ModReq(SPARE, [[m, 1, 1]]) for m in spares[:1]]
-                  + [ModReq(MODULATION, [], control="MODULATION")] * modulation + [ModReq(PLAY, [], control="PLAY")] * play, routes=routes,
+                  + [ModReq(MODULATION, [], control="MODULATION")] * modulation + [ModReq(PLAY, [], control="PLAY")] * play
+                  + [ModReq(r, [[n, 1, 1]]) for r, (n, _, _) in EFFECTS.items()] * effects, routes=routes,
                   invites=lambda g: {LIBRARY: [(BYTES, NONE)]} if LIBRARY in g else {})
         mod.ident = SIDECAR
         for r in mod.requests:
@@ -123,7 +131,7 @@ class Lib(test_pages.Pages):
         _, self.token, self.secret = self.pair()
         self.client = test_pages.lines(test_pages.open_channel(self, self.token, self.secret, 6))[0]["client"]
         self.w.run(50)
-        self.asked, self.pushed = 0, []
+        self.asked, self.pushed, self.parts = 0, [], {}
         self.hello = self.heard()
         self.select("H011" if machine == "GRANULAR" else "-")   # the mod tells a new voice its knobs: SRC as it starts
 
@@ -184,6 +192,25 @@ class Lib(test_pages.Pages):
         self.pushed += [m for m in got if m[3:4] == b"p"]         # topics' news, the status unasked
         return [m for m in got if m[3:4] != b"p"]
 
+    def topics(self, to):
+        """What service `to` has pushed since the last call, whole: [(topic, its JSON)]."""
+        self.heard()
+        out, text = [], b""
+        for m in [m for m in self.pushed if m[0] == to]:
+            k = 5 + m[4]
+            text = (text if int.from_bytes(m[k:k + 4], "little") else b"") + m[k + 8:]
+            if len(text) == int.from_bytes(m[k + 4:k + 8], "little"):
+                out.append((m[5:k].decode(), json.loads(text)))
+        self.pushed = [m for m in self.pushed if m[0] != to]
+        return out
+
+    def status(self, to):
+        """The page's part of the status from `to`, as host.ts puts it together."""
+        for topic, v in self.topics(to):
+            if topic == "status":
+                self.parts.setdefault(to, {}).update(v)
+        return self.parts.get(to, {})
+
     def page(self, method, target, token, secret, **kw):          # its port: the only page there is
         return self.raw(method, target, port=test_pages.PORT, k=token, key=secret, **kw)
 
@@ -225,7 +252,7 @@ class Lib(test_pages.Pages):
             f.seek(0)
             log = [ln.partition("] ")[2] for ln in f.read().decode().split("\n")]
         assert len(got) == 1 and got[0][3:4] == b"r"
-        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U", "rec", "play", "samp", "asamp", "mac", "a4", "seq", "arp", "song", "midim", "xy", "scene", "learn", "ins", "mfx", "out"))]
+        return (int.from_bytes(got[0][4:6], "little"), got[0][6:].decode()), [ln for ln in log if ln.startswith(("pool", "juno", "fm", "preset", "JUNO", "FM", "voice ", "um", "U", "rec", "play", "samp", "asamp", "mac", "a4", "seq", "arp", "song", "midim", "xy", "scene", "learn", "ins", "mfx", "out", "lfo", "send FX"))]
 
     def bank(self, lst, bank):
         """The bank as the page gets it, its paths as they are on the card."""

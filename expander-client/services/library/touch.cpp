@@ -258,6 +258,10 @@ bool line(char* l, uint32_t cap) {
   return true;
 }
 int selected_track() { return selected; }
+const sidecar_voice_view_t* web_voice() {    // (while the touchscreen shows it, the one it has)
+  if (voice.shown && display >= 0) return voice.filling ? nullptr : &voice.v;
+  return touch_voice::fill(&voice.v) ? &voice.v : nullptr;
+}
 void refused(const char* l, const char* why) {
   if (!txt::starts(l, "rec") && !txt::starts(l, "play")) return;
   const char* w = txt::find(why, ' ');       // ("rec: why")
