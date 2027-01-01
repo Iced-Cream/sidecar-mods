@@ -24,6 +24,7 @@ enum { kSlotStep = 7, kEq = 28, kSc1 = 32, kSc2 = 41, kByp = 50, kSrc, kLev, kTr
 #include "chain.h"
 #include "fx/limiter.h"
 #include "meters.h"
+#include "tap.h"
 #ifdef SVC_SENDS
 #include "clock.h"
 #endif
@@ -51,6 +52,7 @@ struct Inst {
   int trim_of;
   bool gains;                        // gain[] is set
   meters::Peaks peaks;               // into the chain and out of it, the louder side; what the limiter took off, 1 all
+  tap::Tap tap;                      // for the web page's spectrum: POST as it goes out
 };
 
 inline float limit(float x, float lim) {   // core/fx/out_mix.h Mixer::Limit
@@ -219,7 +221,7 @@ int process(void* inst, const exb_block* b) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
       if (e.n == 2) x.peaks.p[2] = 1.0f - x.lim.TakeLow();
-      if (x.peaks.asked(e)) continue;
+      if (x.peaks.asked(e) || x.tap.asked(e)) continue;
       x.c.msg((const uint8_t*)e.data, (int)e.n);
 #ifdef SVC_SENDS
       if (e.n == 1 && *(const uint8_t*)e.data == 1) ++x.c.sends.kill;
@@ -248,6 +250,11 @@ int process(void* inst, const exb_block* b) {
     }
   });
   for (int p = 0; p < 4; ++p) sounds = sounds || !fxs::Quiet::silent(b->out[p], n);
+  if (x.tap.left) {
+    const float *l = b->out[0], *r = b->out[1];
+    x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (l[i] + r[i]); });
+    x.tap.block(n);
+  }
   const bool work = x.c.end((int)n);
   return x.quiet.live(sounds || work, n);
 }
@@ -267,7 +274,9 @@ void stress(void* inst) {
   x.src = 1;
 }
 
-const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
+int view(void* inst, int id, struct exb_view* v) { return ((const Inst*)inst)->tap.view(id, v); }
+
+const exb_render kRender = {EXB_IF, nullptr, make, process, stress, view};
 #ifdef SVC_SENDS
 constexpr uint32_t kBytes = sizeof(Inst) + 2 * sizeof(core::fx::SendFx) + 256;
 #else

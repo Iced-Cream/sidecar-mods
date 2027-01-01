@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // services/modulation/web_status.h - what the web page's Modulation, Mixer, Master FX, Send FX and Sidechain read and say
-// (../../web/README.md, "The channel"): the members lfo, ins and fx of upstream's status, the topic "levels", and the lines
+// (../../web/README.md, "The channel"): the members lfo, ins and fx of upstream's status, the topic "levels" and "spectrum" (spectrum.h), and the lines
 // lfo=, ins=C:sc:... and killfx. In place of sidecar-firmware ace19d7's core/lfo.cpp, core/fx/insert.cpp, master.cpp and out.cpp
 // json() and command(), pi/engine/kernel.cpp's "fx" and pi/engine/ws_topics.h levels(). Included at the end of
 // modulation_svc.cpp, after fx_view.h.
@@ -15,7 +15,7 @@
 #pragma once
 
 namespace {
-const char* const kWebTopics[] = {"levels"};
+const char* const kWebTopics[] = {"levels", "spectrum"};
 constexpr uint32_t kWebMs = 1000, kLevelsMs = 40;
 
 Text& quoted(Text& o, const char* s) {
@@ -43,7 +43,7 @@ const char* send_type_name(int t, char* b, int cap) {
 int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : upper(c) >= 'A' && upper(c) <= 'F' ? upper(c) - 'A' + 10 : -1; }
 }  // namespace
 
-void Mod::web_init() { show_web.topics.init(kWebTopics), show_web.part = -1; }
+void Mod::web_init() { show_web.topics.init(kWebTopics), show_web.part = -1, show_web.spec.init(); }
 
 // ---- lfo
 bool Mod::lfo_piece(Text& o) {
@@ -221,14 +221,42 @@ void Mod::web_levels(uint32_t now) {
   ask_meters(fx.bus3), ask_meters(fx.master);
 }
 
+// ---- the spectrum (spectrum.h). True: an analysis is under way
+bool Mod::web_spectrum(const exb_step* st) {
+  Spectrum& s = show_web.spec;
+  const uint32_t now = ms(st), every = show_web.topics.every(1, Spectrum::kMs, Spectrum::kMs);
+  if (!every || s.strip < 0) return s.at = -1, false;
+  if (s.at < 0) {
+    if (now - s.ms < every && !show_web.topics.due(1)) return false;
+    s.begin(st->frame, now);
+    const bool all = s.strip == 11 && fx.master < 0;
+    if (s.strip == 11) s.add(fx.master, tap::kPost);
+    for (int t = 0; t < kTracks; ++t)
+      if (all ? core::ui::out_route(kTrackVoice[t]) == 2 : kTrackVoice[t] == s.strip) s.add(fx.out[t], all ? tap::kPost : tap::kStrip);
+    for (int k = 0; k < 2; ++k)
+      if (all || s.strip == 8 + k) s.add(fx.fx[k], all ? tap::kPost : tap::kStrip);
+    if (s.strip == 10 || (all && core::ins::control.route3)) s.add(fx.bus3, all ? tap::kPost : tap::kStrip);
+    s.ask(now);
+  } else if (s.at < s.n) {
+    s.read();
+  } else if (!web.busy()) {                     // (the text may be on its way still)
+    int n;
+    const char* t = s.whole(&n);
+    if (show_web.topics.push(web, 1, t, n, s.news())) s.side ^= 1;
+  }
+  return s.at >= 0;
+}
+
 // ---- the step
 bool Mod::web_piece(Text& o) { return show_web.part == WebShow::kLfo ? lfo_piece(o) : show_web.part == WebShow::kIns ? ins_piece(o) : fx_piece(o); }
 
-uint32_t Mod::web_step(uint32_t now) {
+uint32_t Mod::web_step(const exb_step* st) {
   WebShow& w = show_web;
+  const uint32_t now = ms(st);
   if (w.topics.opened()) memset(w.told, 0, sizeof w.told), w.soon_ms = now | 1;   // it is told all
   if (!w.topics.any()) return w.part = -1, ~0u;
   web_levels(now);
+  const bool analysing = web_spectrum(st);
   const auto past = [&](uint32_t& at) { return at && (int32_t)(now - at) >= 0 && (at = 0, true); };
   if (w.part < 0 && !web.busy() && (past(w.soon_ms) || past(w.again_ms) || now - w.round_ms >= kWebMs)) w.part = w.at = w.n = 0, w.round_ms = now;
   if (w.part >= 0 && !web.busy()) {             // (the text may be on its way still)
@@ -243,8 +271,9 @@ uint32_t Mod::web_step(uint32_t now) {
       if (++w.part == WebShow::kPartCount) w.part = -1;
     }
   }
-  if (w.part >= 0) return 500;
-  const uint32_t ms = w.topics.every(0, kLevelsMs, kLevelsMs);
+  if (w.part >= 0 || analysing) return 500;
+  const uint32_t ms = w.topics.every(0, kLevelsMs, kLevelsMs), bands = w.spec.strip < 0 ? 0 : w.topics.every(1, Spectrum::kMs, Spectrum::kMs);
+  if (bands && (!ms || bands < ms)) return bands * 1000;
   return (ms ? ms : w.soon_ms || w.again_ms ? 40 : 250) * 1000;
 }
 

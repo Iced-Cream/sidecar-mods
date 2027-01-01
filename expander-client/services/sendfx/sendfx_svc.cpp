@@ -21,6 +21,7 @@
 #include "clock.h"
 #include "fx/send_fx.h"
 #include "meters.h"
+#include "tap.h"
 
 namespace {
 
@@ -36,6 +37,7 @@ struct Inst {
   uint8_t base, width;
   int moved[2];                // of the return's HPF and LPF, in steps
   meters::Peaks peaks;         // of the return's pairs
+  tap::Tap tap;                // for the web page's spectrum: the return, wherever it goes; of POST, that pair
 };
 
 // the return through the chain, where upstream's bus_hook has it: before the TYPE fade, the ROUTE and the limits
@@ -90,7 +92,7 @@ int process(void* inst, const exb_block* b) {
   for (uint32_t i = 0; i < b->n_events; ++i) {
     const exb_event& e = b->events[i];
     if (e.type == EXB_EV_MSG) {
-      if (x.peaks.asked(e)) continue;
+      if (x.peaks.asked(e) || x.tap.asked(e)) continue;
       if (e.n == 1 && *(const uint8_t*)e.data == 1) kill(x);
     } else if (e.type == EXB_EV_RESET) {
       kill(x);                 // (5.9 MB: upstream's own way to clear it, a little a block)
@@ -128,6 +130,12 @@ int process(void* inst, const exb_block* b) {
     for (int p = 0; p < 4; ++p) x.peaks.add(p & 1, b->out[p], n, 1.0f);
     x.peaks.block(n);
   }
+  if (x.tap.left) {
+    const float *pl = b->out[0], *pr = b->out[1], *ql = b->out[2], *qr = b->out[3];
+    if (x.tap.on(tap::kPost)) x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (ql[i] + qr[i]); });
+    else x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (pl[i] + pr[i] + ql[i] + qr[i]); });
+    x.tap.block(n);
+  }
   return x.quiet.live(sounds, n);
 }
 
@@ -144,7 +152,9 @@ void stress(void* inst) {
 #endif
 }
 
-const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
+int view(void* inst, int id, struct exb_view* v) { return ((const Inst*)inst)->tap.view(id, v); }
+
+const exb_render kRender = {EXB_IF, nullptr, make, process, stress, view};
 #ifdef SVC_SENDS
 constexpr uint32_t kBytes = sizeof(Inst) + 2 * sizeof(fx::SendFx) + 256;
 #else

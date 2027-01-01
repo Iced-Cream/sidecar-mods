@@ -27,6 +27,7 @@
 
 #include "exb_desc.h"
 #include "meters.h"
+#include "tap.h"
 
 namespace {
 
@@ -61,6 +62,7 @@ struct Inst {
   uint32_t quiet;
   meters::Peaks peaks;       // of the pair as it goes to the box return, each side of its ceiling there; of TRK
   uint64_t next;             // the stream frame after the last block
+  tap::Tap tap;              // for the web page's spectrum: the voice as it comes, x kVoiceGain; of POST, the pair
 };
 
 // The sample as upstream's int16 row has it after kVoiceGain: only the question whether L is R asks it
@@ -150,7 +152,7 @@ int process(void* inst, const exb_block* b) {
     } else if (e.type == EXB_EV_PARAM && e.a == P_HIT && e.b) {
       hit(x);
     } else if (e.type == EXB_EV_MSG) {
-      x.peaks.asked(e);
+      if (!x.peaks.asked(e)) x.tap.asked(e);
     } else if (e.type == EXB_EV_PARAM && e.a >= P_BUS && e.a < P_COUNT) {
       const float v = (float)(e.b > 127 ? 127 : e.b) * (1.0f / 127.0f);
       x.send[e.a - P_BUS] = v * v;
@@ -209,6 +211,11 @@ int process(void* inst, const exb_block* b) {
     x.peaks.add(2, trk, n, 1.0f);
     x.peaks.block(n);
   }
+  if (x.tap.left) {
+    if (x.tap.on(tap::kPost)) x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * (pl[i] + pr[i]); });
+    else x.tap.add(b->frame, n, [&](uint32_t i) { return 0.5f * kGain * (l[i] + r[i]); });
+    x.tap.block(n);
+  }
   for (int k = 0; k < BUSES; ++k) sends(x, k, l, r, b->out[O_BUS + k], (int)n);
   x.open = !x.gating && x.g[G_TRK] == 1.0f && x.g[G_PRE] == 1.0f && x.g[G_POST] == 1.0f;
   x.quiet = sounds ? 0 : x.quiet < kTail ? x.quiet + n : x.quiet;
@@ -225,7 +232,9 @@ void stress(void* inst) {
   x.open = false, x.gating = true, x.gt[G_POST] = 0.0f, x.dg = x.dg_hit = x.step = 1e-9f;
 }
 
-const exb_render kRender = {EXB_IF, nullptr, make, process, stress, nullptr};
+int view(void* inst, int id, struct exb_view* v) { return ((const Inst*)inst)->tap.view(id, v); }
+
+const exb_render kRender = {EXB_IF, nullptr, make, process, stress, view};
 
 }  // namespace
 

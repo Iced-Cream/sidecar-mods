@@ -141,6 +141,8 @@ static void show(int ms, const sidecar_xy_view_t* v) {          // the same word
       printf(" %d:%s=%s%+d", k, v->s[k / SXY_SLOTS][k % SXY_SLOTS].name, v->s[k / SXY_SLOTS][k % SXY_SLOTS].label,
              v->s[k / SXY_SLOTS][k % SXY_SLOTS].depth);
   for (int k = 0; k < 16; ++k) printf(" %s", v->vl[2][k]);
+  for (int k = 0; k < 2 * 4; ++k) printf(" %s", v->fl[k / 4][k % 4]);
+  for (int k = 0; k < 13 * 12; ++k) printf(" %s", v->il[k / 12][k % 12]);
   printf("\n");
 }
 // Display's end of the view (services/display/display_svc.cpp piece())
@@ -249,6 +251,7 @@ static int no_keys(const uint8_t* mask, int n, int encoders) { (void)mask; (void
 static int no_page(int open) { (void)open; return -1; }
 static int no_dirty(void) { return -1; }
 static int no_web(int client, const void* d, int n) { return (void)client, (void)d, (void)n, 0; }
+static int no_view(int inst, int id, struct exb_view* v) { return (void)inst, (void)id, (void)v, -1; }   // (the spectrum: test_web_pages.py)
 /* nor a card */
 static int no_list(const char* folder, uint32_t from, struct exb_file* out, int max) { (void)folder; (void)from; (void)out; (void)max; return -1; }
 static int no_read(const char* name, uint64_t from, void* buf, int n) { (void)name; (void)from; (void)buf; (void)n; return -1; }
@@ -270,7 +273,7 @@ static exb_fn find(void* ctx, uint32_t hash, const struct rt_exb_name* name) {
     {"exb_send", (exb_fn)my_send}, {"exb_rec_get", (exb_fn)my_get}, {"exb_rec_put", (exb_fn)my_put},
     {"exb_rec_item_get", (exb_fn)my_item_get}, {"exb_rec_item_put", (exb_fn)my_item_put}, {"exb_live", (exb_fn)my_live},
     {"exb_profile", (exb_fn)no_profile}, {"exb_keys", (exb_fn)no_keys}, {"exb_page", (exb_fn)no_page},
-    {"exb_page_dirty", (exb_fn)no_dirty}, {"exb_web", (exb_fn)no_web}, {"exb_param_value", (exb_fn)my_value},
+    {"exb_page_dirty", (exb_fn)no_dirty}, {"exb_web", (exb_fn)no_web}, {"exb_view", (exb_fn)no_view}, {"exb_param_value", (exb_fn)my_value},
     {"exb_open", (exb_fn)my_open}, {"exb_file_list", (exb_fn)no_list}, {"exb_file_read", (exb_fn)no_read}};
   (void)ctx;
   for (size_t i = 0; i < sizeof own / sizeof *own; ++i)
@@ -579,6 +582,9 @@ int main(int argc, char** argv) {
     else if (!strcmp(w, "effect") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
       set_effect(FX + a, 2 + b, k), set_effect(FX + 2 + a, b, k * 128);
+    } else if (!strcmp(w, "type") && sscanf(q, "%d %d", &a, &b) == 2) {
+      if (!effects) fresh_effects();
+      MSG('I', 'B', (uint8_t)a, (uint8_t)b, 0, 0, 127);
     } else if (!strcmp(w, "chain") && sscanf(q, "%d %d %d", &a, &b, &k) == 3) {
       if (!effects) fresh_effects();
       setting(a, chain_param(b), k);

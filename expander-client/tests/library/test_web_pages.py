@@ -146,6 +146,57 @@ def test_the_levels_come_as_often_as_a_page_asks_and_only_then(tmp_path):
     assert not levels(x)
 
 
+def spectra(x, strip, ms, notes=0):
+    """What comes for `strip` in `ms` with `notes` notes on V1: each one's bands."""
+    x.topics(MODULATION)
+    x.to("s", f"spectrum 50 {strip}", wait=20, to=MODULATION)
+    for _ in range(notes):
+        t.trig(x.w, x.voice), x.w.run(ms // notes)
+    if not notes:
+        x.w.run(ms)
+    got = [v for n, v in x.topics(MODULATION) if n == "spectrum"]
+    assert all((v["strip"], v["hz"], v["db"], len(v["b"])) == (strip, [20, 20000], [-90, 0], 40) for v in got)
+    return [v["b"] for v in got]
+
+
+def test_the_spectrum_is_of_the_strip_a_page_shows_and_only_while_it_does(tmp_path):
+    x = Lib(tmp_path, machine="JUNO", modulation=True, effects=True)
+    x.project("ONE")
+    assert not [n for n, _ in x.topics(MODULATION) if n == "spectrum"]
+    got = spectra(x, "V1", 1000, notes=2)
+    assert 8 < len(got) <= 21                                     # 20 a second at most
+    loud = [max(v) for v in zip(*got)]
+    assert 120 < max(loud) < 255 and loud.index(max(loud)) < 25   # a note's low partials over -48 dB; bands go up in pitch
+    x.w.run(6000)                                                 # (its tail)
+    assert spectra(x, "V2", 400) == [[0] * 40]                    # no track of it here: silence, said once
+    assert not any(map(any, spectra(x, "M", 1000, notes=2)))      # TRACK OUT's pair reaches MASTER's PRE side here: POST is silent
+    ok(x, "mfx=1:type:SAT"), x.w.run(500)                      # with a chain on, MASTER takes PRE over to POST
+    main = spectra(x, "M", 1000, notes=2)
+    top = [max(v) for v in zip(*main)]
+    assert max(top) > 100 and abs(top.index(max(top)) - loud.index(max(loud))) <= 1   # the same sound, on its way out
+    spectra(x, "V1", 200)
+    x.to("s", "spectrum 50 V9", wait=20, to=MODULATION)           # no strip: the last one stays
+    assert {v["strip"] for n, v in x.topics(MODULATION) if n == "spectrum"} <= {"V1"}
+    x.to("u", "spectrum", wait=20, to=MODULATION)
+    x.topics(MODULATION), t.trig(x.w, x.voice), x.w.run(400)
+    assert not [n for n, _ in x.topics(MODULATION) if n == "spectrum"]
+    pi = x.w.pi.inst()
+    assert pi["steps_muted"] == 0
+
+
+def test_an_effect_s_knobs_go_by_its_type(x):
+    ok(x, "lfo=1:tgt:FX2"), ok(x, "lfo=2:tgt:I1"), ok(x, "lfo=3:tgt:M2")
+    names = lambda: [v["pns"] for v in status(x, MODULATION)["lfo"]["l"][:3]]   # noqa: E731
+    fx, ins, m2 = names()
+    assert fx == ["-"] * 4 and ins == ["A-"] * 4 + ["B-"] * 4 + ["QHPF", "QLPF", "QLOW", "QHIG"] + ["S-"] * 6 and m2 == ins
+    x.w.box.send("MSG", inst=x.mod.grants[MODULATION].control, stamp=NONE, data=bytes([*b"IB", 1, 16, 1, 0, 127]))
+    for line in ("ins=V1:A:type:FILTER", "ins=V1:sc:mode:duck", "mfx=4:type:SPACE"):
+        ok(x, line)
+    fx, ins, m2 = names()
+    assert fx == ["RATE", "BITS", "DRV", "TONE"] and ins[:5] == ["ACUT", "ARES", "AMODE", "ADRV", "B-"]
+    assert ins[12:] == ["STHR", "SRAT", "SATT", "SREL", "SKBA", "SKWI"] and m2[:4] == ["A-"] * 4 and "-" not in "".join(m2[4:8])
+
+
 def test_the_fullest_kit_fits(x):
     for k in range(1, 27):
         ok(x, f"lfo={k}:tgt:B{k % 3 + 1}"), ok(x, f"lfo={k}:dep:-64")

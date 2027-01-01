@@ -9,6 +9,7 @@
 #   upstream/core/     the core files listed in CORE below, then the port's edits to them (upstream/patches/*.patch)
 #   upstream/pi/ui/    the touchscreen app's pages (pi/ui: plain C on LVGL), unchanged, less its boot screen, Pi glue and
 #                      remote; and its pattern editor (seq_touch: Play's), then the port's edit to that
+#   upstream/pi/engine/spectrum.h   the web page's spectrum (Modulation's), unchanged
 #   upstream/lvgl/     LVGL at the commit pi/ui/fetch-lvgl.sh pins: the sources the pages reach (LVGL below) and the headers
 #                      those include with services/display/lv_conf.h (asked of gcc -MM)
 #   upstream/teensy/libraries/RytmPlugins/src/   the user slots' map and resolver, the files listed in RMP below, unchanged
@@ -103,7 +104,8 @@ for f in "${CORE[@]}"; do
   cp "$SF/core/$f" "$DEST/core/$f"
 done
 rm -rf "$DEST/pi" "$DEST/lvgl"
-mkdir -p "$DEST/pi/ui/fonts" "$DEST/lvgl"
+mkdir -p "$DEST/pi/ui/fonts" "$DEST/pi/engine" "$DEST/lvgl"
+cp "$SF/pi/engine/spectrum.h" "$DEST/pi/engine/"
 cp "$SF"/pi/ui/*.[ch] "$SF/pi/ui/seq_touch.cpp" "$DEST/pi/ui/"
 (cd "$DEST/pi/ui" && rm sidecar_splash.* sidecar_display.h display_hint.h dsi_rotate.h)
 cp "$SF"/pi/ui/fonts/*.c "$SF/licenses/OFL-Arimo.txt" "$DEST/pi/ui/fonts/"

@@ -10,4 +10,23 @@ const core::fx::KnobLabels* send_labels(int i) {   // CHORUS COMB SPACE RINGS CL
   static const KnobLabels* const k[] = {&kChorusLabels, &kCombLabels, &kTapeLabels, &kRingsLabels, &kCloudSeedLabels, &kHaloLabels};
   return i >= 0 && i < 6 ? k[i] : nullptr;
 }
+// Knob k (0..3 = P2..P5) of the send FX TYPE `type` (fx::labels): "-" one it leaves unused or a TYPE that plays nothing, null a user slot's
+const char* fx_label(int type, int k) {
+  using namespace core::fx;
+  const KnobLabels* l = nullptr;
+  switch (type) {
+    case kChorus: l = &kChorusLabels; break;
+    case kComb: l = &kCombLabels; break;
+    case kCrush: l = &kCrushLabels; break;
+    case kRingMod: l = &kRingModLabels; break;
+    case kHalo: l = &kHaloLabels; break;
+    case kTape: l = &kTapeLabels; break;
+    case kRings: l = &kRingsLabels; break;
+    case kCloudSeed: l = &kCloudSeedLabels; break;
+    case kStutter: l = &kStutterLabels; break;
+    default: break;
+  }
+  if (type >= kFirstUser) return nullptr;
+  return l && l->label[k & 3] && l->label[k & 3][0] ? l->label[k & 3] : "-";
+}
 }  // namespace chains
